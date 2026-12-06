@@ -248,6 +248,9 @@ export async function writeSpriteEnv(stateDir: string, token: string, apiUrl: st
 	const lines = [`DISCORD_BOT_TOKEN=${token}`];
 	if (apiUrl !== null) lines.push(`DISCORD_API_URL=${apiUrl}`);
 	await writeFileAtomically(path.join(stateDir, ENV_FILE), `${lines.join('\n')}\n`, 0o600);
+	// The token now lives here; the copy the build before the rename kept would otherwise come back.
+	if (path.basename(stateDir) === 'steward')
+		await fs.rm(path.join(path.dirname(stateDir), 'sprite', ENV_FILE), {force: true});
 }
 
 /** Only the owner gets through: by DM, and in the Sprite's channel without having to mention it. */

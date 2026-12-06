@@ -27,6 +27,7 @@ import {
 import {
 	attachCommand,
 	checkSprite,
+	isDefaultClaudeConfig,
 	spriteStatus,
 	startSprite,
 	stopSprite,
@@ -77,9 +78,13 @@ async function ensureWorkspace(workspace: string): Promise<void> {
  * or the old one is gone; while only the old one is there it stays, so its sign-in isn't cut off.
  */
 async function movedClaudeConfig(claudeConfig: string, from: string, to: string): Promise<string> {
+	// ~/.claude is the user's own, even when the SoloCrew folder was the home folder.
+	if (isDefaultClaudeConfig(claudeConfig)) return claudeConfig;
 	const inside = path.relative(from, claudeConfig);
 	if (inside === '' || inside.split(path.sep)[0] === '..' || path.isAbsolute(inside)) return claudeConfig;
 	const moved = path.join(to, inside);
+	// A path config.json can't keep (too long, say) would drop the whole record.
+	if (!isAbsolutePathValue(moved)) return claudeConfig;
 	return (await isDirectory(moved)) || !(await isDirectory(claudeConfig)) ? moved : claudeConfig;
 }
 
@@ -199,6 +204,8 @@ export function registerSoloCrewHandlers(): void {
 				...config.sprite,
 				claudeConfig: await movedClaudeConfig(config.sprite.claudeConfig, config.workspace, workspace),
 			};
+			// A failure kept from before, and its sign-in command, named the old config.
+			if (sprite?.claudeConfig !== config.sprite?.claudeConfig) lastStartFailure = null;
 			await writeSoloCrewConfig(paths, {...config, workspace, sprite});
 		}
 		return currentState(paths);

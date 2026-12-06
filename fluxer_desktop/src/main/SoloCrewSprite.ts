@@ -315,7 +315,7 @@ export function findSpriteWindow(listing: string): SpriteWindow {
 	let foreign = false;
 	for (const line of listing.split('\n')) {
 		const [id, name, owner, dead, pid] = line.split('\t');
-		if (owner?.includes('1') && id && /^\d+$/.test(pid ?? '')) {
+		if (owner?.split(',').includes('1') && id && /^\d+$/.test(pid ?? '')) {
 			return {kind: 'ours', id, paneDead: dead === '1', panePid: Number(pid)};
 		}
 		if (name === SPRITE_WINDOW) foreign = true;
@@ -323,8 +323,8 @@ export function findSpriteWindow(listing: string): SpriteWindow {
 	return foreign ? {kind: 'foreign'} : {kind: 'none'};
 }
 
-// Both marks print into one column, so either one being set makes it the app's window.
-export const PANE_FORMAT = `#{window_id}\t#{window_name}\t#{${OWNER_OPTION}}#{${OLD_OWNER_OPTION}}\t#{pane_dead}\t#{pane_pid}`;
+// Both marks print into one column, comma-separated: either one set to 1 makes it the app's window.
+export const PANE_FORMAT = `#{window_id}\t#{window_name}\t#{${OWNER_OPTION}},#{${OLD_OWNER_OPTION}}\t#{pane_dead}\t#{pane_pid}`;
 
 async function spriteWindow(toolchain: Toolchain, target: TmuxTarget): Promise<SpriteWindow> {
 	const panes = await tmux(toolchain, target, 'list-panes', '-s', '-t', `=${target.session}`, '-F', PANE_FORMAT);

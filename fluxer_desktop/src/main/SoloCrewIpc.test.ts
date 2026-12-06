@@ -33,7 +33,8 @@ vi.mock('@electron/main/PrivilegedRendererDocuments', () => ({
 	},
 }));
 vi.mock('@electron/common/Logger', () => ({createChildLogger: () => ({info() {}, warn() {}})}));
-vi.mock('@electron/main/SoloCrewSprite', () => ({
+vi.mock('@electron/main/SoloCrewSprite', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@electron/main/SoloCrewSprite')>()),
 	attachCommand: () => 'tmux attach -t solocrew:steward',
 	checkSprite: vi.fn(),
 	spriteStatus: vi.fn(),
@@ -59,6 +60,14 @@ const failedStatus: SoloCrewStatus = {
 	runningWithoutAsking: null,
 	loginCommand: null,
 };
+
+/** Records a Steward using `claudeConfig` in the folder `from`, then picks `to` in the folder picker. */
+async function moveFolder(from: string, to: string, claudeConfig: string): Promise<SoloCrewState> {
+	const sprite = mergeSprite(null, {claudeConfig});
+	await writeSoloCrewConfig(soloCrewPaths(), {workspace: from, claudeConfigs: [], sprite});
+	vi.mocked(dialog.showOpenDialog).mockResolvedValueOnce({canceled: false, filePaths: [to]});
+	return (await handlers.get(SOLOCREW_CHANNELS.chooseWorkspace)?.({trusted: true})) as SoloCrewState;
+}
 
 describe('registerSoloCrewHandlers', () => {
 	it('registers every channel on macOS, and each refuses a sender that is not the app itself', async () => {
@@ -95,13 +104,8 @@ describe('registerSoloCrewHandlers', () => {
 		const from = path.join(home, 'Moving', 'Old');
 		const to = path.join(home, 'Moving', 'New');
 		const own = path.join('harness', 'claude', 'steward');
-		async function pickNewFolder(claudeConfig: string): Promise<string | undefined> {
-			const sprite = mergeSprite(null, {claudeConfig});
-			await writeSoloCrewConfig(soloCrewPaths(), {workspace: from, claudeConfigs: [], sprite});
-			vi.mocked(dialog.showOpenDialog).mockResolvedValueOnce({canceled: false, filePaths: [to]});
-			const state = (await handlers.get(SOLOCREW_CHANNELS.chooseWorkspace)?.({trusted: true})) as SoloCrewState;
-			return state.sprite?.claudeConfig;
-		}
+		const pickNewFolder = async (claudeConfig: string) =>
+			(await moveFolder(from, to, claudeConfig)).sprite?.claudeConfig;
 		// The user moved the folder on disk, config and all.
 		mkdirSync(path.join(to, own), {recursive: true});
 		expect(await pickNewFolder(path.join(from, own))).toBe(path.join(to, own));
@@ -118,6 +122,18 @@ describe('registerSoloCrewHandlers', () => {
 		const beside = path.join(home, 'Moving', 'Old-copy', own);
 		expect(await pickNewFolder(beside)).toBe(beside);
 		expect(await pickNewFolder(path.join(home, 'elsewhere'))).toBe(path.join(home, 'elsewhere'));
+		await writeSoloCrewConfig(soloCrewPaths(), {workspace: WORKSPACE, claudeConfigs: [], sprite: null});
+	});
+
+	it('never moves ~/.claude, nor to a path too long to keep', async () => {
+		// The SoloCrew folder was the home folder, and the new one has a .claude of its own.
+		const project = path.join(home, 'Project');
+		mkdirSync(path.join(project, '.claude'), {recursive: true});
+		const homeConfig = path.join(home, '.claude');
+		expect((await moveFolder(home, project, homeConfig)).sprite?.claudeConfig).toBe(homeConfig);
+		const deep = path.join(home, 'Short', 'd'.repeat(200), 'e'.repeat(200), 'f'.repeat(200), 'steward');
+		const long = path.join(home, 'n'.repeat(200), 'o'.repeat(200));
+		expect((await moveFolder(path.join(home, 'Short'), long, deep)).sprite?.claudeConfig).toBe(deep);
 		await writeSoloCrewConfig(soloCrewPaths(), {workspace: WORKSPACE, claudeConfigs: [], sprite: null});
 	});
 
@@ -263,5 +279,36 @@ describe('registerSoloCrewHandlers', () => {
 			loginCommand: signIn,
 		});
 		await handlers.get(SOLOCREW_CHANNELS.stop)?.({trusted: true});
+	});
+
+	it('forgets the last start failure once the config moved with the folder', async () => {
+		const from = path.join(home, 'Failing');
+		const paths = soloCrewPaths();
+		const sprite = mergeSprite(null, {
+			claudeConfig: path.join(from, 'harness', 'claude', 'steward'),
+			applicationId: '1',
+			botId: '2',
+			guildId: '3',
+			channelId: '4',
+			ownerId: '5',
+			apiUrl: API_URL,
+		});
+		await writeSoloCrewConfig(paths, {workspace: from, claudeConfigs: [], sprite});
+		await writeSpriteEnv(paths.spriteStateDir, 'MTIzNDU2Nzg5MDEyMzQ1Njc4.GabcDE.fake_token-for-tests_only', API_URL);
+		vi.mocked(spriteStatus).mockResolvedValue(failedStatus);
+		vi.mocked(startSprite).mockResolvedValueOnce({
+			...failedStatus,
+			state: 'failed',
+			problem: 'not-logged-in',
+			loginCommand: 'claude auth login',
+		});
+		await handlers.get(SOLOCREW_CHANNELS.start)?.({trusted: true});
+		await expect(handlers.get(SOLOCREW_CHANNELS.status)?.({trusted: true})).resolves.toMatchObject({
+			problem: 'not-logged-in',
+		});
+		vi.mocked(dialog.showOpenDialog).mockResolvedValueOnce({canceled: false, filePaths: [path.join(home, 'Fixed')]});
+		await handlers.get(SOLOCREW_CHANNELS.chooseWorkspace)?.({trusted: true});
+		await expect(handlers.get(SOLOCREW_CHANNELS.status)?.({trusted: true})).resolves.toEqual(failedStatus);
+		await writeSoloCrewConfig(paths, {workspace: WORKSPACE, claudeConfigs: [], sprite: null});
 	});
 });

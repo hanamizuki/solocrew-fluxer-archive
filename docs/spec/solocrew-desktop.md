@@ -33,7 +33,7 @@ app don't show the button, because only the macOS app has the local half.
   `DISCORD_BOT_TOKEN` and `DISCORD_API_URL`, and `access.json`, which lets only the owner
   through: by direct message on an allowlist, and in the Steward's channel without having
   to mention it. A token the build before the rename left in `data/sprite/.env` is still
-  read; the next start writes it into `data/steward/`.
+  read; the next start writes it into `data/steward/` and removes the old file.
 - `bin/`: the `bun` SoloCrew downloads when the Mac has none (see Running the Steward).
 
 Folders are readable by the owner only (0700) and so are the files (0600), except
@@ -48,7 +48,7 @@ When it can't (a drive that isn't mounted, say), it logs that and settings still
 the user can pick another folder. The Steward runs in this folder.
 
 When the folder changes and a recorded Steward's Claude config sits inside the old one (as
-its own `harness/claude/steward` does), the config follows to the same place in the new
+its own `harness/claude/steward` does; `~/.claude` never moves), the config follows to the same place in the new
 folder when that is there or the old one is gone, as after moving the whole folder. While
 only the old one is there it stays, so a config that is signed in isn't cut off.
 
@@ -173,7 +173,8 @@ through Claude's official Discord channel plugin.
   - Failed to start: a check before starting failed, starting threw before tmux (for
     example the plugin's `server.ts` is missing or the state folder can't be written; the
     error is shown), tmux couldn't open the window, or claude has exited. The reason a start
-    failed stays until a start succeeds or the user stops the Steward, also while an earlier
+    failed stays until a start succeeds, the user stops the Steward or a folder change moves
+    its config, also while an earlier
     window that failed is still there. When the config wasn't signed in, the page shows the
     command that signs it in, with a copy button.
 

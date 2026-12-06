@@ -131,6 +131,8 @@ describe('the plugin state folder', () => {
 		const newer = TOKEN.replace('fake', 'next');
 		await writeSpriteEnv(dir, newer, null);
 		expect(await readSpriteToken(dir)).toBe(newer);
+		// Gone once the new one is written, so removing data/steward/.env never brings it back.
+		await expect(stat(path.join(root, 'data', 'sprite', '.env'))).rejects.toThrow(/ENOENT/);
 	});
 
 	it('lets only the owner through, in DMs and in the channel without a mention', async () => {

@@ -296,9 +296,11 @@ describe('findSpriteWindow', () => {
 		});
 	});
 
-	it('counts a window the build before the rename marked, whose mark shares the column', () => {
-		expect(findSpriteWindow('@6\tsprite\t1\t0\t130\n')).toMatchObject({kind: 'ours', id: '@6'});
-		expect(findSpriteWindow('@6\tsprite\t11\t0\t130\n')).toMatchObject({kind: 'ours', id: '@6'});
+	it('counts a window the build before the rename marked, each mark in its own part of the column', () => {
+		expect(findSpriteWindow('@6\tsprite\t,1\t0\t130\n')).toMatchObject({kind: 'ours', id: '@6'});
+		expect(findSpriteWindow('@6\tsprite\t1,1\t0\t130\n')).toMatchObject({kind: 'ours', id: '@6'});
+		expect(findSpriteWindow('@6\tsteward\t10,\t0\t130\n')).toEqual({kind: 'foreign'});
+		expect(findSpriteWindow('@6\tsteward\t,10\t0\t130\n')).toEqual({kind: 'foreign'});
 	});
 
 	const tmuxBinary = ['/opt/homebrew/bin/tmux', '/usr/local/bin/tmux', '/usr/bin/tmux'].find((file) =>
@@ -308,7 +310,8 @@ describe('findSpriteWindow', () => {
 		// A server of its own on a socket in a scratch folder, which goes away with the folder.
 		const scratch = mkdtempSync(path.join(os.tmpdir(), 'solocrew-tmux-'));
 		const tmux = (...args: Array<string>) =>
-			execFileSync(tmuxBinary as string, ['-S', path.join(scratch, 'socket'), ...args], {
+			// -f /dev/null: no .tmux.conf hook renames the windows.
+			execFileSync(tmuxBinary as string, ['-f', '/dev/null', '-S', path.join(scratch, 'socket'), ...args], {
 				encoding: 'utf8',
 				env: {...process.env, TERM: 'xterm'},
 			});
