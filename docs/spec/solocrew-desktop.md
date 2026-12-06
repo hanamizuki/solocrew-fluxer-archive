@@ -17,7 +17,7 @@ previous installable bundle are staged under the private staging directory’s
 
 ## SoloCrew settings
 
-On macOS the community rail has a settings button after the add-community button. It
+On macOS the crew rail has a settings button after the Add a crew button. It
 opens SoloCrew settings, with a Folder tab and a Steward tab. Windows, Linux and the web
 app don't show the button, because only the macOS app has the local half.
 
@@ -72,14 +72,14 @@ through Claude's official Discord channel plugin.
   listed with a command to copy and a way to check again; a config that isn't signed in
   shows the command that signs it in. Create stays disabled until a finished check of the
   config chosen right now passes both.
-- Community: a new one, named by the user, or one the user owns.
+- Crew. Choose an existing crew the user owns or name a new one.
 - "Don't ask before each action", off by default: the Steward then starts with
   `--dangerously-skip-permissions`, and Claude does anything it decides to without asking,
   except what the config's own rules say to ask about. It can be changed later on the
   Steward page; a restart applies it, and until then the page says the running Steward still
   uses the other mode (read from the running claude's command line).
 - Create makes a bot application named after the Steward (`Steward` unless the user names it
-  otherwise), makes the community if it is new, adds the bot to it with permission to view,
+  otherwise), creates the crew if it is new, adds the bot to it with permission to view,
   send, read history, react, attach files and embed links, makes a text channel `steward`,
   and starts the Steward. Each result is saved
   on this Mac before the next request, so trying again after a failure continues where it
@@ -88,8 +88,8 @@ through Claude's official Discord channel plugin.
   community or channel again. Avoiding that needs the server's help and isn't done yet. A
   bot that is already in the community counts as added. When the token is gone but the
   record isn't (only `config.json` restored, say), setup makes a new bot and adds it to the
-  recorded community. Until the channel exists the user
-  may switch to another community: picking another one they own moves the Steward there,
+  recorded crew. Until the channel exists the user
+  may switch to another crew: picking another one they own moves the Steward there,
   and picking a new one makes it, unless this setup already made one, which is reused.
 - The Steward belongs to the account that made its bot, on that server. From then on the Mac
   app refuses any change of its owner or server, and a result it couldn't save is kept

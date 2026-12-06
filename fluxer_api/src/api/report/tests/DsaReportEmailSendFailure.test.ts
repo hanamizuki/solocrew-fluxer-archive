@@ -120,7 +120,7 @@ describe('DSA email delivery through SMTP', () => {
 		},
 		{
 			kind: 'guild',
-			receipt: 'We received your Digital Services Act report about a community on SoloCrew.',
+			receipt: 'We received your Digital Services Act report about a crew on SoloCrew.',
 			request: (target) => ({
 				guild_id: target.guildId,
 				steps: [

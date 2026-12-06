@@ -56,7 +56,7 @@ pub fn content_warning_badge(level: Option<i32>, text: Option<&str>, inline_text
 pub enum NsfwSource {
     Channel,
     Category,
-    Community,
+    Crew,
     None,
 }
 
@@ -72,7 +72,7 @@ fn resolve_nsfw_source(
         return (NsfwSource::Category, Some(v));
     }
     if let Some(v) = guild_nsfw {
-        return (NsfwSource::Community, Some(v));
+        return (NsfwSource::Crew, Some(v));
     }
     (NsfwSource::None, None)
 }
@@ -82,7 +82,7 @@ fn source_label(source: NsfwSource, explicit: Option<bool>) -> &'static str {
         NsfwSource::Channel if explicit == Some(true) => "(override on)",
         NsfwSource::Channel => "(override off)",
         NsfwSource::Category => "(from category)",
-        NsfwSource::Community => "(from community)",
+        NsfwSource::Crew => "(from crew)",
         NsfwSource::None => "",
     }
 }

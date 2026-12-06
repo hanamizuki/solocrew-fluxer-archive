@@ -44,7 +44,7 @@ pub fn kind_label(kind: EnforcementKindType) -> &'static str {
         EnforcementKindType::FeatureLimit => "Feature limit",
         EnforcementKindType::ContentRemoval => "Content removal",
         EnforcementKindType::ProfileReset => "Profile reset",
-        EnforcementKindType::CommunityRemoval => "Community removal",
+        EnforcementKindType::CommunityRemoval => "Crew removal",
     }
 }
 

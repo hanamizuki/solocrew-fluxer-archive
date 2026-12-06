@@ -29,7 +29,7 @@ const REPORT_CATEGORIES: &[(&str, &str)] = &[
     ("inappropriate_profile", "Inappropriate profile"),
     ("raid_coordination", "Raid coordination"),
     ("malware_distribution", "Malware distribution"),
-    ("extremist_community", "Extremist community"),
+    ("extremist_community", "Extremist crew"),
 ];
 
 pub fn report_category_label(category: &str) -> &str {

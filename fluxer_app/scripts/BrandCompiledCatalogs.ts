@@ -21,6 +21,7 @@ interface ReviewedMessages {
 
 const UPSTREAM_NAME = 'Fluxer';
 const SOURCE_LOCALE = 'en-US';
+const CREW_LOCALES = ['en-US', 'en-GB', 'zh-TW', 'zh-CN'];
 
 // Only a suggestion for a message nobody has reviewed yet. A message about Fluxer the company or
 // something it runs keeps the name, because renaming it would misstate who provides it.
@@ -43,22 +44,37 @@ const KEEP_HINTS = [
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const localesDir = path.resolve(scriptDir, '../src/features/i18n/locales');
 const reviewedFile = path.join(scriptDir, 'BrandCompiledCatalogs.reviewed.json');
+const crewFile = path.join(scriptDir, 'CrewTerminology.reviewed.json');
+
+function renameCrew(text: string, locale: string): string {
+	if (locale === 'zh-TW' || locale === 'zh-CN') {
+		return text.replace(
+			/(?:社群|社区)(?![ 　]*(?:規範|规范|守則|守则|指南|準則|准则|團隊|团队))/g,
+			locale === 'zh-TW' ? '團隊' : '团队',
+		);
+	}
+	return text.replace(/\bcommunit(y|ies)\b(?![ -](?:guidelines|team)\b)/gi, (term: string, ending: string) => {
+		const crew = ending.toLowerCase() === 'ies' ? 'crews' : 'crew';
+		if (term === term.toUpperCase()) return crew.toUpperCase();
+		return term[0] === 'C' ? `C${crew.slice(1)}` : crew;
+	});
+}
 
 // Compiled messages are a string or a list of text and argument tokens. An argument is
 // [name, format?, options?]; plural and select options hold nested messages. Only text changes.
-function renameText(message: unknown): unknown {
-	if (typeof message === 'string') return message.replaceAll(UPSTREAM_NAME, PRODUCT_NAME);
+function renameText(message: unknown, rename: (text: string) => string): unknown {
+	if (typeof message === 'string') return rename(message);
 	if (!Array.isArray(message)) return message;
-	return message.map((token) => (Array.isArray(token) ? renameArgument(token) : renameText(token)));
+	return message.map((token) => (Array.isArray(token) ? renameArgument(token, rename) : renameText(token, rename)));
 }
 
-function renameArgument(argument: ReadonlyArray<unknown>): unknown {
+function renameArgument(argument: ReadonlyArray<unknown>, rename: (text: string) => string): unknown {
 	const [name, format, options, ...rest] = argument;
 	if (options === null || typeof options !== 'object' || Array.isArray(options)) return argument;
 	return [
 		name,
 		format,
-		Object.fromEntries(Object.entries(options).map(([key, value]) => [key, renameText(value)])),
+		Object.fromEntries(Object.entries(options).map(([key, value]) => [key, renameText(value, rename)])),
 		...rest,
 	];
 }
@@ -139,19 +155,61 @@ if (unreviewed.length > 0 || gone.length > 0) {
 	process.exit(1);
 }
 
+const crewMessages = JSON.parse(fs.readFileSync(crewFile, 'utf8')) as Record<string, string>;
+const pendingCrew = new Map<string, string>();
+for (const locale of CREW_LOCALES) {
+	const {messages} = await load(locale);
+	for (const [id, message] of Object.entries(messages)) {
+		const original = sourceText(message);
+		const renamed = sourceText(renameText(message, (text) => renameCrew(text, locale)));
+		if (renamed !== original) pendingCrew.set(id, sourceText(source[id] ?? message));
+	}
+}
+const unreviewedCrew = [...pendingCrew].filter(([id, message]) => crewMessages[id] !== message);
+const staleCrew = Object.keys(crewMessages).filter((id) => !pendingCrew.has(id));
+if (unreviewedCrew.length || staleCrew.length) {
+	console.error(`Review changes to crew terminology in ${path.basename(crewFile)}`);
+	if (unreviewedCrew.length)
+		console.error('New messages:', JSON.stringify(Object.fromEntries(unreviewedCrew), null, 2));
+	if (staleCrew.length) console.error('Removed messages:', staleCrew.join(', '));
+	process.exit(1);
+}
+
 const kept = new Set(Object.keys(reviewed.keep));
 let renamedCount = 0;
 for (const locale of fs.readdirSync(localesDir).sort()) {
 	const {file, messages} = await load(locale);
 	const branded: Record<string, unknown> = {};
 	for (const [id, message] of Object.entries(messages)) {
-		const next = kept.has(id) ? message : renameText(message);
+		const brandedName = kept.has(id)
+			? message
+			: renameText(message, (text) => text.replaceAll(UPSTREAM_NAME, PRODUCT_NAME));
+		let next = brandedName;
+		if (Object.hasOwn(crewMessages, id)) {
+			if (JSON.stringify(message) === JSON.stringify(source[id])) {
+				next = renameText(brandedName, (text) => renameCrew(text, SOURCE_LOCALE));
+			} else if (CREW_LOCALES.includes(locale)) {
+				next = renameText(brandedName, (text) => renameCrew(text, locale));
+			}
+		}
 		assert.deepEqual(argumentNames(next), argumentNames(message), `${locale} ${id}: arguments changed`);
 		if (locale === SOURCE_LOCALE && !kept.has(id)) {
 			assert.ok(!plainText(next).includes(UPSTREAM_NAME), `${id} still names ${UPSTREAM_NAME}`);
 		}
-		if (JSON.stringify(next) !== JSON.stringify(message)) renamedCount++;
+		if (JSON.stringify(brandedName) !== JSON.stringify(message)) renamedCount++;
 		branded[id] = next;
+	}
+	if (locale === SOURCE_LOCALE) {
+		assert.ok(Object.values(branded).some((message) => sourceText(message) === 'Create a crew'));
+	}
+	if (locale === 'zh-TW') {
+		assert.ok(Object.values(branded).some((message) => sourceText(message) === '建立團隊'));
+		assert.ok(
+			Object.values(branded).some((message) => {
+				const text = sourceText(message);
+				return text.includes('建立團隊即表示') && text.includes('社群規範');
+			}),
+		);
 	}
 	fs.writeFileSync(
 		file,

@@ -118,6 +118,9 @@ or removed a message that says Fluxer. Decide for each listed message whether it
 name (it is about Fluxer the company or something it runs) or says SoloCrew, and record it
 in `fluxer_app/scripts/BrandCompiledCatalogs.reviewed.json`.
 
+The same build checks crew terminology. Review newly listed messages and update
+`fluxer_app/scripts/CrewTerminology.reviewed.json` when upstream changes the wording.
+
 ## Build
 
 Push a tag named after the upstream release the commit is based on. The
