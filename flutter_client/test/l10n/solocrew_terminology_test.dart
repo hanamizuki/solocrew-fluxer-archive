@@ -30,6 +30,14 @@ void main() {
     expect(zh.addGuildCreateGuidelinesLink('SoloCrew'), contains('社群指南'));
     expect(zh.lookAndFeelGuildSidebarTitle, '團隊側邊欄');
     expect(zh.guildMembersIndexing, '正在為團隊成員建立索引…');
+    final FluxerLocalizations zhHans = lookupSoloCrewLocalizations(
+      const Locale('zh'),
+    );
+    expect(zhHans.voiceParticipantMenuCommunityMute, '团队静音');
+    expect(zhHans.voiceParticipantTooltipCommunityMuted, '团队静音');
+    expect(zhHans.voiceParticipantMenuCommunityDeafen, '团队拒听');
+    expect(zhHans.voiceParticipantTooltipCommunityDeafened, '团队拒听');
+    expect(zh.voiceParticipantTooltipCommunityMuted, '團隊靜音');
     for (final String country in <String>['US', 'GB']) {
       final FluxerLocalizations english = lookupSoloCrewLocalizations(
         Locale('en', country),

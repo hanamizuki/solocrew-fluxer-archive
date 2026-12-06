@@ -1285,13 +1285,17 @@ mixin SoloCrewTerminology on FluxerLocalizations {
   String get voiceParticipantMenuCommunityMute =>
       _crewText(super.voiceParticipantMenuCommunityMute);
 
+  // Upstream's Simplified Chinese calls these crew-wide states channel ones;
+  // use the words of the moderation menu instead.
   @override
-  String get voiceParticipantTooltipCommunityDeafened =>
-      _crewText(super.voiceParticipantTooltipCommunityDeafened);
+  String get voiceParticipantTooltipCommunityDeafened => localeName == 'zh'
+      ? '团队拒听'
+      : _crewText(super.voiceParticipantTooltipCommunityDeafened);
 
   @override
-  String get voiceParticipantTooltipCommunityMuted =>
-      _crewText(super.voiceParticipantTooltipCommunityMuted);
+  String get voiceParticipantTooltipCommunityMuted => localeName == 'zh'
+      ? '团队静音'
+      : _crewText(super.voiceParticipantTooltipCommunityMuted);
 }
 
 // The regional English catalogs call the crew list the guild sidebar.

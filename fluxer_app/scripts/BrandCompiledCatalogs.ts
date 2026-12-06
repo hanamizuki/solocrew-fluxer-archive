@@ -82,6 +82,14 @@ function renameArgument(argument: ReadonlyArray<unknown>, rename: (text: string)
 	];
 }
 
+// The crew rewrite of one message, shared by the review scan and the output.
+function rewriteCrew(message: unknown, id: string, locale: string): unknown {
+	const renamed = renameText(message, (text) => renameCrew(text, locale));
+	return locale.startsWith('en-') && ENGLISH_SERVER_MESSAGES.includes(id)
+		? renameText(renamed, (text) => text.replace(/\bservers\b/g, 'crews'))
+		: renamed;
+}
+
 function nestedMessages(argument: ReadonlyArray<unknown>): Array<unknown> {
 	const options = argument[2];
 	return options !== null && typeof options === 'object' && !Array.isArray(options) ? Object.values(options) : [];
@@ -166,7 +174,7 @@ for (const locale of CREW_LOCALES) {
 	const {messages} = await load(locale);
 	for (const [id, message] of Object.entries(messages)) {
 		const original = sourceText(message);
-		const renamed = sourceText(renameText(message, (text) => renameCrew(text, locale)));
+		const renamed = sourceText(rewriteCrew(message, id, locale));
 		if (renamed !== original) pendingCrew.set(id, sourceText(source[id] ?? message));
 	}
 }
@@ -196,10 +204,7 @@ for (const locale of fs.readdirSync(localesDir).sort()) {
 		// A message Chinese hasn't translated yet shows the English source, so it takes the English rule.
 		if (Object.hasOwn(crewMessages, id) && CREW_LOCALES.includes(locale)) {
 			const ruleLocale = JSON.stringify(message) === JSON.stringify(source[id]) ? SOURCE_LOCALE : locale;
-			next = renameText(brandedName, (text) => renameCrew(text, ruleLocale));
-			if (ruleLocale.startsWith('en-') && ENGLISH_SERVER_MESSAGES.includes(id)) {
-				next = renameText(next, (text) => text.replace(/\bservers\b/g, 'crews'));
-			}
+			next = rewriteCrew(brandedName, id, ruleLocale);
 		}
 		assert.deepEqual(argumentNames(next), argumentNames(message), `${locale} ${id}: arguments changed`);
 		if (locale === SOURCE_LOCALE && !kept.has(id)) {
