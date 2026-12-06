@@ -30,8 +30,9 @@ afterEach(async () => {
 describe('soloCrewPaths', () => {
 	it('defaults to ~/.solocrew and honours an absolute SOLOCREW_HOME', () => {
 		expect(soloCrewPaths({}, '/Users/someone').configFile).toBe('/Users/someone/.solocrew/config.json');
+		expect(soloCrewPaths({}, '/Users/someone').binDir).toBe('/Users/someone/.solocrew/bin');
 		expect(soloCrewPaths({SOLOCREW_HOME: root}, '/Users/someone').spriteStateDir).toBe(
-			path.join(root, 'data', 'sprite'),
+			path.join(root, 'data', 'steward'),
 		);
 		expect(soloCrewPaths({SOLOCREW_HOME: 'relative'}, '/Users/someone').home).toBe('/Users/someone/.solocrew');
 	});
@@ -51,16 +52,24 @@ describe('config.json', () => {
 		expect(await readSoloCrewConfig(paths)).toEqual({
 			workspace: '/Users/someone/Work',
 			claudeConfigs: [CONFIG],
-			sprite: {...sprite, name: 'Sprite'},
+			sprite: {...sprite, name: 'Steward'},
 		});
 		const raw = JSON.parse(await readFile(paths.configFile, 'utf8'));
+		expect(Object.keys(raw)).toEqual(['workspace', 'claudeConfigs', 'steward']);
 		raw.claudeConfigs.push('relative/path', 7);
-		raw.sprite.channelId = 'not-a-snowflake';
-		raw.sprite.apiUrl = 'http://chat.example.com/api/v10';
+		raw.steward.channelId = 'not-a-snowflake';
+		raw.steward.apiUrl = 'http://chat.example.com/api/v10';
 		await writeFile(paths.configFile, JSON.stringify(raw));
 		const read = await readSoloCrewConfig(paths);
 		expect(read.claudeConfigs).toEqual([CONFIG]);
 		expect(read.sprite).toMatchObject({botId: '123', channelId: null, apiUrl: null});
+	});
+
+	it('still reads the Steward from a file that calls it sprite', async () => {
+		const paths = soloCrewPaths({SOLOCREW_HOME: root});
+		const sprite = mergeSprite(null, {claudeConfig: CONFIG, botId: '123'});
+		await writeFile(paths.configFile, JSON.stringify({workspace: '/Users/someone/Work', sprite}));
+		expect((await readSoloCrewConfig(paths)).sprite).toEqual(sprite);
 	});
 
 	it('keeps recorded ids when a retried setup sends more', () => {

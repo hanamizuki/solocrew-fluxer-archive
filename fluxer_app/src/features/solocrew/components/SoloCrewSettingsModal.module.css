@@ -63,8 +63,33 @@
 	align-items: center;
 	gap: 0.5rem;
 	border-radius: 0.375rem;
-	background-color: var(--background-secondary);
+	background-color: var(--bg-secondary);
 	padding: 0.5rem 0.75rem;
+}
+
+.copyButton {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	border: none;
+	border-radius: var(--radius-sm);
+	background-color: var(--bg-secondary);
+	padding: 0.375rem;
+	color: var(--text-secondary);
+	cursor: pointer;
+	transition:
+		background-color var(--transition-fast),
+		color var(--transition-fast);
+}
+
+.copyButton:hover {
+	background-color: var(--bg-hover);
+	color: var(--text-primary);
+}
+
+.copyIcon {
+	width: 1rem;
+	height: 1rem;
 }
 
 .commandText {
@@ -82,7 +107,7 @@
 	max-height: 12rem;
 	overflow: auto;
 	border-radius: 0.375rem;
-	background-color: var(--background-secondary);
+	background-color: var(--bg-secondary);
 	padding: 0.5rem 0.75rem;
 	color: var(--text-primary);
 	font-family: var(--font-mono);

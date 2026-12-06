@@ -7,11 +7,13 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import {createChildLogger} from '@electron/common/Logger';
 import {requirePrivilegedRendererDocumentSender} from '@electron/main/PrivilegedRendererDocuments';
 import {
 	changesSpriteOwner,
 	isAbsolutePathValue,
 	isApiUrl,
+	isDirectory,
 	mergeSprite,
 	readSoloCrewConfig,
 	readSpriteToken,
@@ -38,22 +40,38 @@ import {
 } from '@fluxer/desktop_ipc/src/SoloCrewContract';
 import {BrowserWindow, dialog, type IpcMainInvokeEvent, ipcMain, type OpenDialogOptions} from 'electron';
 
-async function isDirectory(candidate: string): Promise<boolean> {
-	return fs.stat(candidate).then(
-		(stats) => stats.isDirectory(),
-		() => false,
-	);
+const logger = createChildLogger('SoloCrewIpc');
+
+/**
+ * The SoloCrew folder's own config first, chosen by default and listed before it exists (signing
+ * in creates it), then ~/.claude when it exists, then the configs the user added. The disk is
+ * never searched.
+ */
+export async function claudeConfigCandidates(
+	config: SoloCrewConfig,
+	homedir: string = os.homedir(),
+): Promise<Array<string>> {
+	const ownConfig = path.join(config.workspace, 'harness', 'claude', 'steward');
+	const defaultConfig = path.join(homedir, '.claude');
+	const found = (await isDirectory(defaultConfig)) ? [defaultConfig] : [];
+	return [...new Set([ownConfig, ...found, ...config.claudeConfigs])];
 }
 
-/** ~/.claude when it exists, then the configs the user added. The disk is never searched. */
-async function claudeConfigCandidates(config: SoloCrewConfig): Promise<Array<string>> {
-	const defaultConfig = path.join(os.homedir(), '.claude');
-	const found = (await isDirectory(defaultConfig)) ? [defaultConfig] : [];
-	return [...new Set([...found, ...config.claudeConfigs])];
+/**
+ * Like Dropbox, the SoloCrew folder exists as soon as the app knows it. One that can't be created,
+ * on a drive that isn't mounted say, is only logged, so settings still open to pick another.
+ */
+async function ensureWorkspace(workspace: string): Promise<void> {
+	try {
+		await fs.mkdir(workspace, {recursive: true});
+	} catch (error) {
+		logger.warn('Could not create the SoloCrew folder', {code: (error as NodeJS.ErrnoException).code});
+	}
 }
 
 async function currentState(paths: SoloCrewPaths): Promise<SoloCrewState> {
 	const config = await readSoloCrewConfig(paths);
+	await ensureWorkspace(config.workspace);
 	const hasToken = (await readSpriteToken(paths.spriteStateDir)) !== null;
 	return {
 		workspace: config.workspace,
@@ -98,7 +116,7 @@ async function start(paths: SoloCrewPaths): Promise<SoloCrewStatus> {
 			result = await startSprite(tmuxTarget(), {
 				claudeConfig: sprite.claudeConfig,
 				workspace: config.workspace,
-				stateDir: paths.spriteStateDir,
+				paths,
 				token,
 				apiUrl: sprite.apiUrl,
 				ownerId: sprite.ownerId,
@@ -150,6 +168,9 @@ let registered = false;
 export function registerSoloCrewHandlers(): void {
 	if (registered || process.platform !== 'darwin') return;
 	registered = true;
+	void serialized(async () => ensureWorkspace((await readSoloCrewConfig(soloCrewPaths())).workspace)).catch((error) =>
+		logger.warn('Could not read the SoloCrew settings', {code: (error as NodeJS.ErrnoException).code}),
+	);
 	handle(SOLOCREW_CHANNELS.state, () => currentState(soloCrewPaths()));
 	handle(SOLOCREW_CHANNELS.chooseWorkspace, async (event) => {
 		const paths = soloCrewPaths();
@@ -174,10 +195,11 @@ export function registerSoloCrewHandlers(): void {
 		return currentState(paths);
 	});
 	handle(SOLOCREW_CHANNELS.check, async (_event, value) => {
-		const config = await readSoloCrewConfig(soloCrewPaths());
+		const paths = soloCrewPaths();
+		const config = await readSoloCrewConfig(paths);
 		const claudeConfigs = await claudeConfigCandidates(config);
 		if (typeof value !== 'string' || !claudeConfigs.includes(value)) throw new Error('Unknown Claude config');
-		return checkSprite(value);
+		return checkSprite(value, paths.binDir);
 	});
 	handle(SOLOCREW_CHANNELS.saveSprite, async (_event, value) => {
 		const paths = soloCrewPaths();
@@ -188,10 +210,10 @@ export function registerSoloCrewHandlers(): void {
 			if (apiUrl !== undefined && !isApiUrl(apiUrl)) {
 				throw new Error('The server’s address must use https, or http on this Mac');
 			}
-			throw new Error('Invalid Sprite update');
+			throw new Error('Invalid Steward update');
 		}
 		if (changesSpriteOwner(config.sprite, update)) {
-			throw new Error('This Sprite was set up by another account or on another server');
+			throw new Error('This Steward was set up by another account or on another server');
 		}
 		const {token, ...fields} = update;
 		const sprite = mergeSprite(config.sprite, fields);

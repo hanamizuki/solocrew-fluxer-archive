@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // fork: SoloCrew's files on this Mac. SOLOCREW_HOME (default ~/.solocrew) holds config.json,
-// with the workspace folder, the Claude configs the user added and the Sprite, and
-// data/sprite/, the Discord channel plugin's state folder (.env with the bot token, access.json).
+// with the workspace folder, the Claude configs the user added and the Steward, data/steward/,
+// the Discord channel plugin's state folder (.env with the bot token, access.json), and bin/,
+// where SoloCrew keeps the bun it downloads when the Mac has none.
 
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -14,6 +15,7 @@ export interface SoloCrewPaths {
 	readonly home: string;
 	readonly configFile: string;
 	readonly spriteStateDir: string;
+	readonly binDir: string;
 }
 
 export interface SoloCrewConfig {
@@ -45,6 +47,13 @@ export function isAbsolutePathValue(value: unknown): value is string {
 		value.length <= MAX_PATH_LENGTH &&
 		path.isAbsolute(value) &&
 		!hasControlCharacter(value)
+	);
+}
+
+export async function isDirectory(candidate: string): Promise<boolean> {
+	return fs.stat(candidate).then(
+		(stats) => stats.isDirectory(),
+		() => false,
 	);
 }
 
@@ -104,7 +113,8 @@ export function soloCrewPaths(env: NodeJS.ProcessEnv = process.env, homedir: str
 	return {
 		home,
 		configFile: path.join(home, 'config.json'),
-		spriteStateDir: path.join(home, 'data', 'sprite'),
+		spriteStateDir: path.join(home, 'data', 'steward'),
+		binDir: path.join(home, 'bin'),
 	};
 }
 
@@ -151,13 +161,15 @@ export async function readSoloCrewConfig(
 	return {
 		workspace: isAbsolutePathValue(parsed.workspace) ? parsed.workspace : defaultWorkspace(homedir),
 		claudeConfigs: [...new Set(claudeConfigs)],
-		sprite: readSpriteRecord(parsed.sprite),
+		// Files written before the rename call the Steward `sprite`.
+		sprite: readSpriteRecord(parsed.steward ?? parsed.sprite),
 	};
 }
 
 export async function writeSoloCrewConfig(paths: SoloCrewPaths, config: SoloCrewConfig): Promise<void> {
 	await fs.mkdir(paths.home, {recursive: true, mode: 0o700});
-	await writeFileAtomically(paths.configFile, `${JSON.stringify(config, null, '\t')}\n`, 0o600);
+	const {sprite, ...rest} = config;
+	await writeFileAtomically(paths.configFile, `${JSON.stringify({...rest, steward: sprite}, null, '\t')}\n`, 0o600);
 }
 
 /** Merges an already validated update. Recorded ids stay, so a retried setup reuses the bot and channel. */
@@ -168,7 +180,7 @@ export function mergeSprite(
 	const claudeConfig = update.claudeConfig ?? current?.claudeConfig;
 	if (claudeConfig === undefined) return current;
 	const base: SoloCrewSpriteRecord = current ?? {
-		name: 'Sprite',
+		name: 'Steward',
 		claudeConfig,
 		applicationId: null,
 		botId: null,

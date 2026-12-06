@@ -1,16 +1,21 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import {mkdtempSync, rmSync} from 'node:fs';
+import {existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {mergeSprite, soloCrewPaths, writeSoloCrewConfig, writeSpriteEnv} from '@electron/main/SoloCrewHome';
 import {spriteStatus, startSprite, stopSprite} from '@electron/main/SoloCrewSprite';
-import {SOLOCREW_CHANNELS, type SoloCrewStatus} from '@fluxer/desktop_ipc/src/SoloCrewContract';
+import {SOLOCREW_CHANNELS, type SoloCrewState, type SoloCrewStatus} from '@fluxer/desktop_ipc/src/SoloCrewContract';
+import {dialog} from 'electron';
 import {afterAll, describe, expect, it, vi} from 'vitest';
 
-// Never the real ~/.solocrew.
+// Never the real ~/.solocrew, ~/SoloCrew or ~/.claude: HOME is a scratch folder too.
 const home = mkdtempSync(path.join(os.tmpdir(), 'solocrew-ipc-'));
+const realHome = process.env.HOME;
 process.env.SOLOCREW_HOME = home;
+process.env.HOME = home;
+const WORKSPACE = path.join(home, 'Work', 'SoloCrew');
+await writeSoloCrewConfig(soloCrewPaths(), {workspace: WORKSPACE, claudeConfigs: [], sprite: null});
 
 const handlers = new Map<string, (event: unknown, value?: unknown) => Promise<unknown>>();
 
@@ -27,8 +32,9 @@ vi.mock('@electron/main/PrivilegedRendererDocuments', () => ({
 		if (!event.trusted) throw new Error(`${channel} is only reachable from a trusted top-level renderer document`);
 	},
 }));
+vi.mock('@electron/common/Logger', () => ({createChildLogger: () => ({info() {}, warn() {}})}));
 vi.mock('@electron/main/SoloCrewSprite', () => ({
-	attachCommand: () => 'tmux attach -t solocrew:sprite',
+	attachCommand: () => 'tmux attach -t solocrew:steward',
 	checkSprite: vi.fn(),
 	spriteStatus: vi.fn(),
 	startSprite: vi.fn(),
@@ -40,8 +46,18 @@ const platform = Object.getOwnPropertyDescriptor(process, 'platform');
 afterAll(() => {
 	if (platform) Object.defineProperty(process, 'platform', platform);
 	delete process.env.SOLOCREW_HOME;
+	process.env.HOME = realHome;
 	rmSync(home, {recursive: true, force: true});
 });
+
+const failedStatus: SoloCrewStatus = {
+	state: 'stopped',
+	problem: null,
+	reason: null,
+	lastLines: null,
+	attachCommand: 'tmux attach -t solocrew:steward',
+	runningWithoutAsking: null,
+};
 
 describe('registerSoloCrewHandlers', () => {
 	it('registers every channel on macOS, and each refuses a sender that is not the app itself', async () => {
@@ -55,11 +71,53 @@ describe('registerSoloCrewHandlers', () => {
 		}
 	});
 
+	it('creates the SoloCrew folder as soon as the app starts, like Dropbox', async () => {
+		vi.mocked(spriteStatus).mockResolvedValueOnce(failedStatus);
+		// One call at a time: once this one is answered, the start-up work before it is done.
+		await handlers.get(SOLOCREW_CHANNELS.status)?.({trusted: true});
+		expect(existsSync(WORKSPACE)).toBe(true);
+	});
+
+	it('creates the folder again when settings open, and a new one as soon as it is picked', async () => {
+		rmSync(WORKSPACE, {recursive: true});
+		await handlers.get(SOLOCREW_CHANNELS.state)?.({trusted: true});
+		expect(existsSync(WORKSPACE)).toBe(true);
+		const picked = path.join(home, 'Elsewhere', 'Agents');
+		vi.mocked(dialog.showOpenDialog).mockResolvedValueOnce({canceled: false, filePaths: [picked]});
+		const state = (await handlers.get(SOLOCREW_CHANNELS.chooseWorkspace)?.({trusted: true})) as SoloCrewState;
+		expect(state.workspace).toBe(picked);
+		expect(existsSync(picked)).toBe(true);
+		await writeSoloCrewConfig(soloCrewPaths(), {workspace: WORKSPACE, claudeConfigs: [], sprite: null});
+	});
+
+	it('still opens settings when the folder can’t be created, so the user can pick another', async () => {
+		const file = path.join(home, 'not-a-folder');
+		writeFileSync(file, '');
+		const unreachable = path.join(file, 'SoloCrew');
+		await writeSoloCrewConfig(soloCrewPaths(), {workspace: unreachable, claudeConfigs: [], sprite: null});
+		await expect(handlers.get(SOLOCREW_CHANNELS.state)?.({trusted: true})).resolves.toMatchObject({
+			workspace: unreachable,
+		});
+		await writeSoloCrewConfig(soloCrewPaths(), {workspace: WORKSPACE, claudeConfigs: [], sprite: null});
+	});
+
+	it('offers the SoloCrew folder’s own config first, even before it exists, then ~/.claude, then the user’s', async () => {
+		const {claudeConfigCandidates} = await import('@electron/main/SoloCrewIpc');
+		const someone = path.join(home, 'someone');
+		const own = path.join(WORKSPACE, 'harness', 'claude', 'steward');
+		const added = path.join(home, 'work-config');
+		const config = {workspace: WORKSPACE, claudeConfigs: [added, own], sprite: null};
+		expect(await claudeConfigCandidates(config, someone)).toEqual([own, added]);
+		mkdirSync(path.join(someone, '.claude'), {recursive: true});
+		expect(await claudeConfigCandidates(config, someone)).toEqual([own, path.join(someone, '.claude'), added]);
+		expect(existsSync(own)).toBe(false);
+	});
+
 	it('refuses a Claude config the user was never offered', async () => {
 		const check = handlers.get(SOLOCREW_CHANNELS.check);
 		await expect(check?.({trusted: true}, '/etc')).rejects.toThrow('Unknown Claude config');
 		const save = handlers.get(SOLOCREW_CHANNELS.saveSprite);
-		await expect(save?.({trusted: true}, {claudeConfig: '/etc'})).rejects.toThrow('Invalid Sprite update');
+		await expect(save?.({trusted: true}, {claudeConfig: '/etc'})).rejects.toThrow('Invalid Steward update');
 	});
 
 	const CONFIG = path.join(home, 'claude-config');

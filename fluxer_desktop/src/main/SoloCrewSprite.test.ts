@@ -1,31 +1,86 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import {execFileSync} from 'node:child_process';
-import {chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {
+	chmodSync,
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	rmSync,
+	statSync,
+	writeFileSync,
+} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import {type SoloCrewPaths, soloCrewPaths} from '@electron/main/SoloCrewHome';
 import {
 	attachCommand,
+	checkSprite,
 	classifySprite,
 	claudeEnvironment,
+	DISCORD_PLUGIN,
 	findSpriteWindow,
 	loginCommand,
 	parseProbedPath,
 	parseProcessTable,
 	runsWithoutAsking,
 	spriteWindowArgs,
+	startSprite,
 	tmuxTarget,
 	WINDOW_SCRIPT,
 } from '@electron/main/SoloCrewSprite';
-import {afterAll, describe, expect, it, vi} from 'vitest';
+import {afterAll, afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 
 vi.mock('@electron/common/Logger', () => ({createChildLogger: () => ({info() {}, warn() {}})}));
+
+interface FakeCall {
+	readonly file: string;
+	readonly args: ReadonlyArray<string>;
+	readonly env: NodeJS.ProcessEnv;
+}
+
+interface FakeReply {
+	readonly code?: number;
+	readonly stdout?: string;
+}
+
+// The app starts every command through execFile. Tests that set `reply` answer for it, so nothing
+// runs and nothing is downloaded; a program that isn't on disk fails as it would for real.
+const fake = vi.hoisted(() => ({
+	calls: [] as Array<FakeCall>,
+	reply: (_call: FakeCall): FakeReply => ({code: 99}),
+}));
+
+vi.mock('node:child_process', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('node:child_process')>();
+	const {existsSync: exists} = await import('node:fs');
+	type Callback = (error: (Error & {code?: number | string}) | null, stdout: string, stderr: string) => void;
+	return {
+		...actual,
+		execFile: (file: string, args: ReadonlyArray<string>, options: {env: NodeJS.ProcessEnv}, callback: Callback) => {
+			const call = {file, args, env: options.env};
+			fake.calls.push(call);
+			setImmediate(() => {
+				if (!exists(file)) {
+					callback(Object.assign(new Error(`spawn ${file} ENOENT`), {code: 'ENOENT'}), '', '');
+					return;
+				}
+				const {code = 0, stdout = ''} = fake.reply(call);
+				callback(code === 0 ? null : Object.assign(new Error(`exit ${code}`), {code}), stdout, '');
+			});
+			return {stdin: null};
+		},
+	};
+});
 
 const HOME = '/Users/someone';
 const launch = {
 	shell: '/bin/zsh',
 	claudeConfig: '/Users/someone/Claude Configs/work',
-	stateDir: '/Users/someone/.solocrew/data/sprite',
+	stateDir: '/Users/someone/.solocrew/data/steward',
+	binDir: '/Users/someone/.solocrew/bin',
 	workspace: '/Users/someone/SoloCrew',
 	skipPermissions: false,
 };
@@ -33,9 +88,9 @@ const launch = {
 describe('tmux target', () => {
 	it('uses the default socket and the solocrew session unless told otherwise', () => {
 		expect(tmuxTarget({})).toEqual({socket: null, session: 'solocrew'});
-		expect(attachCommand(tmuxTarget({}))).toBe('tmux attach -t solocrew:sprite');
+		expect(attachCommand(tmuxTarget({}))).toBe('tmux attach -t solocrew:steward');
 		const test = tmuxTarget({SOLOCREW_TMUX_SOCKET: 'test-socket', SOLOCREW_TMUX_SESSION: 'solocrew-test'});
-		expect(attachCommand(test)).toBe('tmux -L test-socket attach -t solocrew-test:sprite');
+		expect(attachCommand(test)).toBe('tmux -L test-socket attach -t solocrew-test:steward');
 	});
 
 	it('attaches to the marked window by its ID, which still works after a rename', () => {
@@ -58,7 +113,7 @@ describe('spriteWindowArgs', () => {
 			'-s',
 			'solocrew',
 			'-n',
-			'sprite',
+			'steward',
 			'-P',
 			'-F',
 			'#{window_id}',
@@ -67,9 +122,11 @@ describe('spriteWindowArgs', () => {
 			'-e',
 			'SOLOCREW_CLAUDE_CONFIG_DIR=/Users/someone/Claude Configs/work',
 			'-e',
-			'SOLOCREW_DISCORD_STATE_DIR=/Users/someone/.solocrew/data/sprite',
+			'SOLOCREW_DISCORD_STATE_DIR=/Users/someone/.solocrew/data/steward',
 			'-e',
 			'SOLOCREW_SKIP_PERMISSIONS=0',
+			'-e',
+			'SOLOCREW_EXTRA_PATH=/Users/someone/.solocrew/bin',
 			'--',
 			'/bin/zsh',
 			'-l',
@@ -86,7 +143,7 @@ describe('spriteWindowArgs', () => {
 			'-t',
 			'=solocrew:',
 			'-n',
-			'sprite',
+			'steward',
 		]);
 	});
 
@@ -136,6 +193,7 @@ describe('the window script, in every login shell', () => {
 			'#!/bin/sh',
 			'{',
 			'printf "args=%s\\n" "$*"',
+			'printf "bun=%s\\n" "$(command -v bun)"',
 			'for name in CLAUDE_CONFIG_DIR DISCORD_BOT_TOKEN DISCORD_ACCESS_MODE DISCORD_STATE_DIR; do',
 			// biome-ignore lint/suspicious/noTemplateCurlyInString: a shell script, not a template
 			'  eval "set=\\${$name+x}"; eval "value=\\${$name}"',
@@ -146,6 +204,14 @@ describe('the window script, in every login shell', () => {
 		].join('\n'),
 	);
 	chmodSync(path.join(scratch, 'claude'), 0o755);
+	// SoloCrew's own bin folder, and a bun of the user's own that has to win over it.
+	const extra = path.join(scratch, 'extra bin');
+	const system = path.join(scratch, 'system');
+	for (const folder of [extra, system]) {
+		mkdirSync(folder);
+		writeFileSync(path.join(folder, 'bun'), '#!/bin/sh\n');
+		chmodSync(path.join(folder, 'bun'), 0o755);
+	}
 	const shells = ['/bin/sh', '/bin/bash', '/bin/zsh', '/opt/homebrew/bin/fish', '/usr/local/bin/fish', '/usr/bin/fish'];
 	// A tmux server or a startup file left these behind; the Sprite must not run with them.
 	const inherited = {
@@ -171,16 +237,18 @@ describe('the window script, in every login shell', () => {
 	}
 
 	for (const shell of shells.filter((candidate) => existsSync(candidate))) {
-		it(`${path.basename(shell)}: uses the chosen config, state folder and permission mode, never inherited ones`, () => {
+		it(`${path.basename(shell)}: uses the chosen config, state folder and permission mode, never inherited ones, and finds bun`, () => {
 			expect(
 				launchWith(shell, {
 					SOLOCREW_CLAUDE_CONFIG_DIR: awkward,
 					SOLOCREW_DISCORD_STATE_DIR: `${awkward}/state`,
 					SOLOCREW_SKIP_PERMISSIONS: '0',
+					SOLOCREW_EXTRA_PATH: extra,
 				}),
 			).toBe(
 				[
 					'args=--allowedTools mcp__plugin_discord_discord --channels plugin:discord@claude-plugins-official',
+					`bun=${extra}/bun`,
 					`CLAUDE_CONFIG_DIR=${awkward}`,
 					'DISCORD_BOT_TOKEN unset',
 					'DISCORD_ACCESS_MODE unset',
@@ -193,10 +261,13 @@ describe('the window script, in every login shell', () => {
 					SOLOCREW_CLAUDE_CONFIG_DIR: '',
 					SOLOCREW_DISCORD_STATE_DIR: '/state',
 					SOLOCREW_SKIP_PERMISSIONS: '1',
+					SOLOCREW_EXTRA_PATH: extra,
+					PATH: `${system}:${scratch}:/usr/bin:/bin`,
 				}),
 			).toBe(
 				[
 					'args=--dangerously-skip-permissions --allowedTools mcp__plugin_discord_discord --channels plugin:discord@claude-plugins-official',
+					`bun=${system}/bun`,
 					'CLAUDE_CONFIG_DIR unset',
 					'DISCORD_BOT_TOKEN unset',
 					'DISCORD_ACCESS_MODE unset',
@@ -210,7 +281,7 @@ describe('the window script, in every login shell', () => {
 
 describe('findSpriteWindow', () => {
 	it('knows the window it opened by its mark, even renamed', () => {
-		expect(findSpriteWindow('@3\tsprite\t1\t0\t100\n')).toEqual({
+		expect(findSpriteWindow('@3\tsteward\t1\t0\t100\n')).toEqual({
 			kind: 'ours',
 			id: '@3',
 			paneDead: false,
@@ -225,8 +296,9 @@ describe('findSpriteWindow', () => {
 	});
 
 	it('leaves a window with the same name it did not open alone', () => {
-		expect(findSpriteWindow('@2\tsprite\t\t0\t80\n')).toEqual({kind: 'foreign'});
-		expect(findSpriteWindow('@2\tsprite\t\t0\t80\n@5\tsprite\t1\t0\t81\n')).toMatchObject({kind: 'ours', id: '@5'});
+		expect(findSpriteWindow('@2\tsteward\t\t0\t80\n')).toEqual({kind: 'foreign'});
+		expect(findSpriteWindow('@2\tsprite\t\t0\t80\n')).toEqual({kind: 'none'});
+		expect(findSpriteWindow('@2\tsteward\t\t0\t80\n@5\tsteward\t1\t0\t81\n')).toMatchObject({kind: 'ours', id: '@5'});
 		expect(findSpriteWindow('@1\tzsh\t\t0\t90\n')).toEqual({kind: 'none'});
 		expect(findSpriteWindow('')).toEqual({kind: 'none'});
 	});
@@ -312,5 +384,225 @@ describe('runsWithoutAsking', () => {
 	it('knows nothing while no claude runs in the window', () => {
 		expect(runsWithoutAsking(100, table(`100 1 /bin/zsh -l -i -c ${WINDOW_SCRIPT}`))).toBeNull();
 		expect(runsWithoutAsking(100, table('100 1 -zsh\n900 1 claude --dangerously-skip-permissions'))).toBeNull();
+	});
+});
+
+describe('checking and starting the Steward, with every command answered by the test', () => {
+	const PLUGIN_SOURCE = readFileSync(path.join(__dirname, '__fixtures__', 'discord-plugin-server.ts.txt'), 'utf8');
+	const DOWNLOADED = '#!/bin/sh\n# the bun in the release archive\n';
+	const arch = Object.getOwnPropertyDescriptor(process, 'arch');
+	let root: string;
+
+	beforeEach(() => {
+		root = mkdtempSync(path.join(os.tmpdir(), 'solocrew-start-'));
+		fake.calls.length = 0;
+	});
+	afterEach(() => {
+		if (arch) Object.defineProperty(process, 'arch', arch);
+		rmSync(root, {recursive: true, force: true});
+	});
+
+	interface FakeMac {
+		/** Programs on the login shell's PATH. */
+		readonly tools?: ReadonlyArray<string>;
+		/** A bun in SoloCrew's bin folder, which runs or not. */
+		readonly ownBun?: 'runs' | 'broken';
+		readonly download?: 'works' | 'fails' | 'broken';
+		readonly marketplaces?: ReadonlyArray<string>;
+		readonly installs?: boolean;
+	}
+
+	/** A Mac whose programs the test plays: claude signed in, tmux opening window @7. */
+	function fakeMac(options: FakeMac = {}): {tools: string; paths: SoloCrewPaths} {
+		const tools = path.join(root, 'tools');
+		mkdirSync(tools);
+		for (const tool of options.tools ?? ['tmux', 'claude']) {
+			writeFileSync(path.join(tools, tool), '#!/bin/sh\n');
+			chmodSync(path.join(tools, tool), 0o755);
+		}
+		const paths = soloCrewPaths({SOLOCREW_HOME: path.join(root, 'home')});
+		const ownBun = path.join(paths.binDir, 'bun');
+		if (options.ownBun !== undefined) {
+			mkdirSync(paths.binDir, {recursive: true});
+			writeFileSync(ownBun, '#!/bin/sh\n');
+			chmodSync(ownBun, 0o755);
+		}
+		const pluginDir = path.join(root, 'plugin');
+		mkdirSync(pluginDir);
+		writeFileSync(path.join(pluginDir, 'server.ts'), PLUGIN_SOURCE);
+		const marketplaces = [...(options.marketplaces ?? ['claude-plugins-official'])];
+		let installed = false;
+		fake.reply = ({file, args}) => {
+			const command = args.join(' ');
+			if (args[3]?.includes('__solocrew_path__')) return {stdout: `motd\n__solocrew_path__${tools}\n`};
+			switch (path.basename(file)) {
+				case 'claude':
+					if (command === 'auth status') return {stdout: JSON.stringify({loggedIn: true})};
+					if (command === 'plugin list --json') {
+						const plugins = installed ? [{id: DISCORD_PLUGIN, installPath: pluginDir, enabled: true}] : [];
+						return {stdout: JSON.stringify(plugins)};
+					}
+					if (command === 'plugin marketplace list --json') {
+						return {stdout: JSON.stringify(marketplaces.map((name) => ({name, source: 'github'})))};
+					}
+					if (command === 'plugin marketplace add anthropics/claude-plugins-official') {
+						marketplaces.push('claude-plugins-official');
+						return {};
+					}
+					if (command === `plugin install ${DISCORD_PLUGIN} --scope local`) {
+						installed = options.installs !== false && marketplaces.includes('claude-plugins-official');
+						return installed ? {} : {code: 1};
+					}
+					return {code: 99};
+				case 'curl':
+					if (options.download === 'fails') return {code: 22};
+					writeFileSync(args[args.indexOf('-o') + 1], 'zip');
+					return {};
+				case 'unzip': {
+					const [, folder, zip] = args;
+					mkdirSync(path.join(folder, path.basename(zip, '.zip')));
+					writeFileSync(path.join(folder, path.basename(zip, '.zip'), 'bun'), DOWNLOADED);
+					return {};
+				}
+				case 'bun': {
+					const broken = file === ownBun ? options.ownBun === 'broken' : options.download === 'broken';
+					return command === '--version' && !broken ? {stdout: '1.4.5\n'} : {code: 1};
+				}
+				case 'tmux':
+					if (args.includes('new-session') || args.includes('new-window')) return {stdout: '@7\n'};
+					return args.includes('list-panes') || args.includes('has-session') ? {code: 1} : {};
+				default:
+					return {code: 99};
+			}
+		};
+		return {tools, paths};
+	}
+
+	const config = () => path.join(root, 'SoloCrew', 'harness', 'claude', 'steward');
+	const ran = (program: string) => fake.calls.filter((call) => path.basename(call.file) === program);
+
+	function start(paths: SoloCrewPaths) {
+		return startSprite(
+			{socket: 'solocrew-test', session: 'solocrew-test'},
+			{
+				claudeConfig: config(),
+				workspace: path.join(root, 'SoloCrew'),
+				paths,
+				token: 'MTIzNDU2Nzg5MDEyMzQ1Njc4.GabcDE.fake_token-for-tests_only',
+				apiUrl: 'https://chat.example.com/api/v10',
+				ownerId: '5',
+				channelId: '4',
+				skipPermissions: false,
+			},
+		);
+	}
+
+	it('leaves claude alone until the config folder exists, because claude would create it', async () => {
+		const {paths} = fakeMac();
+		await expect(checkSprite(config(), paths.binDir)).resolves.toEqual({
+			missing: [],
+			loggedIn: false,
+			pluginInstalled: false,
+			loginCommand: `CLAUDE_CONFIG_DIR='${config()}' claude auth login`,
+		});
+		expect(ran('claude')).toEqual([]);
+		expect(existsSync(config())).toBe(false);
+		mkdirSync(config(), {recursive: true});
+		await expect(checkSprite(config(), paths.binDir)).resolves.toMatchObject({loggedIn: true, pluginInstalled: false});
+		expect(
+			ran('claude')
+				.map((call) => call.args.join(' '))
+				.sort(),
+		).toEqual(['auth status', 'plugin list --json']);
+	});
+
+	it('asks the user for tmux and claude only, never bun', async () => {
+		const {paths} = fakeMac({tools: ['tmux']});
+		await expect(checkSprite(config(), paths.binDir)).resolves.toMatchObject({missing: ['claude'], loggedIn: null});
+	});
+
+	it('uses the bun on the login shell’s PATH, or SoloCrew’s own one that runs, and downloads nothing', async () => {
+		const {paths} = fakeMac({tools: ['tmux', 'claude', 'bun']});
+		await expect(start(paths)).resolves.toMatchObject({problem: null});
+		expect(ran('curl')).toEqual([]);
+		expect(existsSync(paths.binDir)).toBe(false);
+		rmSync(path.join(root, 'tools'), {recursive: true});
+		rmSync(path.join(root, 'plugin'), {recursive: true});
+		fake.calls.length = 0;
+		const own = fakeMac({ownBun: 'runs'});
+		await expect(start(own.paths)).resolves.toMatchObject({problem: null});
+		expect(ran('curl')).toEqual([]);
+		expect(ran('bun').map((call) => [call.file, ...call.args])).toEqual([
+			[path.join(own.paths.binDir, 'bun'), '--version'],
+		]);
+	});
+
+	it.each([
+		['no bun at all', undefined, 'arm64', 'bun-darwin-aarch64'],
+		['only a bun of its own that doesn’t run', 'broken', 'x64', 'bun-darwin-x64'],
+	] as const)('downloads the chip’s bun into SoloCrew’s bin folder with %s', async (_label, ownBun, chip, asset) => {
+		Object.defineProperty(process, 'arch', {value: chip, configurable: true});
+		const {paths} = fakeMac({ownBun});
+		await expect(start(paths)).resolves.toMatchObject({problem: null});
+		const [curl, ...more] = ran('curl');
+		expect(more).toEqual([]);
+		expect(curl.args).toEqual([
+			'-fsSL',
+			'--max-time',
+			'120',
+			'-o',
+			expect.stringMatching(new RegExp(`/${asset}\\.zip$`)),
+			`https://github.com/oven-sh/bun/releases/latest/download/${asset}.zip`,
+		]);
+		expect(ran('unzip')[0]?.args.slice(0, 1)).toEqual(['-oqd']);
+		const own = path.join(paths.binDir, 'bun');
+		expect(readFileSync(own, 'utf8')).toBe(DOWNLOADED);
+		expect(statSync(own).mode & 0o777).toBe(0o755);
+		// The download folder is gone, and nothing else was left in SOLOCREW_HOME.
+		expect(readdirSync(paths.home).sort()).toEqual(['bin', 'data']);
+	});
+
+	it.each([
+		['the download fails', 'fails', 'arm64'],
+		['the downloaded bun doesn’t run', 'broken', 'arm64'],
+		['Bun has no build for the chip', 'works', 'ia32'],
+	] as const)('stops with bun-install-failed when %s, leaving nothing behind', async (_label, download, chip) => {
+		Object.defineProperty(process, 'arch', {value: chip, configurable: true});
+		const {paths} = fakeMac({download});
+		await expect(start(paths)).resolves.toMatchObject({state: 'failed', problem: 'bun-install-failed'});
+		expect(existsSync(path.join(paths.binDir, 'bun'))).toBe(false);
+		expect(existsSync(paths.home) ? readdirSync(paths.home) : []).toEqual(chip === 'ia32' ? [] : ['bin']);
+		expect(ran('claude').map((call) => call.args[1])).not.toContain('install');
+		expect(ran('tmux').some((call) => call.args.includes('new-session'))).toBe(false);
+	});
+
+	it('adds Anthropic’s plugin marketplace to a fresh config before installing the plugin', async () => {
+		const {tools, paths} = fakeMac({tools: ['tmux', 'claude', 'bun'], marketplaces: []});
+		await expect(start(paths)).resolves.toMatchObject({problem: null});
+		expect(ran('claude').map((call) => call.args.join(' '))).toEqual([
+			'auth status',
+			'plugin list --json',
+			'plugin marketplace list --json',
+			'plugin marketplace add anthropics/claude-plugins-official',
+			`plugin install ${DISCORD_PLUGIN} --scope local`,
+			'plugin list --json',
+		]);
+		for (const call of ran('claude')) {
+			expect(call.env.PATH).toBe(`${tools}:${paths.binDir}`);
+			expect(call.env.CLAUDE_CONFIG_DIR).toBe(config());
+		}
+		const window = ran('tmux').find((call) => call.args.includes('new-session'));
+		expect(window?.args).toContain(`SOLOCREW_EXTRA_PATH=${paths.binDir}`);
+	});
+
+	it('keeps the marketplace a config already has', async () => {
+		const {paths} = fakeMac({tools: ['tmux', 'claude', 'bun']});
+		await expect(start(paths)).resolves.toMatchObject({problem: null});
+		expect(ran('claude').map((call) => call.args.slice(1, 3).join(' '))).not.toContain('marketplace add');
+	});
+
+	it('stops with plugin-install-failed when the plugin still isn’t there', async () => {
+		const {paths} = fakeMac({tools: ['tmux', 'claude', 'bun'], marketplaces: [], installs: false});
+		await expect(start(paths)).resolves.toMatchObject({state: 'failed', problem: 'plugin-install-failed'});
 	});
 });

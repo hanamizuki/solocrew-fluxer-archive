@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// fork: SoloCrew's settings window on the Mac: the folder the agents work in, and the Sprite,
+// fork: SoloCrew's settings window on the Mac: the folder the agents work in, and the Steward,
 // set up here with the user's sign-in and run by the Mac app (SoloCrewContract).
 
 import {Routes} from '@app/app/Routes';
@@ -18,7 +18,13 @@ import {AccountScopedWork, type AccountScopedWorkTicket} from '@app/features/pla
 import {http} from '@app/features/platform/transport/RestTransport';
 import styles from '@app/features/solocrew/components/SoloCrewSettingsModal.module.css';
 import * as M from '@app/features/solocrew/SoloCrewMessages';
-import {belongsElsewhere, postWhile, type SpritePost, spriteApiUrl} from '@app/features/solocrew/SpriteSetup';
+import {
+	belongsElsewhere,
+	chosenClaudeConfig,
+	postWhile,
+	type SpritePost,
+	spriteApiUrl,
+} from '@app/features/solocrew/SpriteSetup';
 import spriteSetup from '@app/features/solocrew/SpriteSetupState';
 import {type PermissionNote, permissionNotes, pollSequentially} from '@app/features/solocrew/SpriteStatus';
 import {Button} from '@app/features/ui/button/Button';
@@ -54,7 +60,6 @@ const STATUS_POLL_MS = 5000;
 // Copied by the user, never run by the app.
 const INSTALL_COMMANDS: Readonly<Record<SoloCrewTool, string>> = {
 	tmux: 'brew install tmux',
-	bun: 'brew install bun',
 	claude: 'curl -fsSL https://claude.ai/install.sh | bash',
 };
 
@@ -76,6 +81,7 @@ const PROBLEMS: Readonly<Record<SoloCrewProblem, MessageDescriptor>> = {
 	'not-set-up': M.PROBLEM_NOT_SET_UP_DESCRIPTOR,
 	'missing-tools': M.PROBLEM_MISSING_TOOLS_DESCRIPTOR,
 	'not-logged-in': M.PROBLEM_NOT_SIGNED_IN_DESCRIPTOR,
+	'bun-install-failed': M.PROBLEM_BUN_INSTALL_DESCRIPTOR,
 	'plugin-install-failed': M.PROBLEM_PLUGIN_INSTALL_DESCRIPTOR,
 	'plugin-incompatible': M.PROBLEM_PLUGIN_INCOMPATIBLE_DESCRIPTOR,
 	'tmux-failed': M.PROBLEM_TMUX_DESCRIPTOR,
@@ -105,7 +111,12 @@ function Command({value}: {value: string}) {
 	return (
 		<div className={styles.command}>
 			<code className={styles.commandText}>{value}</code>
-			<CopyButton value={value} label={COPY_TEXT_DESCRIPTOR} />
+			<CopyButton
+				value={value}
+				label={COPY_TEXT_DESCRIPTOR}
+				buttonClassName={styles.copyButton}
+				iconClassName={styles.copyIcon}
+			/>
 		</div>
 	);
 }
@@ -245,11 +256,15 @@ interface FolderCheck {
 	readonly result: SoloCrewCheck;
 }
 
-const SpriteSetupView = observer(({desktop, state, onState}: PageProps) => {
+interface SetupProps extends PageProps {
+	/** The config the user picked, kept by the window so it outlasts a visit to the Folder tab. */
+	readonly picked: string | null;
+	readonly onPick: (folder: string) => void;
+}
+
+const SpriteSetupView = observer(({desktop, state, onState, picked, onPick}: SetupProps) => {
 	const {i18n} = useLingui();
-	const [claudeConfig, setClaudeConfig] = useState<string | null>(
-		state.sprite?.claudeConfig ?? state.claudeConfigs[0] ?? null,
-	);
+	const claudeConfig = chosenClaudeConfig(picked, state);
 	const [check, setCheck] = useState<FolderCheck | null>(null);
 	const [checkingFolder, setCheckingFolder] = useState<string | null>(null);
 	const ownerId = Authentication.currentUserId;
@@ -258,7 +273,7 @@ const SpriteSetupView = observer(({desktop, state, onState}: PageProps) => {
 		state.sprite?.guildCreated ? NEW_COMMUNITY : (state.sprite?.guildId ?? NEW_COMMUNITY),
 	);
 	const [communityName, setCommunityName] = useState('SoloCrew');
-	const [name, setName] = useState(state.sprite?.name ?? 'Sprite');
+	const [name, setName] = useState(state.sprite?.name ?? 'Steward');
 	const [skipPermissions, setSkipPermissions] = useState(state.sprite?.skipPermissions ?? false);
 	const settingUp = spriteSetup.running;
 
@@ -283,7 +298,7 @@ const SpriteSetupView = observer(({desktop, state, onState}: PageProps) => {
 		const next = await desktop.addClaudeConfig();
 		onState(next);
 		const added = next.claudeConfigs.find((folder) => !state.claudeConfigs.includes(folder));
-		if (added !== undefined) setClaudeConfig(added);
+		if (added !== undefined) onPick(added);
 	};
 
 	// Only a finished check of the folder chosen right now counts.
@@ -349,7 +364,7 @@ const SpriteSetupView = observer(({desktop, state, onState}: PageProps) => {
 				<RadioGroup
 					options={state.claudeConfigs.map((folder) => ({value: folder, name: folder}))}
 					value={claudeConfig}
-					onChange={setClaudeConfig}
+					onChange={onPick}
 					disabled={settingUp}
 				/>
 			)}
@@ -435,6 +450,7 @@ export const SoloCrewSettingsModal = observer(({desktop}: {desktop: SoloCrewDesk
 	const {i18n} = useLingui();
 	const [tab, setTab] = useState<SettingsTab>('folder');
 	const [state, setState] = useState<SoloCrewState | null>(null);
+	const [pickedConfig, setPickedConfig] = useState<string | null>(null);
 	const settingUp = spriteSetup.running;
 	// Read again whenever a setup starts or ends, even one started from an earlier window.
 	useEffect(() => {
@@ -446,7 +462,15 @@ export const SoloCrewSettingsModal = observer(({desktop}: {desktop: SoloCrewDesk
 	} else if (state !== null && isSetUp(state.sprite) && !settingUp) {
 		page = <SpriteStatusView desktop={desktop} sprite={state.sprite} onState={setState} />;
 	} else if (state !== null) {
-		page = <SpriteSetupView desktop={desktop} state={state} onState={setState} />;
+		page = (
+			<SpriteSetupView
+				desktop={desktop}
+				state={state}
+				onState={setState}
+				picked={pickedConfig}
+				onPick={setPickedConfig}
+			/>
+		);
 	}
 	return (
 		<Modal.Root size="medium" centered data-flx="solocrew.settings-modal.modal-root">

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// fork: the half of the Sprite's setup that needs the user's sign-in. It creates the bot, adds it
+// fork: the half of the Steward's setup that needs the user's sign-in. It creates the bot, adds it
 // to a community and gives it a channel, handing each result to the Mac app before the next call,
 // so a setup that stops part way resumes where it stopped instead of making a second bot or channel.
 // Once the bot exists the Sprite belongs to the account and server that made it: the Mac app
@@ -10,9 +10,14 @@ import {Endpoints} from '@app/features/app/constants/Endpoints';
 import {HttpError} from '@app/features/platform/types/EndpointError';
 import {APIErrorCodes} from '@fluxer/constants/src/ApiErrorCodes';
 import {ChannelTypes, Permissions} from '@fluxer/constants/src/ChannelConstants';
-import type {SoloCrewDesktopAPI, SoloCrewSprite, SoloCrewSpriteUpdate} from '@fluxer/desktop_ipc/src/SoloCrewContract';
+import type {
+	SoloCrewDesktopAPI,
+	SoloCrewSprite,
+	SoloCrewSpriteUpdate,
+	SoloCrewState,
+} from '@fluxer/desktop_ipc/src/SoloCrewContract';
 
-export const SPRITE_CHANNEL_NAME = 'sprite';
+export const SPRITE_CHANNEL_NAME = 'steward';
 
 /** What the plugin needs in its channel: read, write, react and attach. */
 export const SPRITE_PERMISSIONS = (
@@ -55,7 +60,7 @@ export class SpriteSaveError extends Error {
 			/^Error invoking remote method '[^']+': (Error: )?/,
 			'',
 		);
-		super(`Could not save the Sprite on this Mac: ${reason}.`, {cause});
+		super(`Could not save the Steward on this Mac: ${reason}.`, {cause});
 		this.name = 'SpriteSaveError';
 		this.update = update;
 	}
@@ -78,6 +83,19 @@ export function postWhile(post: SpritePost, current: () => boolean): SpritePost 
 	};
 }
 
+/**
+ * The Claude config shown as chosen: the user's pick, else the recorded one, else the first
+ * offered, the SoloCrew folder's own. Until a Steward is recorded, a pick that is no longer offered
+ * (the SoloCrew folder changed, taking its own config with it) gives way to the first.
+ */
+export function chosenClaudeConfig(
+	picked: string | null,
+	state: Pick<SoloCrewState, 'claudeConfigs' | 'sprite'>,
+): string | null {
+	if (picked !== null && (state.sprite !== null || state.claudeConfigs.includes(picked))) return picked;
+	return state.sprite?.claudeConfig ?? state.claudeConfigs[0] ?? null;
+}
+
 /** Whether a Sprite with a bot was made by another account, or on another server. */
 export function belongsElsewhere(sprite: SoloCrewSprite | null, ownerId: string | null, apiUrl: string): boolean {
 	if (sprite === null || (sprite.applicationId === null && sprite.botId === null)) return false;
@@ -85,7 +103,7 @@ export function belongsElsewhere(sprite: SoloCrewSprite | null, ownerId: string 
 }
 
 function requireSprite(sprite: SoloCrewSprite | null): SoloCrewSprite {
-	if (sprite === null) throw new Error('The Mac app has no Sprite to continue');
+	if (sprite === null) throw new Error('The Mac app has no Steward to continue');
 	return sprite;
 }
 
@@ -162,7 +180,7 @@ export async function setUpSprite(
 	};
 	if (sprite.channelId === null) {
 		const {applicationId, guildId} = sprite;
-		if (applicationId === null || guildId === null) throw new Error('The Sprite has no bot or community yet');
+		if (applicationId === null || guildId === null) throw new Error('The Steward has no bot or community yet');
 		options.onStep?.('channel');
 		await addBot(applicationId, guildId);
 		const channel = await post<{id: string}>(Endpoints.GUILD_CHANNELS(guildId), {

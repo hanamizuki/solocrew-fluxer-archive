@@ -13,15 +13,15 @@ export const FOLDER_TAB_DESCRIPTOR = msg({
 	comment: 'Tab in SoloCrew settings for the folder the agents work in.',
 });
 export const SPRITE_TAB_DESCRIPTOR = msg({
-	message: 'Sprite',
-	comment: 'Tab in SoloCrew settings for the Sprite, the Claude Code agent that runs on this Mac.',
+	message: 'Steward',
+	comment: 'Tab in SoloCrew settings for the Steward, the Claude Code agent that runs on this Mac.',
 });
 export const FOLDER_HEADING_DESCRIPTOR = msg({
 	message: 'SoloCrew folder',
 	comment: 'Heading on the Folder tab of SoloCrew settings.',
 });
 export const FOLDER_DESCRIPTION_DESCRIPTOR = msg({
-	message: 'Your agents work in this folder on this Mac. The Sprite starts here.',
+	message: 'Your agents work in this folder on this Mac. The Steward starts here.',
 	comment: 'Explains the SoloCrew folder on the Folder tab of SoloCrew settings.',
 });
 export const CHANGE_FOLDER_DESCRIPTOR = msg({
@@ -30,12 +30,12 @@ export const CHANGE_FOLDER_DESCRIPTOR = msg({
 });
 export const SPRITE_INTRO_DESCRIPTOR = msg({
 	message:
-		'The Sprite is Claude Code running on this Mac. It joins a community as a bot, with a channel of its own, and does what you ask there.',
-	comment: 'Introduction on the Sprite tab of SoloCrew settings before the Sprite is set up.',
+		'The Steward is Claude Code running on this Mac to set up your SoloCrew agent team. Give it an independent config folder of its own—your agents’ skills and memory will all live there. It also gets its own channel, where you can ask it to create agents or adjust any agent settings. Simply put, it’s the expert that knows SoloCrew’s architecture inside out and tailors an agent team to you.',
+	comment: 'Introduction on the Steward tab of SoloCrew settings before the Steward is set up.',
 });
 export const CLAUDE_CONFIG_DESCRIPTOR = msg({
 	message: 'Claude config',
-	comment: 'Heading above the list of Claude Code config folders the Sprite can use.',
+	comment: 'Heading above the list of Claude Code config folders the Steward can use.',
 });
 export const ADD_CLAUDE_CONFIG_DESCRIPTOR = msg({
 	message: 'Add a config folder…',
@@ -47,11 +47,12 @@ export const NO_CLAUDE_CONFIG_DESCRIPTOR = msg({
 });
 export const CHECKING_DESCRIPTOR = msg({
 	message: 'Checking this Mac…',
-	comment: 'Shown while SoloCrew checks that this Mac has what the Sprite needs.',
+	comment: 'Shown while SoloCrew checks that this Mac has what the Steward needs.',
 });
 export const MISSING_TOOLS_DESCRIPTOR = msg({
 	message: 'Missing on this Mac: {tools}. Install them in Terminal, then check again.',
-	comment: 'Lists the command line tools the Sprite needs that this Mac lacks. {tools} is a list such as "tmux, bun".',
+	comment:
+		'Lists the command line tools the Steward needs that this Mac lacks. {tools} is a list such as "tmux, claude".',
 });
 export const CHECK_AGAIN_DESCRIPTOR = msg({
 	message: 'Check again',
@@ -63,139 +64,146 @@ export const NOT_SIGNED_IN_DESCRIPTOR = msg({
 });
 export const PLUGIN_WILL_INSTALL_DESCRIPTOR = msg({
 	message: 'The Discord channel plugin will be installed in this config and turned on for the SoloCrew folder only.',
-	comment: 'Tells the user that setting up the Sprite installs Claude Code’s Discord channel plugin.',
+	comment: 'Tells the user that setting up the Steward installs Claude Code’s Discord channel plugin.',
 });
 export const COMMUNITY_DESCRIPTOR = msg({
 	message: 'Community',
-	comment: 'Heading above the choice of community the Sprite joins.',
+	comment: 'Heading above the choice of community the Steward joins.',
 });
 export const NEW_COMMUNITY_DESCRIPTOR = msg({
 	message: 'A new community',
-	comment: 'Option to create a new community for the Sprite.',
+	comment: 'Option to create a new community for the Steward.',
 });
 export const COMMUNITY_NAME_DESCRIPTOR = msg({
 	message: 'Community name',
-	comment: 'Label of the name field for a new community made for the Sprite.',
+	comment: 'Label of the name field for a new community made for the Steward.',
 });
 export const SPRITE_NAME_DESCRIPTOR = msg({
-	message: 'Sprite name',
-	comment: 'Label of the field for the Sprite’s bot name.',
+	message: 'Steward name',
+	comment: 'Label of the field for the Steward’s bot name.',
 });
 export const SETTING_UP_DESCRIPTOR = msg({
-	message: 'Setting up the Sprite…',
-	comment: 'Shown while the Sprite’s bot, community and channel are created and it starts.',
+	message: 'Setting up the Steward…',
+	comment: 'Shown while the Steward’s bot, community and channel are created and it starts.',
 });
 export const SETUP_FAILED_DESCRIPTOR = msg({
 	message: 'Setup stopped: {error} Trying again continues where it stopped.',
-	comment: 'Shown when setting up the Sprite fails. {error} is the reason.',
+	comment: 'Shown when setting up the Steward fails. {error} is the reason.',
 });
 export const SPRITE_RUNNING_DESCRIPTOR = msg({
 	message: 'Running',
-	comment: 'Status of the Sprite: running and connected.',
+	comment: 'Status of the Steward: running and connected.',
 });
 export const SPRITE_STOPPED_DESCRIPTOR = msg({
 	message: 'Stopped',
-	comment: 'Status of the Sprite: not running.',
+	comment: 'Status of the Steward: not running.',
 });
 export const SPRITE_WAITING_DESCRIPTOR = msg({
 	message: 'Waiting for you',
-	comment: 'Status of the Sprite: Claude Code is starting or waits for an answer in its window.',
+	comment: 'Status of the Steward: Claude Code is starting or waits for an answer in its window.',
 });
 export const SPRITE_FAILED_DESCRIPTOR = msg({
 	message: 'Failed to start',
-	comment: 'Status of the Sprite: it couldn’t start or has exited.',
+	comment: 'Status of the Steward: it couldn’t start or has exited.',
 });
 export const START_DESCRIPTOR = msg({
 	message: 'Start',
-	comment: 'Button that starts the Sprite.',
+	comment: 'Button that starts the Steward.',
 });
 export const STOP_DESCRIPTOR = msg({
 	message: 'Stop',
-	comment: 'Button that stops the Sprite.',
+	comment: 'Button that stops the Steward.',
 });
 export const RESTART_DESCRIPTOR = msg({
 	message: 'Restart',
-	comment: 'Button that restarts the Sprite.',
+	comment: 'Button that restarts the Steward.',
 });
 export const OPEN_CHANNEL_DESCRIPTOR = msg({
 	message: 'Open its channel',
-	comment: 'Button that goes to the Sprite’s channel.',
+	comment: 'Button that goes to the Steward’s channel.',
 });
 export const ATTACH_DESCRIPTOR = msg({
 	message: 'To see its window, run this in Terminal:',
-	comment: 'Shown above the tmux command that opens the Sprite’s window.',
+	comment: 'Shown above the tmux command that opens the Steward’s window.',
 });
 export const LAST_LINES_DESCRIPTOR = msg({
 	message: 'The last lines in its window:',
-	comment: 'Shown above the last lines of the Sprite’s terminal window when it isn’t running well.',
+	comment: 'Shown above the last lines of the Steward’s terminal window when it isn’t running well.',
 });
 export const PROBLEM_NOT_SET_UP_DESCRIPTOR = msg({
-	message: 'The Sprite isn’t fully set up.',
-	comment: 'Why the Sprite didn’t start.',
+	message: 'The Steward isn’t fully set up.',
+	comment: 'Why the Steward didn’t start.',
 });
 export const PROBLEM_MISSING_TOOLS_DESCRIPTOR = msg({
-	message: 'tmux, bun or Claude Code is missing on this Mac.',
-	comment: 'Why the Sprite didn’t start.',
+	message: 'tmux or Claude Code is missing on this Mac.',
+	comment: 'Why the Steward didn’t start.',
 });
 export const PROBLEM_NOT_SIGNED_IN_DESCRIPTOR = msg({
-	message: 'The Sprite’s Claude config isn’t signed in.',
-	comment: 'Why the Sprite didn’t start.',
+	message: 'The Steward’s Claude config isn’t signed in.',
+	comment: 'Why the Steward didn’t start.',
+});
+export const PROBLEM_BUN_INSTALL_DESCRIPTOR = msg({
+	message:
+		'Couldn’t install bun, which the Discord channel plugin needs. Check your internet connection, then try again.',
+	comment:
+		'Why the Steward didn’t start: no bun on this Mac, and downloading it failed. bun runs Claude Code’s Discord channel plugin.',
 });
 export const PROBLEM_PLUGIN_INSTALL_DESCRIPTOR = msg({
 	message: 'Couldn’t install the Discord channel plugin.',
-	comment: 'Why the Sprite didn’t start.',
+	comment: 'Why the Steward didn’t start.',
 });
 export const PROBLEM_PLUGIN_INCOMPATIBLE_DESCRIPTOR = msg({
 	message: 'This version of the Discord channel plugin isn’t supported yet, so it was left unchanged.',
-	comment: 'Why the Sprite didn’t start: the plugin changed and SoloCrew can’t point it at this server.',
+	comment: 'Why the Steward didn’t start: the plugin changed and SoloCrew can’t point it at this server.',
 });
 export const PROBLEM_TMUX_DESCRIPTOR = msg({
-	message: 'tmux couldn’t open the Sprite’s window.',
-	comment: 'Why the Sprite didn’t start.',
+	message: 'tmux couldn’t open the Steward’s window.',
+	comment: 'Why the Steward didn’t start.',
 });
 export const PROBLEM_WINDOW_TAKEN_DESCRIPTOR = msg({
 	message:
-		'A tmux window called sprite is already open in its session, and SoloCrew didn’t open it, so it’s left alone. Close or rename it, then start the Sprite.',
-	comment: 'Why the Sprite didn’t start: the user has their own tmux window with the Sprite’s name.',
+		'A tmux window called steward is already open in its session, and SoloCrew didn’t open it, so it’s left alone. Close or rename it, then start the Steward.',
+	comment: 'Why the Steward didn’t start: the user has their own tmux window with the Steward’s name.',
 });
 export const SKIP_PERMISSIONS_LABEL_DESCRIPTOR = msg({
 	message: 'Don’t ask before each action',
-	comment: 'Checkbox in SoloCrew settings that starts the Sprite with --dangerously-skip-permissions.',
+	comment: 'Checkbox in SoloCrew settings that starts the Steward with --dangerously-skip-permissions.',
 });
 export const SKIP_PERMISSIONS_DESCRIPTION_DESCRIPTOR = msg({
 	message:
 		'Starts Claude Code with --dangerously-skip-permissions. Claude then does anything it decides to, such as running commands or changing files, without asking you first.',
-	comment: 'Explains the checkbox that turns off the Sprite’s permission prompts.',
+	comment: 'Explains the checkbox that turns off the Steward’s permission prompts.',
 });
 export const RESTART_TO_APPLY_DESCRIPTOR = msg({
-	message: 'Restart the Sprite for this to take effect.',
-	comment: 'Shown after changing the Sprite’s permission choice.',
+	message: 'Restart the Steward for this to take effect.',
+	comment: 'Shown after changing the Steward’s permission choice.',
 });
 export const PERMISSION_REPLY_DESCRIPTOR = msg({
 	message:
 		'It answers in its channel without asking. Anything else its Claude config asks about comes to you as a direct message: reply yes <code> or no <code>.',
-	comment: 'How to answer the Sprite’s permission requests; <code> stands for the five letters in the request.',
+	comment: 'How to answer the Steward’s permission requests; <code> stands for the five letters in the request.',
 });
 export const PROBLEM_START_ERROR_DESCRIPTOR = msg({
-	message: 'The Sprite couldn’t start: {reason}',
-	comment: 'Why the Sprite didn’t start: something failed before its window opened. {reason} is the error, in English.',
+	message: 'The Steward couldn’t start: {reason}',
+	comment:
+		'Why the Steward didn’t start: something failed before its window opened. {reason} is the error, in English.',
 });
 export const STILL_WITHOUT_ASKING_DESCRIPTOR = msg({
 	message: 'It still runs without asking until you restart it.',
-	comment: 'Shown while the running Sprite was started without permission prompts but the saved choice is to ask.',
+	comment: 'Shown while the running Steward was started without permission prompts but the saved choice is to ask.',
 });
 export const SET_UP_ELSEWHERE_DESCRIPTOR = msg({
 	message:
-		'This Mac’s Sprite is being set up by {owner} on {server}. Sign in as that account on that server to finish it.',
+		'This Mac’s Steward is being set up by {owner} on {server}. Sign in as that account on that server to finish it.',
 	comment:
-		'Shown instead of the setup form when another account started the Sprite’s setup. {owner} is an account name, {server} a host name.',
+		'Shown instead of the setup form when another account started the Steward’s setup. {owner} is an account name, {server} a host name.',
 });
 export const OWNED_ELSEWHERE_DESCRIPTOR = msg({
-	message: 'This Sprite belongs to {owner} on {server} and only listens to that account.',
+	message: 'This Steward belongs to {owner} on {server} and only listens to that account.',
 	comment:
-		'Shown on the Sprite page when the signed-in account isn’t its owner. {owner} is an account name, {server} a host name.',
+		'Shown on the Steward page when the signed-in account isn’t its owner. {owner} is an account name, {server} a host name.',
 });
 export const ANSWER_IN_WINDOW_DESCRIPTOR = msg({
-	message: 'No direct message? Answer in the Sprite’s window instead: the command above opens it.',
+	message: 'No direct message? Answer in the Steward’s window instead: the command above opens it.',
 	comment: 'Under the note about permission requests by direct message; points to the tmux attach command shown above.',
 });
