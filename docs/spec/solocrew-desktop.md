@@ -18,7 +18,7 @@ previous installable bundle are staged under the private staging directory’s
 ## SoloCrew settings
 
 On macOS the community rail has a settings button after the add-community button. It
-opens SoloCrew settings, with a Folder tab and a Sprite tab. Windows, Linux and the web
+opens SoloCrew settings, with a Folder tab and a Steward tab. Windows, Linux and the web
 app don't show the button, because only the macOS app has the local half.
 
 ### Files
@@ -26,42 +26,62 @@ app don't show the button, because only the macOS app has the local half.
 `SOLOCREW_HOME`, by default `~/.solocrew`, holds:
 
 - `config.json`: the SoloCrew folder, the Claude config folders the user added, and the
-  Sprite: its name, Claude config folder, bot application and user IDs, community,
-  channel, owner and the server's API address. It never holds the bot token.
-- `data/sprite/`, the state folder of Claude's Discord channel plugin: `.env` with
+  Steward (under `steward`; a file that still calls it `sprite` is read too): its name,
+  Claude config folder, bot application and user IDs, community, channel, owner and the
+  server's API address. It never holds the bot token.
+- `data/steward/`, the state folder of Claude's Discord channel plugin: `.env` with
   `DISCORD_BOT_TOKEN` and `DISCORD_API_URL`, and `access.json`, which lets only the owner
-  through: by direct message on an allowlist, and in the Sprite's channel without having
-  to mention it.
+  through: by direct message on an allowlist, and in the Steward's channel without having
+  to mention it. A token the build before the rename left in `data/sprite/.env` is still
+  read; the next start writes it into `data/steward/` and removes the old file.
+- `bin/`: the `bun` SoloCrew downloads when the Mac has none (see Running the Steward).
 
-Folders are readable by the owner only (0700) and so are the files (0600).
+Folders are readable by the owner only (0700) and so are the files (0600), except
+`bin/bun`, which is executable (0755).
 
 ### Folder
 
 The Folder tab shows the SoloCrew folder, by default `~/SoloCrew`, and changes it with a
-folder picker. The Sprite runs in this folder, which is created when it starts.
+folder picker. Like Dropbox, the folder is there as soon as the app knows it: the macOS app
+creates it when it starts, again whenever settings open, and a newly picked one right away.
+When it can't (a drive that isn't mounted, say), it logs that and settings still open, so
+the user can pick another folder. The Steward runs in this folder.
 
-### Setting up the Sprite
+When the folder changes and a recorded Steward's Claude config sits inside the old one (as
+its own `harness/claude/steward` does; `~/.claude` never moves), the config follows to the same place in the new
+folder when that is there or the old one is gone, as after moving the whole folder. While
+only the old one is there it stays, so a config that is signed in isn't cut off.
 
-The Sprite is Claude Code running in tmux on this Mac, connected to the server as a bot
+### Setting up the Steward
+
+The Steward is Claude Code running in tmux on this Mac, connected to the server as a bot
 through Claude's official Discord channel plugin.
 
-- Claude configs: `~/.claude` when it exists, and folders the user adds with a folder
-  picker. The disk isn't searched.
-- The chosen config is checked: `tmux`, `bun` and `claude` must be on the PATH of the
-  user's login shell (an app opened from Finder gets a minimal PATH), the config must be
-  signed in, and the plugin is installed or not. Missing tools are listed with a command
-  to copy and a way to check again; a config that isn't signed in shows the command that
-  signs it in. Create stays disabled until a finished check of the config chosen right now
-  passes both.
+- Claude configs: first the SoloCrew folder's own, `<SoloCrew folder>/harness/claude/steward`,
+  chosen by default and listed even before it exists; then `~/.claude` when it exists; then
+  the config a recorded Steward uses, which stays on offer after the SoloCrew folder moves
+  away from it; then folders the user adds with a folder picker. The disk isn't searched. A
+  choice the list no longer offers (the old folder's own config, after the SoloCrew folder
+  changed) moves to the recorded Steward's config, or to the first one when there is none;
+  any other choice stays.
+- The chosen config is checked: `tmux` and `claude` must be on the PATH of the user's login
+  shell (an app opened from Finder gets a minimal PATH), the config must be signed in, and
+  the plugin is installed or not. `bun` isn't asked for: starting fetches it when needed.
+  A config folder that doesn't exist yet counts as not signed in without asking `claude`,
+  which would create it; signing in with the command shown creates it. Missing tools are
+  listed with a command to copy and a way to check again; a config that isn't signed in
+  shows the command that signs it in. Create stays disabled until a finished check of the
+  config chosen right now passes both.
 - Community: a new one, named by the user, or one the user owns.
-- "Don't ask before each action", off by default: the Sprite then starts with
+- "Don't ask before each action", off by default: the Steward then starts with
   `--dangerously-skip-permissions`, and Claude does anything it decides to without asking,
   except what the config's own rules say to ask about. It can be changed later on the
-  Sprite page; a restart applies it, and until then the page says the running Sprite still
+  Steward page; a restart applies it, and until then the page says the running Steward still
   uses the other mode (read from the running claude's command line).
-- Create makes a bot application named after the Sprite, makes the community if it is new,
-  adds the bot to it with permission to view, send, read history, react, attach files and
-  embed links, makes a text channel `sprite`, and starts the Sprite. Each result is saved
+- Create makes a bot application named after the Steward (`Steward` unless the user names it
+  otherwise), makes the community if it is new, adds the bot to it with permission to view,
+  send, read history, react, attach files and embed links, makes a text channel `steward`,
+  and starts the Steward. Each result is saved
   on this Mac before the next request, so trying again after a failure continues where it
   stopped: no second bot, community or channel. The exception is a request the server
   carried out whose answer never arrived: with nothing to save, a retry makes that bot,
@@ -69,13 +89,13 @@ through Claude's official Discord channel plugin.
   bot that is already in the community counts as added. When the token is gone but the
   record isn't (only `config.json` restored, say), setup makes a new bot and adds it to the
   recorded community. Until the channel exists the user
-  may switch to another community: picking another one they own moves the Sprite there,
+  may switch to another community: picking another one they own moves the Steward there,
   and picking a new one makes it, unless this setup already made one, which is reused.
-- The Sprite belongs to the account that made its bot, on that server. From then on the Mac
+- The Steward belongs to the account that made its bot, on that server. From then on the Mac
   app refuses any change of its owner or server, and a result it couldn't save is kept
   with the account and server it was made for. Signed in as another account or to another
-  server, settings show whose Sprite it is and where, instead of the setup; a finished
-  Sprite's page says so too, and the link to its channel is left out. A setup holds on to
+  server, settings show whose Steward it is and where, instead of the setup; a finished
+  Steward's page says so too, and the link to its channel is left out. A setup holds on to
   the account it started with: if the user switches accounts or servers part way, it sends
   nothing more and says why; what it already got stays recorded for the first account.
 - The setup doesn't belong to the window: only one runs at a time, it keeps running when
@@ -84,17 +104,20 @@ through Claude's official Discord channel plugin.
 - The bot token reaches the macOS app once and is written only to `.env`. It isn't logged
   and the window never gets it back.
 
-### Running the Sprite
+### Running the Steward
 
-- tmux session `solocrew`, window `sprite`, on tmux's default socket.
+- tmux session `solocrew`, window `steward`, on tmux's default socket.
   `SOLOCREW_TMUX_SOCKET` and `SOLOCREW_TMUX_SESSION` choose others, for tests.
-- The app marks the windows it opens with a tmux user option. A window with the Sprite's
-  name but without the mark isn't the Sprite: it is never closed, status reports the name
+- The app marks the windows it opens with a tmux user option, `@solocrew_steward`; windows
+  the build before the rename marked `@solocrew_sprite` count as its own too, so it can
+  still stop or replace them. A window with the Steward's name but without a mark isn't the
+  Steward: it is never closed, status reports the name
   as taken, and Start refuses until the user closes or renames it.
 - The window runs the user's login shell in the SoloCrew folder, so the user's PATH
   applies. The shell then hands over to a fixed `/bin/sh` script that removes
   `DISCORD_BOT_TOKEN`, `DISCORD_ACCESS_MODE` and `CLAUDE_CONFIG_DIR`, whatever the tmux
-  server or the user's startup files set, and runs
+  server or the user's startup files set, puts SoloCrew's `bin/` folder last on PATH (the
+  user's own `bun` comes first), and runs
   `claude --allowedTools mcp__plugin_discord_discord --channels plugin:discord@claude-plugins-official`
   with `DISCORD_STATE_DIR` set to the state folder and `CLAUDE_CONFIG_DIR` set to the chosen
   config, except for
@@ -108,11 +131,22 @@ through Claude's official Discord channel plugin.
   are fixed strings. When
   claude exits, the login shell takes over and the window stays. A `#` in the folder's
   name is passed to tmux as `##`, since tmux reads formats there.
-- Before starting, the app checks the tools and the sign-in again, creates the SoloCrew
-  folder, installs the plugin into the config and turns it on for the SoloCrew folder only
-  (Claude Code's local scope, kept in the folder's `.claude/settings.local.json`), so the
-  config's other sessions don't start it, patches the copy Claude Code runs (under the
-  config's `plugins/cache/`), and writes `.env` and `access.json`.
+- Before starting, the app checks the tools and the sign-in again and makes sure there is
+  a `bun`, which Claude Code runs the plugin with: the one on the login shell's PATH, else
+  `~/.solocrew/bin/bun` when it runs (`--version`), else it downloads Bun's latest macOS
+  release for the Mac's chip (`bun-darwin-aarch64.zip` or `bun-darwin-x64.zip` from Bun's
+  GitHub releases) with `/usr/bin/curl`, unpacks it with `/usr/bin/unzip` in a temporary
+  folder under `SOLOCREW_HOME` that is removed afterwards, checks that it runs, and moves
+  it to `bin/bun`. When the download, unpacking or that check fails, or Bun has no build
+  for the chip, the start fails and says `bun` couldn't be installed; when `SOLOCREW_HOME`
+  or `bin/` can't be created, it fails with that error. The app then creates the SoloCrew folder, installs the
+  plugin into the config and turns it on for the SoloCrew folder only (Claude Code's local
+  scope, kept in the folder's `.claude/settings.local.json`), so the config's other
+  sessions don't start it, patches the copy Claude Code runs (under the config's
+  `plugins/cache/`), and writes `.env` and `access.json`. Before installing, it adds the
+  `claude-plugins-official` marketplace (`anthropics/claude-plugins-official`) when the
+  config doesn't have it yet, as a new config doesn't. Every `claude` the app runs gets
+  the login shell's PATH with `bin/` last.
 - The patch has two parts, each with its own marker, and is applied on every start, so a
   plugin update gets it on the next start:
   - The address (`/*fluxer-endpoint*/`): the plugin reads `DISCORD_API_URL` only from the
@@ -123,7 +157,7 @@ through Claude's official Discord channel plugin.
     10 and sends what discord.js needs ([Discord client compatibility](discord-compat.md)),
     so nothing else changes. A file that already has the marker is left alone. When the
     plugin has changed and any place this part expects is missing, nothing is written and
-    the Sprite fails to start with the plugin version reported as unsupported.
+    the Steward fails to start with the plugin version reported as unsupported.
   - Permission requests (`/*fluxer-permission-text*/`): when Claude needs the owner's
     permission, the plugin sends a direct message whose buttons the server drops. Talking
     to SoloCrew, that message instead names the tool, describes it, shows its input (cut to
@@ -135,18 +169,20 @@ through Claude's official Discord channel plugin.
     (started from the plugin's folder, `.../claude-plugins-official/discord/<version>`).
   - Waiting for you: the shell is still starting claude, or claude runs without the plugin,
     at a prompt such as trusting the folder or signing in.
-  - Stopped: there is no window of the Sprite's.
+  - Stopped: there is no window of the Steward's.
   - Failed to start: a check before starting failed, starting threw before tmux (for
     example the plugin's `server.ts` is missing or the state folder can't be written; the
     error is shown), tmux couldn't open the window, or claude has exited. The reason a start
-    failed stays until a start succeeds or the user stops the Sprite, also while an earlier
-    window that failed is still there.
+    failed stays until a start succeeds, the user stops the Steward or a folder change moves
+    its config, also while an earlier
+    window that failed is still there. When the config wasn't signed in, the page shows the
+    command that signs it in, with a copy button.
 
-  When the Sprite isn't running, the window's last lines are shown. The command that opens
-  the window, `tmux attach -t solocrew:<window id>` (`:sprite` before there is one; with
+  When the Steward isn't running, the window's last lines are shown. The command that opens
+  the window, `tmux attach -t solocrew:<window id>` (`:steward` before there is one; with
   `-L` for another socket), is shown with a copy button, next to Start, Stop, Restart and a
-  link to the Sprite's channel; the ID keeps it working after the user renames the window.
-  While the Sprite asks before acting, the page adds that a permission request can also be
+  link to the Steward's channel; the ID keeps it working after the user renames the window.
+  While the Steward asks before acting, the page adds that a permission request can also be
   answered in that window, for when its direct message doesn't arrive. Stop closes the
   window. The page asks for status every five seconds, never while a request is pending.
 
@@ -164,5 +200,5 @@ through Claude's official Discord channel plugin.
 
 ### Not yet
 
-The Sprite doesn't start at login and can't be removed from these settings. The app
-doesn't create a Claude config or install tmux, bun or Claude Code.
+The Steward doesn't start at login and can't be removed from these settings. The app
+doesn't create a Claude config or install tmux or Claude Code.

@@ -24,15 +24,15 @@ msgstr "--{name} isn't a Fluxer variable and isn't set anywhere in your CSS."
 msgid "... turn dense mode on. Nice!"
 msgstr "... turn dense mode on. Nice!"
 
-#. Option to create a new community for the Sprite.
+#. Option to create a new community for the Steward.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "A new community"
 msgstr "A new community"
 
-#. Why the Sprite didn’t start: the user has their own tmux window with the Sprite’s name.
+#. Why the Steward didn’t start: the user has their own tmux window with the Steward’s name.
 #: src/features/solocrew/SoloCrewMessages.ts
-msgid "A tmux window called sprite is already open in its session, and SoloCrew didn’t open it, so it’s left alone. Close or rename it, then start the Sprite."
-msgstr "A tmux window called sprite is already open in its session, and SoloCrew didn’t open it, so it’s left alone. Close or rename it, then start the Sprite."
+msgid "A tmux window called steward is already open in its session, and SoloCrew didn’t open it, so it’s left alone. Close or rename it, then start the Steward."
+msgstr "A tmux window called steward is already open in its session, and SoloCrew didn’t open it, so it’s left alone. Close or rename it, then start the Steward."
 
 #. Button that opens a folder picker to add a Claude Code config folder.
 #: src/features/solocrew/SoloCrewMessages.ts
@@ -44,37 +44,42 @@ msgstr "Add a config folder…"
 msgid "Change…"
 msgstr "Change…"
 
-#. Shown while SoloCrew checks that this Mac has what the Sprite needs.
+#. Shown while SoloCrew checks that this Mac has what the Steward needs.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "Checking this Mac…"
 msgstr "Checking this Mac…"
 
-#. Heading above the list of Claude Code config folders the Sprite can use.
+#. Heading above the list of Claude Code config folders the Steward can use.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "Claude config"
 msgstr "Claude config"
 
-#. Why the Sprite didn’t start.
+#. Why the Steward didn’t start: no bun on this Mac, and downloading it failed. bun runs Claude Code’s Discord channel plugin.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Couldn’t install bun, which the Discord channel plugin needs. Check your internet connection, then try again."
+msgstr "Couldn’t install bun, which the Discord channel plugin needs. Check your internet connection, then try again."
+
+#. Why the Steward didn’t start.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "Couldn’t install the Discord channel plugin."
 msgstr "Couldn’t install the Discord channel plugin."
 
-#. Checkbox in SoloCrew settings that starts the Sprite with --dangerously-skip-permissions.
+#. Checkbox in SoloCrew settings that starts the Steward with --dangerously-skip-permissions.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "Don’t ask before each action"
 msgstr "Don’t ask before each action"
 
-#. How to answer the Sprite’s permission requests; <code> stands for the five letters in the request.
+#. How to answer the Steward’s permission requests; <code> stands for the five letters in the request.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "It answers in its channel without asking. Anything else its Claude config asks about comes to you as a direct message: reply yes <code> or no <code>."
 msgstr "It answers in its channel without asking. Anything else its Claude config asks about comes to you as a direct message: reply yes <code> or no <code>."
 
-#. Shown while the running Sprite was started without permission prompts but the saved choice is to ask.
+#. Shown while the running Steward was started without permission prompts but the saved choice is to ask.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "It still runs without asking until you restart it."
 msgstr "It still runs without asking until you restart it."
 
-#. Lists the command line tools the Sprite needs that this Mac lacks. {tools} is a list such as "tmux, bun".
+#. Lists the command line tools the Steward needs that this Mac lacks. {tools} is a list such as "tmux, claude".
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "Missing on this Mac: {tools}. Install them in Terminal, then check again."
 msgstr "Missing on this Mac: {tools}. Install them in Terminal, then check again."
@@ -86,35 +91,35 @@ msgstr "No Claude config yet. Add the folder of one you use."
 
 #. Under the note about permission requests by direct message; points to the tmux attach command shown above.
 #: src/features/solocrew/SoloCrewMessages.ts
-msgid "No direct message? Answer in the Sprite’s window instead: the command above opens it."
-msgstr "No direct message? Answer in the Sprite’s window instead: the command above opens it."
+msgid "No direct message? Answer in the Steward’s window instead: the command above opens it."
+msgstr "No direct message? Answer in the Steward’s window instead: the command above opens it."
 
-#. Button that goes to the Sprite’s channel.
+#. Button that goes to the Steward’s channel.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "Open its channel"
 msgstr "Open its channel"
 
-#. Button that restarts the Sprite.
+#. Button that restarts the Steward.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "Restart"
 msgstr "Restart"
 
-#. Shown after changing the Sprite’s permission choice.
+#. Shown after changing the Steward’s permission choice.
 #: src/features/solocrew/SoloCrewMessages.ts
-msgid "Restart the Sprite for this to take effect."
-msgstr "Restart the Sprite for this to take effect."
+msgid "Restart the Steward for this to take effect."
+msgstr "Restart the Steward for this to take effect."
 
-#. Status of the Sprite: running and connected.
+#. Status of the Steward: running and connected.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "Running"
 msgstr "Running"
 
-#. Shown while the Sprite’s bot, community and channel are created and it starts.
+#. Shown while the Steward’s bot, community and channel are created and it starts.
 #: src/features/solocrew/SoloCrewMessages.ts
-msgid "Setting up the Sprite…"
-msgstr "Setting up the Sprite…"
+msgid "Setting up the Steward…"
+msgstr "Setting up the Steward…"
 
-#. Shown when setting up the Sprite fails. {error} is the reason.
+#. Shown when setting up the Steward fails. {error} is the reason.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "Setup stopped: {error} Trying again continues where it stopped."
 msgstr "Setup stopped: {error} Trying again continues where it stopped."
@@ -129,90 +134,90 @@ msgstr "SoloCrew folder"
 msgid "SoloCrew settings"
 msgstr "SoloCrew settings"
 
-#. Tab in SoloCrew settings for the Sprite, the Claude Code agent that runs on this Mac.
+#. Tab in SoloCrew settings for the Steward, the Claude Code agent that runs on this Mac.
 #: src/features/solocrew/SoloCrewMessages.ts
-msgid "Sprite"
-msgstr "Sprite"
+msgid "Steward"
+msgstr "Steward"
 
-#. Label of the field for the Sprite’s bot name.
+#. Label of the field for the Steward’s bot name.
 #: src/features/solocrew/SoloCrewMessages.ts
-msgid "Sprite name"
-msgstr "Sprite name"
+msgid "Steward name"
+msgstr "Steward name"
 
-#. Explains the checkbox that turns off the Sprite’s permission prompts.
+#. Explains the checkbox that turns off the Steward’s permission prompts.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "Starts Claude Code with --dangerously-skip-permissions. Claude then does anything it decides to, such as running commands or changing files, without asking you first."
 msgstr "Starts Claude Code with --dangerously-skip-permissions. Claude then does anything it decides to, such as running commands or changing files, without asking you first."
 
-#. Status of the Sprite: not running.
+#. Status of the Steward: not running.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "Stopped"
 msgstr "Stopped"
 
-#. Tells the user that setting up the Sprite installs Claude Code’s Discord channel plugin.
+#. Tells the user that setting up the Steward installs Claude Code’s Discord channel plugin.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "The Discord channel plugin will be installed in this config and turned on for the SoloCrew folder only."
 msgstr "The Discord channel plugin will be installed in this config and turned on for the SoloCrew folder only."
 
-#. Why the Sprite didn’t start: something failed before its window opened. {reason} is the error, in English.
+#. Why the Steward didn’t start: something failed before its window opened. {reason} is the error, in English.
 #: src/features/solocrew/SoloCrewMessages.ts
-msgid "The Sprite couldn’t start: {reason}"
-msgstr "The Sprite couldn’t start: {reason}"
+msgid "The Steward couldn’t start: {reason}"
+msgstr "The Steward couldn’t start: {reason}"
 
-#. Introduction on the Sprite tab of SoloCrew settings before the Sprite is set up.
+#. Introduction on the Steward tab of SoloCrew settings before the Steward is set up.
 #: src/features/solocrew/SoloCrewMessages.ts
-msgid "The Sprite is Claude Code running on this Mac. It joins a community as a bot, with a channel of its own, and does what you ask there."
-msgstr "The Sprite is Claude Code running on this Mac. It joins a community as a bot, with a channel of its own, and does what you ask there."
+msgid "The Steward is Claude Code running on this Mac to set up your SoloCrew agent team. Give it an independent config folder of its own—your agents’ skills and memory will all live there. It also gets its own channel, where you can ask it to create agents or adjust any agent settings. Simply put, it’s the expert that knows SoloCrew’s architecture inside out and tailors an agent team to you."
+msgstr "The Steward is Claude Code running on this Mac to set up your SoloCrew agent team. Give it an independent config folder of its own—your agents’ skills and memory will all live there. It also gets its own channel, where you can ask it to create agents or adjust any agent settings. Simply put, it’s the expert that knows SoloCrew’s architecture inside out and tailors an agent team to you."
 
-#. Why the Sprite didn’t start.
+#. Why the Steward didn’t start.
 #: src/features/solocrew/SoloCrewMessages.ts
-msgid "The Sprite isn’t fully set up."
-msgstr "The Sprite isn’t fully set up."
+msgid "The Steward isn’t fully set up."
+msgstr "The Steward isn’t fully set up."
 
-#. Why the Sprite didn’t start.
+#. Why the Steward didn’t start; the command that signs its config in follows.
 #: src/features/solocrew/SoloCrewMessages.ts
-msgid "The Sprite’s Claude config isn’t signed in."
-msgstr "The Sprite’s Claude config isn’t signed in."
+msgid "The Steward’s Claude config isn’t signed in. Sign it in from Terminal, then start it again:"
+msgstr "The Steward’s Claude config isn’t signed in. Sign it in from Terminal, then start it again:"
 
-#. Shown above the last lines of the Sprite’s terminal window when it isn’t running well.
+#. Shown above the last lines of the Steward’s terminal window when it isn’t running well.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "The last lines in its window:"
 msgstr "The last lines in its window:"
 
-#. Shown instead of the setup form when another account started the Sprite’s setup. {owner} is an account name, {server} a host name.
+#. Shown instead of the setup form when another account started the Steward’s setup. {owner} is an account name, {server} a host name.
 #: src/features/solocrew/SoloCrewMessages.ts
-msgid "This Mac’s Sprite is being set up by {owner} on {server}. Sign in as that account on that server to finish it."
-msgstr "This Mac’s Sprite is being set up by {owner} on {server}. Sign in as that account on that server to finish it."
+msgid "This Mac’s Steward is being set up by {owner} on {server}. Sign in as that account on that server to finish it."
+msgstr "This Mac’s Steward is being set up by {owner} on {server}. Sign in as that account on that server to finish it."
 
-#. Shown on the Sprite page when the signed-in account isn’t its owner. {owner} is an account name, {server} a host name.
+#. Shown on the Steward page when the signed-in account isn’t its owner. {owner} is an account name, {server} a host name.
 #: src/features/solocrew/SoloCrewMessages.ts
-msgid "This Sprite belongs to {owner} on {server} and only listens to that account."
-msgstr "This Sprite belongs to {owner} on {server} and only listens to that account."
+msgid "This Steward belongs to {owner} on {server} and only listens to that account."
+msgstr "This Steward belongs to {owner} on {server} and only listens to that account."
 
 #. Shown above the command that signs a Claude Code config in.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "This config isn’t signed in to Claude. Sign in from Terminal, then check again:"
 msgstr "This config isn’t signed in to Claude. Sign in from Terminal, then check again:"
 
-#. Why the Sprite didn’t start: the plugin changed and SoloCrew can’t point it at this server.
+#. Why the Steward didn’t start: the plugin changed and SoloCrew can’t point it at this server.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "This version of the Discord channel plugin isn’t supported yet, so it was left unchanged."
 msgstr "This version of the Discord channel plugin isn’t supported yet, so it was left unchanged."
 
-#. Shown above the tmux command that opens the Sprite’s window.
+#. Shown above the tmux command that opens the Steward’s window.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "To see its window, run this in Terminal:"
 msgstr "To see its window, run this in Terminal:"
 
-#. Status of the Sprite: Claude Code is starting or waits for an answer in its window.
+#. Status of the Steward: Claude Code is starting or waits for an answer in its window.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "Waiting for you"
 msgstr "Waiting for you"
 
 #. Explains the SoloCrew folder on the Folder tab of SoloCrew settings.
 #: src/features/solocrew/SoloCrewMessages.ts
-msgid "Your agents work in this folder on this Mac. The Sprite starts here."
-msgstr "Your agents work in this folder on this Mac. The Sprite starts here."
+msgid "Your agents work in this folder on this Mac. The Steward starts here."
+msgstr "Your agents work in this folder on this Mac. The Steward starts here."
 
 #. Error at the bottom of the setup wizard branding step when an uploaded image could not be loaded from the server. label is the name of the image field, such as Sign-in background.
 #: src/features/app/components/setup/SetupBrandingStep.tsx
@@ -246,15 +251,15 @@ msgstr "(you)"
 msgid "[Original message deleted]"
 msgstr "[Original message deleted]"
 
-#. Why the Sprite didn’t start.
+#. Why the Steward didn’t start.
 #: src/features/solocrew/SoloCrewMessages.ts
-msgid "tmux couldn’t open the Sprite’s window."
-msgstr "tmux couldn’t open the Sprite’s window."
+msgid "tmux couldn’t open the Steward’s window."
+msgstr "tmux couldn’t open the Steward’s window."
 
-#. Why the Sprite didn’t start.
+#. Why the Steward didn’t start.
 #: src/features/solocrew/SoloCrewMessages.ts
-msgid "tmux, bun or Claude Code is missing on this Mac."
-msgstr "tmux, bun or Claude Code is missing on this Mac."
+msgid "tmux or Claude Code is missing on this Mac."
+msgstr "tmux or Claude Code is missing on this Mac."
 
 #. placeholder {0}: guild.member_count
 #: src/features/discovery/discovery/DiscoveryGuildCard.tsx

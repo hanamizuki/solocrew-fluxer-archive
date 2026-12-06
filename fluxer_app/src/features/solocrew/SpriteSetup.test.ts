@@ -5,6 +5,7 @@ import {describe, it} from 'node:test';
 import {HttpError} from '@app/features/platform/types/EndpointError';
 import {
 	belongsElsewhere,
+	chosenClaudeConfig,
 	postWhile,
 	type SpritePost,
 	SpriteSaveError,
@@ -44,6 +45,7 @@ function fakeDesktop(failOn?: (update: SoloCrewSpriteUpdate) => boolean) {
 				problem: null,
 				reason: null,
 				runningWithoutAsking: false,
+				loginCommand: null,
 			};
 		},
 		get sprite() {
@@ -116,7 +118,7 @@ describe('setUpSprite', () => {
 				path: '/oauth2/authorize/consent',
 				body: {client_id: '200', scope: 'bot', guild_id: '300', permissions: '117824'},
 			},
-			{path: '/guilds/300/channels', body: {name: 'sprite', type: 0}},
+			{path: '/guilds/300/channels', body: {name: 'steward', type: 0}},
 		]);
 		assert.partialDeepStrictEqual(sprite, {
 			applicationId: '200',
@@ -203,7 +205,7 @@ describe('setUpSprite', () => {
 		const server = fakeServer();
 		const failure = await setUpSprite(server.post, desktop, request).catch((error: unknown) => error);
 		assert.ok(failure instanceof SpriteSaveError);
-		assert.strictEqual(failure.message, 'Could not save the Sprite on this Mac: disk full.');
+		assert.strictEqual(failure.message, 'Could not save the Steward on this Mac: disk full.');
 		// Kept with the account and server it was made for, so the Mac app can refuse another's retry.
 		assert.partialDeepStrictEqual(failure.update, {applicationId: '200', ownerId: '100'});
 		failing = false;
@@ -301,6 +303,41 @@ describe('belongsElsewhere', () => {
 	});
 });
 
+describe('chosenClaudeConfig', () => {
+	const own = '/Users/someone/SoloCrew/harness/claude/steward';
+	const moved = '/Users/someone/Work/harness/claude/steward';
+	const home = '/Users/someone/.claude';
+	const recorded: SoloCrewSprite = {
+		name: 'Steward',
+		claudeConfig: home,
+		applicationId: null,
+		botId: null,
+		guildId: null,
+		guildCreated: false,
+		channelId: null,
+		ownerId: '100',
+		ownerName: 'someone',
+		apiUrl: 'https://chat.example.com/api/v10',
+		skipPermissions: false,
+		hasToken: false,
+	};
+
+	it('starts on the recorded config, else the first offered, the SoloCrew folder’s own', () => {
+		assert.strictEqual(chosenClaudeConfig(null, {claudeConfigs: [own, home], sprite: null}), own);
+		assert.strictEqual(chosenClaudeConfig(null, {claudeConfigs: [own, home], sprite: recorded}), home);
+		assert.strictEqual(chosenClaudeConfig(null, {claudeConfigs: [], sprite: null}), null);
+	});
+
+	it('keeps a pick that is still offered', () => {
+		assert.strictEqual(chosenClaudeConfig(home, {claudeConfigs: [moved, home], sprite: null}), home);
+	});
+
+	it('moves a pick that is no longer offered to the recorded config, else to the new folder’s own', () => {
+		assert.strictEqual(chosenClaudeConfig(own, {claudeConfigs: [moved, home], sprite: null}), moved);
+		assert.strictEqual(chosenClaudeConfig(own, {claudeConfigs: [moved, home], sprite: recorded}), home);
+	});
+});
+
 describe('SpriteSetupState', () => {
 	it('runs one setup at a time', async () => {
 		const state = new SpriteSetupState();
@@ -329,7 +366,7 @@ describe('SpriteSetupState', () => {
 		let failing = true;
 		const desktop = fakeDesktop((update) => failing && update.token !== undefined);
 		assert.strictEqual(await state.run(fakeServer().post, desktop, request), false);
-		assert.match(state.error ?? '', /Could not save the Sprite on this Mac/);
+		assert.match(state.error ?? '', /Could not save the Steward on this Mac/);
 		failing = false;
 		const retry = fakeServer();
 		assert.strictEqual(await state.run(retry.post, desktop, request), true);

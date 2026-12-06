@@ -16,7 +16,8 @@ export const SOLOCREW_CHANNELS = {
 	restart: 'solocrew:restart',
 } as const;
 
-export type SoloCrewTool = 'tmux' | 'bun' | 'claude';
+/** What the user installs; the macOS app fetches bun itself when the Mac has none. */
+export type SoloCrewTool = 'tmux' | 'claude';
 
 /** The Sprite as config.json records it. The bot token is kept only in the plugin's state folder. */
 export interface SoloCrewSpriteRecord {
@@ -78,6 +79,8 @@ export type SoloCrewProblem =
 	| 'not-set-up'
 	| 'missing-tools'
 	| 'not-logged-in'
+	/** No bun on the Mac, and downloading Bun's release, unpacking or running it failed. */
+	| 'bun-install-failed'
 	| 'plugin-install-failed'
 	| 'plugin-incompatible'
 	| 'tmux-failed'
@@ -96,6 +99,8 @@ export interface SoloCrewStatus {
 	readonly reason: string | null;
 	/** Whether the running claude has --dangerously-skip-permissions; null when claude isn't running. */
 	readonly runningWithoutAsking: boolean | null;
+	/** With `not-logged-in`: what to run in Terminal to sign the Steward's config in. */
+	readonly loginCommand: string | null;
 }
 
 export interface SoloCrewDesktopAPI {

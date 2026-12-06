@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// fork: the Sprite on this Mac. Checks what it needs, installs and patches Claude's Discord
-// channel plugin, and runs Claude Code in tmux. Apps opened from Finder get a bare PATH, so the
-// PATH comes from the user's login shell, and every command is a fixed program with an argument
-// list: nothing the renderer sends is ever put into a shell string.
+// fork: the Steward on this Mac. Checks what it needs, fetches bun when the Mac has none, installs
+// and patches Claude's Discord channel plugin, and runs Claude Code in tmux. Apps opened from
+// Finder get a bare PATH, so the PATH comes from the user's login shell, and every command is a
+// fixed program with an argument list: nothing the renderer sends is ever put into a shell string.
 
 import {execFile} from 'node:child_process';
 import fs from 'node:fs/promises';
@@ -11,7 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {createChildLogger} from '@electron/common/Logger';
 import {writeFileAtomically} from '@electron/main/AtomicFile';
-import {writeSpriteAccess, writeSpriteEnv} from '@electron/main/SoloCrewHome';
+import {isDirectory, type SoloCrewPaths, writeSpriteAccess, writeSpriteEnv} from '@electron/main/SoloCrewHome';
 import {patchDiscordPluginSource} from '@electron/main/SoloCrewPluginPatch';
 import type {
 	SoloCrewCheck,
@@ -24,8 +24,10 @@ import type {
 const logger = createChildLogger('SoloCrewSprite');
 
 export const DISCORD_PLUGIN = 'discord@claude-plugins-official';
-export const SPRITE_WINDOW = 'sprite';
-const TOOLS: ReadonlyArray<SoloCrewTool> = ['tmux', 'bun', 'claude'];
+const MARKETPLACE = 'claude-plugins-official';
+export const SPRITE_WINDOW = 'steward';
+// What the user installs. bun, which the plugin runs on, is SoloCrew's to fetch (ensureBun).
+const TOOLS: ReadonlyArray<SoloCrewTool> = ['tmux', 'claude'];
 const PROBE_MARK = '__solocrew_path__';
 // Valid in sh, bash, zsh and fish.
 const PROBE_SCRIPT = `printf '\\n${PROBE_MARK}%s\\n' "$PATH"`;
@@ -43,6 +45,8 @@ const LAUNCH_SCRIPT = [
 	'unset DISCORD_BOT_TOKEN DISCORD_ACCESS_MODE CLAUDE_CONFIG_DIR',
 	'[ -n "$SOLOCREW_CLAUDE_CONFIG_DIR" ] && export CLAUDE_CONFIG_DIR="$SOLOCREW_CLAUDE_CONFIG_DIR"',
 	'export DISCORD_STATE_DIR="$SOLOCREW_DISCORD_STATE_DIR"',
+	// Last on PATH, so the user's own bun wins over the one SoloCrew downloaded.
+	'[ -n "$SOLOCREW_EXTRA_PATH" ] && export PATH="$PATH:$SOLOCREW_EXTRA_PATH"',
 	`[ "$SOLOCREW_SKIP_PERMISSIONS" = 1 ] && exec ${CLAUDE_WITHOUT_ASKING}`,
 	`exec ${CLAUDE}`,
 ].join('; ');
@@ -51,7 +55,9 @@ const LAUNCH_SCRIPT = [
 export const WINDOW_SCRIPT = `/bin/sh -c '${LAUNCH_SCRIPT}'; exec "$SHELL" -l`;
 const LAST_LINES = 12;
 // Set on the windows the app opens; a window without it is never treated as the Sprite or closed.
-const OWNER_OPTION = '@solocrew_sprite';
+const OWNER_OPTION = '@solocrew_steward';
+// The mark the build before the rename set; its windows are still the app's to stop or replace.
+const OLD_OWNER_OPTION = '@solocrew_sprite';
 
 export interface TmuxTarget {
 	readonly socket: string | null;
@@ -96,6 +102,8 @@ export interface SpriteLaunch {
 	readonly shell: string;
 	readonly claudeConfig: string;
 	readonly stateDir: string;
+	/** SoloCrew's bin folder, put last on the window's PATH. */
+	readonly binDir: string;
 	readonly workspace: string;
 	readonly skipPermissions: boolean;
 }
@@ -112,6 +120,7 @@ export function spriteWindowArgs(target: TmuxTarget, launch: SpriteLaunch, sessi
 		SOLOCREW_CLAUDE_CONFIG_DIR: claudeEnvironment(launch.claudeConfig).CLAUDE_CONFIG_DIR ?? '',
 		SOLOCREW_DISCORD_STATE_DIR: launch.stateDir,
 		SOLOCREW_SKIP_PERMISSIONS: launch.skipPermissions ? '1' : '0',
+		SOLOCREW_EXTRA_PATH: launch.binDir,
 	};
 	return [
 		...placement,
@@ -219,8 +228,9 @@ async function recentToolchain(): Promise<Toolchain> {
 	return resolveToolchain();
 }
 
-function toolEnvironment(toolchain: Toolchain, claudeConfig: string): NodeJS.ProcessEnv {
-	const env: NodeJS.ProcessEnv = {...process.env, PATH: toolchain.path};
+/** claude runs with the login shell's PATH, then SoloCrew's bin folder, where its own bun may be. */
+function toolEnvironment(toolchain: Toolchain, claudeConfig: string, binDir: string): NodeJS.ProcessEnv {
+	const env: NodeJS.ProcessEnv = {...process.env, PATH: `${toolchain.path}:${binDir}`};
 	delete env.CLAUDE_CONFIG_DIR;
 	return {...env, ...claudeEnvironment(claudeConfig)};
 }
@@ -268,13 +278,18 @@ export function loginCommand(claudeConfig: string, homedir: string = os.homedir(
 	return `CLAUDE_CONFIG_DIR='${claudeConfig.replaceAll("'", "'\\''")}' claude auth login`;
 }
 
-export async function checkSprite(claudeConfig: string): Promise<SoloCrewCheck> {
+export async function checkSprite(claudeConfig: string, binDir: string): Promise<SoloCrewCheck> {
 	const toolchain = await resolveToolchain();
 	const missing = TOOLS.filter((tool) => toolchain.tools[tool] === null);
 	const claude = toolchain.tools.claude;
 	const login = loginCommand(claudeConfig);
 	if (claude === null) return {missing, loggedIn: null, pluginInstalled: null, loginCommand: login};
-	const env = toolEnvironment(toolchain, claudeConfig);
+	// claude creates a config folder that isn't there yet, so asking would make it. Signing in
+	// from Terminal makes it instead, and the next check finds it.
+	if (!(await isDirectory(claudeConfig))) {
+		return {missing, loggedIn: false, pluginInstalled: false, loginCommand: login};
+	}
+	const env = toolEnvironment(toolchain, claudeConfig, binDir);
 	const [loggedIn, plugin] = await Promise.all([claudeLoggedIn(claude, env), installedDiscordPlugin(claude, env)]);
 	return {missing, loggedIn, pluginInstalled: plugin !== null, loginCommand: login};
 }
@@ -300,7 +315,7 @@ export function findSpriteWindow(listing: string): SpriteWindow {
 	let foreign = false;
 	for (const line of listing.split('\n')) {
 		const [id, name, owner, dead, pid] = line.split('\t');
-		if (owner === '1' && id && /^\d+$/.test(pid ?? '')) {
+		if (owner?.split(',').includes('1') && id && /^\d+$/.test(pid ?? '')) {
 			return {kind: 'ours', id, paneDead: dead === '1', panePid: Number(pid)};
 		}
 		if (name === SPRITE_WINDOW) foreign = true;
@@ -308,7 +323,8 @@ export function findSpriteWindow(listing: string): SpriteWindow {
 	return foreign ? {kind: 'foreign'} : {kind: 'none'};
 }
 
-const PANE_FORMAT = `#{window_id}\t#{window_name}\t#{${OWNER_OPTION}}\t#{pane_dead}\t#{pane_pid}`;
+// Both marks print into one column, comma-separated: either one set to 1 makes it the app's window.
+export const PANE_FORMAT = `#{window_id}\t#{window_name}\t#{${OWNER_OPTION}},#{${OLD_OWNER_OPTION}}\t#{pane_dead}\t#{pane_pid}`;
 
 async function spriteWindow(toolchain: Toolchain, target: TmuxTarget): Promise<SpriteWindow> {
 	const panes = await tmux(toolchain, target, 'list-panes', '-s', '-t', `=${target.session}`, '-F', PANE_FORMAT);
@@ -389,7 +405,15 @@ function status(
 	lines: string | null = null,
 	runningWithoutAsking: boolean | null = null,
 ): SoloCrewStatus {
-	return {state, lastLines: lines, attachCommand: attachCommand(target), problem, reason: null, runningWithoutAsking};
+	return {
+		state,
+		lastLines: lines,
+		attachCommand: attachCommand(target),
+		problem,
+		reason: null,
+		runningWithoutAsking,
+		loginCommand: null,
+	};
 }
 
 async function readStatus(toolchain: Toolchain, target: TmuxTarget, window?: SpriteWindow): Promise<SoloCrewStatus> {
@@ -418,6 +442,18 @@ export async function stopSprite(target: TmuxTarget): Promise<SoloCrewStatus> {
 	return readStatus(toolchain, target);
 }
 
+/** A new config doesn't know the marketplace the plugin comes from, so it is added first. */
+async function ensureMarketplace(claude: string, env: NodeJS.ProcessEnv, cwd: string): Promise<void> {
+	const listed = await run(claude, ['plugin', 'marketplace', 'list', '--json'], env, 30_000, cwd);
+	try {
+		const marketplaces = JSON.parse(listed.stdout) as Array<{name?: unknown}>;
+		if (marketplaces.some((marketplace) => marketplace.name === MARKETPLACE)) return;
+	} catch {}
+	const source = `anthropics/${MARKETPLACE}`;
+	const added = await run(claude, ['plugin', 'marketplace', 'add', source], env, 180_000, cwd);
+	if (added.code !== 0) logger.warn('Adding the plugin marketplace failed', {code: added.code});
+}
+
 async function ensurePatchedPlugin(
 	claude: string,
 	env: NodeJS.ProcessEnv,
@@ -426,6 +462,7 @@ async function ensurePatchedPlugin(
 	// Turned on for the SoloCrew folder only (local scope), so the config's other sessions don't start it.
 	let plugin = await installedDiscordPlugin(claude, env, workspace);
 	if (plugin === null || !plugin.enabled) {
+		if (plugin === null) await ensureMarketplace(claude, env, workspace);
 		const action = plugin === null ? 'install' : 'enable';
 		const result = await run(claude, ['plugin', action, DISCORD_PLUGIN, '--scope', 'local'], env, 180_000, workspace);
 		if (result.code !== 0) logger.warn('Turning on the Discord plugin failed', {action, code: result.code});
@@ -448,10 +485,68 @@ async function ensurePatchedPlugin(
 	return null;
 }
 
+// Bun's macOS release builds, by Node's name for the chip.
+const BUN_BUILDS: Readonly<Partial<Record<NodeJS.Architecture, string>>> = {
+	arm64: 'bun-darwin-aarch64',
+	x64: 'bun-darwin-x64',
+};
+
+/**
+ * A bun for the Discord plugin, which Claude Code starts with it: the user's own on the login
+ * shell's PATH, else SoloCrew's in its bin folder, downloaded from Bun's latest release when it is
+ * missing or doesn't run (one copied from a Mac with another chip, say). Null when there is none.
+ */
+async function ensureBun(toolchain: Toolchain, paths: SoloCrewPaths): Promise<string | null> {
+	const system = await findOnPath('bun', toolchain.path);
+	if (system !== null) return system;
+	const own = path.join(paths.binDir, 'bun');
+	if ((await run(own, ['--version'], process.env, 15_000)).code === 0) return own;
+	const build = BUN_BUILDS[process.arch];
+	if (build === undefined) return null;
+	await fs.mkdir(paths.home, {recursive: true, mode: 0o700});
+	await fs.mkdir(paths.binDir, {recursive: true, mode: 0o700});
+	const scratch = await fs.mkdtemp(path.join(paths.home, 'bun-download-'));
+	try {
+		const archive = path.join(scratch, `${build}.zip`);
+		const url = `https://github.com/oven-sh/bun/releases/latest/download/${build}.zip`;
+		const download = await run(
+			'/usr/bin/curl',
+			['-fsSL', '--max-time', '120', '-o', archive, url],
+			process.env,
+			150_000,
+		);
+		if (download.code !== 0) {
+			logger.warn('Downloading bun failed', {code: download.code});
+			return null;
+		}
+		const unzip = await run('/usr/bin/unzip', ['-oqd', scratch, archive], process.env, 60_000);
+		if (unzip.code !== 0) {
+			logger.warn('Unpacking bun failed', {code: unzip.code});
+			return null;
+		}
+		// The archive holds one folder named after it, with the bun executable inside.
+		const unpacked = path.join(scratch, build, 'bun');
+		await fs.chmod(unpacked, 0o755);
+		const version = await run(unpacked, ['--version'], process.env, 15_000);
+		if (version.code !== 0) {
+			logger.warn('The downloaded bun does not run', {code: version.code});
+			return null;
+		}
+		await fs.rename(unpacked, own);
+		logger.info('Installed bun for the Discord plugin');
+		return own;
+	} catch (error) {
+		logger.warn('Installing bun failed', {code: (error as NodeJS.ErrnoException).code});
+		return null;
+	} finally {
+		await fs.rm(scratch, {recursive: true, force: true});
+	}
+}
+
 export interface SpriteStart {
 	readonly claudeConfig: string;
 	readonly workspace: string;
-	readonly stateDir: string;
+	readonly paths: SoloCrewPaths;
 	readonly token: string;
 	readonly apiUrl: string;
 	readonly ownerId: string;
@@ -469,19 +564,23 @@ export async function startSprite(target: TmuxTarget, start: SpriteStart): Promi
 	if (window.kind === 'foreign') return status(target, 'failed', 'window-taken');
 	const current = await readStatus(toolchain, target, window);
 	if (current.state === 'running' || current.state === 'waiting') return current;
-	const env = toolEnvironment(toolchain, start.claudeConfig);
-	if (!(await claudeLoggedIn(claude, env))) return status(target, 'failed', 'not-logged-in');
+	const env = toolEnvironment(toolchain, start.claudeConfig, start.paths.binDir);
+	if (!(await claudeLoggedIn(claude, env))) {
+		return {...status(target, 'failed', 'not-logged-in'), loginCommand: loginCommand(start.claudeConfig)};
+	}
+	if ((await ensureBun(toolchain, start.paths)) === null) return status(target, 'failed', 'bun-install-failed');
 	await fs.mkdir(start.workspace, {recursive: true});
 	const problem = await ensurePatchedPlugin(claude, env, start.workspace);
 	if (problem !== null) return status(target, 'failed', problem);
-	await writeSpriteEnv(start.stateDir, start.token, start.apiUrl);
-	await writeSpriteAccess(start.stateDir, start.ownerId, start.channelId);
+	await writeSpriteEnv(start.paths.spriteStateDir, start.token, start.apiUrl);
+	await writeSpriteAccess(start.paths.spriteStateDir, start.ownerId, start.channelId);
 	if (window.kind === 'ours') await tmux(toolchain, target, 'kill-window', '-t', window.id);
 	const session = await tmux(toolchain, target, 'has-session', '-t', `=${target.session}`);
 	const launch: SpriteLaunch = {
 		shell: toolchain.shell,
 		claudeConfig: start.claudeConfig,
-		stateDir: start.stateDir,
+		stateDir: start.paths.spriteStateDir,
+		binDir: start.paths.binDir,
 		workspace: start.workspace,
 		skipPermissions: start.skipPermissions,
 	};

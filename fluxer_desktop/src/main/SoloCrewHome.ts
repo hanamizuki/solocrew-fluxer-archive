@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // fork: SoloCrew's files on this Mac. SOLOCREW_HOME (default ~/.solocrew) holds config.json,
-// with the workspace folder, the Claude configs the user added and the Sprite, and
-// data/sprite/, the Discord channel plugin's state folder (.env with the bot token, access.json).
+// with the workspace folder, the Claude configs the user added and the Steward, data/steward/,
+// the Discord channel plugin's state folder (.env with the bot token, access.json), and bin/,
+// where SoloCrew keeps the bun it downloads when the Mac has none.
 
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -14,6 +15,7 @@ export interface SoloCrewPaths {
 	readonly home: string;
 	readonly configFile: string;
 	readonly spriteStateDir: string;
+	readonly binDir: string;
 }
 
 export interface SoloCrewConfig {
@@ -45,6 +47,13 @@ export function isAbsolutePathValue(value: unknown): value is string {
 		value.length <= MAX_PATH_LENGTH &&
 		path.isAbsolute(value) &&
 		!hasControlCharacter(value)
+	);
+}
+
+export async function isDirectory(candidate: string): Promise<boolean> {
+	return fs.stat(candidate).then(
+		(stats) => stats.isDirectory(),
+		() => false,
 	);
 }
 
@@ -104,7 +113,8 @@ export function soloCrewPaths(env: NodeJS.ProcessEnv = process.env, homedir: str
 	return {
 		home,
 		configFile: path.join(home, 'config.json'),
-		spriteStateDir: path.join(home, 'data', 'sprite'),
+		spriteStateDir: path.join(home, 'data', 'steward'),
+		binDir: path.join(home, 'bin'),
 	};
 }
 
@@ -151,13 +161,15 @@ export async function readSoloCrewConfig(
 	return {
 		workspace: isAbsolutePathValue(parsed.workspace) ? parsed.workspace : defaultWorkspace(homedir),
 		claudeConfigs: [...new Set(claudeConfigs)],
-		sprite: readSpriteRecord(parsed.sprite),
+		// Files written before the rename call the Steward `sprite`.
+		sprite: readSpriteRecord(parsed.steward ?? parsed.sprite),
 	};
 }
 
 export async function writeSoloCrewConfig(paths: SoloCrewPaths, config: SoloCrewConfig): Promise<void> {
 	await fs.mkdir(paths.home, {recursive: true, mode: 0o700});
-	await writeFileAtomically(paths.configFile, `${JSON.stringify(config, null, '\t')}\n`, 0o600);
+	const {sprite, ...rest} = config;
+	await writeFileAtomically(paths.configFile, `${JSON.stringify({...rest, steward: sprite}, null, '\t')}\n`, 0o600);
 }
 
 /** Merges an already validated update. Recorded ids stay, so a retried setup reuses the bot and channel. */
@@ -168,7 +180,7 @@ export function mergeSprite(
 	const claudeConfig = update.claudeConfig ?? current?.claudeConfig;
 	if (claudeConfig === undefined) return current;
 	const base: SoloCrewSpriteRecord = current ?? {
-		name: 'Sprite',
+		name: 'Steward',
 		claudeConfig,
 		applicationId: null,
 		botId: null,
@@ -211,16 +223,23 @@ export function changesSpriteOwner(current: SoloCrewSpriteRecord | null, update:
 const ENV_FILE = '.env';
 const ACCESS_FILE = 'access.json';
 
+/**
+ * The bot token from the state folder's .env, else from data/sprite/ beside it, where the build
+ * before the rename kept it; the next start writes it into the state folder.
+ */
 export async function readSpriteToken(stateDir: string): Promise<string | null> {
-	let text: string;
-	try {
-		text = await fs.readFile(path.join(stateDir, ENV_FILE), 'utf8');
-	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
-		throw error;
+	for (const dir of [stateDir, path.join(path.dirname(stateDir), 'sprite')]) {
+		let text: string;
+		try {
+			text = await fs.readFile(path.join(dir, ENV_FILE), 'utf8');
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue;
+			throw error;
+		}
+		const token = /^DISCORD_BOT_TOKEN=(.*)$/m.exec(text)?.[1];
+		return isBotToken(token) ? token : null;
 	}
-	const token = /^DISCORD_BOT_TOKEN=(.*)$/m.exec(text)?.[1];
-	return isBotToken(token) ? token : null;
+	return null;
 }
 
 /** The plugin's .env: the bot token and the server's API address, readable by the owner only. */
@@ -229,6 +248,9 @@ export async function writeSpriteEnv(stateDir: string, token: string, apiUrl: st
 	const lines = [`DISCORD_BOT_TOKEN=${token}`];
 	if (apiUrl !== null) lines.push(`DISCORD_API_URL=${apiUrl}`);
 	await writeFileAtomically(path.join(stateDir, ENV_FILE), `${lines.join('\n')}\n`, 0o600);
+	// The token now lives here; the copy the build before the rename kept would otherwise come back.
+	if (path.basename(stateDir) === 'steward')
+		await fs.rm(path.join(path.dirname(stateDir), 'sprite', ENV_FILE), {force: true});
 }
 
 /** Only the owner gets through: by DM, and in the Sprite's channel without having to mention it. */
