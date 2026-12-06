@@ -264,20 +264,14 @@ class _BotRow extends ConsumerWidget {
         showStatus: status != null,
       ),
       title: bot.name,
-      subtitle: switch ((crew, channel)) {
-        (null, _) => l10n.soloCrewBotNotInCrew,
-        (final db.Server crew, null) => crew.name,
-        (final db.Server crew, final db.Channel channel) =>
-          '${crew.name} · #${channel.name}',
-      },
-      trailing: status == null
-          ? null
-          : Text(
+      // The status is in the subtitle so a screen reader says it too.
+      subtitle: crew == null || status == null
+          ? l10n.soloCrewBotNotInCrew
+          : <String>[
+              crew.name,
+              if (channel != null) '#${channel.name}',
               presenceStatusLabel(status, l10n),
-              style: context.textStyles.bodySmall.copyWith(
-                color: context.colors.textSecondary,
-              ),
-            ),
+            ].join(' · '),
       onTap: crew == null || channel == null
           ? null
           : () {

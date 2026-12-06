@@ -285,19 +285,20 @@ void main() {
       ),
     );
 
+    final String online = testL10n.statusOnline;
     expect(find.text('Steward'), findsOneWidget);
-    expect(find.text('Garden · #steward'), findsOneWidget);
-    expect(find.text(testL10n.statusOnline), findsOneWidget);
+    expect(find.text('Garden · #steward · $online'), findsOneWidget);
     expect(find.text('Writer'), findsOneWidget);
-    expect(find.text('Garden · #den'), findsOneWidget);
-    expect(find.text(testL10n.statusOffline), findsOneWidget);
+    expect(
+      find.text('Garden · #den · ${testL10n.statusOffline}'),
+      findsOneWidget,
+    );
     expect(find.text('Loner'), findsOneWidget);
     expect(find.text(testL10n.soloCrewBotNotInCrew), findsOneWidget);
 
     presenceStoreFor(database).set(_writer, status: 'online');
     await tester.pump();
-    expect(find.text(testL10n.statusOnline), findsNWidgets(2));
-    expect(find.text(testL10n.statusOffline), findsNothing);
+    expect(find.text('Garden · #den · $online'), findsOneWidget);
   });
 
   testWidgets('without bots it says where to set up the Steward', (
