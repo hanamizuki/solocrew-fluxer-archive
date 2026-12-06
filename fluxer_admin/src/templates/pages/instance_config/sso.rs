@@ -181,14 +181,14 @@ pub(super) fn sso_config_section(
                         (text_input("sso_groups_claim", "Groups Claim", sso.groups_claim.as_deref().unwrap_or(""), "groups"))
                         (textarea_input(
                             "sso_group_role_mappings",
-                            "Community Roles From Groups",
+                            "Crew Roles From Groups",
                             "staff = 1400000000000000001\n/engineering/devs = 1400000000000000002",
                             &group_role_mappings,
                             4,
                             false,
                         ))
                         p class="text-xs text-neutral-500" {
-                            "Only used in single-community mode. Write one mapping per line, as the group name the provider sends, \"=\" and the ID of a role in the single community. \
+                            "Only used in single-crew mode. Write one mapping per line, as the group name the provider sends, \"=\" and the ID of a role in the single crew. \
                              At every SSO sign-in, members get each listed role whose group they are in and lose each listed role whose group they left. \
                              Roles not listed here are never changed. If the provider sends no groups claim, members lose every listed role. Keycloak leaves the claim out when someone is in no groups. \
                              Leave the claim empty to use \"groups\"."

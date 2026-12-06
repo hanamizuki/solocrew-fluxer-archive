@@ -133,11 +133,14 @@ void main() {
       final FluxerLocalizations upstream = lookupFluxerLocalizations(locale);
       final FluxerLocalizations branded = lookupSoloCrewLocalizations(locale);
       for (final MapEntry<String, _Message> message in _rebranded.entries) {
-        expect(
-          message.value(branded),
-          message.value(upstream).replaceAll('Fluxer', 'SoloCrew'),
-          reason: '$locale ${message.key}',
-        );
+        // The terminology suite checks the message that also renames crews.
+        if (message.key != 'matureContentAppLockedBody') {
+          expect(
+            message.value(branded),
+            message.value(upstream).replaceAll('Fluxer', 'SoloCrew'),
+            reason: '$locale ${message.key}',
+          );
+        }
         expect(
           message.value(branded),
           isNot(contains('Fluxer')),

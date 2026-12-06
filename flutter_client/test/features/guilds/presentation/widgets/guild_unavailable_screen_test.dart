@@ -18,12 +18,12 @@ void main() {
     await tester.pumpWidget(_buildApp(const GuildNotFoundScreen()));
 
     expect(
-      find.text("This is not the community you're looking for."),
+      find.text("This is not the crew you're looking for."),
       findsOneWidget,
     );
     expect(
       find.text(
-        "The community you're looking for may have been deleted or you may not have access to it.",
+        "The crew you're looking for may have been deleted or you may not have access to it.",
       ),
       findsOneWidget,
     );

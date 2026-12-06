@@ -261,7 +261,7 @@ void main() {
       const Map<String, (String, String)> expected = <String, (String, String)>{
         'CANNOT_SEND_MESSAGES_TO_USER': (
           "You can't message this user",
-          'They might not be accepting messages from you, or you no longer share a community.',
+          'They might not be accepting messages from you, or you no longer share a crew.',
         ),
         'UNKNOWN_USER': (
           'User not found',
@@ -384,12 +384,12 @@ void main() {
           "Admins paused invites — you can't join right now.",
         ),
         'MAX_GUILD_MEMBERS': (
-          'Community at capacity',
-          'This community has reached its maximum member limit and is not accepting new members at this time.',
+          'Crew at capacity',
+          'This crew has reached its maximum member limit and is not accepting new members at this time.',
         ),
         'MAX_GUILDS': (
-          "You've reached the community limit",
-          "You're in the maximum number of communities. Leave one and try again.",
+          "You've reached the crew limit",
+          "You're in the maximum number of crews. Leave one and try again.",
         ),
         'TEMPORARY_INVITE_REQUIRES_PRESENCE': (
           'Gateway connection required',
@@ -397,11 +397,11 @@ void main() {
         ),
         'USER_BANNED_FROM_GUILD': (
           "You're banned",
-          'You are banned from this community and cannot join.',
+          'You are banned from this crew and cannot join.',
         ),
         'USER_IP_BANNED_FROM_GUILD': (
           'Your IP is banned',
-          'Your IP address is banned from this community and you cannot join.',
+          'Your IP address is banned from this crew and you cannot join.',
         ),
         'UNCLAIMED_ACCOUNT_CANNOT_JOIN_GROUP_DMS': (
           'Account verification required',
@@ -415,7 +415,7 @@ void main() {
           'Feature temporarily disabled',
           'This feature is paused. Try again later.',
         ),
-        null: ("Couldn't join community", 'Try again in a moment.'),
+        null: ("Couldn't join crew", 'Try again in a moment.'),
       };
       for (final MapEntry<String?, (String, String)> entry
           in expected.entries) {
@@ -432,8 +432,8 @@ void main() {
       _expectCopy(
         ApiErrorAction.joinDiscoveryCommunity,
         'USER_IP_BANNED_FROM_GUILD',
-        "You can't join this community",
-        'You have been banned from this community.',
+        "You can't join this crew",
+        'You have been banned from this crew.',
       );
       _expectCopy(
         ApiErrorAction.joinDiscoveryCommunity,
@@ -444,7 +444,7 @@ void main() {
       _expectCopy(
         ApiErrorAction.joinDiscoveryCommunity,
         null,
-        "Couldn't join this community",
+        "Couldn't join this crew",
         'Something went wrong. Please try again in a moment.',
       );
     });
@@ -453,14 +453,14 @@ void main() {
       _expectCopy(
         ApiErrorAction.leaveCommunity,
         null,
-        'Failed to leave community',
+        'Failed to leave crew',
         "Couldn't leave right now. Try again in a moment.",
       );
       _expectCopy(
         ApiErrorAction.createInvite,
         'MAX_INVITES',
         "Couldn't create invite link",
-        'This community has reached its invite limit.',
+        'This crew has reached its invite limit.',
       );
       _expectCopy(
         ApiErrorAction.createInvite,
@@ -737,7 +737,7 @@ void main() {
       _expectCopy(
         ApiErrorAction.deleteCommunity,
         null,
-        "Couldn't delete this community",
+        "Couldn't delete this crew",
         'An unexpected error occurred. Try again.',
       );
       _expectCopy(
@@ -903,7 +903,7 @@ void main() {
         ApiErrorAction.moderateVoiceMember,
         'UNKNOWN_MEMBER',
         'Member not found',
-        'This member is no longer in the community. Refresh and try again.',
+        'This member is no longer in the crew. Refresh and try again.',
       );
       final ApiErrorDialog fallback =
           presentApiError(
@@ -1101,7 +1101,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Failed to leave community'), findsOneWidget);
+    expect(find.text('Failed to leave crew'), findsOneWidget);
     expect(
       find.text("Couldn't leave right now. Try again in a moment."),
       findsOneWidget,
@@ -1121,7 +1121,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text("Couldn't delete this community"), findsNothing);
+    expect(find.text("Couldn't delete this crew"), findsNothing);
     expect(find.text('Understood'), findsNothing);
   });
 

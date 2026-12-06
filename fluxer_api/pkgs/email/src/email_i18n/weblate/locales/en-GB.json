@@ -142,7 +142,7 @@
 		"subject": "Your yearly donation to {product_name} renews on {chargeAt, date, long}"
 	},
 	"dsa_report_resolved": {
-		"about": "{target, select, message_community {You reported a message in #{channelName} in \"{communityName}\" on {reportedAt, date, long}.} message_dm {You reported a message in a direct message on {reportedAt, date, long}.} message {You reported a message on {reportedAt, date, long}.} user {You reported the account \"{username}\" on {reportedAt, date, long}.} community {You reported the community \"{communityName}\" on {reportedAt, date, long}.} other {You sent us a report on {reportedAt, date, long}.}}",
+		"about": "{target, select, message_community {You reported a message in #{channelName} in \"{communityName}\" on {reportedAt, date, long}.} message_dm {You reported a message in a direct message on {reportedAt, date, long}.} message {You reported a message on {reportedAt, date, long}.} user {You reported the account \"{username}\" on {reportedAt, date, long}.} community {You reported the crew \"{communityName}\" on {reportedAt, date, long}.} other {You sent us a report on {reportedAt, date, long}.}}",
 		"comment_label": "Note from our team",
 		"footer_reason": "You received this email because you submitted a Digital Services Act report on {product_name}.",
 		"intro": "{outcome, select, removed {We removed it because it broke our rules.} restricted {The account broke our rules, and we took action on it. To protect everyone's privacy, we don't share which action.} action_taken {It broke our rules, and we took action. To protect everyone's privacy, we don't share which action.} no_violation {{concern, select, self_harm {Thanks for looking out for them. Our team reviewed it. Talking about feeling low or unsafe doesn't break our rules, so we didn't remove anything, but we may send the person support resources. We never share who sent a report. If you think someone is in immediate danger, contact your local emergency number.} other {Our team reviewed it and found it doesn't go against our rules, so we didn't take action on it. A report can still lead to other steps, such as sending the person support resources. We never share who sent a report.}}} other {We closed your report.}}",
@@ -224,7 +224,7 @@
 		"rule_label": "Rule",
 		"signoff": "The {product_name} team",
 		"statement": "{statement, select, null {} other {Note from our team: {statement}}}",
-		"subject": "{neutral, select, yes {An update about your {product_name} account} other {{kind_label, select, warning {A warning about your {product_name} account} suspension {Your {product_name} account is suspended} ban {Your {product_name} account is banned} closure {Your {product_name} account is closed} feature_limit {Some features are limited on your {product_name} account} content_removal {We removed messages you sent on {product_name}} profile_reset {We reset parts of your {product_name} profile} community_removal {We removed your community on {product_name}} bot {An update about your bot on {product_name}} other {An update about your {product_name} account}}}}",
+		"subject": "{neutral, select, yes {An update about your {product_name} account} other {{kind_label, select, warning {A warning about your {product_name} account} suspension {Your {product_name} account is suspended} ban {Your {product_name} account is banned} closure {Your {product_name} account is closed} feature_limit {Some features are limited on your {product_name} account} content_removal {We removed messages you sent on {product_name}} profile_reset {We reset parts of your {product_name} profile} community_removal {We removed your crew on {product_name}} bot {An update about your bot on {product_name}} other {An update about your {product_name} account}}}}",
 		"why_body": "{facts}",
 		"why_title": "Why"
 	},
@@ -706,14 +706,14 @@
 	},
 	"report_received": {
 		"footer_reason": "You received this email because you submitted a Digital Services Act report on {product_name}.",
-		"intro": "We received your Digital Services Act report about {targetKind, select, message {a message} user {an account} guild {a community} other {content}} on {product_name}.",
+		"intro": "We received your Digital Services Act report about {targetKind, select, message {a message} user {an account} guild {a crew} other {content}} on {product_name}.",
 		"next": "We'll email you at this address once we decide.",
 		"report_label": "Report ID",
 		"signoff": "The {product_name} safety team",
 		"subject": "We received your {product_name} report"
 	},
 	"report_resolved": {
-		"about": "{target, select, message_community {You reported a message in #{channelName} in \"{communityName}\" on {reportedAt, date, long}.} message_dm {You reported a message in a direct message on {reportedAt, date, long}.} message {You reported a message on {reportedAt, date, long}.} user {You reported the account \"{username}\" on {reportedAt, date, long}.} community {You reported the community \"{communityName}\" on {reportedAt, date, long}.} other {You sent us a report on {reportedAt, date, long}.}}",
+		"about": "{target, select, message_community {You reported a message in #{channelName} in \"{communityName}\" on {reportedAt, date, long}.} message_dm {You reported a message in a direct message on {reportedAt, date, long}.} message {You reported a message on {reportedAt, date, long}.} user {You reported the account \"{username}\" on {reportedAt, date, long}.} community {You reported the crew \"{communityName}\" on {reportedAt, date, long}.} other {You sent us a report on {reportedAt, date, long}.}}",
 		"comment_label": "Note from our team",
 		"footer_reason": "You received this email because you submitted a report on {product_name}.",
 		"intro": "{outcome, select, removed {We removed it because it broke our rules.} restricted {The account broke our rules, and we took action on it. To protect everyone's privacy, we don't share which action.} action_taken {It broke our rules, and we took action. To protect everyone's privacy, we don't share which action.} no_violation {{concern, select, self_harm {Thanks for looking out for them. Our team reviewed it. Talking about feeling low or unsafe doesn't break our rules, so we didn't remove anything, but we may send the person support resources. We never share who sent a report. If you think someone is in immediate danger, contact your local emergency number.} other {Our team reviewed it and found it doesn't go against our rules, so we didn't take action on it. A report can still lead to other steps, such as sending the person support resources. We never share who sent a report.}}} other {We closed your report.}}",

@@ -251,7 +251,7 @@ export const REPORT_REASONS = {
 		guild: 'child_safety',
 	},
 	minor_dating_community: {
-		label: 'Community for dating between minors',
+		label: 'Crew for dating between minors',
 		highestPriority: true,
 		message: 'child_safety',
 		user: 'child_safety',
@@ -377,7 +377,7 @@ export const REPORT_REASONS = {
 		guild: 'other',
 	},
 	permits_violations: {
-		label: 'Community allows serious rule-breaking',
+		label: 'Crew allows serious rule-breaking',
 		highestPriority: false,
 		message: 'other',
 		user: 'other',

@@ -863,10 +863,10 @@ fn snapshot_member_group(snapshot: &ReportProfileSnapshot) -> Markup {
     let unknown = SnapshotChange::Unknown;
     html! {
         (snapshot_group(
-            "Community Profile",
-            Some("The community profile is not compared with the live one."),
+            "Crew Profile",
+            Some("The crew profile is not compared with the live one."),
             html! {
-                (data_field_mono("Community ID", &member.guild_id))
+                (data_field_mono("Crew ID", &member.guild_id))
                 (snapshot_row("member.nick", "Nickname", unknown, snapshot_text(member.nick.as_deref())))
                 (snapshot_row("member.pronouns", "Pronouns", unknown, snapshot_text(member.pronouns.as_deref())))
                 (snapshot_row("member.bio", "Bio", unknown, snapshot_text(member.bio.as_deref())))
@@ -880,13 +880,13 @@ fn snapshot_member_group(snapshot: &ReportProfileSnapshot) -> Markup {
                     "member.avatar",
                     "Avatar",
                     unknown,
-                    snapshot_image(member.avatar.as_ref(), "Community avatar at report time", false),
+                    snapshot_image(member.avatar.as_ref(), "Crew avatar at report time", false),
                 ))
                 (snapshot_row(
                     "member.banner",
                     "Banner",
                     unknown,
-                    snapshot_image(member.banner.as_ref(), "Community banner at report time", true),
+                    snapshot_image(member.banner.as_ref(), "Crew banner at report time", true),
                 ))
             },
         ))
@@ -905,11 +905,11 @@ fn snapshot_guild_group(
     let live_guild = live.guild.as_ref().filter(|live| live.id == guild.id);
     let note = live_guild
         .is_none()
-        .then_some("The live community could not be loaded, so changes are not marked.");
+        .then_some("The live crew could not be loaded, so changes are not marked.");
     let field = |value: fn(&GuildDetailInfo) -> Option<&str>| live_guild.map(value);
     html! {
-        (snapshot_group("Community", note, html! {
-            (data_field_link_mono("Community ID", &format!("{base}/guilds/{}", guild.id), &guild.id))
+        (snapshot_group("Crew", note, html! {
+            (data_field_link_mono("Crew ID", &format!("{base}/guilds/{}", guild.id), &guild.id))
             (snapshot_row(
                 "guild.name",
                 "Name",

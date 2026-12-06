@@ -305,8 +305,8 @@ describe('Enforcement content, profile and community decisions', () => {
 				recipient_user_id: owner.userId,
 				notice_status: 'sent',
 			});
-			expect(decision.notice_text).toContain('We removed your community Test Guild.');
-			expect(decision.notice_text).toContain('We found content in this community that breaks this rule.');
+			expect(decision.notice_text).toContain('We removed your crew Test Guild.');
+			expect(decision.notice_text).toContain('We found content in this crew that breaks this rule.');
 			expect(decision.notice_text).toMatch(/1 message posted in #\S+, on /);
 			expect(await emailsTo(harness, owner, 'enforcement_notice')).toHaveLength(1);
 			expect(worker.byTask('guildProcessDeletion')).toHaveLength(1);

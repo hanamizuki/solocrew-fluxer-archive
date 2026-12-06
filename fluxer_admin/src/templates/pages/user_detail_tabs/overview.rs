@@ -392,7 +392,7 @@ fn remove_premium_card(config: &AdminConfig, user: &AdminUser, csrf_token: &str)
                 (csrf_input(csrf_token))
                 p class="text-sm text-neutral-700" {
                     "Ends premium now, the same way it ends when it expires. ENABLED_OVERRIDE is removed and \
-                     community profile perks are sanitized. Accounts with a Stripe or store subscription, \
+                     crew profile perks are sanitized. Accounts with a Stripe or store subscription, \
                      and Visionary on the hosted instance, are refused with what to do instead."
                 }
                 (internal_note_field("remove-premium", "Staff only. Saved in the audit log."))

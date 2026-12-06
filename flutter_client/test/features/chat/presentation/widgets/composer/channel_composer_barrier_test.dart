@@ -41,7 +41,7 @@ void main() {
   ) async {
     await tester.pumpWidget(_barrierTestApp());
     expect(
-      find.text('Messaging is temporarily paused in this community.'),
+      find.text('Messaging is temporarily paused in this crew.'),
       findsOneWidget,
     );
   });

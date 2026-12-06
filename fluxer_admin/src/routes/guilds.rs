@@ -509,12 +509,12 @@ async fn remove_community(
         .delete_guild(guild_id, community_basis, basis.internal_note())
         .await
     {
-        Ok(_) => FlashData::success("Community removed"),
+        Ok(_) => FlashData::success("Crew removed"),
         Err(error) => {
             tracing::warn!(%error, guild_id, "admin API request failed: remove community");
             FlashData::error(error.detail_message().map_or_else(
-                || "Failed to remove the community".to_owned(),
-                |message| format!("Failed to remove the community: {message}"),
+                || "Failed to remove the crew".to_owned(),
+                |message| format!("Failed to remove the crew: {message}"),
             ))
         }
     }

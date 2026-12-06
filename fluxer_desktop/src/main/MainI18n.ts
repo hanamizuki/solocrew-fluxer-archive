@@ -55,7 +55,7 @@ const FALLBACK_STRINGS: Readonly<Record<string, string>> = Object.freeze({
 	'desktop.troubleshooting.resetTitle': 'Reset app data',
 	'desktop.troubleshooting.resetMessage': "Are you sure you want to reset {appName}'s app data?",
 	'desktop.troubleshooting.resetDetail':
-		'This will sign you out, clear cached files and stored sessions, and restart the desktop app. Your account, communities, and messages in {appName} are not affected.',
+		'This will sign you out, clear cached files and stored sessions, and restart the desktop app. Your account, crews, and messages in {appName} are not affected.',
 	'desktop.troubleshooting.resetConfirm': 'Reset and restart',
 	'desktop.troubleshooting.resetCancel': 'Cancel',
 	'desktop.tray.show': 'Show {appName}',

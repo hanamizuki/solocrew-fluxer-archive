@@ -145,13 +145,13 @@ pub fn moderation_tab(
             }
 
             @if can_delete {
-                (card_with_header("Remove community", html! {
+                (card_with_header("Remove crew", html! {
                     form method="post"
                         action={(base) "/guilds/" (guild.id) "?action=delete_guild&tab=moderation"} {
                         (csrf_input(csrf_token))
                         div class="space-y-4" {
                             p class="text-sm text-neutral-500" {
-                                "Removes the community with its channels, messages and settings. It can't be undone. Child safety and violent extremism reasons can't be used, because the removal deletes the content."
+                                "Removes the crew with its channels, messages and settings. It can't be undone. Child safety and violent extremism reasons can't be used, because the removal deletes the content."
                             }
                             (basis_fields(&BasisFields {
                                 decision: DecisionFields {
@@ -169,7 +169,7 @@ pub fn moderation_tab(
                                 plain_note_help: "Staff only. Saved in the audit log.",
                                 enforcement_extra: html! {},
                             }))
-                            (form_actions(danger_button("Remove community")))
+                            (form_actions(danger_button("Remove crew")))
                         }
                     }
                 }))

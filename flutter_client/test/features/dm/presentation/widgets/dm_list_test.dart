@@ -390,7 +390,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 300));
 
         expect(
-          find.text('Search for channels, people, or communities'),
+          find.text('Search for channels, people, or crews'),
           findsOneWidget,
         );
         expect(find.text('Search'), findsWidgets);
