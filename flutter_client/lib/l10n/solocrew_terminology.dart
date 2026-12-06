@@ -1298,7 +1298,7 @@ final RegExp _englishCrewTerm = RegExp(
 );
 // Upstream's Chinese also calls the crew list the server sidebar.
 final RegExp _chineseCrewTerm = RegExp(
-  '(?:社群|社区)(?![ 　]*(?:規範|规范|守則|守则|指南|準則|准则|團隊|团队))'
+  '(?:社群|社区|社區)(?![ 　]*(?:規範|规范|守則|守则|指南|準則|准则|團隊|团队))'
   '|伺服器(?=側邊欄)|服务器(?=边栏)',
 );
 final RegExp _crewArgument = RegExp(r'\uE000([0-9]+)\uE001');

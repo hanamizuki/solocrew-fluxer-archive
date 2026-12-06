@@ -86,7 +86,7 @@ void main() {
   test('new localization keys that mention a crew need review', () {
     final RegExp terms = RegExp(
       r'\bcommunit(?:y|ies)\b(?![ -](?:guidelines|team)\b)|\bguild(?= sidebar\b)|'
-      '(?:社群|社区)(?![ 　]*(?:規範|规范|守則|守则|指南|準則|准则|團隊|团队))|'
+      '(?:社群|社区|社區)(?![ 　]*(?:規範|规范|守則|守则|指南|準則|准则|團隊|团队))|'
       '伺服器(?=側邊欄)|服务器(?=边栏)',
       caseSensitive: false,
     );
