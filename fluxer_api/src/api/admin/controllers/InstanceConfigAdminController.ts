@@ -205,7 +205,7 @@ async function validateSsoGroupRoleMappings(
 		if (unknown) {
 			throw InputValidationError.create(
 				'sso.group_role_mappings',
-				`Role ${unknown.role_id} is the everyone role or not a role of the single community`,
+				`Role ${unknown.role_id} is the everyone role or not a role of the single crew`,
 			);
 		}
 	}
@@ -1313,7 +1313,7 @@ async function applyInstancePolicyUpdate(
 			? null
 			: await singleCommunityService.findCommunity(policy.single_community_guild_id);
 	if (policy.single_community_guild_id !== undefined && requestedGuildId === null) {
-		throw InputValidationError.create('policy.single_community_guild_id', 'No community has this ID');
+		throw InputValidationError.create('policy.single_community_guild_id', 'No crew has this ID');
 	}
 	const adminUser =
 		policy.single_community_enabled === true && requestedGuildId === null

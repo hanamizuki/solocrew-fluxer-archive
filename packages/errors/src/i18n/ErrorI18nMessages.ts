@@ -372,8 +372,7 @@ export const ERROR_I18N_MESSAGES = {
 		"You can't have more than {count, plural, one {# crew member} other {# crew members}}.",
 	'channels_and_guilds.max_guild_roles_reached':
 		"You can't have more than {count, plural, one {# crew role} other {# crew roles}}.",
-	'channels_and_guilds.max_guilds_reached':
-		"You can't have more than {count, plural, one {# crew} other {# crews}}.",
+	'channels_and_guilds.max_guilds_reached': "You can't have more than {count, plural, one {# crew} other {# crews}}.",
 	'channels_and_guilds.message_history_cutoff_before_guild_creation':
 		"Message history cutoff can't be before the crew was created.",
 	'channels_and_guilds.message_history_cutoff_in_future': "Message history cutoff can't be in the future.",

@@ -208,7 +208,8 @@ const SpriteStatusView = observer(
 					<p className={styles.description}>{i18n._(M.OWNED_ELSEWHERE_DESCRIPTOR, ownerAndServer(sprite))}</p>
 				) : (
 					<p className={styles.description}>
-						<strong>{i18n._(M.COMMUNITY_DESCRIPTOR)}</strong> {Guilds.getGuild(sprite.guildId)?.name ?? sprite.guildId}
+						<strong>{i18n._(M.COMMUNITY_DESCRIPTOR)}</strong>{' '}
+						<span>{Guilds.getGuild(sprite.guildId)?.name ?? sprite.guildId}</span>
 					</p>
 				)}
 				{status.problem !== null && (

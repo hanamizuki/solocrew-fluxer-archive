@@ -29,6 +29,16 @@ void main() {
     expect(zh.addGuildCreateGuidelinesBefore, contains('建立團隊'));
     expect(zh.addGuildCreateGuidelinesLink('SoloCrew'), contains('社群指南'));
     expect(zh.lookAndFeelGuildSidebarTitle, '團隊側邊欄');
+    for (final String country in <String>['US', 'GB']) {
+      final FluxerLocalizations english = lookupSoloCrewLocalizations(
+        Locale('en', country),
+      );
+      expect(english.lookAndFeelGuildSidebarTitle, 'Crew sidebar');
+      expect(
+        english.lookAndFeelCollapseDMsDescription('SoloCrew'),
+        contains('crew sidebar'),
+      );
+    }
     expect(
       lookupSoloCrewLocalizations(
         const Locale('zh'),
@@ -75,7 +85,7 @@ void main() {
 
   test('new localization keys that mention a crew need review', () {
     final RegExp terms = RegExp(
-      r'\bcommunit(?:y|ies)\b(?![ -](?:guidelines|team)\b)|'
+      r'\bcommunit(?:y|ies)\b(?![ -](?:guidelines|team)\b)|\bguild(?= sidebar\b)|'
       '(?:社群|社区)(?![ 　]*(?:規範|规范|守則|守则|指南|準則|准则|團隊|团队))|'
       '伺服器(?=側邊欄)|服务器(?=边栏)',
       caseSensitive: false,

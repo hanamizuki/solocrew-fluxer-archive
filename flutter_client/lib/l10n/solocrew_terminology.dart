@@ -5,8 +5,9 @@ part of 'solocrew_localizations.dart';
 /// Guild terminology in the messages that refer to a user's crew.
 mixin SoloCrewTerminology on FluxerLocalizations {
   String _crewText(String text) {
-    // Only English and Chinese say crew for now; other languages keep upstream's
-    // wording. Chinese also takes the English rule for messages it hasn't translated.
+    // Only English and Chinese say crew for now; other languages keep
+    // upstream's wording. Chinese also takes the English rule for the
+    // messages it hasn't translated.
     if (!localeName.startsWith('en') && !localeName.startsWith('zh')) {
       return text;
     }
@@ -20,7 +21,7 @@ mixin SoloCrewTerminology on FluxerLocalizations {
           if (original == original.toUpperCase()) {
             return replacement.toUpperCase();
           }
-          return original.startsWith('C')
+          return original[0] == original[0].toUpperCase()
               ? 'C${replacement.substring(1)}'
               : replacement;
         })
@@ -1290,8 +1291,9 @@ mixin SoloCrewTerminology on FluxerLocalizations {
       _crewText(super.voiceParticipantTooltipCommunityMuted);
 }
 
+// The regional English catalogs call the crew list the guild sidebar.
 final RegExp _englishCrewTerm = RegExp(
-  r'\bcommunit(?:y|ies)\b(?![ -](?:guidelines|team)\b)',
+  r'\bcommunit(?:y|ies)\b(?![ -](?:guidelines|team)\b)|\bguild(?= sidebar\b)',
   caseSensitive: false,
 );
 // Upstream's Chinese also calls the crew list the server sidebar.
