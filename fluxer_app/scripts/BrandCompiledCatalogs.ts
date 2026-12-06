@@ -178,7 +178,9 @@ for (const locale of CREW_LOCALES) {
 		if (renamed !== original) pendingCrew.set(id, sourceText(source[id] ?? message));
 	}
 }
-const guidelinesIds = Object.keys(crewMessages).filter((id) => crewMessages[id]?.includes('community guidelines</0>'));
+const guidelinesIds = Object.keys(crewMessages).filter((id) =>
+	crewMessages[id]?.toLowerCase().includes('community guidelines</0>'),
+);
 assert.ok(guidelinesIds.length > 0, 'no reviewed message links the community guidelines');
 const unreviewedCrew = [...pendingCrew].filter(([id, message]) => crewMessages[id] !== message);
 const staleCrew = Object.keys(crewMessages).filter((id) => !pendingCrew.has(id));
@@ -226,8 +228,11 @@ for (const locale of fs.readdirSync(localesDir).sort()) {
 			const untranslated = JSON.stringify(messages[id]) === JSON.stringify(source[id]);
 			const crewWord = CREW_WORDS[untranslated ? SOURCE_LOCALE : locale];
 			const [before = '', title = '', after = ''] = sourceText(branded[id]).split(/<\/?0>/);
-			assert.ok(`${before}${after}`.includes(crewWord), `${locale} ${id}: the sentence doesn't say ${crewWord}`);
-			assert.ok(!title.includes(crewWord), `${locale} ${id}: the guidelines title changed`);
+			assert.ok(
+				`${before}${after}`.toLowerCase().includes(crewWord),
+				`${locale} ${id}: the sentence doesn't say ${crewWord}`,
+			);
+			assert.ok(!title.toLowerCase().includes(crewWord), `${locale} ${id}: the guidelines title changed`);
 		}
 	}
 	fs.writeFileSync(
