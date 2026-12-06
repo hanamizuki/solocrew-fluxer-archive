@@ -12,8 +12,9 @@ mixin SoloCrewTerminology on FluxerLocalizations {
           final String replacement = original.toLowerCase().endsWith('ies')
               ? 'crews'
               : 'crew';
-          if (original == original.toUpperCase())
+          if (original == original.toUpperCase()) {
             return replacement.toUpperCase();
+          }
           return original.startsWith('C')
               ? 'C${replacement.substring(1)}'
               : replacement;
@@ -1289,6 +1290,6 @@ final RegExp _englishCrewTerm = RegExp(
   caseSensitive: false,
 );
 final RegExp _chineseCrewTerm = RegExp(
-  r'(?:社群|社区)(?![ 　]*(?:規範|规范|守則|守则|指南|準則|准则|團隊|团队))',
+  '(?:社群|社区)(?![ 　]*(?:規範|规范|守則|守则|指南|準則|准则|團隊|团队))',
 );
 final RegExp _crewArgument = RegExp(r'\uE000([0-9]+)\uE001');

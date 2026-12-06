@@ -39,15 +39,15 @@ void main() {
   test('new localization keys that mention a crew need review', () {
     final RegExp terms = RegExp(
       r'\bcommunit(?:y|ies)\b(?![ -](?:guidelines|team)\b)|'
-      r'(?:社群|社区)(?![ 　]*(?:規範|规范|守則|守则|指南|準則|准则|團隊|团队))',
+      '(?:社群|社区)(?![ 　]*(?:規範|规范|守則|守则|指南|準則|准则|團隊|团队))',
       caseSensitive: false,
     );
-    final String overrides = File('lib/l10n/solocrew_terminology.dart')
-        .readAsStringSync();
-    final Set<String> reviewed = RegExp(r'@override\s+String (?:get )?(\w+)')
-        .allMatches(overrides)
-        .map((Match match) => match.group(1)!)
-        .toSet();
+    final String overrides = File(
+      'lib/l10n/solocrew_terminology.dart',
+    ).readAsStringSync();
+    final Set<String> reviewed = RegExp(
+      r'@override\s+String (?:get )?(\w+)',
+    ).allMatches(overrides).map((Match match) => match.group(1)!).toSet();
     for (final String locale in <String>[
       'en',
       'en_US',
@@ -55,9 +55,9 @@ void main() {
       'zh',
       'zh_Hant',
     ]) {
-      final Map<String, dynamic> arb = jsonDecode(
-        File('lib/l10n/fluxer_$locale.arb').readAsStringSync(),
-      ) as Map<String, dynamic>;
+      final Map<String, dynamic> arb =
+          jsonDecode(File('lib/l10n/fluxer_$locale.arb').readAsStringSync())
+              as Map<String, dynamic>;
       final Iterable<String> unreviewed = arb.entries
           .where(
             (MapEntry<String, dynamic> entry) =>
