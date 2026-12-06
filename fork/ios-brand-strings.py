@@ -20,12 +20,12 @@ runner = Path(__file__).resolve().parent.parent / "flutter_client/ios/Runner"
 check = sys.argv[1:] == ["--check"]
 pending = []
 unreviewed = []
-# English and Chinese call the space a crew (Chinese also names its list the server sidebar);
+# English and Chinese call the space a crew (Chinese also says server for its list and members);
 # the Community Guidelines keep their name.
 community = re.compile(
     r"\bcommunit(?:y|ies)\b(?![ -](?:guidelines|team)\b)"
-    r"|(?:社群|社区)(?![ 　]*(?:規範|规范|守則|守则|指南|準則|准则|團隊|团队))"
-    r"|伺服器(?=側邊欄)|服务器(?=边栏)",
+    r"|(?:社群|社区|社區)(?![ 　]*(?:規範|规范|守則|守则|指南|準則|准则|團隊|团队))"
+    r"|伺服器(?=側邊欄|成員)|服务器(?=边栏)",
     re.IGNORECASE,
 )
 
@@ -68,10 +68,17 @@ def values(node, where):
                 values(value, where)
 
 
+def usage_description(match):
+    where = f"{plist.name} {match.group(2)}"
+    if community.search(match.group(3)):
+        unreviewed.append(where)
+    return match.group(1) + rebrand(match.group(3), where)
+
+
 plist = runner / "Info.plist"
 text = re.sub(
     r"(<key>(NS\w+UsageDescription)</key>\s*<string>)([^<]*)",
-    lambda m: m.group(1) + rebrand(m.group(3), f"{plist.name} {m.group(2)}"),
+    usage_description,
     plist.read_text(encoding="utf-8"),
 )
 if not check:
@@ -110,7 +117,7 @@ for catalog in catalogs:
         )
 
 if unreviewed:
-    print("iOS text names a community; add it to crew_strings in fork/ios-brand-strings.py:", *sorted(unreviewed), sep="\n  ", file=sys.stderr)
+    print("iOS text names a community; add its key to crew_strings in fork/ios-brand-strings.py, or reword Info.plist:", *sorted(unreviewed), sep="\n  ", file=sys.stderr)
     sys.exit(1)
 if check and pending:
     print("iOS branding needs an update; run fork/ios-brand-strings.py:", *sorted(set(pending)), sep="\n  ", file=sys.stderr)

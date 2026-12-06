@@ -511,6 +511,9 @@ mixin SoloCrewTerminology on FluxerLocalizations {
       _crewText(super.guildMembersCommunityOwner);
 
   @override
+  String get guildMembersIndexing => _crewText(super.guildMembersIndexing);
+
+  @override
   String get guildMembersJoinSourceCreator =>
       _crewText(super.guildMembersJoinSourceCreator);
 
@@ -1282,13 +1285,17 @@ mixin SoloCrewTerminology on FluxerLocalizations {
   String get voiceParticipantMenuCommunityMute =>
       _crewText(super.voiceParticipantMenuCommunityMute);
 
+  // Upstream's Simplified Chinese calls these crew-wide states channel ones;
+  // use the words of the moderation menu instead.
   @override
-  String get voiceParticipantTooltipCommunityDeafened =>
-      _crewText(super.voiceParticipantTooltipCommunityDeafened);
+  String get voiceParticipantTooltipCommunityDeafened => localeName == 'zh'
+      ? '团队拒听'
+      : _crewText(super.voiceParticipantTooltipCommunityDeafened);
 
   @override
-  String get voiceParticipantTooltipCommunityMuted =>
-      _crewText(super.voiceParticipantTooltipCommunityMuted);
+  String get voiceParticipantTooltipCommunityMuted => localeName == 'zh'
+      ? '团队静音'
+      : _crewText(super.voiceParticipantTooltipCommunityMuted);
 }
 
 // The regional English catalogs call the crew list the guild sidebar.
@@ -1296,9 +1303,10 @@ final RegExp _englishCrewTerm = RegExp(
   r'\bcommunit(?:y|ies)\b(?![ -](?:guidelines|team)\b)|\bguild(?= sidebar\b)',
   caseSensitive: false,
 );
-// Upstream's Chinese also calls the crew list the server sidebar.
+// Upstream's Chinese also calls the crew list the server sidebar, and crew
+// members server members.
 final RegExp _chineseCrewTerm = RegExp(
-  '(?:社群|社区)(?![ 　]*(?:規範|规范|守則|守则|指南|準則|准则|團隊|团队))'
-  '|伺服器(?=側邊欄)|服务器(?=边栏)',
+  '(?:社群|社区|社區)(?![ 　]*(?:規範|规范|守則|守则|指南|準則|准则|團隊|团队))'
+  '|伺服器(?=側邊欄|成員)|服务器(?=边栏)',
 );
 final RegExp _crewArgument = RegExp(r'\uE000([0-9]+)\uE001');
