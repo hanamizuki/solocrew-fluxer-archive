@@ -15,11 +15,12 @@ import {
 	agentsWorkspace,
 	changesSpriteOwner,
 	createWorkspaceFolder,
+	folderInside,
 	isAbsolutePathValue,
 	isAgentId,
 	isApiUrl,
 	isDirectory,
-	isFolderInside,
+	isExtraFolders,
 	isFolderName,
 	listWorkspaceFolders,
 	mergeAgent,
@@ -96,12 +97,13 @@ async function ensureWorkspace(workspace: string): Promise<void> {
  * Where a recorded path is once the folder it may sit in changes from `from` to `to`. One inside
  * the old folder (by default the Steward's config, harness/claude/steward) follows to the same
  * place in the new one when that is there or the old one is gone; while only the old one is there
- * it stays, so a config's sign-in or a folder's files aren't cut off.
+ * it stays, so a config's sign-in or a folder's files aren't cut off. With `orItself`, for agents'
+ * folders, `from` itself follows to `to` the same way; a config that is the old folder stays.
  */
-async function movedPath(recorded: string, from: string, to: string): Promise<string> {
+async function movedPath(recorded: string, from: string, to: string, orItself = false): Promise<string> {
 	// ~/.claude is the user's own, even when the SoloCrew folder was the home folder.
 	if (isDefaultClaudeConfig(recorded)) return recorded;
-	const inside = relativeInside(from, recorded);
+	const inside = orItself && path.relative(from, recorded) === '' ? '' : relativeInside(from, recorded);
 	if (inside === null) return recorded;
 	const moved = path.join(to, inside);
 	// A path config.json can't keep (too long, say) would drop the whole record.
@@ -207,6 +209,10 @@ function startAgent(paths: SoloCrewPaths, agent: SoloCrewAgentRecord): Promise<S
 	return start(agentWindow(agent), paths, async () => {
 		// startSprite would make it again, empty, and run the agent there.
 		if (!(await isDirectory(agent.mainFolder))) throw new Error(`The main folder ${agent.mainFolder} isn’t there`);
+		// Checked when saved, but moving the SoloCrew folder can lengthen them past one tmux command.
+		if (!isExtraFolders(agent.extraFolders)) {
+			throw new Error('The extra folders are too long together to start the agent with');
+		}
 		return {
 			record: agent,
 			workspace: agent.mainFolder,
@@ -290,9 +296,9 @@ export function registerSoloCrewHandlers(): void {
 					return {
 						...agent,
 						claudeConfig,
-						// Folders follow only from inside workspace/: anywhere else is the user's own.
-						mainFolder: await movedPath(agent.mainFolder, from, to),
-						extraFolders: await Promise.all(agent.extraFolders.map((folder) => movedPath(folder, from, to))),
+						// Folders follow only from workspace/, itself or inside it: anywhere else is the user's own.
+						mainFolder: await movedPath(agent.mainFolder, from, to, true),
+						extraFolders: await Promise.all(agent.extraFolders.map((folder) => movedPath(folder, from, to, true))),
 					};
 				}),
 			);
@@ -347,14 +353,17 @@ export function registerSoloCrewHandlers(): void {
 		const config = await readSoloCrewConfig(paths);
 		const update = readAgentUpdate(value, await claudeConfigCandidates(config));
 		if (update === null) throw invalidUpdate(value, 'agent');
-		const {id = randomUUID(), token, ...fields} = update;
+		const {id = randomUUID(), token, ...sent} = update;
 		const current = config.agents.find((agent) => agent.id === id) ?? null;
 		if (update.id !== undefined && current === null) throw new Error('Unknown agent');
-		const {mainFolder, extraFolders = []} = fields;
-		if (mainFolder !== undefined && !(await isFolderInside(agentsWorkspace(config.workspace), mainFolder))) {
-			throw new Error('The main folder must be a folder inside the SoloCrew folder’s workspace');
-		}
-		for (const folder of extraFolders) {
+		// Kept as its path under workspace/, not a link that leads there, so it follows a move.
+		const mainFolder =
+			sent.mainFolder === undefined
+				? undefined
+				: await folderInside(agentsWorkspace(config.workspace), sent.mainFolder);
+		if (mainFolder === null) throw new Error('The main folder must be a folder inside the SoloCrew folder’s workspace');
+		const fields = mainFolder === undefined ? sent : {...sent, mainFolder};
+		for (const folder of fields.extraFolders ?? []) {
 			if (!(await isDirectory(folder))) throw new Error('An extra folder isn’t there');
 		}
 		if (changesSpriteOwner(current, update)) {

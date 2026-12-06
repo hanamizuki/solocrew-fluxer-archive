@@ -7,7 +7,7 @@ import {
 	agentStateDir,
 	changesSpriteOwner,
 	createWorkspaceFolder,
-	isFolderInside,
+	folderInside,
 	isFolderName,
 	listWorkspaceFolders,
 	mergeAgent,
@@ -449,12 +449,12 @@ describe('workspace folders', () => {
 		expect(await readFile(path.join(workspace, 'scout', 'README.md'), 'utf8')).toBe('hi');
 	});
 
-	it('refuses a name already taken by a file, or by a link out of workspace/', async () => {
+	it('refuses a name already taken by a file, or by a link out of workspace/, and gives a link in as its folder', async () => {
 		await writeFile(path.join(workspace, 'notes.txt'), 'mine');
 		await expect(createWorkspaceFolder(workspace, 'notes.txt')).rejects.toThrow(/isn’t a folder inside it/);
 		await expect(createWorkspaceFolder(workspace, 'link-out')).rejects.toThrow(/isn’t a folder inside it/);
 		expect(await readFile(path.join(workspace, 'notes.txt'), 'utf8')).toBe('mine');
-		expect(await createWorkspaceFolder(workspace, 'link-in')).toBe(path.join(workspace, 'link-in'));
+		expect(await createWorkspaceFolder(workspace, 'link-in')).toBe(path.join(workspace, 'scout'));
 	});
 
 	it.each(['', ' scout', 'scout ', 'a/b', '../escape', '.', '..', '.hidden', 'tab\there', 'x'.repeat(81), 7])(
@@ -468,14 +468,18 @@ describe('workspace folders', () => {
 		for (const name of ['scout', 'Scout Bot', '小助手', 'v1.2', 'a:b']) expect(isFolderName(name)).toBe(true);
 	});
 
-	it('knows a folder inside workspace/ once links are resolved, and never workspace/ itself', async () => {
-		expect(await isFolderInside(workspace, path.join(workspace, 'acme', 'ledger'))).toBe(true);
-		expect(await isFolderInside(workspace, path.join(workspace, 'link-in'))).toBe(true);
-		expect(await isFolderInside(workspace, workspace)).toBe(false);
-		expect(await isFolderInside(workspace, path.join(workspace, 'link-out'))).toBe(false);
-		expect(await isFolderInside(workspace, path.join(workspace, 'link-out', 'secret'))).toBe(false);
-		expect(await isFolderInside(workspace, path.join(workspace, 'scout', 'README.md'))).toBe(false);
-		expect(await isFolderInside(workspace, path.join(workspace, 'missing'))).toBe(false);
-		expect(await isFolderInside(workspace, path.join(root, 'outside'))).toBe(false);
+	it('gives a folder inside workspace/ as its path there once links are resolved, never workspace/ itself', async () => {
+		const ledger = path.join(workspace, 'acme', 'ledger');
+		expect(await folderInside(workspace, ledger)).toBe(ledger);
+		expect(await folderInside(workspace, path.join(workspace, 'link-in'))).toBe(path.join(workspace, 'scout'));
+		expect(await folderInside(workspace, workspace)).toBeNull();
+		expect(await folderInside(workspace, path.join(workspace, 'link-out'))).toBeNull();
+		expect(await folderInside(workspace, path.join(workspace, 'link-out', 'secret'))).toBeNull();
+		expect(await folderInside(workspace, path.join(workspace, 'scout', 'README.md'))).toBeNull();
+		expect(await folderInside(workspace, path.join(workspace, 'missing'))).toBeNull();
+		expect(await folderInside(workspace, path.join(root, 'outside'))).toBeNull();
+		// Inside, but not a path config.json can keep.
+		await mkdir(path.join(workspace, 'tab\there'));
+		expect(await folderInside(workspace, path.join(workspace, 'tab\there'))).toBeNull();
 	});
 });

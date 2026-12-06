@@ -61,7 +61,8 @@ its own `harness/claude/steward` does; `~/.claude` never moves), the config foll
 folder when that is there or the old one is gone, as after moving the whole folder. While
 only the old one is there it stays, so a config that is signed in isn't cut off. Each
 agent's Claude config follows the same way, and so do its main folder and the extra folders
-inside the old folder's `workspace/`; extra folders anywhere else stay where they are.
+inside the old folder's `workspace/`, `workspace/` itself included; extra folders anywhere
+else stay where they are.
 
 ### Setting up the Steward
 
@@ -229,15 +230,18 @@ settings API.
   own `.env`. Each agent's window is named after it, so no two agents share a name and none
   is called `steward`.
 - Folders: the main folder is a folder inside the SoloCrew folder's `workspace/`, and claude
-  runs there. Extra folders may be anywhere on the Mac and are passed to Claude Code with
+  runs there. One reached through a symbolic link is saved as the folder inside `workspace/`
+  it leads to, so it follows the SoloCrew folder when that changes. Extra folders may be
+  anywhere on the Mac and are passed to Claude Code with
   `--add-dir`. The app lists the folders under `workspace/` at any depth, in path order,
   optionally only those whose path below `workspace/` contains some text, in any case. It
   leaves out hidden folders and what is under them, never follows a symbolic link, and
   stops after 200 folders or after looking into 5,000, saying the list was cut short; a
   list cut short keeps the shallowest folders. It
   creates `workspace/<name>/` for a name without `/` that doesn't start with `.` (otherwise
-  like an agent's name) and returns a folder already there untouched. Extra folders come
-  from a folder picker that opens at `workspace/`.
+  like an agent's name) and returns a folder already there untouched; for a link there, the
+  folder inside `workspace/` it leads to. Extra folders come from a folder picker that opens
+  at `workspace/`.
 - Running: start, stop, restart and status work as for the Steward, with the same checks,
   `bun`, plugin installation and patch, first-run preparation and problems, and the
   agent's own values: a window in the `solocrew` session named after the agent and marked
@@ -245,7 +249,9 @@ settings API.
   where the plugin is turned on and which is trusted; one `--add-dir` for each extra
   folder; its own state folder; and its own Claude config. Agents that share a config still
   have their own state folders, bots and windows. When the main folder is gone, starting
-  refuses with a start error that says so, rather than create it again empty. A window with
+  refuses with a start error that says so, rather than create it again empty, and likewise
+  when the extra folders together are too long for one tmux command, as they can become when
+  the SoloCrew folder changes. A window with
   the agent's name that isn't its own, whether the user's, the Steward's or another agent's,
   counts as taken: it is left alone, status says the name is taken and starting refuses.
   Until an agent's window has an ID, the command that opens it names the window exactly,

@@ -460,6 +460,13 @@ describe('agents', () => {
 		}
 	});
 
+	it('saves a main folder reached through a link as the folder inside workspace/ it leads to', async () => {
+		const link = path.join(home, 'scout-link');
+		symlinkSync(MAIN, link);
+		await expect(save({name: 'Scout', claudeConfig: OWN, mainFolder: link})).resolves.toMatchObject({mainFolder: MAIN});
+		expect(((await call(SOLOCREW_CHANNELS.state)) as SoloCrewState).agents).toMatchObject([{mainFolder: MAIN}]);
+	});
+
 	it('keeps agents’ names apart, from each other and from the Steward’s window', async () => {
 		const valid = {name: 'Scout', claudeConfig: OWN, mainFolder: MAIN};
 		const taken = 'Another agent, or the Steward’s window, already has that name';
@@ -520,6 +527,33 @@ describe('agents', () => {
 		expect(existsSync(gone)).toBe(false);
 	});
 
+	it('refuses to start an agent whose extra folders are too long together, as a move can make them', async () => {
+		const id = randomUUID();
+		const agent = mergeAgent(null, id, {
+			name: 'Scout',
+			claudeConfig: OWN,
+			mainFolder: MAIN,
+			extraFolders: [1, 2, 3, 4, 5].map((n) => `/${'x'.repeat(900)}${n}`),
+			ownerId: '5',
+			apiUrl: SERVER,
+			channelId: '4',
+		}) as SoloCrewAgentRecord;
+		await writeSoloCrewConfig(soloCrewPaths(), {
+			workspace: WORKSPACE,
+			claudeConfigs: [],
+			sprite: null,
+			agents: [agent],
+		});
+		await writeSpriteEnv(path.join(home, 'data', 'agents', id), TOKEN, SERVER);
+		const starts = vi.mocked(startSprite).mock.calls.length;
+		await expect(call(SOLOCREW_CHANNELS.startAgent, id)).resolves.toMatchObject({
+			state: 'failed',
+			problem: 'start-error',
+			reason: 'The extra folders are too long together to start the agent with',
+		});
+		expect(vi.mocked(startSprite).mock.calls.length).toBe(starts);
+	});
+
 	it('keeps why an agent couldn’t start apart from the Steward’s, with its own attach command', async () => {
 		const agent = await save({name: 'Scout Bot', claudeConfig: OWN, mainFolder: MAIN});
 		vi.mocked(spriteStatus).mockResolvedValue(failedStatus);
@@ -554,6 +588,30 @@ describe('agents', () => {
 				claudeConfig: path.join(to, 'harness', 'claude', 'steward'),
 				mainFolder: path.join(to, 'workspace', 'scout'),
 				extraFolders: [path.join(to, 'workspace', 'shared'), path.join(from, 'Documents'), NOTES],
+				hasToken: false,
+			},
+		]);
+	});
+
+	it('moves an extra folder that is workspace/ itself along with the SoloCrew folder', async () => {
+		const from = path.join(home, 'Whole', 'Old');
+		const to = path.join(home, 'Whole', 'New');
+		const agent = mergeAgent(null, randomUUID(), {
+			name: 'Scout',
+			claudeConfig: OWN,
+			mainFolder: path.join(from, 'workspace', 'scout'),
+			extraFolders: [path.join(from, 'workspace')],
+		}) as SoloCrewAgentRecord;
+		await writeSoloCrewConfig(soloCrewPaths(), {workspace: from, claudeConfigs: [], sprite: null, agents: [agent]});
+		// The user moved the whole folder, so only the new workspace/ is there.
+		mkdirSync(path.join(to, 'workspace', 'scout'), {recursive: true});
+		vi.mocked(dialog.showOpenDialog).mockResolvedValueOnce({canceled: false, filePaths: [to]});
+		const state = (await call(SOLOCREW_CHANNELS.chooseWorkspace)) as SoloCrewState;
+		expect(state.agents).toEqual([
+			{
+				...agent,
+				mainFolder: path.join(to, 'workspace', 'scout'),
+				extraFolders: [path.join(to, 'workspace')],
 				hasToken: false,
 			},
 		]);

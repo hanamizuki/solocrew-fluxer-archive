@@ -106,7 +106,7 @@ function isBoolean(value: unknown): value is boolean {
 	return typeof value === 'boolean';
 }
 
-function isExtraFolders(value: unknown): boolean {
+export function isExtraFolders(value: unknown): boolean {
 	return (
 		Array.isArray(value) &&
 		value.every(isAbsolutePathValue) &&
@@ -384,17 +384,26 @@ export function relativeInside(root: string, target: string): string | null {
 	return inside === '' || inside.split(path.sep)[0] === '..' || path.isAbsolute(inside) ? null : inside;
 }
 
-/** Whether `folder` is a folder strictly inside `root` once symbolic links are resolved. */
-export async function isFolderInside(root: string, folder: string): Promise<boolean> {
+/**
+ * When `folder` is a folder strictly inside `root` once symbolic links are resolved, its path under
+ * `root` as written (for a link, the folder it leads to), else null. Null too for a path config.json
+ * can't keep (too long, say), which would drop the whole record that names it.
+ */
+export async function folderInside(root: string, folder: string): Promise<string | null> {
 	try {
 		const [realRoot, realFolder] = await Promise.all([fs.realpath(root), fs.realpath(folder)]);
-		return relativeInside(realRoot, realFolder) !== null && (await isDirectory(realFolder));
+		const inside = relativeInside(realRoot, realFolder);
+		const kept = inside === null ? null : path.join(root, inside);
+		return isAbsolutePathValue(kept) && (await isDirectory(realFolder)) ? kept : null;
 	} catch {
-		return false;
+		return null;
 	}
 }
 
-/** Makes workspace/<name>/, and workspace/ too, unless it is there; one that is stays untouched. */
+/**
+ * Makes workspace/<name>/, and workspace/ too, unless it is there; one that is stays untouched.
+ * Returns its path under workspace/, for a link there the folder it leads to.
+ */
 export async function createWorkspaceFolder(root: string, name: string): Promise<string> {
 	const folder = path.join(root, name);
 	// Recursive also leaves a folder already there alone; EEXIST means a file is in the way.
@@ -402,9 +411,9 @@ export async function createWorkspaceFolder(root: string, name: string): Promise
 		if (error.code !== 'EEXIST') throw error;
 	});
 	// What was there already may be a file, or a link out of workspace/.
-	if (!(await isFolderInside(root, folder)))
-		throw new Error(`${name} in the workspace folder isn’t a folder inside it`);
-	return folder;
+	const inside = await folderInside(root, folder);
+	if (inside === null) throw new Error(`${name} in the workspace folder isn’t a folder inside it`);
+	return inside;
 }
 
 const FOLDER_LIMITS = {folders: 200, visits: 5_000};
