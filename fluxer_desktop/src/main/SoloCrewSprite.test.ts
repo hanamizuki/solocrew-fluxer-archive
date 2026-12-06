@@ -12,6 +12,7 @@ import {
 	rmSync,
 	statSync,
 	symlinkSync,
+	utimesSync,
 	writeFileSync,
 } from 'node:fs';
 import os from 'node:os';
@@ -739,9 +740,10 @@ describe('checking and starting the Steward, with every command answered by the 
 		expect(window?.args).toContain('SOLOCREW_CLAUDE_CONFIG_DIR=');
 	});
 
-	it('keys projects by the symlink’s real path in .claude.json', async () => {
+	it('keys projects by the symlink’s NFC-normalized real path in .claude.json', async () => {
 		const {paths} = fakeMac({tools: ['tmux', 'claude', 'bun']});
-		const realTarget = path.join(root, 'real-folder');
+		const decomposedName = 'Cafe\u0301-SoloCrew';
+		const realTarget = path.join(root, decomposedName);
 		mkdirSync(realTarget, {recursive: true});
 		const symlinkWorkspace = path.join(root, 'linked-folder');
 		symlinkSync(realTarget, symlinkWorkspace);
@@ -752,8 +754,9 @@ describe('checking and starting the Steward, with every command answered by the 
 		const parsed = JSON.parse(readFileSync(path.join(customConfig, '.claude.json'), 'utf8')) as {
 			projects: Record<string, unknown>;
 		};
+		const expectedKey = realpathSync(realTarget).normalize('NFC');
 		expect(parsed.projects).toEqual({
-			[realpathSync(realTarget)]: {
+			[expectedKey]: {
 				hasTrustDialogAccepted: true,
 			},
 		});
@@ -808,7 +811,7 @@ describe('checking and starting the Steward, with every command answered by the 
 		expect(readFileSync(stateFile, 'utf8')).toBe(alreadySet);
 	});
 
-	it('updates an existing legacy .config.json instead of creating a parallel .claude.json', async () => {
+	it('updates an existing legacy .config.json instead of creating a parallel .claude.json, and falls back when legacy is empty or dangling', async () => {
 		const {paths} = fakeMac({tools: ['tmux', 'claude', 'bun']});
 		const workspace = path.join(root, 'SoloCrew');
 		mkdirSync(config(), {recursive: true});
@@ -820,10 +823,37 @@ describe('checking and starting the Steward, with every command answered by the 
 			mcpServers: {legacy: {url: 'http://127.0.0.1:9'}},
 			hasCompletedOnboarding: true,
 			projects: {
-				[realpathSync(workspace)]: {
+				[realpathSync(workspace).normalize('NFC')]: {
 					hasTrustDialogAccepted: true,
 				},
 			},
+		});
+
+		// Empty .config.json beside an existing .claude.json falls back to .claude.json without touching legacy.
+		const active = path.join(config(), '.claude.json');
+		writeFileSync(legacy, '');
+		writeFileSync(active, JSON.stringify({oauthAccount: {accountUuid: 'acct-active'}}));
+		await expect(start(paths)).resolves.toMatchObject({problem: null});
+		expect(readFileSync(legacy, 'utf8')).toBe('');
+		expect(JSON.parse(readFileSync(active, 'utf8'))).toEqual({
+			oauthAccount: {accountUuid: 'acct-active'},
+			hasCompletedOnboarding: true,
+			projects: {
+				[realpathSync(workspace).normalize('NFC')]: {
+					hasTrustDialogAccepted: true,
+				},
+			},
+		});
+
+		// Dangling .config.json symlink also falls back to .claude.json cleanly.
+		rmSync(legacy);
+		symlinkSync(path.join(root, 'missing-legacy.json'), legacy);
+		writeFileSync(active, JSON.stringify({oauthAccount: {accountUuid: 'acct-dangling'}}));
+		await expect(start(paths)).resolves.toMatchObject({problem: null});
+		expect(fake.warnings).toEqual([]);
+		expect(JSON.parse(readFileSync(active, 'utf8'))).toMatchObject({
+			oauthAccount: {accountUuid: 'acct-dangling'},
+			hasCompletedOnboarding: true,
 		});
 	});
 
@@ -895,11 +925,29 @@ describe('checking and starting the Steward, with every command answered by the 
 			mcpServers: {concurrent: {url: 'http://127.0.0.1:9'}},
 			hasCompletedOnboarding: true,
 			projects: {
-				[realpathSync(workspace)]: {
+				[realpathSync(workspace).normalize('NFC')]: {
 					hasTrustDialogAccepted: true,
 				},
 			},
 		});
+	});
+
+	it('bounds retries and warns when a stale .lock directory cannot be removed', async () => {
+		const {paths} = fakeMac({tools: ['tmux', 'claude', 'bun'], pluginInstalled: true});
+		mkdirSync(config(), {recursive: true});
+		const stateFile = path.join(config(), '.claude.json');
+		const original = JSON.stringify({oauthAccount: {accountUuid: 'acct-locked'}});
+		writeFileSync(stateFile, original);
+		const lockDir = `${stateFile}.lock`;
+		mkdirSync(lockDir, {mode: 0o700});
+		writeFileSync(path.join(lockDir, 'pin'), 'non-empty');
+		const staleDate = new Date(Date.now() - 60_000);
+		utimesSync(lockDir, staleDate, staleDate);
+
+		await expect(start(paths)).resolves.toMatchObject({problem: null});
+		expect(readFileSync(stateFile, 'utf8')).toBe(original);
+		expect(fake.warnings).toContain('Leaving the Claude state file untouched because another process holds its lock');
+		rmSync(lockDir, {recursive: true, force: true});
 	});
 
 	it('scopes bypass-permissions consent to data/steward/claude-settings.json without touching workspace settings', async () => {

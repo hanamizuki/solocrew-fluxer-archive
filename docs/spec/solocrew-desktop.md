@@ -167,13 +167,13 @@ through Claude's official Discord channel plugin.
     With Discord it is unchanged. It also applies to a file that has only the address
     part; when its place in the plugin has moved, it is skipped and the rest still applies.
 - Before opening the tmux window, the app marks onboarding complete and trusts the SoloCrew
-  folder (by its resolved real path) in the chosen config's active state file (`.config.json`
-  when already present in the config folder, else `.claude.json`, or `~/.claude.json` for
-  `~/.claude`), so a new config or folder doesn't stop at Claude Code's theme, security or
-  folder-trust prompts. Updates coordinate with Claude Code's `<state file>.lock` directory
-  lock, write through symlinks without breaking them, keep existing keys and file modes
-  independently of `umask`, and skip writing when the flags are already set or when the file
-  is unreadable, malformed, non-object or locked. When "Don't ask before each action" is on,
+  folder (by its NFC-normalized real path) in the chosen config's active state file (an
+  in-use legacy `.config.json` in the config folder when present, else `.claude.json`, or
+  `~/.claude.json` for `~/.claude`), so a new config or folder doesn't stop at Claude Code's
+  theme, security or folder-trust prompts. Updates coordinate with Claude Code's bounded
+  `<state file>.lock` directory lock, write through symlinks without breaking them, keep
+  existing keys and file modes independently of `umask`, and skip writing when the flags are
+  already set or when the file is unreadable, malformed, non-object or locked. When "Don't ask before each action" is on,
   `data/steward/claude-settings.json` accepts the bypass-permissions warning for the Steward
   launch alone, without modifying the workspace's or the config's settings files; turning
   that option off removes `claude-settings.json` on the next start.

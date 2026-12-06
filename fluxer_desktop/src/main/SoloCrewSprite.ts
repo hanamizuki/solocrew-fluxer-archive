@@ -646,45 +646,68 @@ async function writeModePreservingAtomically(target: string, contents: string, m
 
 async function resolveWorkspacePath(workspace: string): Promise<string> {
 	try {
-		return await fs.realpath(workspace);
+		return (await fs.realpath(workspace)).normalize('NFC');
 	} catch {
-		return path.resolve(workspace);
+		return path.resolve(workspace).normalize('NFC');
 	}
 }
 
-/** Claude Code prefers an existing legacy .config.json in the config folder over .claude.json. */
+/**
+ * Matches Claude Code's state-file selection: a non-empty legacy .config.json in the config folder
+ * wins (and a writable empty one wins only when .claude.json does not exist yet); empty or broken
+ * legacy entries fall back to .claude.json (~/.claude.json for ~/.claude).
+ */
 async function resolveClaudeStateFile(claudeConfig: string, homedir: string): Promise<string> {
-	const legacy = path.join(claudeConfig, '.config.json');
-	try {
-		if (!(await fs.lstat(legacy)).isDirectory()) return legacy;
-	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-	}
-	return isDefaultClaudeConfig(claudeConfig, homedir)
+	const primary = isDefaultClaudeConfig(claudeConfig, homedir)
 		? path.join(homedir, '.claude.json')
 		: path.join(claudeConfig, '.claude.json');
+	const legacy = path.join(claudeConfig, '.config.json');
+	try {
+		const legacyStats = await fs.stat(legacy);
+		if (!legacyStats.isFile()) return primary;
+		if (legacyStats.size > 0) {
+			const entries = await fs.readdir(claudeConfig);
+			return entries.includes('.config.json') ? legacy : primary;
+		}
+		if ((legacyStats.mode & 0o222) !== 0) {
+			try {
+				await fs.stat(primary);
+			} catch (error) {
+				if ((error as NodeJS.ErrnoException).code === 'ENOENT') return legacy;
+			}
+		}
+	} catch {}
+	return primary;
 }
 
 const STATE_LOCK_DELAYS_MS: ReadonlyArray<number> = [20, 40, 80, 160, 320, 640, 1000];
 const STALE_STATE_LOCK_MS = 15_000;
 
 /** Coordinates with Claude Code's own `<stateFile>.lock` directory lock (proper-lockfile). */
-async function withClaudeStateLock(stateFile: string, action: () => Promise<void>): Promise<boolean> {
+async function withClaudeStateLock(
+	stateFile: string,
+	action: () => Promise<void>,
+	delaysMs: ReadonlyArray<number> = STATE_LOCK_DELAYS_MS,
+): Promise<boolean> {
 	const lockDir = `${stateFile}.lock`;
+	let clearedStale = false;
 	for (let attempt = 0; ; attempt += 1) {
 		try {
 			await fs.mkdir(lockDir, {mode: 0o700});
 			break;
 		} catch (error) {
 			if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
-			try {
-				const stats = await fs.stat(lockDir);
-				if (Date.now() - stats.mtimeMs >= STALE_STATE_LOCK_MS) {
-					await fs.rmdir(lockDir).catch(() => {});
-					continue;
-				}
-			} catch {}
-			const delay = STATE_LOCK_DELAYS_MS[attempt];
+			if (!clearedStale) {
+				try {
+					const stats = await fs.stat(lockDir);
+					if (Date.now() - stats.mtimeMs >= STALE_STATE_LOCK_MS) {
+						clearedStale = true;
+						await fs.rmdir(lockDir);
+						continue;
+					}
+				} catch {}
+			}
+			const delay = delaysMs[attempt];
 			if (delay === undefined) return false;
 			await new Promise((resolve) => setTimeout(resolve, delay));
 		}
