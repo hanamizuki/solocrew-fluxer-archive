@@ -56,6 +56,8 @@ export const WINDOW_SCRIPT = `/bin/sh -c '${LAUNCH_SCRIPT}'; exec "$SHELL" -l`;
 const LAST_LINES = 12;
 // Set on the windows the app opens; a window without it is never treated as the Sprite or closed.
 const OWNER_OPTION = '@solocrew_steward';
+// The mark the build before the rename set; its windows are still the app's to stop or replace.
+const OLD_OWNER_OPTION = '@solocrew_sprite';
 
 export interface TmuxTarget {
 	readonly socket: string | null;
@@ -313,7 +315,7 @@ export function findSpriteWindow(listing: string): SpriteWindow {
 	let foreign = false;
 	for (const line of listing.split('\n')) {
 		const [id, name, owner, dead, pid] = line.split('\t');
-		if (owner === '1' && id && /^\d+$/.test(pid ?? '')) {
+		if (owner?.includes('1') && id && /^\d+$/.test(pid ?? '')) {
 			return {kind: 'ours', id, paneDead: dead === '1', panePid: Number(pid)};
 		}
 		if (name === SPRITE_WINDOW) foreign = true;
@@ -321,7 +323,8 @@ export function findSpriteWindow(listing: string): SpriteWindow {
 	return foreign ? {kind: 'foreign'} : {kind: 'none'};
 }
 
-const PANE_FORMAT = `#{window_id}\t#{window_name}\t#{${OWNER_OPTION}}\t#{pane_dead}\t#{pane_pid}`;
+// Both marks print into one column, so either one being set makes it the app's window.
+export const PANE_FORMAT = `#{window_id}\t#{window_name}\t#{${OWNER_OPTION}}#{${OLD_OWNER_OPTION}}\t#{pane_dead}\t#{pane_pid}`;
 
 async function spriteWindow(toolchain: Toolchain, target: TmuxTarget): Promise<SpriteWindow> {
 	const panes = await tmux(toolchain, target, 'list-panes', '-s', '-t', `=${target.session}`, '-F', PANE_FORMAT);
@@ -402,7 +405,15 @@ function status(
 	lines: string | null = null,
 	runningWithoutAsking: boolean | null = null,
 ): SoloCrewStatus {
-	return {state, lastLines: lines, attachCommand: attachCommand(target), problem, reason: null, runningWithoutAsking};
+	return {
+		state,
+		lastLines: lines,
+		attachCommand: attachCommand(target),
+		problem,
+		reason: null,
+		runningWithoutAsking,
+		loginCommand: null,
+	};
 }
 
 async function readStatus(toolchain: Toolchain, target: TmuxTarget, window?: SpriteWindow): Promise<SoloCrewStatus> {
@@ -554,7 +565,9 @@ export async function startSprite(target: TmuxTarget, start: SpriteStart): Promi
 	const current = await readStatus(toolchain, target, window);
 	if (current.state === 'running' || current.state === 'waiting') return current;
 	const env = toolEnvironment(toolchain, start.claudeConfig, start.paths.binDir);
-	if (!(await claudeLoggedIn(claude, env))) return status(target, 'failed', 'not-logged-in');
+	if (!(await claudeLoggedIn(claude, env))) {
+		return {...status(target, 'failed', 'not-logged-in'), loginCommand: loginCommand(start.claudeConfig)};
+	}
 	if ((await ensureBun(toolchain, start.paths)) === null) return status(target, 'failed', 'bun-install-failed');
 	await fs.mkdir(start.workspace, {recursive: true});
 	const problem = await ensurePatchedPlugin(claude, env, start.workspace);

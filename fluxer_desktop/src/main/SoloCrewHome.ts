@@ -223,16 +223,23 @@ export function changesSpriteOwner(current: SoloCrewSpriteRecord | null, update:
 const ENV_FILE = '.env';
 const ACCESS_FILE = 'access.json';
 
+/**
+ * The bot token from the state folder's .env, else from data/sprite/ beside it, where the build
+ * before the rename kept it; the next start writes it into the state folder.
+ */
 export async function readSpriteToken(stateDir: string): Promise<string | null> {
-	let text: string;
-	try {
-		text = await fs.readFile(path.join(stateDir, ENV_FILE), 'utf8');
-	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
-		throw error;
+	for (const dir of [stateDir, path.join(path.dirname(stateDir), 'sprite')]) {
+		let text: string;
+		try {
+			text = await fs.readFile(path.join(dir, ENV_FILE), 'utf8');
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue;
+			throw error;
+		}
+		const token = /^DISCORD_BOT_TOKEN=(.*)$/m.exec(text)?.[1];
+		return isBotToken(token) ? token : null;
 	}
-	const token = /^DISCORD_BOT_TOKEN=(.*)$/m.exec(text)?.[1];
-	return isBotToken(token) ? token : null;
+	return null;
 }
 
 /** The plugin's .env: the bot token and the server's API address, readable by the owner only. */

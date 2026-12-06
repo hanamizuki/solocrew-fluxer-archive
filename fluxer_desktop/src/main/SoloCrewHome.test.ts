@@ -113,7 +113,7 @@ describe('changesSpriteOwner', () => {
 
 describe('the plugin state folder', () => {
 	it('writes the token and address to a 0600 .env and reads the token back', async () => {
-		const dir = path.join(root, 'data', 'sprite');
+		const dir = path.join(root, 'data', 'steward');
 		expect(await readSpriteToken(dir)).toBeNull();
 		await writeSpriteEnv(dir, TOKEN, 'https://chat.example.com/api/v10');
 		const env = path.join(dir, '.env');
@@ -124,8 +124,17 @@ describe('the plugin state folder', () => {
 		expect(await readSpriteToken(dir)).toBe(TOKEN);
 	});
 
+	it('still reads the token a Steward set up before the rename keeps in data/sprite', async () => {
+		const dir = path.join(root, 'data', 'steward');
+		await writeSpriteEnv(path.join(root, 'data', 'sprite'), TOKEN, null);
+		expect(await readSpriteToken(dir)).toBe(TOKEN);
+		const newer = TOKEN.replace('fake', 'next');
+		await writeSpriteEnv(dir, newer, null);
+		expect(await readSpriteToken(dir)).toBe(newer);
+	});
+
 	it('lets only the owner through, in DMs and in the channel without a mention', async () => {
-		const dir = path.join(root, 'data', 'sprite');
+		const dir = path.join(root, 'data', 'steward');
 		await writeSpriteAccess(dir, '111', '222');
 		expect(JSON.parse(await readFile(path.join(dir, 'access.json'), 'utf8'))).toEqual({
 			dmPolicy: 'allowlist',

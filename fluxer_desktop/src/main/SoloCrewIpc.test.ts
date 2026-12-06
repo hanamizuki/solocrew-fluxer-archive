@@ -57,6 +57,7 @@ const failedStatus: SoloCrewStatus = {
 	lastLines: null,
 	attachCommand: 'tmux attach -t solocrew:steward',
 	runningWithoutAsking: null,
+	loginCommand: null,
 };
 
 describe('registerSoloCrewHandlers', () => {
@@ -87,6 +88,36 @@ describe('registerSoloCrewHandlers', () => {
 		const state = (await handlers.get(SOLOCREW_CHANNELS.chooseWorkspace)?.({trusted: true})) as SoloCrewState;
 		expect(state.workspace).toBe(picked);
 		expect(existsSync(picked)).toBe(true);
+		await writeSoloCrewConfig(soloCrewPaths(), {workspace: WORKSPACE, claudeConfigs: [], sprite: null});
+	});
+
+	it('moves the Steward’s config along with the SoloCrew folder, unless only the old one is there', async () => {
+		const from = path.join(home, 'Moving', 'Old');
+		const to = path.join(home, 'Moving', 'New');
+		const own = path.join('harness', 'claude', 'steward');
+		async function pickNewFolder(claudeConfig: string): Promise<string | undefined> {
+			const sprite = mergeSprite(null, {claudeConfig});
+			await writeSoloCrewConfig(soloCrewPaths(), {workspace: from, claudeConfigs: [], sprite});
+			vi.mocked(dialog.showOpenDialog).mockResolvedValueOnce({canceled: false, filePaths: [to]});
+			const state = (await handlers.get(SOLOCREW_CHANNELS.chooseWorkspace)?.({trusted: true})) as SoloCrewState;
+			return state.sprite?.claudeConfig;
+		}
+		// The user moved the folder on disk, config and all.
+		mkdirSync(path.join(to, own), {recursive: true});
+		expect(await pickNewFolder(path.join(from, own))).toBe(path.join(to, own));
+		// The new folder has it too: it moves.
+		mkdirSync(path.join(from, own), {recursive: true});
+		expect(await pickNewFolder(path.join(from, own))).toBe(path.join(to, own));
+		// Only the old one, signed in perhaps: it stays.
+		rmSync(to, {recursive: true});
+		expect(await pickNewFolder(path.join(from, own))).toBe(path.join(from, own));
+		// The old one is gone: it follows the folder.
+		rmSync(from, {recursive: true});
+		expect(await pickNewFolder(path.join(from, own))).toBe(path.join(to, own));
+		// A config outside the old folder, even one right beside it, stays.
+		const beside = path.join(home, 'Moving', 'Old-copy', own);
+		expect(await pickNewFolder(beside)).toBe(beside);
+		expect(await pickNewFolder(path.join(home, 'elsewhere'))).toBe(path.join(home, 'elsewhere'));
 		await writeSoloCrewConfig(soloCrewPaths(), {workspace: WORKSPACE, claudeConfigs: [], sprite: null});
 	});
 
@@ -190,6 +221,7 @@ describe('registerSoloCrewHandlers', () => {
 			lastLines: null,
 			attachCommand: 'tmux attach -t solocrew:sprite',
 			runningWithoutAsking: null,
+			loginCommand: null,
 		};
 		vi.mocked(spriteStatus).mockResolvedValue(stopped);
 		vi.mocked(startSprite).mockRejectedValueOnce(new Error("ENOENT: no such file or directory, open '/x/server.ts'"));
@@ -214,13 +246,21 @@ describe('registerSoloCrewHandlers', () => {
 			lastLines: 'claude exited',
 			attachCommand: 'tmux attach -t solocrew:@3',
 			runningWithoutAsking: null,
+			loginCommand: null,
 		};
 		vi.mocked(spriteStatus).mockResolvedValue(oldWindow);
-		vi.mocked(startSprite).mockResolvedValueOnce({...oldWindow, problem: 'not-logged-in', lastLines: null});
+		const signIn = 'claude auth login';
+		vi.mocked(startSprite).mockResolvedValueOnce({
+			...oldWindow,
+			problem: 'not-logged-in',
+			lastLines: null,
+			loginCommand: signIn,
+		});
 		await handlers.get(SOLOCREW_CHANNELS.start)?.({trusted: true});
 		await expect(handlers.get(SOLOCREW_CHANNELS.status)?.({trusted: true})).resolves.toEqual({
 			...oldWindow,
 			problem: 'not-logged-in',
+			loginCommand: signIn,
 		});
 		await handlers.get(SOLOCREW_CHANNELS.stop)?.({trusted: true});
 	});

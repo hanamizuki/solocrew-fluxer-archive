@@ -71,6 +71,18 @@ async function ensureWorkspace(workspace: string): Promise<void> {
 	}
 }
 
+/**
+ * Where the Steward's config is once the SoloCrew folder changes. One inside the old folder (by
+ * default its harness/claude/steward) follows to the same place in the new one when that is there
+ * or the old one is gone; while only the old one is there it stays, so its sign-in isn't cut off.
+ */
+async function movedClaudeConfig(claudeConfig: string, from: string, to: string): Promise<string> {
+	const inside = path.relative(from, claudeConfig);
+	if (inside === '' || inside.split(path.sep)[0] === '..' || path.isAbsolute(inside)) return claudeConfig;
+	const moved = path.join(to, inside);
+	return (await isDirectory(moved)) || !(await isDirectory(claudeConfig)) ? moved : claudeConfig;
+}
+
 async function currentState(paths: SoloCrewPaths): Promise<SoloCrewState> {
 	const config = await readSoloCrewConfig(paths);
 	await ensureWorkspace(config.workspace);
@@ -103,6 +115,7 @@ function failed(problem: SoloCrewProblem, reason: string | null = null): SoloCre
 		lastLines: null,
 		attachCommand: attachCommand(tmuxTarget()),
 		runningWithoutAsking: null,
+		loginCommand: null,
 	};
 }
 
@@ -140,8 +153,8 @@ async function status(): Promise<SoloCrewStatus> {
 	const down = current.state === 'stopped' || current.state === 'failed';
 	// Also over an earlier window that failed: the latest start's reason is the one to act on.
 	if (lastStartFailure === null || !down || current.problem !== null) return current;
-	const {problem, reason, lastLines} = lastStartFailure;
-	return {...current, state: 'failed', problem, reason, lastLines: current.lastLines ?? lastLines};
+	const {problem, reason, lastLines, loginCommand} = lastStartFailure;
+	return {...current, state: 'failed', problem, reason, loginCommand, lastLines: current.lastLines ?? lastLines};
 }
 
 async function stop(): Promise<SoloCrewStatus> {
@@ -181,7 +194,13 @@ export function registerSoloCrewHandlers(): void {
 			defaultPath: config.workspace,
 			properties: ['openDirectory', 'createDirectory'],
 		});
-		if (workspace !== null) await writeSoloCrewConfig(paths, {...config, workspace});
+		if (workspace !== null) {
+			const sprite = config.sprite && {
+				...config.sprite,
+				claudeConfig: await movedClaudeConfig(config.sprite.claudeConfig, config.workspace, workspace),
+			};
+			await writeSoloCrewConfig(paths, {...config, workspace, sprite});
+		}
 		return currentState(paths);
 	});
 	handle(SOLOCREW_CHANNELS.addClaudeConfig, async (event) => {

@@ -210,6 +210,7 @@ const SpriteStatusView = observer(
 				{status.problem !== null && (
 					<p className={styles.problem}>{i18n._(PROBLEMS[status.problem], {reason: status.reason ?? ''})}</p>
 				)}
+				{status.loginCommand !== null && <Command value={status.loginCommand} />}
 				<div className={styles.actions}>
 					{live ? (
 						<>

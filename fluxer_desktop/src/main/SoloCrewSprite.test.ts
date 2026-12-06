@@ -23,6 +23,7 @@ import {
 	DISCORD_PLUGIN,
 	findSpriteWindow,
 	loginCommand,
+	PANE_FORMAT,
 	parseProbedPath,
 	parseProcessTable,
 	runsWithoutAsking,
@@ -293,6 +294,43 @@ describe('findSpriteWindow', () => {
 			paneDead: true,
 			panePid: 120,
 		});
+	});
+
+	it('counts a window the build before the rename marked, whose mark shares the column', () => {
+		expect(findSpriteWindow('@6\tsprite\t1\t0\t130\n')).toMatchObject({kind: 'ours', id: '@6'});
+		expect(findSpriteWindow('@6\tsprite\t11\t0\t130\n')).toMatchObject({kind: 'ours', id: '@6'});
+	});
+
+	const tmuxBinary = ['/opt/homebrew/bin/tmux', '/usr/local/bin/tmux', '/usr/bin/tmux'].find((file) =>
+		existsSync(file),
+	);
+	it.skipIf(tmuxBinary === undefined)('reads either mark from a real tmux', () => {
+		// A server of its own on a socket in a scratch folder, which goes away with the folder.
+		const scratch = mkdtempSync(path.join(os.tmpdir(), 'solocrew-tmux-'));
+		const tmux = (...args: Array<string>) =>
+			execFileSync(tmuxBinary as string, ['-S', path.join(scratch, 'socket'), ...args], {
+				encoding: 'utf8',
+				env: {...process.env, TERM: 'xterm'},
+			});
+		try {
+			tmux('new-session', '-d', '-s', 'solocrew-test', '-n', 'sprite', 'sleep 60');
+			tmux('new-window', '-d', '-t', '=solocrew-test:', '-n', 'mine', 'sleep 60');
+			tmux('set-option', '-w', '-t', '=solocrew-test:sprite', '@solocrew_sprite', '1');
+			const listing = tmux('list-panes', '-s', '-t', '=solocrew-test', '-F', PANE_FORMAT);
+			expect(findSpriteWindow(listing)).toMatchObject({kind: 'ours', paneDead: false});
+			tmux('set-option', '-w', '-u', '-t', '=solocrew-test:sprite', '@solocrew_sprite');
+			tmux('set-option', '-w', '-t', '=solocrew-test:mine', '@solocrew_steward', '1');
+			const marked = findSpriteWindow(tmux('list-panes', '-s', '-t', '=solocrew-test', '-F', PANE_FORMAT));
+			expect(marked).toMatchObject({kind: 'ours'});
+			expect(
+				tmux('display-message', '-p', '-t', marked.kind === 'ours' ? marked.id : '', '#{window_name}').trim(),
+			).toBe('mine');
+		} finally {
+			try {
+				tmux('kill-server');
+			} catch {}
+			rmSync(scratch, {recursive: true, force: true});
+		}
 	});
 
 	it('leaves a window with the same name it did not open alone', () => {
@@ -597,8 +635,21 @@ describe('checking and starting the Steward, with every command answered by the 
 
 	it('keeps the marketplace a config already has', async () => {
 		const {paths} = fakeMac({tools: ['tmux', 'claude', 'bun']});
-		await expect(start(paths)).resolves.toMatchObject({problem: null});
+		await expect(start(paths)).resolves.toMatchObject({problem: null, loginCommand: null});
 		expect(ran('claude').map((call) => call.args.slice(1, 3).join(' '))).not.toContain('marketplace add');
+	});
+
+	it('hands back the command that signs the config in when it isn’t signed in', async () => {
+		const {paths} = fakeMac();
+		const reply = fake.reply;
+		fake.reply = (call) =>
+			call.args.join(' ') === 'auth status' ? {code: 1, stdout: JSON.stringify({loggedIn: false})} : reply(call);
+		await expect(start(paths)).resolves.toMatchObject({
+			state: 'failed',
+			problem: 'not-logged-in',
+			loginCommand: `CLAUDE_CONFIG_DIR='${config()}' claude auth login`,
+		});
+		expect(ran('curl')).toEqual([]);
 	});
 
 	it('stops with plugin-install-failed when the plugin still isn’t there', async () => {

@@ -174,10 +174,10 @@ msgstr "The Steward is Claude Code running on this Mac to set up your SoloCrew a
 msgid "The Steward isn’t fully set up."
 msgstr "The Steward isn’t fully set up."
 
-#. Why the Steward didn’t start.
+#. Why the Steward didn’t start; the command that signs its config in follows.
 #: src/features/solocrew/SoloCrewMessages.ts
-msgid "The Steward’s Claude config isn’t signed in."
-msgstr "The Steward’s Claude config isn’t signed in."
+msgid "The Steward’s Claude config isn’t signed in. Sign it in from Terminal, then start it again:"
+msgstr "The Steward’s Claude config isn’t signed in. Sign it in from Terminal, then start it again:"
 
 #. Shown above the last lines of the Steward’s terminal window when it isn’t running well.
 #: src/features/solocrew/SoloCrewMessages.ts

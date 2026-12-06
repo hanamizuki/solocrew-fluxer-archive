@@ -45,6 +45,7 @@ function fakeDesktop(failOn?: (update: SoloCrewSpriteUpdate) => boolean) {
 				problem: null,
 				reason: null,
 				runningWithoutAsking: false,
+				loginCommand: null,
 			};
 		},
 		get sprite() {

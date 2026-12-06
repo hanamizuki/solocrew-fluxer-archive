@@ -99,6 +99,8 @@ export interface SoloCrewStatus {
 	readonly reason: string | null;
 	/** Whether the running claude has --dangerously-skip-permissions; null when claude isn't running. */
 	readonly runningWithoutAsking: boolean | null;
+	/** With `not-logged-in`: what to run in Terminal to sign the Steward's config in. */
+	readonly loginCommand: string | null;
 }
 
 export interface SoloCrewDesktopAPI {

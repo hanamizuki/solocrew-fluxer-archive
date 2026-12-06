@@ -32,7 +32,8 @@ app don't show the button, because only the macOS app has the local half.
 - `data/steward/`, the state folder of Claude's Discord channel plugin: `.env` with
   `DISCORD_BOT_TOKEN` and `DISCORD_API_URL`, and `access.json`, which lets only the owner
   through: by direct message on an allowlist, and in the Steward's channel without having
-  to mention it.
+  to mention it. A token the build before the rename left in `data/sprite/.env` is still
+  read; the next start writes it into `data/steward/`.
 - `bin/`: the `bun` SoloCrew downloads when the Mac has none (see Running the Steward).
 
 Folders are readable by the owner only (0700) and so are the files (0600), except
@@ -45,6 +46,11 @@ folder picker. Like Dropbox, the folder is there as soon as the app knows it: th
 creates it when it starts, again whenever settings open, and a newly picked one right away.
 When it can't (a drive that isn't mounted, say), it logs that and settings still open, so
 the user can pick another folder. The Steward runs in this folder.
+
+When the folder changes and a recorded Steward's Claude config sits inside the old one (as
+its own `harness/claude/steward` does), the config follows to the same place in the new
+folder when that is there or the old one is gone, as after moving the whole folder. While
+only the old one is there it stays, so a config that is signed in isn't cut off.
 
 ### Setting up the Steward
 
@@ -102,8 +108,10 @@ through Claude's official Discord channel plugin.
 
 - tmux session `solocrew`, window `steward`, on tmux's default socket.
   `SOLOCREW_TMUX_SOCKET` and `SOLOCREW_TMUX_SESSION` choose others, for tests.
-- The app marks the windows it opens with a tmux user option. A window with the Steward's
-  name but without the mark isn't the Steward: it is never closed, status reports the name
+- The app marks the windows it opens with a tmux user option, `@solocrew_steward`; windows
+  the build before the rename marked `@solocrew_sprite` count as its own too, so it can
+  still stop or replace them. A window with the Steward's name but without a mark isn't the
+  Steward: it is never closed, status reports the name
   as taken, and Start refuses until the user closes or renames it.
 - The window runs the user's login shell in the SoloCrew folder, so the user's PATH
   applies. The shell then hands over to a fixed `/bin/sh` script that removes
@@ -166,7 +174,8 @@ through Claude's official Discord channel plugin.
     example the plugin's `server.ts` is missing or the state folder can't be written; the
     error is shown), tmux couldn't open the window, or claude has exited. The reason a start
     failed stays until a start succeeds or the user stops the Steward, also while an earlier
-    window that failed is still there.
+    window that failed is still there. When the config wasn't signed in, the page shows the
+    command that signs it in, with a copy button.
 
   When the Steward isn't running, the window's last lines are shown. The command that opens
   the window, `tmux attach -t solocrew:<window id>` (`:steward` before there is one; with

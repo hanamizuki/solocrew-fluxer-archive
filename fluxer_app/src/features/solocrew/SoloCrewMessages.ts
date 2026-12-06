@@ -139,8 +139,8 @@ export const PROBLEM_MISSING_TOOLS_DESCRIPTOR = msg({
 	comment: 'Why the Steward didn’t start.',
 });
 export const PROBLEM_NOT_SIGNED_IN_DESCRIPTOR = msg({
-	message: 'The Steward’s Claude config isn’t signed in.',
-	comment: 'Why the Steward didn’t start.',
+	message: 'The Steward’s Claude config isn’t signed in. Sign it in from Terminal, then start it again:',
+	comment: 'Why the Steward didn’t start; the command that signs its config in follows.',
 });
 export const PROBLEM_BUN_INSTALL_DESCRIPTOR = msg({
 	message:
