@@ -418,12 +418,16 @@ describe('agents', () => {
 		await expect(save({id, ownerId: '5', ownerName: 'renamed'})).resolves.toMatchObject({ownerName: 'renamed'});
 	});
 
-	it('records an agent’s bot only with its owner and server, so the lock has both', async () => {
+	it('records an agent’s bot only with its owner and server, and its token only with its bot', async () => {
 		const {id} = await save({name: 'Scout', claudeConfig: OWN, mainFolder: MAIN});
 		const bot = {applicationId: '1', botId: '2', token: TOKEN};
 		const alone = 'An agent’s bot needs its owner and server saved with it';
 		await expect(save({id, ...bot})).rejects.toThrow(alone);
 		await expect(save({id, ...bot, ownerId: '5'})).rejects.toThrow(alone);
+		// A token alone isn't held to any server, so a later save could send it to another.
+		await expect(save({id, token: TOKEN, ownerId: '5', apiUrl: SERVER})).rejects.toThrow(
+			'An agent’s bot token needs its bot saved with it',
+		);
 		expect(existsSync(path.join(home, 'data', 'agents', id, '.env'))).toBe(false);
 		expect(((await call(SOLOCREW_CHANNELS.state)) as SoloCrewState).agents).toMatchObject([{botId: null}]);
 		await expect(save({id, ...bot, ownerId: '5', apiUrl: SERVER})).resolves.toMatchObject({
@@ -639,6 +643,23 @@ describe('agents', () => {
 				hasToken: false,
 			},
 		]);
+	});
+
+	it('keeps an agent’s main folder where it was when its new place is a link out of the new workspace/', async () => {
+		const from = path.join(home, 'Linked', 'Old');
+		const to = path.join(home, 'Linked', 'New');
+		const outside = path.join(home, 'Linked', 'outside');
+		const mainFolder = path.join(from, 'workspace', 'scout');
+		const agent = mergeAgent(null, randomUUID(), {name: 'Scout', claudeConfig: OWN, mainFolder}) as SoloCrewAgentRecord;
+		await writeSoloCrewConfig(soloCrewPaths(), {workspace: from, claudeConfigs: [], sprite: null, agents: [agent]});
+		// Saving would refuse this link, so moving the SoloCrew folder must not adopt it either.
+		mkdirSync(outside, {recursive: true});
+		mkdirSync(path.join(to, 'workspace'), {recursive: true});
+		symlinkSync(outside, path.join(to, 'workspace', 'scout'));
+		vi.mocked(dialog.showOpenDialog).mockResolvedValueOnce({canceled: false, filePaths: [to]});
+		const state = (await call(SOLOCREW_CHANNELS.chooseWorkspace)) as SoloCrewState;
+		expect(state.workspace).toBe(to);
+		expect(state.agents).toMatchObject([{mainFolder}]);
 	});
 
 	it('lists and makes folders under workspace/, and picks an extra folder anywhere', async () => {

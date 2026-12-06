@@ -321,15 +321,28 @@ async function installedDiscordPlugin(
 	cwd?: string,
 ): Promise<InstalledPlugin | null> {
 	const result = await run(claude, ['plugin', 'list', '--json'], env, 30_000, cwd);
+	// claude lists every folder's install, each with the real path of the folder it was made in and
+	// `enabled` as it is in cwd, but loads only cwd's own copy, or the user's, in cwd. Another
+	// folder's copy may be another version, and turning the plugin on without a copy loads nothing.
+	const here = cwd === undefined ? undefined : await fs.realpath(cwd).catch(() => cwd);
 	try {
-		const plugins = JSON.parse(result.stdout) as Array<{id?: unknown; installPath?: unknown; enabled?: unknown}>;
+		const plugins = JSON.parse(result.stdout) as Array<{
+			id?: unknown;
+			installPath?: unknown;
+			enabled?: unknown;
+			projectPath?: unknown;
+		}>;
 		const entries = plugins.filter(
 			(candidate) =>
 				candidate.id === DISCORD_PLUGIN &&
 				typeof candidate.installPath === 'string' &&
-				path.isAbsolute(candidate.installPath),
+				path.isAbsolute(candidate.installPath) &&
+				(here === undefined || typeof candidate.projectPath !== 'string' || candidate.projectPath === here),
 		);
-		const plugin = entries.find((candidate) => candidate.enabled !== false) ?? entries[0];
+		const plugin =
+			entries.find((candidate) => here !== undefined && candidate.projectPath === here) ??
+			entries.find((candidate) => candidate.enabled !== false) ??
+			entries[0];
 		if (plugin === undefined) return null;
 		return {installPath: plugin.installPath as string, enabled: plugin.enabled !== false};
 	} catch {
@@ -942,7 +955,10 @@ export async function startSprite(target: TmuxTarget, start: SpriteStart, owner:
 		return {...notLoggedIn, loginCommand: loginCommand(start.claudeConfig, homedir)};
 	}
 	if ((await ensureBun(toolchain, start.paths)) === null) return status(target, owner, 'failed', 'bun-install-failed');
-	await fs.mkdir(start.workspace, {recursive: true});
+	// The Steward's folder is made when missing. An agent's main folder was there when its start
+	// began, and one made again here would be empty, so it has to still be there.
+	if (owner.option === OWNER_OPTION) await fs.mkdir(start.workspace, {recursive: true});
+	else if (!(await isDirectory(start.workspace))) throw new Error(`The main folder ${start.workspace} isn’t there`);
 	const problem = await ensurePatchedPlugin(claude, env, start.workspace);
 	if (problem !== null) return status(target, owner, 'failed', problem);
 	await prepareClaudeStateFile(start.claudeConfig, start.workspace, homedir);

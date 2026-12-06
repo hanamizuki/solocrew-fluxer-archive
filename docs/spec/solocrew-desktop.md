@@ -62,7 +62,9 @@ folder when that is there or the old one is gone, as after moving the whole fold
 only the old one is there it stays, so a config that is signed in isn't cut off. Each
 agent's Claude config follows the same way, and so do its main folder and the extra folders
 inside the old folder's `workspace/`, `workspace/` itself included; extra folders anywhere
-else stay where they are.
+else stay where they are. A main folder found at its new place follows only when it is a
+folder inside the new `workspace/` once symbolic links are resolved, as saving requires, and
+is saved as that folder; a link there that leads out leaves it at its old path.
 
 ### Setting up the Steward
 
@@ -161,7 +163,11 @@ through Claude's official Discord channel plugin.
   plugin into the config and turns it on for the SoloCrew folder only (Claude Code's local
   scope, kept in the folder's `.claude/settings.local.json`), so the config's other
   sessions don't start it, patches the copy Claude Code runs (under the config's
-  `plugins/cache/`), and writes `.env` and `access.json`. Before installing, it adds the
+  `plugins/cache/`), and writes `.env` and `access.json`. Claude Code lists every folder's
+  copy of the plugin but loads only the one installed for the folder it runs in, or the
+  user's, and a folder where the plugin is only turned on, without a copy of its own, loads
+  none; so the copy the app looks for, installs when missing and patches is the one
+  installed for the folder claude starts in, which can be another version than the rest. Before installing, it adds the
   `claude-plugins-official` marketplace (`anthropics/claude-plugins-official`) when the
   config doesn't have it yet, as a new config doesn't. Every `claude` the app runs gets
   the login shell's PATH with `bin/` last.
@@ -226,8 +232,9 @@ settings API.
   into the agent's record, so a setup that stopped part way resumes where it stopped. The
   first save, without an ID, needs the agent's name, its Claude config (one of those offered
   for the Steward) and its main folder, and the Mac app gives the agent an ID. A bot is
-  recorded only with the agent's owner and server, which then can't change. Its bot token
-  is written only to its own `.env`. Each agent's window is named after it, so no two agents
+  recorded only with the agent's owner and server, which then can't change, and a bot token
+  is saved only with its bot, so it is held to them too. The token is written only to the
+  agent's own `.env`. Each agent's window is named after it, so no two agents
   share a name and none is called `steward`, and an agent can't be renamed while its window
   is open, since the window keeps the name it opened with.
 - Folders: the main folder is a folder inside the SoloCrew folder's `workspace/`, and claude
@@ -252,10 +259,12 @@ settings API.
   with `@solocrew_agent` set to its ID; its main folder as the folder claude starts in,
   where the plugin is turned on and which is trusted; one `--add-dir` for each extra
   folder; its own state folder; and its own Claude config. Agents that share a config still
-  have their own state folders, bots and windows. When the main folder is gone, starting
-  refuses with a start error that says so, rather than create it again empty, and likewise
-  when the extra folders together are too long for one tmux command, as they can become when
-  the SoloCrew folder changes. A window with
+  have their own state folders, bots, windows and plugin copies. When the main folder is
+  gone, starting refuses with a start error that says so, rather than create it again
+  empty; it is checked again right before claude's folder is prepared, so one removed while
+  the start waited on the sign-in check or `bun` fails it too. Starting refuses likewise
+  when the extra folders together are too long for one tmux command, as they can become
+  when the SoloCrew folder changes. A window with
   the agent's name that isn't its own, whether the user's, the Steward's or another agent's,
   counts as taken: it is left alone, status says the name is taken and starting refuses.
   Until an agent's window has an ID, the command offered opens just the `solocrew` session,

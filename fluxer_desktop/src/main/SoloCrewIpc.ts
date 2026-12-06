@@ -111,6 +111,16 @@ async function movedPath(recorded: string, from: string, to: string, orItself = 
 	return (await isDirectory(moved)) || !(await isDirectory(recorded)) ? moved : recorded;
 }
 
+/**
+ * An agent's main folder moves like the rest, but only to a folder inside the new workspace/ once
+ * links are resolved, as saving requires; a link there that leads out leaves it where it was.
+ */
+async function movedMainFolder(recorded: string, from: string, to: string): Promise<string> {
+	const moved = await movedPath(recorded, from, to);
+	if (moved === recorded || !(await isDirectory(moved))) return moved;
+	return (await folderInside(to, moved)) ?? recorded;
+}
+
 async function withToken(paths: SoloCrewPaths, agent: SoloCrewAgentRecord): Promise<SoloCrewAgent> {
 	return {...agent, hasToken: (await readSpriteToken(agentStateDir(paths, agent.id))) !== null};
 }
@@ -300,7 +310,7 @@ export function registerSoloCrewHandlers(): void {
 						...agent,
 						claudeConfig,
 						// Folders follow only from workspace/, itself or inside it: anywhere else is the user's own.
-						mainFolder: await movedPath(agent.mainFolder, from, to, true),
+						mainFolder: await movedMainFolder(agent.mainFolder, from, to),
 						extraFolders: await Promise.all(agent.extraFolders.map((folder) => movedPath(folder, from, to, true))),
 					};
 				}),
@@ -374,10 +384,13 @@ export function registerSoloCrewHandlers(): void {
 		}
 		const agent = mergeAgent(current, id, fields);
 		if (agent === null) throw new Error('A new agent needs a name, a Claude config and a main folder');
-		// The owner lock above only holds a bot to an owner and server recorded with it.
-		if ((agent.applicationId !== null || agent.botId !== null) && (agent.ownerId === null || agent.apiUrl === null)) {
+		// The owner lock above only holds a bot to an owner and server recorded with it, and a token
+		// only through its bot: one saved alone could be sent to any server a later save names.
+		const hasBot = agent.applicationId !== null || agent.botId !== null;
+		if (hasBot && (agent.ownerId === null || agent.apiUrl === null)) {
 			throw new Error('An agent’s bot needs its owner and server saved with it');
 		}
+		if (token !== undefined && !hasBot) throw new Error('An agent’s bot token needs its bot saved with it');
 		// Its window is named after it, and a window with its name that isn't its own counts as taken.
 		const named = (other: SoloCrewAgentRecord) => other.id !== id && other.name === agent.name;
 		if (agent.name === STEWARD_WINDOW.name || config.agents.some(named)) {

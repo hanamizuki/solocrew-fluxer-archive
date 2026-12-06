@@ -1163,6 +1163,7 @@ describe('checking and starting the Steward, with every command answered by the 
 		const mainFolder = (id: string) => path.join(root, 'SoloCrew', 'workspace', id === AGENT ? 'alpha' : 'beta');
 		const token = (id: string) => `MTIzNDU2Nzg5MDEyMzQ1Njc4.GabcDE.fake_token-for-${id}`;
 		for (const agent of agents) {
+			mkdirSync(mainFolder(agent.id), {recursive: true});
 			const overrides = {
 				workspace: mainFolder(agent.id),
 				extraFolders: agent.extraFolders,
@@ -1236,5 +1237,67 @@ describe('checking and starting the Steward, with every command answered by the 
 		expect(existsSync(agentStateDir(paths, AGENT))).toBe(false);
 		// The Steward still knows its own window by its mark.
 		expect((await spriteStatus(target, STEWARD_WINDOW)).problem).toBeNull();
+	});
+
+	describe('the plugin copy an agent’s main folder loads', () => {
+		const alpha = () => path.join(root, 'SoloCrew', 'workspace', 'alpha');
+		const beta = () => path.join(root, 'SoloCrew', 'workspace', 'beta');
+		const startAlpha = (paths: SoloCrewPaths) =>
+			start(
+				paths,
+				{workspace: alpha(), stateDir: agentStateDir(paths, AGENT)},
+				agentWindow({id: AGENT, name: 'Alpha'}),
+			);
+
+		/** A copy of the plugin's source installed for `folder`, as claude lists it from any folder. */
+		function copyFor(folder: string, enabled: boolean) {
+			mkdirSync(folder, {recursive: true});
+			const installPath = path.join(root, `plugin-${path.basename(folder)}`);
+			mkdirSync(installPath, {recursive: true});
+			writeFileSync(path.join(installPath, 'server.ts'), PLUGIN_SOURCE);
+			return {id: DISCORD_PLUGIN, installPath, enabled, projectPath: realpathSync(folder)};
+		}
+
+		it('patches the copy installed for the main folder, not another folder’s listed first', async () => {
+			const {paths} = fakeMac({tools: ['tmux', 'claude', 'bun']});
+			// claude lists every folder's install, and says each is on as it is in the folder it runs in.
+			const rows = [copyFor(beta(), true), copyFor(alpha(), true)];
+			const reply = fake.reply;
+			fake.reply = (call) =>
+				call.args.join(' ') === 'plugin list --json' ? {stdout: JSON.stringify(rows)} : reply(call);
+			await expect(startAlpha(paths)).resolves.toMatchObject({problem: null});
+			expect(readFileSync(path.join(rows[1].installPath, 'server.ts'), 'utf8')).not.toBe(PLUGIN_SOURCE);
+			expect(readFileSync(path.join(rows[0].installPath, 'server.ts'), 'utf8')).toBe(PLUGIN_SOURCE);
+			const turnedOn = ran('claude').filter((call) => ['install', 'enable'].includes(call.args[1] ?? ''));
+			expect(turnedOn).toEqual([]);
+		});
+
+		it('installs the plugin for a main folder without a copy of its own, rather than turn on another’s', async () => {
+			const {paths} = fakeMac({tools: ['tmux', 'claude', 'bun']});
+			const other = copyFor(beta(), false);
+			const own = copyFor(alpha(), true);
+			let installed = false;
+			const reply = fake.reply;
+			fake.reply = (call) => {
+				const command = call.args.join(' ');
+				if (command === 'plugin list --json') return {stdout: JSON.stringify(installed ? [other, own] : [other])};
+				if (command === `plugin install ${DISCORD_PLUGIN} --scope local`) installed = call.cwd === alpha();
+				return reply(call);
+			};
+			await expect(startAlpha(paths)).resolves.toMatchObject({problem: null});
+			const turnedOn = ran('claude').filter((call) => ['install', 'enable'].includes(call.args[1] ?? ''));
+			expect(turnedOn.map((call) => [call.args[1], call.cwd])).toEqual([['install', alpha()]]);
+			expect(readFileSync(path.join(own.installPath, 'server.ts'), 'utf8')).not.toBe(PLUGIN_SOURCE);
+			expect(readFileSync(path.join(other.installPath, 'server.ts'), 'utf8')).toBe(PLUGIN_SOURCE);
+		});
+
+		it('refuses to start an agent whose main folder went away, rather than make it again empty', async () => {
+			const {paths} = fakeMac({tools: ['tmux', 'claude', 'bun'], pluginInstalled: true});
+			await expect(startAlpha(paths)).rejects.toThrow(`The main folder ${alpha()} isn’t there`);
+			expect(existsSync(alpha())).toBe(false);
+			expect(ran('tmux').some((call) => call.args.includes('new-session') || call.args.includes('new-window'))).toBe(
+				false,
+			);
+		});
 	});
 });
