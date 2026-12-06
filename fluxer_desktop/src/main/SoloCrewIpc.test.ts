@@ -612,11 +612,11 @@ describe('agents', () => {
 		await expect(call(SOLOCREW_CHANNELS.agentStatus, agent.id)).resolves.toEqual(failedStatus);
 	});
 
-	/** An agent with everything a start needs, its main folder made. */
-	async function readyAgent(name: string, mainFolder: string): Promise<SoloCrewAgent> {
+	/** An agent with everything a start needs, its main folder made, and a bot of its own. */
+	async function readyAgent(name: string, mainFolder: string, bot = '1'): Promise<SoloCrewAgent> {
 		mkdirSync(mainFolder, {recursive: true});
 		const {id} = await save({name, claudeConfig: OWN, mainFolder, ownerId: '5', apiUrl: SERVER});
-		return save({id, applicationId: '1', botId: '2', token: TOKEN, guildId: '3', channelId: '4'});
+		return save({id, applicationId: bot, botId: `${bot}2`, token: TOKEN, guildId: '3', channelId: '4'});
 	}
 
 	it('forgets why an agent couldn’t start, and its sign-in command, once it gets another config', async () => {
@@ -639,7 +639,7 @@ describe('agents', () => {
 
 	it('answers an agent’s status and stop while another starts, and stops one only after its own start', async () => {
 		const scout = await readyAgent('Scout', MAIN);
-		const ledger = await readyAgent('Ledger', path.join(ROOT, 'ledger'));
+		const ledger = await readyAgent('Ledger', path.join(ROOT, 'ledger'), '3');
 		let finish: (status: SoloCrewStatus) => void = () => {};
 		vi.mocked(startSprite).mockImplementationOnce(
 			() =>
@@ -663,6 +663,81 @@ describe('agents', () => {
 		await expect(starting).resolves.toEqual(running);
 		await expect(stopping).resolves.toEqual(failedStatus);
 		expect(stopSprite).toHaveBeenLastCalledWith(TARGET, windowOf(scout));
+	});
+
+	it('starts an agent only after a stop of it asked for first, so the latest request wins', async () => {
+		const scout = await readyAgent('Scout', MAIN);
+		let stopped: (status: SoloCrewStatus) => void = () => {};
+		vi.mocked(stopSprite).mockImplementationOnce(
+			() =>
+				new Promise<SoloCrewStatus>((resolve) => {
+					stopped = resolve;
+				}),
+		);
+		const stopping = call(SOLOCREW_CHANNELS.stopAgent, scout.id);
+		await vi.waitFor(() => expect(stopSprite).toHaveBeenLastCalledWith(TARGET, windowOf(scout)));
+		// The stop is still looking for the window when a start of the same agent comes in.
+		const starts = vi.mocked(startSprite).mock.calls.length;
+		vi.mocked(startSprite).mockResolvedValueOnce(running);
+		const starting = call(SOLOCREW_CHANNELS.startAgent, scout.id);
+		await new Promise((resolve) => setTimeout(resolve, 20));
+		expect(vi.mocked(startSprite).mock.calls.length).toBe(starts);
+		stopped(failedStatus);
+		await expect(stopping).resolves.toEqual(failedStatus);
+		await expect(starting).resolves.toEqual(running);
+		expect(vi.mocked(startSprite).mock.calls.length).toBe(starts + 1);
+	});
+
+	it('refuses to start an agent with a token saved for another bot', async () => {
+		const scout = await readyAgent('Scout', MAIN);
+		const secret = 'abcdefghijklmnopqrstuvwxyz012345';
+		await save({id: scout.id, token: `2.${secret}`});
+		const starts = vi.mocked(startSprite).mock.calls.length;
+		await expect(call(SOLOCREW_CHANNELS.startAgent, scout.id)).resolves.toMatchObject({
+			state: 'failed',
+			problem: 'start-error',
+			reason: 'The agent’s saved bot token is for another bot',
+		});
+		expect(vi.mocked(startSprite).mock.calls.length).toBe(starts);
+		await save({id: scout.id, token: `1.${secret}`});
+		vi.mocked(startSprite).mockResolvedValueOnce(running);
+		await expect(call(SOLOCREW_CHANNELS.startAgent, scout.id)).resolves.toEqual(running);
+	});
+
+	it('gives a bot to one agent only, never the Steward’s, on one server', async () => {
+		const steward = mergeSprite(null, {
+			claudeConfig: OWN,
+			applicationId: '8',
+			botId: '9',
+			ownerId: '5',
+			apiUrl: SERVER,
+		});
+		await writeSoloCrewConfig(soloCrewPaths(), {workspace: WORKSPACE, claudeConfigs: [], sprite: steward, agents: []});
+		const taken = 'Another agent, or the Steward, already has that bot';
+		const scout = await readyAgent('Scout', MAIN);
+		const {id} = await save({name: 'Ledger', claudeConfig: OWN, mainFolder: MAIN, ownerId: '5', apiUrl: SERVER});
+		await expect(save({id, applicationId: '8', botId: '80', token: TOKEN})).rejects.toThrow(taken);
+		await expect(save({id, applicationId: '7', botId: scout.botId, token: TOKEN})).rejects.toThrow(taken);
+		await expect(save({id, applicationId: scout.applicationId, botId: '70', token: TOKEN})).rejects.toThrow(taken);
+		// On another server the same IDs are another bot.
+		await save({id, apiUrl: 'https://other.example.com/api/v10'});
+		await expect(
+			save({id, applicationId: scout.applicationId, botId: scout.botId, token: TOKEN}),
+		).resolves.toMatchObject({botId: scout.botId});
+	});
+
+	it('still answers the state when an agent’s token file can’t be read, and says why when it starts', async () => {
+		const scout = await readyAgent('Scout', MAIN);
+		const env = path.join(home, 'data', 'agents', scout.id, '.env');
+		rmSync(env);
+		mkdirSync(env);
+		const state = (await call(SOLOCREW_CHANNELS.state)) as SoloCrewState;
+		expect(state.agents).toMatchObject([{id: scout.id, hasToken: true}]);
+		await expect(call(SOLOCREW_CHANNELS.startAgent, scout.id)).resolves.toMatchObject({
+			state: 'failed',
+			problem: 'start-error',
+			reason: expect.stringContaining('EISDIR'),
+		});
 	});
 
 	it('moves an agent’s config and folders along with the SoloCrew folder, but never one outside workspace/', async () => {

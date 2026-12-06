@@ -55,6 +55,9 @@ const LAUNCH_SCRIPT = [
 	// An agent's extra folders, one --add-dir each. They come separated by tabs, which the app doesn't
 	// accept in a folder path, with globbing off so a * or [ in a path stays as it is.
 	'set -f; IFS="\t"; for dir in $SOLOCREW_ADD_DIRS; do set -- "$@" --add-dir "$dir"; done; unset IFS; set +f',
+	// tmux opens the window in the home folder when its folder is gone, and a startup file may cd
+	// elsewhere: claude runs in its own folder or not at all.
+	'cd "$SOLOCREW_WORKSPACE" || exit 1',
 	`[ "$SOLOCREW_SKIP_PERMISSIONS" = 1 ] && exec ${CLAUDE_WITHOUT_ASKING} "$@"`,
 	`exec ${CLAUDE} "$@"`,
 ].join('; ');
@@ -182,6 +185,7 @@ export function spriteWindowArgs(
 		SOLOCREW_EXTRA_PATH: launch.binDir,
 		// Set even when empty, so nothing inherited adds a folder. tmux takes -e values as they are.
 		SOLOCREW_ADD_DIRS: launch.extraFolders.join('\t'),
+		SOLOCREW_WORKSPACE: launch.workspace,
 	};
 	return [
 		...placement,

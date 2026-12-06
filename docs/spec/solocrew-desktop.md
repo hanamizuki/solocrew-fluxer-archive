@@ -134,7 +134,9 @@ through Claude's official Discord channel plugin.
   applies. The shell then hands over to a fixed `/bin/sh` script that removes
   `DISCORD_BOT_TOKEN`, `DISCORD_ACCESS_MODE` and `CLAUDE_CONFIG_DIR`, whatever the tmux
   server or the user's startup files set, puts SoloCrew's `bin/` folder last on PATH (the
-  user's own `bun` comes first), and runs
+  user's own `bun` comes first), changes into the folder claude is to run in, and stops
+  there if it can't (tmux opens the window in the home folder when its folder is gone, and
+  a startup file may change folders), so claude never runs anywhere else, and runs
   `claude --allowedTools mcp__plugin_discord_discord --channels plugin:discord@claude-plugins-official`,
   followed by one `--add-dir` for each extra folder an agent has (the Steward has none),
   with `DISCORD_STATE_DIR` set to the state folder and `CLAUDE_CONFIG_DIR` set to the chosen
@@ -235,7 +237,10 @@ settings API.
   for the Steward) and its main folder, and the Mac app gives the agent an ID. A bot is
   recorded only with the agent's owner and server, which then can't change, and a bot token
   is saved only with its bot, so it is held to them too; a save that records another bot
-  needs that bot's token with it. The token is written only to the agent's own `.env`. Each agent's window is named after it, so no two agents
+  needs that bot's token with it. No two agents, nor an agent and the Steward, have the same
+  bot on one server, since its direct messages would reach them all. The token is written
+  only to the agent's own `.env`; one that can't be read still counts as saved, so a setup
+  doesn't make another bot over it, and starting the agent says why. Each agent's window is named after it, so no two agents
   share a name and none is called `steward`, and an agent can't be renamed while its window
   is open, since the window keeps the name it opened with.
 - Folders: the main folder is a folder inside the SoloCrew folder's `workspace/`, and claude
@@ -244,7 +249,8 @@ settings API.
   anywhere on the Mac and are passed to Claude Code with
   `--add-dir`. The app lists the folders under `workspace/` at any depth, in path order,
   optionally only those whose path below `workspace/` contains some text, in any case. It
-  leaves out hidden folders and what is under them, never follows a symbolic link, and
+  leaves out hidden folders and what is under them, and folders whose path a save wouldn't
+  accept (a control character, or too long) and what is under them, never follows a symbolic link, and
   stops after 200 folders or after looking into 5,000, saying the list was cut short; a
   list cut short keeps the shallowest folders. A narrower filter finds more of a list cut
   short at 200 folders, not of one cut short at 5,000 looked into; then the folder picker
@@ -266,7 +272,8 @@ settings API.
   empty; it is checked again right before claude's folder is prepared, so one removed while
   the start waited on the sign-in check or `bun` fails it too. Starting refuses likewise
   when the extra folders together are too long for one tmux command, as they can become
-  when the SoloCrew folder changes. A window with
+  when the SoloCrew folder changes, and when the saved token was made for another bot (a
+  Fluxer bot token starts with its application's ID). A window with
   the agent's name that isn't its own, whether the user's, the Steward's or another agent's,
   counts as taken: it is left alone, status says the name is taken and starting refuses.
   Until an agent's window has an ID, the command offered opens just the `solocrew` session,
@@ -274,9 +281,9 @@ settings API.
   ID or a window and pane, even after `=`. Why an agent's last start failed is kept apart
   from the Steward's and every other agent's, and dropped when a save gives the agent
   another Claude config. Saving and starting still go one at a time, the Steward's and every
-  agent's, but an agent's status and stop don't wait for another agent's or the Steward's
-  start: a stop waits only for that agent's own start or restart, queued or running, so the
-  start can't open its window after the stop.
+  agent's. An agent's starts, restarts and stops run in the order they were asked for, so
+  the latest wins, and another agent's or the Steward's start holds up neither its stop nor
+  its status.
 
 ### Security
 
@@ -290,7 +297,8 @@ settings API.
   `workspace/` once symbolic links are resolved, never `workspace/` itself; its extra
   folders are existing folders, together short enough for one tmux command (4 KB); a new
   folder's name has no `/` and doesn't start with `.`. Once a bot is recorded, the owner and
-  the API address can't change, and an agent's bot is recorded only with both.
+  the API address can't change, and an agent's bot is recorded only with both and only for
+  that agent: no other agent, nor the Steward, has it on that server.
 - Commands are fixed programs with argument lists. Values never go into a shell string, and
   the login shell is asked only for its PATH.
 

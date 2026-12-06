@@ -122,7 +122,13 @@ async function movedMainFolder(recorded: string, from: string, to: string): Prom
 }
 
 async function withToken(paths: SoloCrewPaths, agent: SoloCrewAgentRecord): Promise<SoloCrewAgent> {
-	return {...agent, hasToken: (await readSpriteToken(agentStateDir(paths, agent.id))) !== null};
+	// A token file that can't be read still counts as saved: a setup mustn't make another bot over
+	// it, and one agent's file mustn't fail the whole state. Starting that agent says why.
+	const hasToken = await readSpriteToken(agentStateDir(paths, agent.id)).then(
+		(token) => token !== null,
+		() => true,
+	);
+	return {...agent, hasToken};
 }
 
 async function currentState(paths: SoloCrewPaths): Promise<SoloCrewState> {
@@ -226,6 +232,12 @@ function startAgent(paths: SoloCrewPaths, agent: SoloCrewAgentRecord): Promise<S
 		if (!isExtraFolders(agent.extraFolders)) {
 			throw new Error('The extra folders are too long together to start the agent with');
 		}
+		// A Fluxer bot token starts with the ID of the application it was made for, and one saved for
+		// another bot would sign the agent in as that bot. A token of any other shape isn't judged.
+		const madeFor = /^(\d+)\./.exec((await readSpriteToken(agentStateDir(paths, agent.id))) ?? '')?.[1];
+		if (madeFor !== undefined && agent.applicationId !== null && madeFor !== agent.applicationId) {
+			throw new Error('The agent’s saved bot token is for another bot');
+		}
 		return {
 			record: agent,
 			workspace: agent.mainFolder,
@@ -266,25 +278,25 @@ function serialized<T>(task: () => Promise<T>): Promise<T> {
 	return next;
 }
 
-// Each agent's start or restart, queued or running, under the ID it was asked for. That agent's stop
-// waits it out, so its own pending start can't open the window again after the stop; another
-// agent's long first start (bun, the plugin) holds up neither its stop nor its status.
-const agentStarts = new Map<unknown, Promise<unknown>>();
+// Each agent's starts, restarts and stops, in the order they were asked for under the ID asked
+// with, so the latest wins: a stop waits out that agent's earlier start and a start its earlier
+// stop. Another agent's long first start (bun, the plugin) holds up neither its stop nor its status.
+const agentQueues = new Map<unknown, Promise<unknown>>();
 
-/** Runs an agent's start in the shared queue, since starts share bun and the plugin install. */
-function agentStart<T>(id: unknown, task: () => Promise<T>): Promise<T> {
-	const started = serialized(task);
-	agentStarts.set(id, started);
-	const settled = () => {
-		if (agentStarts.get(id) === started) agentStarts.delete(id);
-	};
-	started.then(settled, settled);
-	return started;
+function inAgentOrder<T>(id: unknown, task: () => Promise<T>): Promise<T> {
+	const next = (agentQueues.get(id) ?? Promise.resolve()).then(task, task);
+	const tail = next.catch(() => undefined);
+	agentQueues.set(id, tail);
+	void tail.then(() => {
+		if (agentQueues.get(id) === tail) agentQueues.delete(id);
+	});
+	return next;
 }
 
 /**
  * `serial` false is for calls that only read, so a start that takes minutes doesn't hold them up,
- * and for an agent's start and stop, which queue as agentStart says.
+ * and for an agent's start, restart and stop, which keep their order as inAgentOrder says; its
+ * starts still take their turn in the shared queue, since starts share bun and the plugin install.
  */
 function handle(
 	channel: string,
@@ -416,6 +428,15 @@ export function registerSoloCrewHandlers(): void {
 			((current.applicationId !== null && agent.applicationId !== current.applicationId) ||
 				(current.botId !== null && agent.botId !== current.botId));
 		if (newBot && token === undefined) throw new Error('An agent’s new bot needs its token saved with it');
+		// One bot, one agent: a bot two of them shared on a server would carry each DM to both.
+		const sameBot = (other: Pick<SoloCrewAgentRecord, 'applicationId' | 'botId' | 'apiUrl'>) =>
+			other.apiUrl === agent.apiUrl &&
+			((agent.applicationId !== null && other.applicationId === agent.applicationId) ||
+				(agent.botId !== null && other.botId === agent.botId));
+		const others = config.agents.filter((other) => other.id !== id);
+		if (hasBot && ((config.sprite !== null && sameBot(config.sprite)) || others.some(sameBot))) {
+			throw new Error('Another agent, or the Steward, already has that bot');
+		}
 		// Its window is named after it, and a window with its name that isn't its own counts as taken.
 		const named = (other: SoloCrewAgentRecord) => other.id !== id && other.name === agent.name;
 		if (agent.name === STEWARD_WINDOW.name || config.agents.some(named)) {
@@ -446,30 +467,34 @@ export function registerSoloCrewHandlers(): void {
 	handle(
 		SOLOCREW_CHANNELS.startAgent,
 		(_event, value) =>
-			agentStart(value, async () => {
-				const paths = soloCrewPaths();
-				return startAgent(paths, await findAgent(paths, value));
-			}),
+			inAgentOrder(value, () =>
+				serialized(async () => {
+					const paths = soloCrewPaths();
+					return startAgent(paths, await findAgent(paths, value));
+				}),
+			),
 		false,
 	);
 	handle(
 		SOLOCREW_CHANNELS.stopAgent,
-		async (_event, value) => {
-			await agentStarts.get(value)?.catch(() => undefined);
-			const agent = await findAgent(soloCrewPaths(), value);
-			return stop(agentWindow(agent));
-		},
+		(_event, value) =>
+			inAgentOrder(value, async () => {
+				const agent = await findAgent(soloCrewPaths(), value);
+				return stop(agentWindow(agent));
+			}),
 		false,
 	);
 	handle(
 		SOLOCREW_CHANNELS.restartAgent,
 		(_event, value) =>
-			agentStart(value, async () => {
-				const paths = soloCrewPaths();
-				const agent = await findAgent(paths, value);
-				await stop(agentWindow(agent));
-				return startAgent(paths, agent);
-			}),
+			inAgentOrder(value, () =>
+				serialized(async () => {
+					const paths = soloCrewPaths();
+					const agent = await findAgent(paths, value);
+					await stop(agentWindow(agent));
+					return startAgent(paths, agent);
+				}),
+			),
 		false,
 	);
 	handle(

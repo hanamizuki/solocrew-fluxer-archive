@@ -445,6 +445,8 @@ export async function listWorkspaceFolders(
 			// A symbolic link isn't a directory here, so none is followed out of root.
 			if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
 			const relative = parent === '' ? entry.name : `${parent}/${entry.name}`;
+			// A path a save would refuse (a control character, too long) isn't offered, nor what is under it.
+			if (!isAbsolutePathValue(path.join(root, relative))) continue;
 			pending.push(relative);
 			if (!relative.normalize('NFC').toLowerCase().includes(needle)) continue;
 			if (folders.length === limits.folders) return {root, folders: folders.sort(), truncated: true};

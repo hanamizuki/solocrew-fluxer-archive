@@ -162,6 +162,8 @@ describe('spriteWindowArgs', () => {
 			'SOLOCREW_EXTRA_PATH=/Users/someone/.solocrew/bin',
 			'-e',
 			'SOLOCREW_ADD_DIRS=',
+			'-e',
+			'SOLOCREW_WORKSPACE=/Users/someone/SoloCrew',
 			'--',
 			'/bin/zsh',
 			'-l',
@@ -284,6 +286,7 @@ describe('the window script, in every login shell', () => {
 				HOME: scratch,
 				SHELL: '/usr/bin/true',
 				SOLOCREW_TEST_OUT: out,
+				SOLOCREW_WORKSPACE: scratch,
 				...inherited,
 				...values,
 			},
@@ -354,6 +357,7 @@ describe('the window script, in every login shell', () => {
 				SOLOCREW_SKIP_PERMISSIONS: skipPermissions,
 				SOLOCREW_EXTRA_PATH: '',
 				SOLOCREW_ADD_DIRS: addDirs,
+				SOLOCREW_WORKSPACE: scratch,
 			},
 		});
 		return readFileSync(out, 'utf8').split('\n').slice(0, -1);
@@ -372,6 +376,44 @@ describe('the window script, in every login shell', () => {
 				...addDirs,
 			]);
 			expect(claudeArgs(shell, '0', '')).toEqual(channel);
+		});
+	}
+
+	// Stands in for claude and writes down the folder it runs in.
+	const where = path.join(scratch, 'where');
+	mkdirSync(where);
+	writeFileSync(path.join(where, 'claude'), '#!/bin/sh\npwd -P > "$SOLOCREW_TEST_OUT"\n');
+	chmodSync(path.join(where, 'claude'), 0o755);
+
+	function claudeFolder(shell: string, workspace: string): string | null {
+		const out = path.join(scratch, `${path.basename(shell)}-where.txt`);
+		rmSync(out, {force: true});
+		execFileSync(shell, ['-c', WINDOW_SCRIPT], {
+			// As tmux does when the window's folder is gone, the shell starts in the home folder.
+			cwd: scratch,
+			stdio: 'ignore',
+			env: {
+				PATH: `${where}:/usr/bin:/bin`,
+				HOME: scratch,
+				SHELL: '/usr/bin/true',
+				SOLOCREW_TEST_OUT: out,
+				SOLOCREW_CLAUDE_CONFIG_DIR: '',
+				SOLOCREW_DISCORD_STATE_DIR: '/state',
+				SOLOCREW_SKIP_PERMISSIONS: '1',
+				SOLOCREW_EXTRA_PATH: '',
+				SOLOCREW_ADD_DIRS: '',
+				SOLOCREW_WORKSPACE: workspace,
+			},
+		});
+		return existsSync(out) ? readFileSync(out, 'utf8').trim() : null;
+	}
+
+	for (const shell of shells.filter((candidate) => existsSync(candidate))) {
+		it(`${path.basename(shell)}: runs claude in its own folder, and not at all when that folder is gone`, () => {
+			const main = path.join(scratch, 'main folder #1');
+			mkdirSync(main, {recursive: true});
+			expect(claudeFolder(shell, main)).toBe(realpathSync(main));
+			expect(claudeFolder(shell, path.join(scratch, 'gone'))).toBeNull();
 		});
 	}
 });

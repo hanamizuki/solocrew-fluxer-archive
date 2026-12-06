@@ -436,6 +436,12 @@ describe('workspace folders', () => {
 		expect((await listWorkspaceFolders(workspace, 'deeper', {folders: 1, visits: 100})).truncated).toBe(false);
 	});
 
+	it('leaves out a folder whose path a save would refuse, and what is under it', async () => {
+		await make('bad\tname/inner');
+		expect((await listWorkspaceFolders(workspace)).folders).not.toContain('bad\tname');
+		expect((await listWorkspaceFolders(workspace, 'inner')).folders).toEqual([]);
+	});
+
 	it('lists nothing before workspace/ exists', async () => {
 		const missing = path.join(root, 'Elsewhere', 'workspace');
 		expect(await listWorkspaceFolders(missing)).toEqual({root: missing, folders: [], truncated: false});
