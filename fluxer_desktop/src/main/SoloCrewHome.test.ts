@@ -148,6 +148,12 @@ describe('the plugin state folder', () => {
 		await expect(stat(path.join(root, 'data', 'sprite', '.env'))).rejects.toThrow(/ENOENT/);
 	});
 
+	it('falls back to a sprite folder for the Steward only, never beside an agent’s state folder', async () => {
+		const paths = soloCrewPaths({SOLOCREW_HOME: root});
+		await writeSpriteEnv(path.join(root, 'data', 'agents', 'sprite'), TOKEN, null);
+		expect(await readSpriteToken(agentStateDir(paths, AGENT))).toBeNull();
+	});
+
 	it('lets only the owner through, in DMs and in the channel without a mention', async () => {
 		const dir = path.join(root, 'data', 'steward');
 		await writeSpriteAccess(dir, '111', '222');

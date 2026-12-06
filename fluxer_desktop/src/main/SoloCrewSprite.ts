@@ -4,8 +4,8 @@
 // has none, installs and patches Claude's Discord channel plugin, and runs Claude Code in tmux,
 // one window each. Apps opened from Finder get a bare PATH, so the PATH comes from the user's
 // login shell, and every command is a fixed program with an argument list: nothing the renderer
-// sends is ever put into a shell string. The Sprite functions run the Steward unless they are
-// given an agent's window.
+// sends is ever put into a shell string. Every start, status and stop call names whose window it
+// is, the Steward's or an agent's.
 
 import {execFile} from 'node:child_process';
 import {randomBytes} from 'node:crypto';
@@ -52,8 +52,8 @@ const LAUNCH_SCRIPT = [
 	'export DISCORD_STATE_DIR="$SOLOCREW_DISCORD_STATE_DIR"',
 	// Last on PATH, so the user's own bun wins over the one SoloCrew downloaded.
 	'[ -n "$SOLOCREW_EXTRA_PATH" ] && export PATH="$PATH:$SOLOCREW_EXTRA_PATH"',
-	// An agent's extra folders, one --add-dir each. They come separated by tabs, which folder paths
-	// can't hold, with globbing off so a * or [ in a path stays as it is.
+	// An agent's extra folders, one --add-dir each. They come separated by tabs, which the app doesn't
+	// accept in a folder path, with globbing off so a * or [ in a path stays as it is.
 	'set -f; IFS="\t"; for dir in $SOLOCREW_ADD_DIRS; do set -- "$@" --add-dir "$dir"; done; unset IFS; set +f',
 	`[ "$SOLOCREW_SKIP_PERMISSIONS" = 1 ] && exec ${CLAUDE_WITHOUT_ASKING} "$@"`,
 	`exec ${CLAUDE} "$@"`,
@@ -74,13 +74,23 @@ export interface WindowOwner {
 	readonly name: string;
 	readonly option: string;
 	readonly value: string;
+	/**
+	 * How the attach command names the window before it has an ID. tmux also takes a name as a prefix
+	 * or a pattern, so an agent's is exact, `=<name>`, while the Steward's stays `steward`.
+	 */
+	readonly target: string;
 }
 
-export const STEWARD_WINDOW: WindowOwner = {name: SPRITE_WINDOW, option: OWNER_OPTION, value: '1'};
+export const STEWARD_WINDOW: WindowOwner = {
+	name: SPRITE_WINDOW,
+	option: OWNER_OPTION,
+	value: '1',
+	target: SPRITE_WINDOW,
+};
 
 /** An agent's window is named after it and marked with its ID. */
 export function agentWindow(agent: Pick<SoloCrewAgentRecord, 'id' | 'name'>): WindowOwner {
-	return {name: agent.name, option: AGENT_OPTION, value: agent.id};
+	return {name: agent.name, option: AGENT_OPTION, value: agent.id, target: `=${agent.name}`};
 }
 
 export interface TmuxTarget {
@@ -479,7 +489,7 @@ function status(
 	return {
 		state,
 		lastLines: lines,
-		attachCommand: attachCommand(target, owner.name),
+		attachCommand: attachCommand(target, owner.target),
 		problem,
 		reason: null,
 		runningWithoutAsking,
@@ -506,12 +516,12 @@ async function readStatus(
 	return {...status(target, owner, state, null, lastLines(capture.stdout), withoutAsking), ...attach};
 }
 
-export async function spriteStatus(target: TmuxTarget, owner: WindowOwner = STEWARD_WINDOW): Promise<SoloCrewStatus> {
+export async function spriteStatus(target: TmuxTarget, owner: WindowOwner): Promise<SoloCrewStatus> {
 	return readStatus(await recentToolchain(), target, owner);
 }
 
 /** Closes the owner's own window only; a foreign one with the same name stays. */
-export async function stopSprite(target: TmuxTarget, owner: WindowOwner = STEWARD_WINDOW): Promise<SoloCrewStatus> {
+export async function stopSprite(target: TmuxTarget, owner: WindowOwner): Promise<SoloCrewStatus> {
 	const toolchain = await resolveToolchain();
 	const window = await spriteWindow(toolchain, target, owner);
 	if (window.kind === 'ours') await tmux(toolchain, target, 'kill-window', '-t', window.id);
@@ -921,11 +931,7 @@ export interface SpriteStart {
 	readonly homedir?: string;
 }
 
-export async function startSprite(
-	target: TmuxTarget,
-	start: SpriteStart,
-	owner: WindowOwner = STEWARD_WINDOW,
-): Promise<SoloCrewStatus> {
+export async function startSprite(target: TmuxTarget, start: SpriteStart, owner: WindowOwner): Promise<SoloCrewStatus> {
 	const homedir = start.homedir ?? os.homedir();
 	const toolchain = await resolveToolchain();
 	const claude = toolchain.tools.claude;

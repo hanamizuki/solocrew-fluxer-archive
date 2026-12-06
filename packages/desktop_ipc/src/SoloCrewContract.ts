@@ -57,29 +57,19 @@ export type SoloCrewHarness = 'claude';
 /** Where an agent runs; this Mac is the only choice so far. */
 export type SoloCrewDevice = 'local';
 
-/** An agent as config.json records it. Like the Sprite's, its bot token is kept only in its state folder. */
-export interface SoloCrewAgentRecord {
+/**
+ * An agent as config.json records it, its guildId being the crew its bot was added to. Like the
+ * Sprite's, its bot token is kept only in its state folder.
+ */
+export interface SoloCrewAgentRecord extends Omit<SoloCrewSpriteRecord, 'guildCreated'> {
 	/** Made by the macOS app when the agent is first saved; it names the agent's state folder. */
 	readonly id: string;
-	readonly name: string;
 	readonly harness: SoloCrewHarness;
-	readonly claudeConfig: string;
 	/** A folder inside the SoloCrew folder's workspace/, where claude runs. */
 	readonly mainFolder: string;
 	/** Folders anywhere on the Mac, each passed to claude with --add-dir. */
 	readonly extraFolders: ReadonlyArray<string>;
 	readonly device: SoloCrewDevice;
-	readonly applicationId: string | null;
-	readonly botId: string | null;
-	/** The crew the agent's bot was added to. */
-	readonly guildId: string | null;
-	readonly channelId: string | null;
-	/** Once a bot is recorded, the owner and the server stay those it was made for. */
-	readonly ownerId: string | null;
-	readonly ownerName: string | null;
-	readonly apiUrl: string | null;
-	/** Starts claude with --dangerously-skip-permissions: it never asks before acting. */
-	readonly skipPermissions: boolean;
 }
 
 export interface SoloCrewAgent extends SoloCrewAgentRecord {
@@ -113,22 +103,11 @@ export interface SoloCrewSpriteUpdate {
  * What the create-agent flow sends after each server call, so a failed setup resumes where it
  * stopped. Without an id it creates the agent, which then needs a name, a config and a main folder.
  */
-export interface SoloCrewAgentUpdate {
+export interface SoloCrewAgentUpdate extends Omit<SoloCrewSpriteUpdate, 'guildCreated'> {
 	readonly id?: string;
-	readonly name?: string;
-	readonly claudeConfig?: string;
 	readonly mainFolder?: string;
 	/** Replaces the whole list. */
 	readonly extraFolders?: ReadonlyArray<string>;
-	readonly applicationId?: string;
-	readonly botId?: string;
-	readonly token?: string;
-	readonly guildId?: string;
-	readonly channelId?: string;
-	readonly ownerId?: string;
-	readonly ownerName?: string;
-	readonly apiUrl?: string;
-	readonly skipPermissions?: boolean;
 }
 
 /** Folders under the SoloCrew folder's workspace/, for choosing an agent's main folder. */

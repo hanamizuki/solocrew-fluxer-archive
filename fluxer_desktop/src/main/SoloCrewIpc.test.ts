@@ -5,7 +5,14 @@ import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, syml
 import os from 'node:os';
 import path from 'node:path';
 import {mergeAgent, mergeSprite, soloCrewPaths, writeSoloCrewConfig, writeSpriteEnv} from '@electron/main/SoloCrewHome';
-import {attachCommand, checkSprite, spriteStatus, startSprite, stopSprite} from '@electron/main/SoloCrewSprite';
+import {
+	attachCommand,
+	checkSprite,
+	STEWARD_WINDOW,
+	spriteStatus,
+	startSprite,
+	stopSprite,
+} from '@electron/main/SoloCrewSprite';
 import {
 	SOLOCREW_CHANNELS,
 	type SoloCrewAgent,
@@ -323,6 +330,23 @@ describe('registerSoloCrewHandlers', () => {
 		await expect(handlers.get(SOLOCREW_CHANNELS.status)?.({trusted: true})).resolves.toEqual(failedStatus);
 		await writeSoloCrewConfig(paths, {workspace: WORKSPACE, claudeConfigs: [], sprite: null, agents: []});
 	});
+
+	it('starts the Steward in the SoloCrew folder, with its state folder, config and window', async () => {
+		await recordSprite();
+		const running: SoloCrewStatus = {...failedStatus, state: 'running'};
+		vi.mocked(startSprite).mockResolvedValueOnce(running);
+		await expect(handlers.get(SOLOCREW_CHANNELS.start)?.({trusted: true})).resolves.toEqual(running);
+		expect(startSprite).toHaveBeenLastCalledWith(
+			{socket: null, session: 'solocrew'},
+			expect.objectContaining({
+				workspace: path.join(home, 'SoloCrew'),
+				extraFolders: [],
+				stateDir: soloCrewPaths().spriteStateDir,
+				claudeConfig: CONFIG,
+			}),
+			STEWARD_WINDOW,
+		);
+	});
 });
 
 describe('agents', () => {
@@ -336,7 +360,12 @@ describe('agents', () => {
 	const running: SoloCrewStatus = {...failedStatus, state: 'running', runningWithoutAsking: true};
 	const call = (channel: string, value?: unknown) => handlers.get(channel)?.({trusted: true}, value);
 	const save = (value: unknown) => call(SOLOCREW_CHANNELS.saveAgent, value) as Promise<SoloCrewAgent>;
-	const windowOf = (agent: SoloCrewAgentRecord) => ({name: agent.name, option: '@solocrew_agent', value: agent.id});
+	const windowOf = (agent: SoloCrewAgentRecord) => ({
+		name: agent.name,
+		option: '@solocrew_agent',
+		value: agent.id,
+		target: `=${agent.name}`,
+	});
 
 	beforeEach(async () => {
 		await writeSoloCrewConfig(soloCrewPaths(), {workspace: WORKSPACE, claudeConfigs: [], sprite: null, agents: []});
@@ -475,12 +504,28 @@ describe('agents', () => {
 		expect(startSprite).toHaveBeenLastCalledWith(TARGET, launched, windowOf(agent));
 	});
 
+	it('refuses to start an agent whose main folder is gone, rather than make it again empty', async () => {
+		const gone = path.join(ROOT, 'gone');
+		mkdirSync(gone, {recursive: true});
+		const agent = await save({name: 'Scout', claudeConfig: OWN, mainFolder: gone, ownerId: '5', apiUrl: SERVER});
+		await save({id: agent.id, applicationId: '1', botId: '2', token: TOKEN, guildId: '3', channelId: '4'});
+		rmSync(gone, {recursive: true});
+		const starts = vi.mocked(startSprite).mock.calls.length;
+		await expect(call(SOLOCREW_CHANNELS.startAgent, agent.id)).resolves.toMatchObject({
+			state: 'failed',
+			problem: 'start-error',
+			reason: `The main folder ${gone} isn’t there`,
+		});
+		expect(vi.mocked(startSprite).mock.calls.length).toBe(starts);
+		expect(existsSync(gone)).toBe(false);
+	});
+
 	it('keeps why an agent couldn’t start apart from the Steward’s, with its own attach command', async () => {
 		const agent = await save({name: 'Scout Bot', claudeConfig: OWN, mainFolder: MAIN});
 		vi.mocked(spriteStatus).mockResolvedValue(failedStatus);
 		const notSetUp = {state: 'failed', problem: 'not-set-up'};
 		await expect(call(SOLOCREW_CHANNELS.startAgent, agent.id)).resolves.toMatchObject(notSetUp);
-		expect(attachCommand).toHaveBeenLastCalledWith(TARGET, 'Scout Bot');
+		expect(attachCommand).toHaveBeenLastCalledWith(TARGET, '=Scout Bot');
 		await expect(call(SOLOCREW_CHANNELS.agentStatus, agent.id)).resolves.toMatchObject(notSetUp);
 		await expect(call(SOLOCREW_CHANNELS.status)).resolves.toEqual(failedStatus);
 		await call(SOLOCREW_CHANNELS.stopAgent, agent.id);

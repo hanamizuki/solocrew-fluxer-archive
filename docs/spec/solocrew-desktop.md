@@ -138,8 +138,8 @@ through Claude's official Discord channel plugin.
   config, except for
   `~/.claude`, where it stays unset because Claude Code keeps that config's sign-in under
   the unset name. The values reach the script in variables of its own set by tmux, never
-  inside it (the extra folders in one, separated by tabs, which folder paths can't
-  contain, and read with globbing off), and it works whatever the login shell is (sh,
+  inside it (the extra folders in one, separated by tabs, which the app doesn't accept in
+  a folder path, and read with globbing off), and it works whatever the login shell is (sh,
   bash, zsh or fish). Aliases and
   shell functions named `claude` don't apply. `--allowedTools` lets every tool of the
   plugin's MCP server run without asking, so answering in its channel never waits for
@@ -230,10 +230,11 @@ settings API.
   is called `steward`.
 - Folders: the main folder is a folder inside the SoloCrew folder's `workspace/`, and claude
   runs there. Extra folders may be anywhere on the Mac and are passed to Claude Code with
-  `--add-dir`. The app lists the folders under `workspace/` at any depth, shallowest first,
+  `--add-dir`. The app lists the folders under `workspace/` at any depth, in path order,
   optionally only those whose path below `workspace/` contains some text, in any case. It
   leaves out hidden folders and what is under them, never follows a symbolic link, and
-  stops after 200 folders or after looking into 5,000, saying the list was cut short. It
+  stops after 200 folders or after looking into 5,000, saying the list was cut short; a
+  list cut short keeps the shallowest folders. It
   creates `workspace/<name>/` for a name without `/` that doesn't start with `.` (otherwise
   like an agent's name) and returns a folder already there untouched. Extra folders come
   from a folder picker that opens at `workspace/`.
@@ -243,10 +244,14 @@ settings API.
   with `@solocrew_agent` set to its ID; its main folder as the folder claude starts in,
   where the plugin is turned on and which is trusted; one `--add-dir` for each extra
   folder; its own state folder; and its own Claude config. Agents that share a config still
-  have their own state folders, bots and windows. A window with the agent's name that isn't
-  its own, whether the user's, the Steward's or another agent's, counts as taken: it is
-  left alone, status says the name is taken and starting refuses. Why an agent's last start
-  failed is kept apart from the Steward's and every other agent's.
+  have their own state folders, bots and windows. When the main folder is gone, starting
+  refuses with a start error that says so, rather than create it again empty. A window with
+  the agent's name that isn't its own, whether the user's, the Steward's or another agent's,
+  counts as taken: it is left alone, status says the name is taken and starting refuses.
+  Until an agent's window has an ID, the command that opens it names the window exactly,
+  `solocrew:=<name>`, since tmux would otherwise also take the name as a prefix and might
+  open another agent's window. Why an agent's last start failed is kept apart from the
+  Steward's and every other agent's.
 
 ### Security
 

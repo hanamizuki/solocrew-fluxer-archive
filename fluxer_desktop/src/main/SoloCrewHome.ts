@@ -17,6 +17,7 @@ import type {
 	SoloCrewSpriteRecord,
 	SoloCrewSpriteUpdate,
 } from '@fluxer/desktop_ipc/src/SoloCrewContract';
+import {isRecord} from '@fluxer/record_utils/src/RecordGuards';
 
 export interface SoloCrewPaths {
 	readonly home: string;
@@ -115,8 +116,10 @@ function isExtraFolders(value: unknown): boolean {
 
 type Check = (value: unknown) => boolean;
 
-// The bot, where it is, and whose it is: the Steward's and the agents' updates alike.
-const BOT_CHECKS = {
+// The name, the config, the bot, where it is, and whose it is: the Steward's and the agents' updates alike.
+const SHARED_CHECKS: Readonly<Record<keyof Omit<SoloCrewSpriteUpdate, 'guildCreated'>, Check>> = {
+	name: isSpriteName,
+	claudeConfig: isAbsolutePathValue,
 	applicationId: isSnowflake,
 	botId: isSnowflake,
 	token: isBotToken,
@@ -128,18 +131,11 @@ const BOT_CHECKS = {
 	skipPermissions: isBoolean,
 };
 
-const UPDATE_CHECKS: Readonly<Record<keyof SoloCrewSpriteUpdate, Check>> = {
-	...BOT_CHECKS,
-	name: isSpriteName,
-	claudeConfig: isAbsolutePathValue,
-	guildCreated: isBoolean,
-};
+const UPDATE_CHECKS: Readonly<Record<keyof SoloCrewSpriteUpdate, Check>> = {...SHARED_CHECKS, guildCreated: isBoolean};
 
 const AGENT_UPDATE_CHECKS: Readonly<Record<keyof SoloCrewAgentUpdate, Check>> = {
-	...BOT_CHECKS,
+	...SHARED_CHECKS,
 	id: isAgentId,
-	name: isSpriteName,
-	claudeConfig: isAbsolutePathValue,
 	mainFolder: isAbsolutePathValue,
 	extraFolders: isExtraFolders,
 };
@@ -150,7 +146,7 @@ function readUpdate(
 	checks: Readonly<Record<string, Check>>,
 	claudeConfigs: ReadonlyArray<string>,
 ): Record<string, unknown> | null {
-	if (value == null || typeof value !== 'object' || Array.isArray(value)) return null;
+	if (!isRecord(value)) return null;
 	const update: Record<string, unknown> = {};
 	for (const [key, field] of Object.entries(value)) {
 		if (!Object.hasOwn(checks, key) || !checks[key](field)) return null;
@@ -194,7 +190,7 @@ function optional<T>(value: unknown, guard: (value: unknown) => value is T): T |
 	return guard(value) ? value : null;
 }
 
-/** A Steward's or agent's bot fields, each null when it doesn't validate (all of them for `{}`). */
+/** A Steward's or agent's bot fields, each null when it doesn't validate. */
 function botFields(record: Record<string, unknown>) {
 	return {
 		applicationId: optional(record.applicationId, isSnowflake),
@@ -208,10 +204,8 @@ function botFields(record: Record<string, unknown>) {
 	};
 }
 
-function readSpriteRecord(value: unknown): SoloCrewSpriteRecord | null {
-	if (value == null || typeof value !== 'object' || Array.isArray(value)) return null;
-	const record = value as Record<string, unknown>;
-	if (!isSpriteName(record.name) || !isAbsolutePathValue(record.claudeConfig)) return null;
+function readSpriteRecord(record: unknown): SoloCrewSpriteRecord | null {
+	if (!isRecord(record) || !isSpriteName(record.name) || !isAbsolutePathValue(record.claudeConfig)) return null;
 	return {
 		name: record.name,
 		claudeConfig: record.claudeConfig,
@@ -220,9 +214,8 @@ function readSpriteRecord(value: unknown): SoloCrewSpriteRecord | null {
 	};
 }
 
-function readAgentRecord(value: unknown): SoloCrewAgentRecord | null {
-	if (value == null || typeof value !== 'object' || Array.isArray(value)) return null;
-	const record = value as Record<string, unknown>;
+function readAgentRecord(record: unknown): SoloCrewAgentRecord | null {
+	if (!isRecord(record)) return null;
 	const {id, name, claudeConfig, mainFolder} = record;
 	if (!isAgentId(id) || !isSpriteName(name) || !isAbsolutePathValue(claudeConfig) || !isAbsolutePathValue(mainFolder)) {
 		return null;
@@ -239,7 +232,7 @@ export async function readSoloCrewConfig(
 	let parsed: Record<string, unknown> = {};
 	try {
 		const value: unknown = JSON.parse(await fs.readFile(paths.configFile, 'utf8'));
-		if (value != null && typeof value === 'object' && !Array.isArray(value)) parsed = value as Record<string, unknown>;
+		if (isRecord(value)) parsed = value;
 	} catch (error) {
 		if ((error as NodeJS.ErrnoException).code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error;
 	}
@@ -310,20 +303,7 @@ export function mergeAgent(
 	id: string,
 	update: Omit<SoloCrewAgentUpdate, 'id' | 'token'>,
 ): SoloCrewAgentRecord | null {
-	if (current !== null) return {...current, ...update};
-	const {name, claudeConfig, mainFolder} = update;
-	if (name === undefined || claudeConfig === undefined || mainFolder === undefined) return null;
-	const base: SoloCrewAgentRecord = {
-		id,
-		name,
-		harness: 'claude',
-		claudeConfig,
-		mainFolder,
-		extraFolders: [],
-		device: 'local',
-		...botFields({}),
-	};
-	return {...base, ...update};
+	return current !== null ? {...current, ...update} : readAgentRecord({...update, id});
 }
 
 /**
@@ -347,11 +327,13 @@ const ENV_FILE = '.env';
 const ACCESS_FILE = 'access.json';
 
 /**
- * The bot token from the state folder's .env, else from data/sprite/ beside it, where the build
- * before the rename kept it; the next start writes it into the state folder.
+ * The bot token from the state folder's .env. The Steward's, data/steward/, falls back to
+ * data/sprite/ beside it, where the build before the rename kept the token; the next start writes
+ * it into data/steward/. An agent's has no fallback.
  */
 export async function readSpriteToken(stateDir: string): Promise<string | null> {
-	for (const dir of [stateDir, path.join(path.dirname(stateDir), 'sprite')]) {
+	const legacy = path.basename(stateDir) === 'steward' ? [path.join(path.dirname(stateDir), 'sprite')] : [];
+	for (const dir of [stateDir, ...legacy]) {
 		let text: string;
 		try {
 			text = await fs.readFile(path.join(dir, ENV_FILE), 'utf8');
@@ -412,11 +394,11 @@ export async function isFolderInside(root: string, folder: string): Promise<bool
 	}
 }
 
-/** Makes workspace/<name>/ unless it is there; one that is stays untouched. */
+/** Makes workspace/<name>/, and workspace/ too, unless it is there; one that is stays untouched. */
 export async function createWorkspaceFolder(root: string, name: string): Promise<string> {
 	const folder = path.join(root, name);
-	await fs.mkdir(root, {recursive: true});
-	await fs.mkdir(folder).catch((error: NodeJS.ErrnoException) => {
+	// Recursive also leaves a folder already there alone; EEXIST means a file is in the way.
+	await fs.mkdir(folder, {recursive: true}).catch((error: NodeJS.ErrnoException) => {
 		if (error.code !== 'EEXIST') throw error;
 	});
 	// What was there already may be a file, or a link out of workspace/.
@@ -428,9 +410,9 @@ export async function createWorkspaceFolder(root: string, name: string): Promise
 const FOLDER_LIMITS = {folders: 200, visits: 5_000};
 
 /**
- * Folders under workspace/ at any depth, shallowest first. Hidden ones and what is under them are
- * left out, and symbolic links are never followed. `filter` matches any part of the path relative
- * to root, in any case.
+ * Folders under workspace/ at any depth, in path order; a list cut short keeps the shallowest ones.
+ * Hidden ones and what is under them are left out, and symbolic links are never followed. `filter`
+ * matches any part of the path relative to root, in any case.
  */
 export async function listWorkspaceFolders(
 	root: string,

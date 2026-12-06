@@ -32,6 +32,7 @@ import {
 	parseProcessTable,
 	runsWithoutAsking,
 	type SpriteStart,
+	STEWARD_WINDOW,
 	spriteStatus,
 	spriteWindowArgs,
 	startSprite,
@@ -686,7 +687,7 @@ describe('checking and starting the Steward, with every command answered by the 
 	const userHome = () => path.join(root, 'user-home');
 	const ran = (program: string) => fake.calls.filter((call) => path.basename(call.file) === program);
 
-	function start(paths: SoloCrewPaths, overrides: Partial<SpriteStart> = {}, owner?: WindowOwner) {
+	function start(paths: SoloCrewPaths, overrides: Partial<SpriteStart> = {}, owner: WindowOwner = STEWARD_WINDOW) {
 		return startSprite(
 			{socket: 'solocrew-test', session: 'solocrew-test'},
 			{
@@ -1229,7 +1230,7 @@ describe('checking and starting the Steward, with every command answered by the 
 		await expect(start(paths, {stateDir: agentStateDir(paths, AGENT)}, alpha)).resolves.toMatchObject({
 			state: 'failed',
 			problem: 'window-taken',
-			attachCommand: 'tmux -L solocrew-test attach -t solocrew-test:Alpha',
+			attachCommand: 'tmux -L solocrew-test attach -t solocrew-test:=Alpha',
 		});
 		await expect(spriteStatus(target, alpha)).resolves.toMatchObject({state: 'stopped', problem: 'window-taken'});
 		await expect(stopSprite(target, alpha)).resolves.toMatchObject({state: 'stopped', problem: 'window-taken'});
@@ -1237,6 +1238,6 @@ describe('checking and starting the Steward, with every command answered by the 
 		expect(ran('tmux').filter((call) => commands.some((command) => call.args.includes(command)))).toEqual([]);
 		expect(existsSync(agentStateDir(paths, AGENT))).toBe(false);
 		// The Steward still knows its own window by its mark.
-		expect((await spriteStatus(target)).problem).toBeNull();
+		expect((await spriteStatus(target, STEWARD_WINDOW)).problem).toBeNull();
 	});
 });

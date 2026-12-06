@@ -40,6 +40,7 @@ import {
 	attachCommand,
 	checkSprite,
 	isDefaultClaudeConfig,
+	type SpriteStart,
 	STEWARD_WINDOW,
 	spriteStatus,
 	startSprite,
@@ -139,11 +140,9 @@ function invalidUpdate(value: unknown, what: string): Error {
 	return new Error(`Invalid ${what} update`);
 }
 
-// Why the last start failed, under the Steward's key or an agent's ID, kept until a start succeeds
-// or the user stops it: without a window, status alone would only say it's stopped.
+// Why the last start failed, under its owner's value (the Steward's 1, an agent's ID), kept until a
+// start succeeds or the user stops it: without a window, status alone would only say it's stopped.
 const lastStartFailures = new Map<string, SoloCrewStatus>();
-// Agent IDs are UUIDs, never this.
-const STEWARD = 'steward';
 
 const MAX_REASON_LENGTH = 300;
 
@@ -153,75 +152,73 @@ function failed(owner: WindowOwner, problem: SoloCrewProblem, reason: string | n
 		problem,
 		reason,
 		lastLines: null,
-		attachCommand: attachCommand(tmuxTarget(), owner.name),
+		attachCommand: attachCommand(tmuxTarget(), owner.target),
 		runningWithoutAsking: null,
 		loginCommand: null,
 	};
 }
 
-type Runnable = Pick<SoloCrewSpriteRecord, 'claudeConfig' | 'apiUrl' | 'ownerId' | 'channelId' | 'skipPermissions'>;
-
-/** Where it runs: the folder claude starts in, the folders it may reach and the plugin's state folder. */
-interface Place {
-	readonly workspace: string;
-	readonly extraFolders: ReadonlyArray<string>;
-	readonly stateDir: string;
-}
-
-/** Starts the Steward or an agent; null while it isn't set up: no bot token, owner, channel or server yet. */
-async function launch(
-	record: Runnable | null,
-	place: Place,
-	paths: SoloCrewPaths,
-	owner: WindowOwner,
-): Promise<SoloCrewStatus | null> {
-	const token = await readSpriteToken(place.stateDir);
-	if (record?.apiUrl == null || record.ownerId === null || record.channelId === null || token === null) return null;
-	const {claudeConfig, apiUrl, ownerId, channelId, skipPermissions} = record;
-	const start = {...place, claudeConfig, paths, token, apiUrl, ownerId, channelId, skipPermissions};
-	return startSprite(tmuxTarget(), start, owner);
-}
-
-/** Runs `run` and keeps why the start failed under `key`. */
+/**
+ * Starts the Steward or an agent with what `load` reads: its record, the folder claude starts in,
+ * the folders it may reach and the plugin's state folder. Not set up while there is no record, bot
+ * token, owner, channel or server yet. Why it failed is kept under the owner's value.
+ */
 async function start(
-	key: string,
 	owner: WindowOwner,
-	run: () => Promise<SoloCrewStatus | null>,
+	paths: SoloCrewPaths,
+	load: () => Promise<
+		Pick<SpriteStart, 'workspace' | 'extraFolders' | 'stateDir'> & {
+			readonly record: Omit<SoloCrewSpriteRecord, 'guildCreated'> | null;
+		}
+	>,
 ): Promise<SoloCrewStatus> {
 	let result: SoloCrewStatus;
 	try {
-		result = (await run()) ?? failed(owner, 'not-set-up');
+		const {record, ...place} = await load();
+		const token = await readSpriteToken(place.stateDir);
+		if (record?.apiUrl == null || record.ownerId === null || record.channelId === null || token === null) {
+			result = failed(owner, 'not-set-up');
+		} else {
+			const {claudeConfig, apiUrl, ownerId, channelId, skipPermissions} = record;
+			result = await startSprite(
+				tmuxTarget(),
+				{...place, claudeConfig, paths, token, apiUrl, ownerId, channelId, skipPermissions},
+				owner,
+			);
+		}
 	} catch (error) {
 		// Before tmux, for example the plugin's server.ts gone or the state folder not writable.
 		const reason = error instanceof Error ? error.message : String(error);
 		result = failed(owner, 'start-error', reason.slice(0, MAX_REASON_LENGTH));
 	}
-	if (result.state === 'failed' && result.problem !== null) lastStartFailures.set(key, result);
-	else lastStartFailures.delete(key);
+	if (result.state === 'failed' && result.problem !== null) lastStartFailures.set(owner.value, result);
+	else lastStartFailures.delete(owner.value);
 	return result;
 }
 
 function startSteward(paths: SoloCrewPaths): Promise<SoloCrewStatus> {
-	return start(STEWARD, STEWARD_WINDOW, async () => {
+	return start(STEWARD_WINDOW, paths, async () => {
 		const config = await readSoloCrewConfig(paths);
-		const place = {workspace: config.workspace, extraFolders: [], stateDir: paths.spriteStateDir};
-		return launch(config.sprite, place, paths, STEWARD_WINDOW);
+		return {record: config.sprite, workspace: config.workspace, extraFolders: [], stateDir: paths.spriteStateDir};
 	});
 }
 
 function startAgent(paths: SoloCrewPaths, agent: SoloCrewAgentRecord): Promise<SoloCrewStatus> {
-	const owner = agentWindow(agent);
-	const place = {
-		workspace: agent.mainFolder,
-		extraFolders: agent.extraFolders,
-		stateDir: agentStateDir(paths, agent.id),
-	};
-	return start(agent.id, owner, () => launch(agent, place, paths, owner));
+	return start(agentWindow(agent), paths, async () => {
+		// startSprite would make it again, empty, and run the agent there.
+		if (!(await isDirectory(agent.mainFolder))) throw new Error(`The main folder ${agent.mainFolder} isn’t there`);
+		return {
+			record: agent,
+			workspace: agent.mainFolder,
+			extraFolders: agent.extraFolders,
+			stateDir: agentStateDir(paths, agent.id),
+		};
+	});
 }
 
-async function status(key: string, owner: WindowOwner): Promise<SoloCrewStatus> {
+async function status(owner: WindowOwner): Promise<SoloCrewStatus> {
 	const current = await spriteStatus(tmuxTarget(), owner);
-	const last = lastStartFailures.get(key);
+	const last = lastStartFailures.get(owner.value);
 	const down = current.state === 'stopped' || current.state === 'failed';
 	// Also over an earlier window that failed: the latest start's reason is the one to act on.
 	if (last === undefined || !down || current.problem !== null) return current;
@@ -229,8 +226,8 @@ async function status(key: string, owner: WindowOwner): Promise<SoloCrewStatus> 
 	return {...current, state: 'failed', problem, reason, loginCommand, lastLines: current.lastLines ?? lastLines};
 }
 
-async function stop(key: string, owner: WindowOwner): Promise<SoloCrewStatus> {
-	lastStartFailures.delete(key);
+async function stop(owner: WindowOwner): Promise<SoloCrewStatus> {
+	lastStartFailures.delete(owner.value);
 	return stopSprite(tmuxTarget(), owner);
 }
 
@@ -284,7 +281,7 @@ export function registerSoloCrewHandlers(): void {
 				claudeConfig: await movedPath(config.sprite.claudeConfig, config.workspace, workspace),
 			};
 			// A failure kept from before, and its sign-in command, named the old config.
-			if (sprite?.claudeConfig !== config.sprite?.claudeConfig) lastStartFailures.delete(STEWARD);
+			if (sprite?.claudeConfig !== config.sprite?.claudeConfig) lastStartFailures.delete(STEWARD_WINDOW.value);
 			const [from, to] = [agentsWorkspace(config.workspace), agentsWorkspace(workspace)];
 			const agents = await Promise.all(
 				config.agents.map(async (agent) => {
@@ -338,11 +335,11 @@ export function registerSoloCrewHandlers(): void {
 		await writeSoloCrewConfig(paths, {...config, sprite});
 		return currentState(paths);
 	});
-	handle(SOLOCREW_CHANNELS.status, () => status(STEWARD, STEWARD_WINDOW));
+	handle(SOLOCREW_CHANNELS.status, () => status(STEWARD_WINDOW));
 	handle(SOLOCREW_CHANNELS.start, () => startSteward(soloCrewPaths()));
-	handle(SOLOCREW_CHANNELS.stop, () => stop(STEWARD, STEWARD_WINDOW));
+	handle(SOLOCREW_CHANNELS.stop, () => stop(STEWARD_WINDOW));
 	handle(SOLOCREW_CHANNELS.restart, async () => {
-		await stop(STEWARD, STEWARD_WINDOW);
+		await stop(STEWARD_WINDOW);
 		return startSteward(soloCrewPaths());
 	});
 	handle(SOLOCREW_CHANNELS.saveAgent, async (_event, value) => {
@@ -379,7 +376,7 @@ export function registerSoloCrewHandlers(): void {
 	});
 	handle(SOLOCREW_CHANNELS.agentStatus, async (_event, value) => {
 		const agent = await findAgent(soloCrewPaths(), value);
-		return status(agent.id, agentWindow(agent));
+		return status(agentWindow(agent));
 	});
 	handle(SOLOCREW_CHANNELS.startAgent, async (_event, value) => {
 		const paths = soloCrewPaths();
@@ -387,12 +384,12 @@ export function registerSoloCrewHandlers(): void {
 	});
 	handle(SOLOCREW_CHANNELS.stopAgent, async (_event, value) => {
 		const agent = await findAgent(soloCrewPaths(), value);
-		return stop(agent.id, agentWindow(agent));
+		return stop(agentWindow(agent));
 	});
 	handle(SOLOCREW_CHANNELS.restartAgent, async (_event, value) => {
 		const paths = soloCrewPaths();
 		const agent = await findAgent(paths, value);
-		await stop(agent.id, agentWindow(agent));
+		await stop(agentWindow(agent));
 		return startAgent(paths, agent);
 	});
 	handle(
