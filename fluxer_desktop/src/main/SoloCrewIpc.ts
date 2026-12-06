@@ -44,8 +44,9 @@ const logger = createChildLogger('SoloCrewIpc');
 
 /**
  * The SoloCrew folder's own config first, chosen by default and listed before it exists (signing
- * in creates it), then ~/.claude when it exists, then the configs the user added. The disk is
- * never searched.
+ * in creates it), then ~/.claude when it exists, then the recorded Steward's, which stays on offer
+ * after the SoloCrew folder moves away from it, then the configs the user added. The disk is never
+ * searched.
  */
 export async function claudeConfigCandidates(
 	config: SoloCrewConfig,
@@ -54,7 +55,8 @@ export async function claudeConfigCandidates(
 	const ownConfig = path.join(config.workspace, 'harness', 'claude', 'steward');
 	const defaultConfig = path.join(homedir, '.claude');
 	const found = (await isDirectory(defaultConfig)) ? [defaultConfig] : [];
-	return [...new Set([ownConfig, ...found, ...config.claudeConfigs])];
+	const recorded = config.sprite === null ? [] : [config.sprite.claudeConfig];
+	return [...new Set([ownConfig, ...found, ...recorded, ...config.claudeConfigs])];
 }
 
 /**

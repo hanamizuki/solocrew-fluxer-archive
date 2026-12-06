@@ -4,7 +4,7 @@ import {existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs
 import os from 'node:os';
 import path from 'node:path';
 import {mergeSprite, soloCrewPaths, writeSoloCrewConfig, writeSpriteEnv} from '@electron/main/SoloCrewHome';
-import {spriteStatus, startSprite, stopSprite} from '@electron/main/SoloCrewSprite';
+import {checkSprite, spriteStatus, startSprite, stopSprite} from '@electron/main/SoloCrewSprite';
 import {SOLOCREW_CHANNELS, type SoloCrewState, type SoloCrewStatus} from '@fluxer/desktop_ipc/src/SoloCrewContract';
 import {dialog} from 'electron';
 import {afterAll, describe, expect, it, vi} from 'vitest';
@@ -111,6 +111,35 @@ describe('registerSoloCrewHandlers', () => {
 		mkdirSync(path.join(someone, '.claude'), {recursive: true});
 		expect(await claudeConfigCandidates(config, someone)).toEqual([own, path.join(someone, '.claude'), added]);
 		expect(existsSync(own)).toBe(false);
+		const recorded = path.join(home, 'Old', 'harness', 'claude', 'steward');
+		const sprite = mergeSprite(null, {claudeConfig: recorded});
+		expect(await claudeConfigCandidates({...config, sprite}, someone)).toEqual([
+			own,
+			path.join(someone, '.claude'),
+			recorded,
+			added,
+		]);
+	});
+
+	it('keeps offering the config a recorded Steward uses after the SoloCrew folder moved away from it', async () => {
+		const recorded = path.join(home, 'Old', 'harness', 'claude', 'steward');
+		const sprite = mergeSprite(null, {claudeConfig: recorded});
+		await writeSoloCrewConfig(soloCrewPaths(), {workspace: WORKSPACE, claudeConfigs: [], sprite});
+		const state = (await handlers.get(SOLOCREW_CHANNELS.state)?.({trusted: true})) as SoloCrewState;
+		expect(state.claudeConfigs).toContain(recorded);
+		vi.mocked(checkSprite).mockResolvedValueOnce({
+			missing: [],
+			loggedIn: true,
+			pluginInstalled: true,
+			loginCommand: 'claude auth login',
+		});
+		await expect(handlers.get(SOLOCREW_CHANNELS.check)?.({trusted: true}, recorded)).resolves.toMatchObject({
+			loggedIn: true,
+		});
+		await expect(
+			handlers.get(SOLOCREW_CHANNELS.saveSprite)?.({trusted: true}, {claudeConfig: recorded, name: 'Steward'}),
+		).resolves.toMatchObject({sprite: {claudeConfig: recorded}});
+		await writeSoloCrewConfig(soloCrewPaths(), {workspace: WORKSPACE, claudeConfigs: [], sprite: null});
 	});
 
 	it('refuses a Claude config the user was never offered', async () => {

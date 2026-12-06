@@ -331,9 +331,9 @@ describe('chosenClaudeConfig', () => {
 		assert.strictEqual(chosenClaudeConfig(home, {claudeConfigs: [moved, home], sprite: null}), home);
 	});
 
-	it('moves to the new folder’s own config when the SoloCrew folder changed before a Steward exists', () => {
+	it('moves a pick that is no longer offered to the recorded config, else to the new folder’s own', () => {
 		assert.strictEqual(chosenClaudeConfig(own, {claudeConfigs: [moved, home], sprite: null}), moved);
-		assert.strictEqual(chosenClaudeConfig(own, {claudeConfigs: [moved, home], sprite: recorded}), own);
+		assert.strictEqual(chosenClaudeConfig(own, {claudeConfigs: [moved, home], sprite: recorded}), home);
 	});
 });
 

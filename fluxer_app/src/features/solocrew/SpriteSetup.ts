@@ -84,15 +84,15 @@ export function postWhile(post: SpritePost, current: () => boolean): SpritePost 
 }
 
 /**
- * The Claude config shown as chosen: the user's pick, else the recorded one, else the first
- * offered, the SoloCrew folder's own. Until a Steward is recorded, a pick that is no longer offered
- * (the SoloCrew folder changed, taking its own config with it) gives way to the first.
+ * The Claude config shown as chosen: the user's pick while it is still offered (changing the
+ * SoloCrew folder takes the old folder's own config off the list), else the recorded Steward's,
+ * which the Mac app always offers, else the first offered, the SoloCrew folder's own.
  */
 export function chosenClaudeConfig(
 	picked: string | null,
 	state: Pick<SoloCrewState, 'claudeConfigs' | 'sprite'>,
 ): string | null {
-	if (picked !== null && (state.sprite !== null || state.claudeConfigs.includes(picked))) return picked;
+	if (picked !== null && state.claudeConfigs.includes(picked)) return picked;
 	return state.sprite?.claudeConfig ?? state.claudeConfigs[0] ?? null;
 }
 

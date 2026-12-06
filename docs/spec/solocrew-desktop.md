@@ -35,7 +35,8 @@ app don't show the button, because only the macOS app has the local half.
   to mention it.
 - `bin/`: the `bun` SoloCrew downloads when the Mac has none (see Running the Steward).
 
-Folders are readable by the owner only (0700) and so are the files (0600).
+Folders are readable by the owner only (0700) and so are the files (0600), except
+`bin/bun`, which is executable (0755).
 
 ### Folder
 
@@ -52,9 +53,11 @@ through Claude's official Discord channel plugin.
 
 - Claude configs: first the SoloCrew folder's own, `<SoloCrew folder>/harness/claude/steward`,
   chosen by default and listed even before it exists; then `~/.claude` when it exists; then
-  folders the user adds with a folder picker. The disk isn't searched. While no Steward is
-  recorded, a choice the list no longer offers (the old folder's own config, after the
-  SoloCrew folder changed) moves to the first one; any other choice stays.
+  the config a recorded Steward uses, which stays on offer after the SoloCrew folder moves
+  away from it; then folders the user adds with a folder picker. The disk isn't searched. A
+  choice the list no longer offers (the old folder's own config, after the SoloCrew folder
+  changed) moves to the recorded Steward's config, or to the first one when there is none;
+  any other choice stays.
 - The chosen config is checked: `tmux` and `claude` must be on the PATH of the user's login
   shell (an app opened from Finder gets a minimal PATH), the config must be signed in, and
   the plugin is installed or not. `bun` isn't asked for: starting fetches it when needed.
@@ -126,8 +129,9 @@ through Claude's official Discord channel plugin.
   release for the Mac's chip (`bun-darwin-aarch64.zip` or `bun-darwin-x64.zip` from Bun's
   GitHub releases) with `/usr/bin/curl`, unpacks it with `/usr/bin/unzip` in a temporary
   folder under `SOLOCREW_HOME` that is removed afterwards, checks that it runs, and moves
-  it to `bin/bun`. When that fails, or Bun has no build for the chip, the start fails and
-  says `bun` couldn't be installed. The app then creates the SoloCrew folder, installs the
+  it to `bin/bun`. When the download, unpacking or that check fails, or Bun has no build
+  for the chip, the start fails and says `bun` couldn't be installed; when `SOLOCREW_HOME`
+  or `bin/` can't be created, it fails with that error. The app then creates the SoloCrew folder, installs the
   plugin into the config and turns it on for the SoloCrew folder only (Claude Code's local
   scope, kept in the folder's `.claude/settings.local.json`), so the config's other
   sessions don't start it, patches the copy Claude Code runs (under the config's
