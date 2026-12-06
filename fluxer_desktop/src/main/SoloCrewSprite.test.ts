@@ -762,6 +762,21 @@ describe('checking and starting the Steward, with every command answered by the 
 		expect(Object.hasOwn(parsed.projects, symlinkWorkspace)).toBe(false);
 	});
 
+	it('does not persist folder trust when the workspace resolves to the home directory itself', async () => {
+		const {paths} = fakeMac({tools: ['tmux', 'claude', 'bun'], pluginInstalled: true});
+		const homeDir = userHome();
+		mkdirSync(homeDir, {recursive: true});
+		const homeLink = path.join(root, 'home-link');
+		symlinkSync(homeDir, homeLink);
+		const customConfig = path.join(root, 'custom-claude');
+		await expect(start(paths, {claudeConfig: customConfig, workspace: homeLink})).resolves.toMatchObject({
+			problem: null,
+		});
+		expect(JSON.parse(readFileSync(path.join(customConfig, '.claude.json'), 'utf8'))).toEqual({
+			hasCompletedOnboarding: true,
+		});
+	});
+
 	it('preserves existing keys and file mode in .claude.json even under umask 077, and performs no write when already set', async () => {
 		const {paths} = fakeMac({tools: ['tmux', 'claude', 'bun']});
 		const workspace = path.join(root, 'SoloCrew');

@@ -167,7 +167,8 @@ through Claude's official Discord channel plugin.
     With Discord it is unchanged. It also applies to a file that has only the address
     part; when its place in the plugin has moved, it is skipped and the rest still applies.
 - Before opening the tmux window, the app marks onboarding complete and trusts the SoloCrew
-  folder (by its NFC-normalized real path) in the chosen config's active state file (an
+  folder (by its NFC-normalized real path, unless the folder resolves to the user's home
+  directory itself) in the chosen config's active state file (an
   in-use legacy `.config.json` in the config folder when present, else `.claude.json`, or
   `~/.claude.json` for `~/.claude`), so a new config or folder doesn't stop at Claude Code's
   theme, security or folder-trust prompts. Updates coordinate with Claude Code's bounded

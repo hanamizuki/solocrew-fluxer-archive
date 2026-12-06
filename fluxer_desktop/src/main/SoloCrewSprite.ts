@@ -644,18 +644,19 @@ async function writeModePreservingAtomically(target: string, contents: string, m
 	await fsyncDirectory(directory);
 }
 
-async function resolveWorkspacePath(workspace: string): Promise<string> {
+async function resolveRealPath(target: string): Promise<string> {
 	try {
-		return (await fs.realpath(workspace)).normalize('NFC');
+		return (await fs.realpath(target)).normalize('NFC');
 	} catch {
-		return path.resolve(workspace).normalize('NFC');
+		return path.resolve(target).normalize('NFC');
 	}
 }
 
 /**
- * Matches Claude Code's state-file selection: a non-empty legacy .config.json in the config folder
- * wins (and a writable empty one wins only when .claude.json does not exist yet); empty or broken
- * legacy entries fall back to .claude.json (~/.claude.json for ~/.claude).
+ * Matches Claude Code's state-file selection: when .config.json exists as a readable file and
+ * .claude.json does not exist yet (and .config.json is non-empty or writable), .config.json wins;
+ * when both exist, a non-empty exact-case .config.json wins over a non-empty .claude.json, and an
+ * empty .claude.json still yields to a non-empty .config.json. Otherwise .claude.json wins.
  */
 async function resolveClaudeStateFile(claudeConfig: string, homedir: string): Promise<string> {
 	const primary = isDefaultClaudeConfig(claudeConfig, homedir)
@@ -665,31 +666,43 @@ async function resolveClaudeStateFile(claudeConfig: string, homedir: string): Pr
 	try {
 		const legacyStats = await fs.stat(legacy);
 		if (!legacyStats.isFile()) return primary;
+		const writableOrNonEmpty = legacyStats.size > 0 || (legacyStats.mode & 0o222) !== 0;
+		if (!writableOrNonEmpty) return primary;
+		let primaryStats: Awaited<ReturnType<typeof fs.stat>> | undefined;
+		try {
+			primaryStats = await fs.stat(primary);
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code === 'ENOENT') return legacy;
+			if (legacyStats.size === 0) return legacy;
+		}
 		if (legacyStats.size > 0) {
+			if (primaryStats !== undefined && (!primaryStats.isFile() || primaryStats.size === 0)) return legacy;
 			const entries = await fs.readdir(claudeConfig);
 			return entries.includes('.config.json') ? legacy : primary;
-		}
-		if ((legacyStats.mode & 0o222) !== 0) {
-			try {
-				await fs.stat(primary);
-			} catch (error) {
-				if ((error as NodeJS.ErrnoException).code === 'ENOENT') return legacy;
-			}
 		}
 	} catch {}
 	return primary;
 }
 
 const STATE_LOCK_DELAYS_MS: ReadonlyArray<number> = [20, 40, 80, 160, 320, 640, 1000];
+const STATE_LOCK_HEARTBEAT_MS = 2_500;
+
+async function sameLockInode(lockDir: string, dev: number, ino: number): Promise<boolean> {
+	try {
+		const current = await fs.lstat(lockDir);
+		return current.isDirectory() && current.dev === dev && current.ino === ino;
+	} catch {
+		return false;
+	}
+}
 
 /**
- * Coordinates with Claude Code's own `<stateFile>.lock` directory lock (proper-lockfile). Never
- * removes an existing lock it didn't create, avoiding a race where Claude Code replaces a stale
- * lock right before our rmdir.
+ * Coordinates with Claude Code's own `<stateFile>.lock` directory lock (proper-lockfile): refreshes
+ * mtime while held and verifies lock inode ownership before publishing or releasing.
  */
 async function withClaudeStateLock(
 	stateFile: string,
-	action: () => Promise<void>,
+	action: (stillOwned: () => Promise<boolean>) => Promise<void>,
 	delaysMs: ReadonlyArray<number> = STATE_LOCK_DELAYS_MS,
 ): Promise<boolean> {
 	const lockDir = `${stateFile}.lock`;
@@ -704,18 +717,33 @@ async function withClaudeStateLock(
 			await new Promise((resolve) => setTimeout(resolve, delay));
 		}
 	}
+	const created = await fs.lstat(lockDir);
+	const stillOwned = () => sameLockInode(lockDir, created.dev, created.ino);
+	const heartbeat = setInterval(() => {
+		const now = new Date();
+		void stillOwned().then(
+			(owned) => (owned ? fs.utimes(lockDir, now, now) : undefined),
+			() => undefined,
+		);
+	}, STATE_LOCK_HEARTBEAT_MS);
+	heartbeat.unref();
 	try {
-		await action();
+		await action(stillOwned);
 		return true;
 	} finally {
-		await fs.rmdir(lockDir).catch(() => {});
+		clearInterval(heartbeat);
+		if (await stillOwned()) await fs.rmdir(lockDir).catch(() => {});
 	}
 }
 
 function mergeClaudeStateData(
 	data: Record<string, unknown>,
 	realWorkspace: string,
+	trustWorkspace: boolean,
 ): Record<string, unknown> | 'unchanged' | 'invalid' {
+	if (!trustWorkspace) {
+		return data.hasCompletedOnboarding === true ? 'unchanged' : {...data, hasCompletedOnboarding: true};
+	}
 	let projects: Record<string, unknown> = {};
 	if (Object.hasOwn(data, 'projects')) {
 		if (!isPlainObject(data.projects)) {
@@ -748,28 +776,33 @@ function mergeClaudeStateData(
 }
 
 /**
- * Marks onboarding complete and trusts the SoloCrew folder in the active Claude state file
- * (.config.json when present, else .claude.json or ~/.claude.json), coordinating with Claude
- * Code's lock and preserving symlinks and file modes.
+ * Marks onboarding complete and trusts the SoloCrew folder (except the user's home directory
+ * itself, which Claude Code never trusts persistently) in the active Claude state file.
  */
 async function prepareClaudeStateFile(claudeConfig: string, workspace: string, homedir: string): Promise<void> {
 	try {
-		const [stateFile, realWorkspace] = await Promise.all([
+		const [stateFile, realWorkspace, realHome] = await Promise.all([
 			resolveClaudeStateFile(claudeConfig, homedir),
-			resolveWorkspacePath(workspace),
+			resolveRealPath(workspace),
+			resolveRealPath(homedir),
 		]);
+		const trustWorkspace = realWorkspace !== realHome;
 		const initial = await readStateObjectFile(stateFile);
 		if (initial === null) return;
 		if (initial.exists) {
-			const precheck = mergeClaudeStateData(initial.data, realWorkspace);
+			const precheck = mergeClaudeStateData(initial.data, realWorkspace, trustWorkspace);
 			if (precheck === 'unchanged' || precheck === 'invalid') return;
 		}
 		await fs.mkdir(path.dirname(stateFile), {recursive: true, mode: 0o700});
-		const locked = await withClaudeStateLock(stateFile, async () => {
+		const locked = await withClaudeStateLock(stateFile, async (stillOwned) => {
 			const loaded = await readStateObjectFile(stateFile);
 			if (loaded === null) return;
-			const merged = mergeClaudeStateData(loaded.data, realWorkspace);
+			const merged = mergeClaudeStateData(loaded.data, realWorkspace, trustWorkspace);
 			if (merged === 'unchanged' || merged === 'invalid') return;
+			if (!(await stillOwned())) {
+				logger.warn('Leaving the Claude state file untouched because its lock was lost before writing');
+				return;
+			}
 			await writeModePreservingAtomically(loaded.target, `${JSON.stringify(merged, null, 2)}\n`, loaded.mode);
 		});
 		if (!locked) logger.warn('Leaving the Claude state file untouched because another process holds its lock');
