@@ -164,10 +164,11 @@ through Claude's official Discord channel plugin.
   scope, kept in the folder's `.claude/settings.local.json`), so the config's other
   sessions don't start it, patches the copy Claude Code runs (under the config's
   `plugins/cache/`), and writes `.env` and `access.json`. Claude Code lists every folder's
-  copy of the plugin but loads only the one installed for the folder it runs in, or the
-  user's, and a folder where the plugin is only turned on, without a copy of its own, loads
-  none; so the copy the app looks for, installs when missing and patches is the one
-  installed for the folder claude starts in, which can be another version than the rest. Before installing, it adds the
+  copy of the plugin, and in a folder loads the first one listed that applies there, the
+  user's or one installed for that folder, and is still there; another folder's copy, which
+  can be another version, never, and a folder where the plugin is only turned on, without a
+  copy that applies, loads none. So the copy the app patches is that first one for the folder
+  claude starts in, and a folder with none gets one installed for it. Before installing, it adds the
   `claude-plugins-official` marketplace (`anthropics/claude-plugins-official`) when the
   config doesn't have it yet, as a new config doesn't. Every `claude` the app runs gets
   the login shell's PATH with `bin/` last.
@@ -233,8 +234,8 @@ settings API.
   first save, without an ID, needs the agent's name, its Claude config (one of those offered
   for the Steward) and its main folder, and the Mac app gives the agent an ID. A bot is
   recorded only with the agent's owner and server, which then can't change, and a bot token
-  is saved only with its bot, so it is held to them too. The token is written only to the
-  agent's own `.env`. Each agent's window is named after it, so no two agents
+  is saved only with its bot, so it is held to them too; a save that records another bot
+  needs that bot's token with it. The token is written only to the agent's own `.env`. Each agent's window is named after it, so no two agents
   share a name and none is called `steward`, and an agent can't be renamed while its window
   is open, since the window keeps the name it opened with.
 - Folders: the main folder is a folder inside the SoloCrew folder's `workspace/`, and claude
@@ -259,7 +260,8 @@ settings API.
   with `@solocrew_agent` set to its ID; its main folder as the folder claude starts in,
   where the plugin is turned on and which is trusted; one `--add-dir` for each extra
   folder; its own state folder; and its own Claude config. Agents that share a config still
-  have their own state folders, bots, windows and plugin copies. When the main folder is
+  have their own state folders, bots and windows, and each start patches the plugin copy
+  its own main folder loads. When the main folder is
   gone, starting refuses with a start error that says so, rather than create it again
   empty; it is checked again right before claude's folder is prepared, so one removed while
   the start waited on the sign-in check or `bun` fails it too. Starting refuses likewise
@@ -270,7 +272,11 @@ settings API.
   Until an agent's window has an ID, the command offered opens just the `solocrew` session,
   `solocrew:`, because tmux reads a window name in a target as a prefix, an index, a window
   ID or a window and pane, even after `=`. Why an agent's last start failed is kept apart
-  from the Steward's and every other agent's.
+  from the Steward's and every other agent's, and dropped when a save gives the agent
+  another Claude config. Saving and starting still go one at a time, the Steward's and every
+  agent's, but an agent's status and stop don't wait for another agent's or the Steward's
+  start: a stop waits only for that agent's own start or restart, queued or running, so the
+  start can't open its window after the stop.
 
 ### Security
 

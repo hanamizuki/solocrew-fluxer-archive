@@ -1291,6 +1291,36 @@ describe('checking and starting the Steward, with every command answered by the 
 			expect(readFileSync(path.join(other.installPath, 'server.ts'), 'utf8')).toBe(PLUGIN_SOURCE);
 		});
 
+		/** The user's own install, which claude lists without a folder and loads in any folder. */
+		function userCopy(installPath: string) {
+			mkdirSync(installPath, {recursive: true});
+			writeFileSync(path.join(installPath, 'server.ts'), PLUGIN_SOURCE);
+			return {id: DISCORD_PLUGIN, installPath, enabled: true};
+		}
+
+		it('patches the user’s copy when it is listed before the main folder’s own, as claude loads it then', async () => {
+			const {paths} = fakeMac({tools: ['tmux', 'claude', 'bun']});
+			const user = userCopy(path.join(root, 'plugin-user'));
+			const own = copyFor(alpha(), true);
+			const reply = fake.reply;
+			fake.reply = (call) =>
+				call.args.join(' ') === 'plugin list --json' ? {stdout: JSON.stringify([user, own])} : reply(call);
+			await expect(startAlpha(paths)).resolves.toMatchObject({problem: null});
+			expect(readFileSync(path.join(user.installPath, 'server.ts'), 'utf8')).not.toBe(PLUGIN_SOURCE);
+			expect(readFileSync(path.join(own.installPath, 'server.ts'), 'utf8')).toBe(PLUGIN_SOURCE);
+		});
+
+		it('passes over a listed copy that is gone, as claude does', async () => {
+			const {paths} = fakeMac({tools: ['tmux', 'claude', 'bun']});
+			const gone = {id: DISCORD_PLUGIN, installPath: path.join(root, 'plugin-gone'), enabled: true};
+			const own = copyFor(alpha(), true);
+			const reply = fake.reply;
+			fake.reply = (call) =>
+				call.args.join(' ') === 'plugin list --json' ? {stdout: JSON.stringify([gone, own])} : reply(call);
+			await expect(startAlpha(paths)).resolves.toMatchObject({problem: null});
+			expect(readFileSync(path.join(own.installPath, 'server.ts'), 'utf8')).not.toBe(PLUGIN_SOURCE);
+		});
+
 		it('refuses to start an agent whose main folder went away, rather than make it again empty', async () => {
 			const {paths} = fakeMac({tools: ['tmux', 'claude', 'bun'], pluginInstalled: true});
 			await expect(startAlpha(paths)).rejects.toThrow(`The main folder ${alpha()} isn’t there`);

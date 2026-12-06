@@ -436,6 +436,24 @@ describe('agents', () => {
 		});
 	});
 
+	it('takes another bot for an agent only with that bot’s token', async () => {
+		const {id} = await save({name: 'Scout', claudeConfig: OWN, mainFolder: MAIN, ownerId: '5', apiUrl: SERVER});
+		await save({id, applicationId: '1', botId: '2', token: TOKEN});
+		const tokenless = 'An agent’s new bot needs its token saved with it';
+		await expect(save({id, botId: '7'})).rejects.toThrow(tokenless);
+		await expect(save({id, applicationId: '6', botId: '7'})).rejects.toThrow(tokenless);
+		// Whatever else a setup sends, the same bot again included, needs no token.
+		await expect(save({id, applicationId: '1', botId: '2', guildId: '3'})).resolves.toMatchObject({
+			botId: '2',
+			guildId: '3',
+		});
+		await expect(save({id, applicationId: '6', botId: '7', token: TOKEN})).resolves.toMatchObject({
+			applicationId: '6',
+			botId: '7',
+			hasToken: true,
+		});
+	});
+
 	it('refuses IDs it didn’t make, folders outside workspace/, missing extra folders and configs it never offered', async () => {
 		const outside = path.join(home, 'outside');
 		mkdirSync(outside, {recursive: true});
@@ -592,6 +610,59 @@ describe('agents', () => {
 		await expect(call(SOLOCREW_CHANNELS.status)).resolves.toEqual(failedStatus);
 		await call(SOLOCREW_CHANNELS.stopAgent, agent.id);
 		await expect(call(SOLOCREW_CHANNELS.agentStatus, agent.id)).resolves.toEqual(failedStatus);
+	});
+
+	/** An agent with everything a start needs, its main folder made. */
+	async function readyAgent(name: string, mainFolder: string): Promise<SoloCrewAgent> {
+		mkdirSync(mainFolder, {recursive: true});
+		const {id} = await save({name, claudeConfig: OWN, mainFolder, ownerId: '5', apiUrl: SERVER});
+		return save({id, applicationId: '1', botId: '2', token: TOKEN, guildId: '3', channelId: '4'});
+	}
+
+	it('forgets why an agent couldn’t start, and its sign-in command, once it gets another config', async () => {
+		const other = path.join(home, 'other-claude');
+		await writeSoloCrewConfig(soloCrewPaths(), {
+			workspace: WORKSPACE,
+			claudeConfigs: [other],
+			sprite: null,
+			agents: [],
+		});
+		const {id} = await readyAgent('Scout', MAIN);
+		const signIn = {state: 'failed', problem: 'not-logged-in', loginCommand: 'claude auth login'} as const;
+		vi.mocked(startSprite).mockResolvedValueOnce({...failedStatus, ...signIn});
+		vi.mocked(spriteStatus).mockResolvedValue(failedStatus);
+		await expect(call(SOLOCREW_CHANNELS.startAgent, id)).resolves.toMatchObject(signIn);
+		await expect(call(SOLOCREW_CHANNELS.agentStatus, id)).resolves.toMatchObject(signIn);
+		await save({id, claudeConfig: other});
+		await expect(call(SOLOCREW_CHANNELS.agentStatus, id)).resolves.toEqual(failedStatus);
+	});
+
+	it('answers an agent’s status and stop while another starts, and stops one only after its own start', async () => {
+		const scout = await readyAgent('Scout', MAIN);
+		const ledger = await readyAgent('Ledger', path.join(ROOT, 'ledger'));
+		let finish: (status: SoloCrewStatus) => void = () => {};
+		vi.mocked(startSprite).mockImplementationOnce(
+			() =>
+				new Promise<SoloCrewStatus>((resolve) => {
+					finish = resolve;
+				}),
+		);
+		const starting = call(SOLOCREW_CHANNELS.startAgent, scout.id);
+		await vi.waitFor(() => expect(startSprite).toHaveBeenLastCalledWith(TARGET, expect.anything(), windowOf(scout)));
+		// Scout's start, bun or the plugin install say, is still going: Ledger answers anyway.
+		vi.mocked(spriteStatus).mockResolvedValueOnce(running);
+		await expect(call(SOLOCREW_CHANNELS.agentStatus, ledger.id)).resolves.toEqual(running);
+		vi.mocked(stopSprite).mockResolvedValueOnce(failedStatus).mockResolvedValueOnce(failedStatus);
+		await expect(call(SOLOCREW_CHANNELS.stopAgent, ledger.id)).resolves.toEqual(failedStatus);
+		expect(stopSprite).toHaveBeenLastCalledWith(TARGET, windowOf(ledger));
+		// Scout's own stop waits for its start, so the start can't open the window after the stop.
+		const stopping = call(SOLOCREW_CHANNELS.stopAgent, scout.id);
+		await new Promise((resolve) => setTimeout(resolve, 20));
+		expect(stopSprite).not.toHaveBeenCalledWith(TARGET, windowOf(scout));
+		finish(running);
+		await expect(starting).resolves.toEqual(running);
+		await expect(stopping).resolves.toEqual(failedStatus);
+		expect(stopSprite).toHaveBeenLastCalledWith(TARGET, windowOf(scout));
 	});
 
 	it('moves an agent’s config and folders along with the SoloCrew folder, but never one outside workspace/', async () => {

@@ -314,7 +314,10 @@ interface InstalledPlugin {
 	readonly enabled: boolean;
 }
 
-/** The Discord plugin as `claude plugin list` sees it from `cwd`; an entry enabled there wins. */
+/**
+ * The Discord plugin as `claude plugin list` sees it from `cwd`: the copy claude loads there. Without
+ * `cwd`, any copy, one that is on first.
+ */
 async function installedDiscordPlugin(
 	claude: string,
 	env: NodeJS.ProcessEnv,
@@ -322,8 +325,9 @@ async function installedDiscordPlugin(
 ): Promise<InstalledPlugin | null> {
 	const result = await run(claude, ['plugin', 'list', '--json'], env, 30_000, cwd);
 	// claude lists every folder's install, each with the real path of the folder it was made in and
-	// `enabled` as it is in cwd, but loads only cwd's own copy, or the user's, in cwd. Another
-	// folder's copy may be another version, and turning the plugin on without a copy loads nothing.
+	// `enabled` as it is in cwd. In cwd it loads the first one listed that is the user's or cwd's own
+	// and is still there, so a user's copy listed first wins. Another folder's copy may be another
+	// version, and turning the plugin on without a copy loads nothing.
 	const here = cwd === undefined ? undefined : await fs.realpath(cwd).catch(() => cwd);
 	try {
 		const plugins = JSON.parse(result.stdout) as Array<{
@@ -339,10 +343,12 @@ async function installedDiscordPlugin(
 				path.isAbsolute(candidate.installPath) &&
 				(here === undefined || typeof candidate.projectPath !== 'string' || candidate.projectPath === here),
 		);
-		const plugin =
-			entries.find((candidate) => here !== undefined && candidate.projectPath === here) ??
-			entries.find((candidate) => candidate.enabled !== false) ??
-			entries[0];
+		let plugin: (typeof entries)[number] | undefined;
+		if (here === undefined) plugin = entries.find((candidate) => candidate.enabled !== false) ?? entries[0];
+		else {
+			const there = await Promise.all(entries.map((candidate) => isDirectory(candidate.installPath as string)));
+			plugin = entries.find((_candidate, index) => there[index]);
+		}
 		if (plugin === undefined) return null;
 		return {installPath: plugin.installPath as string, enabled: plugin.enabled !== false};
 	} catch {

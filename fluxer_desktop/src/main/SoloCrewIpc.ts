@@ -266,7 +266,26 @@ function serialized<T>(task: () => Promise<T>): Promise<T> {
 	return next;
 }
 
-/** `serial` false is for calls that only read, so a start that takes minutes doesn't hold them up. */
+// Each agent's start or restart, queued or running, under the ID it was asked for. That agent's stop
+// waits it out, so its own pending start can't open the window again after the stop; another
+// agent's long first start (bun, the plugin) holds up neither its stop nor its status.
+const agentStarts = new Map<unknown, Promise<unknown>>();
+
+/** Runs an agent's start in the shared queue, since starts share bun and the plugin install. */
+function agentStart<T>(id: unknown, task: () => Promise<T>): Promise<T> {
+	const started = serialized(task);
+	agentStarts.set(id, started);
+	const settled = () => {
+		if (agentStarts.get(id) === started) agentStarts.delete(id);
+	};
+	started.then(settled, settled);
+	return started;
+}
+
+/**
+ * `serial` false is for calls that only read, so a start that takes minutes doesn't hold them up,
+ * and for an agent's start and stop, which queue as agentStart says.
+ */
 function handle(
 	channel: string,
 	task: (event: IpcMainInvokeEvent, value: unknown) => Promise<unknown>,
@@ -391,6 +410,12 @@ export function registerSoloCrewHandlers(): void {
 			throw new Error('An agent’s bot needs its owner and server saved with it');
 		}
 		if (token !== undefined && !hasBot) throw new Error('An agent’s bot token needs its bot saved with it');
+		// The recorded bot is the one whose token is saved, so another bot comes with its own token.
+		const newBot =
+			current !== null &&
+			((current.applicationId !== null && agent.applicationId !== current.applicationId) ||
+				(current.botId !== null && agent.botId !== current.botId));
+		if (newBot && token === undefined) throw new Error('An agent’s new bot needs its token saved with it');
 		// Its window is named after it, and a window with its name that isn't its own counts as taken.
 		const named = (other: SoloCrewAgentRecord) => other.id !== id && other.name === agent.name;
 		if (agent.name === STEWARD_WINDOW.name || config.agents.some(named)) {
@@ -406,26 +431,47 @@ export function registerSoloCrewHandlers(): void {
 		const agents =
 			current === null ? [...config.agents, agent] : config.agents.map((other) => (other.id === id ? agent : other));
 		await writeSoloCrewConfig(paths, {...config, agents});
+		// A failure kept from before, and its sign-in command, named the old config.
+		if (current !== null && agent.claudeConfig !== current.claudeConfig) lastStartFailures.delete(id);
 		return withToken(paths, agent);
 	});
-	handle(SOLOCREW_CHANNELS.agentStatus, async (_event, value) => {
-		const agent = await findAgent(soloCrewPaths(), value);
-		return status(agentWindow(agent));
-	});
-	handle(SOLOCREW_CHANNELS.startAgent, async (_event, value) => {
-		const paths = soloCrewPaths();
-		return startAgent(paths, await findAgent(paths, value));
-	});
-	handle(SOLOCREW_CHANNELS.stopAgent, async (_event, value) => {
-		const agent = await findAgent(soloCrewPaths(), value);
-		return stop(agentWindow(agent));
-	});
-	handle(SOLOCREW_CHANNELS.restartAgent, async (_event, value) => {
-		const paths = soloCrewPaths();
-		const agent = await findAgent(paths, value);
-		await stop(agentWindow(agent));
-		return startAgent(paths, agent);
-	});
+	handle(
+		SOLOCREW_CHANNELS.agentStatus,
+		async (_event, value) => {
+			const agent = await findAgent(soloCrewPaths(), value);
+			return status(agentWindow(agent));
+		},
+		false,
+	);
+	handle(
+		SOLOCREW_CHANNELS.startAgent,
+		(_event, value) =>
+			agentStart(value, async () => {
+				const paths = soloCrewPaths();
+				return startAgent(paths, await findAgent(paths, value));
+			}),
+		false,
+	);
+	handle(
+		SOLOCREW_CHANNELS.stopAgent,
+		async (_event, value) => {
+			await agentStarts.get(value)?.catch(() => undefined);
+			const agent = await findAgent(soloCrewPaths(), value);
+			return stop(agentWindow(agent));
+		},
+		false,
+	);
+	handle(
+		SOLOCREW_CHANNELS.restartAgent,
+		(_event, value) =>
+			agentStart(value, async () => {
+				const paths = soloCrewPaths();
+				const agent = await findAgent(paths, value);
+				await stop(agentWindow(agent));
+				return startAgent(paths, agent);
+			}),
+		false,
+	);
 	handle(
 		SOLOCREW_CHANNELS.listFolders,
 		async (_event, value) => {
