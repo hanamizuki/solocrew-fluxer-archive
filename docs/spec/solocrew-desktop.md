@@ -93,9 +93,10 @@ through Claude's official Discord channel plugin.
   and picking a new one makes it, unless this setup already made one, which is reused.
 - The Steward belongs to the account that made its bot, on that server. From then on the Mac
   app refuses any change of its owner or server, and a result it couldn't save is kept
-  with the account and server it was made for. Signed in as another account or to another
-  server, settings show whose Steward it is and where, instead of the setup; a finished
-  Steward's page says so too, and the link to its channel is left out. A setup holds on to
+  with the account and server it was made for. The finished Steward's page shows the
+  current crew name and links to its channel. The page shows the crew ID if the name
+  is unavailable. Signed in as another account or to another server, settings show whose
+  Steward it is and where. A setup holds on to
   the account it started with: if the user switches accounts or servers part way, it sends
   nothing more and says why; what it already got stays recorded for the first account.
 - The setup doesn't belong to the window: only one runs at a time, it keeps running when

@@ -204,8 +204,12 @@ const SpriteStatusView = observer(
 						{sprite.name} · {i18n._(STATE_LABELS[status.state])}
 					</h3>
 				</div>
-				{elsewhere && (
+				{elsewhere ? (
 					<p className={styles.description}>{i18n._(M.OWNED_ELSEWHERE_DESCRIPTOR, ownerAndServer(sprite))}</p>
+				) : (
+					<p className={styles.description}>
+						<strong>{i18n._(M.COMMUNITY_DESCRIPTOR)}</strong> {Guilds.getGuild(sprite.guildId)?.name ?? sprite.guildId}
+					</p>
 				)}
 				{status.problem !== null && (
 					<p className={styles.problem}>{i18n._(PROBLEMS[status.problem], {reason: status.reason ?? ''})}</p>
