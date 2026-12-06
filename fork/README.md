@@ -65,7 +65,7 @@ upstream merges stay clean. Today they are:
   from the parent channel's member list; a private thread keeps only its
   thread moderators there. Only the parent list's first 100 rows are read.
 - SoloCrew settings on the Mac ([specification](../docs/spec/solocrew-desktop.md#solocrew-settings)):
-  a button in the community rail for the SoloCrew folder and the default Sprite, Claude Code
+  a button in the community rail for the SoloCrew folder and the default Steward, Claude Code
   in tmux connected through Claude's Discord channel plugin. The code is new files
   (`fluxer_desktop/src/main/SoloCrew*.ts`, `fluxer_desktop/src/preload/SoloCrewPreload.ts`,
   `packages/desktop_ipc/src/SoloCrewContract.ts`, `fluxer_app/src/features/solocrew/`);
