@@ -34,11 +34,11 @@ import 'package:fluxer_app/material_ui.dart';
 import 'package:fluxer_dart/export.dart' hide ChannelType;
 import 'package:fluxer_dart/gateway.dart';
 
-/// A bot the user owns, with the crew and channel it is in, if any.
+/// A bot the user owns: its account, its application's name, and the crew and
+/// channel it is in, if any.
 typedef SoloCrewBot = ({
-  String id,
+  ApplicationResponseBot user,
   String name,
-  String? avatar,
   db.Server? crew,
   db.Channel? channel,
 });
@@ -51,15 +51,22 @@ final FutureProvider<List<SoloCrewBot>> soloCrewBotsProvider =
     FutureProvider.autoDispose<List<SoloCrewBot>>((Ref ref) async {
       final FluxerClient client = ref.watch(fluxerClientProvider);
       final db.FluxerDatabase database = ref.watch(fluxerDatabaseProvider);
-      // What GET /oauth2/applications/@me lists for a user session; the SDK
-      // decodes that list from this route.
-      final List<ApplicationResponse> applications = await client.oAuth2
-          .listUserApplications();
-      final List<SoloCrewBot> bots = await Future.wait(<Future<SoloCrewBot>>[
-        for (final ApplicationResponse application in applications)
-          if (application.bot case final ApplicationResponseBot bot)
-            _locate(client, database, application.name, bot),
-      ]);
+      final List<SoloCrewBot> bots;
+      try {
+        // What GET /oauth2/applications/@me lists for a user session; the SDK
+        // decodes that list from this route.
+        final List<ApplicationResponse> applications = await client.oAuth2
+            .listUserApplications();
+        bots = await Future.wait(<Future<SoloCrewBot>>[
+          for (final ApplicationResponse application in applications)
+            if (application.bot case final ApplicationResponseBot bot)
+              _locate(client, database, application.name, bot),
+        ]);
+      } on Object catch (e, st) {
+        // The screen only says it couldn't load them.
+        talker.error('[SoloCrew] Failed to load the bots', e, st);
+        rethrow;
+      }
       if (ref.mounted) {
         _watchPresence(ref, bots);
       }
@@ -89,8 +96,8 @@ Future<SoloCrewBot> _locate(
       crew.id,
     );
     final db.Channel? channel =
-        soloCrewNamedChannel(channels, <String>[name, bot.username]) ??
-        soloCrewGrantedChannel(
+        _namedChannel(channels, <String>[name, bot.username]) ??
+        _grantedChannel(
           channels,
           botId: bot.id,
           roleIds: (await client.guilds.getGuildMember(
@@ -99,35 +106,23 @@ Future<SoloCrewBot> _locate(
           )).roles.toSet(),
         );
     if (channel != null) {
-      return (
-        id: bot.id,
-        name: name,
-        avatar: bot.avatar,
-        crew: crew,
-        channel: channel,
-      );
+      return (user: bot, name: name, crew: crew, channel: channel);
     }
   }
-  return (
-    id: bot.id,
-    name: name,
-    avatar: bot.avatar,
-    crew: crews.firstOrNull,
-    channel: null,
-  );
+  return (user: bot, name: name, crew: crews.firstOrNull, channel: null);
 }
+
+final RegExp _notLetterOrDigit = RegExp(r'[^\p{L}\p{N}]', unicode: true);
 
 /// The text channel named after a bot, the way SoloCrew names the Steward's
 /// (`steward`) and an agent's channels. Names compare by their letters and
 /// digits, since the server lowercases channel names and drops punctuation.
-db.Channel? soloCrewNamedChannel(
+db.Channel? _namedChannel(
   Iterable<db.Channel> channels,
   Iterable<String> names,
 ) {
-  String letters(String name) => name.toLowerCase().replaceAll(
-    RegExp(r'[^\p{L}\p{N}]', unicode: true),
-    '',
-  );
+  String letters(String name) =>
+      name.toLowerCase().replaceAll(_notLetterOrDigit, '');
   final Set<String> wanted = <String>{
     for (final String name in names) letters(name),
   }..remove('');
@@ -139,7 +134,7 @@ db.Channel? soloCrewNamedChannel(
 
 /// The text channel whose permission overwrites let a bot, or one of its
 /// roles, see it: a private channel made for the bot.
-db.Channel? soloCrewGrantedChannel(
+db.Channel? _grantedChannel(
   Iterable<db.Channel> channels, {
   required String botId,
   required Set<String> roleIds,
@@ -162,29 +157,31 @@ bool _isText(db.Channel channel) =>
     channel.type == ChannelType.guildText.wireValue;
 
 // The app hears about the presence of friends and of the member list rows on
-// screen, so while the list is open it asks the gateway for its bots' too. A
-// request sent while disconnected is dropped, and a new session starts without
-// it, so it goes again whenever the session comes back.
+// screen, so the list asks the gateway for its bots' as well, and asks again
+// whenever the session comes back while it is open (a request sent while
+// disconnected is dropped). The subscription outlives the screen until the
+// session ends: the gateway tells only subscribers about presence changes,
+// never sends an offline bot's, and doesn't repeat one it already sent, so
+// dropping it on close would show a bot that went offline meanwhile as online
+// on the next visit. A new session starts afresh on both ends.
 void _watchPresence(Ref ref, List<SoloCrewBot> bots) {
   final Map<String, List<String>> botIdsByCrew = <String, List<String>>{};
   for (final SoloCrewBot bot in bots) {
     if (bot.crew case final db.Server crew) {
-      botIdsByCrew.putIfAbsent(crew.id, () => <String>[]).add(bot.id);
+      botIdsByCrew.putIfAbsent(crew.id, () => <String>[]).add(bot.user.id);
     }
   }
   if (botIdsByCrew.isEmpty || !ref.read(gatewayHasAuthTokenProvider)) {
     return;
   }
   final GatewayConnection gateway = ref.read(gatewayConnectionProvider);
-  void subscribe({required bool watching}) {
+  void subscribe() {
     try {
       gateway.sendLazyRequest(
         subscriptions: <String, LazyRequestSubscription>{
           for (final MapEntry<String, List<String>> crew
               in botIdsByCrew.entries)
-            crew.key: LazyRequestSubscription(
-              members: watching ? crew.value : const <String>[],
-            ),
+            crew.key: LazyRequestSubscription(members: crew.value),
         },
       );
     } on Object catch (e) {
@@ -192,13 +189,8 @@ void _watchPresence(Ref ref, List<SoloCrewBot> bots) {
     }
   }
 
-  subscribe(watching: true);
-  ref
-    ..listen<int>(
-      gatewaySessionRecoveryProvider,
-      (_, _) => subscribe(watching: true),
-    )
-    ..onDispose(() => subscribe(watching: false));
+  subscribe();
+  ref.listen<int>(gatewaySessionRecoveryProvider, (_, _) => subscribe());
 }
 
 /// Opens SoloCrew settings over the app.
@@ -250,38 +242,37 @@ class _BotRow extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final FluxerLocalizations l10n = FluxerLocalizations.of(context);
+    final String id = bot.user.id;
     final db.Server? crew = bot.crew;
     final db.Channel? channel = bot.channel;
-    // Outside the user's crews the gateway doesn't tell whether it's online.
-    final String? status = crew == null
-        ? null
-        : ref.watch(userPresenceProvider(bot.id))?.status ?? 'offline';
+    final String status =
+        ref.watch(userPresenceProvider(id))?.status ?? 'offline';
     return FluxerListRow(
       leading: FluxerAvatar.userPresence(
-        userId: bot.id,
-        imageUrl: FluxerMediaUrl.userAvatar(userId: bot.id, hash: bot.avatar),
+        userId: id,
+        imageUrl: FluxerMediaUrl.userAvatar(userId: id, hash: bot.user.avatar),
         fallbackText: bot.name,
-        showStatus: status != null,
+        // Outside the user's crews the gateway doesn't say if it's online.
+        showStatus: crew != null,
       ),
       title: bot.name,
-      // The status is in the subtitle so a screen reader says it too.
-      subtitle: crew == null || status == null
+      // The status leads the one-line subtitle, so a long crew name doesn't cut
+      // it off, and a screen reader says it too.
+      subtitle: crew == null
           ? l10n.soloCrewBotNotInCrew
           : <String>[
+              presenceStatusLabel(status, l10n),
               crew.name,
               if (channel != null) '#${channel.name}',
-              presenceStatusLabel(status, l10n),
             ].join(' · '),
-      onTap: crew == null || channel == null
+      onTap: channel == null
           ? null
           : () {
-              final ProviderContainer container = ProviderScope.containerOf(
-                context,
-              );
+              final ProviderContainer container = ref.container;
               popShellCoveringPages();
               navigateToContentViaContainer(
                 container,
-                RoutePaths.guildChannel(crew.id, channel.id),
+                RoutePaths.guildChannel(channel.guildId, channel.id),
               );
             },
     );

@@ -65,13 +65,21 @@ UserPartialResponse _user(String id) => UserPartialResponse(
 );
 
 class _FakeOAuth2 implements OAuth2Api {
-  _FakeOAuth2(this.applications);
+  _FakeOAuth2(this.applications, this.failures);
 
   final List<ApplicationResponse> applications;
 
+  // How many calls fail before one succeeds.
+  int failures;
+
   @override
-  Future<List<ApplicationResponse>> listUserApplications() async =>
-      applications;
+  Future<List<ApplicationResponse>> listUserApplications() async {
+    if (failures > 0) {
+      failures--;
+      throw DioException(requestOptions: RequestOptions());
+    }
+    return applications;
+  }
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -133,7 +141,8 @@ class _FakeClient extends FluxerClient {
     List<ApplicationResponse> applications = const <ApplicationResponse>[],
     Map<String, List<String>> crewsByBot = const <String, List<String>>{},
     Map<String, List<String>> rolesByBot = const <String, List<String>>{},
-  }) : oAuth2 = _FakeOAuth2(applications),
+    int failures = 0,
+  }) : oAuth2 = _FakeOAuth2(applications, failures),
        users = _FakeUsers(crewsByBot),
        guilds = _FakeGuilds(rolesByBot),
        super(Dio());
@@ -228,6 +237,7 @@ Future<GoRouter> _pump(
   required FluxerClient client,
   Locale locale = kTestLocale,
   List<Override> overrides = const <Override>[],
+  Widget child = const Scaffold(body: SoloCrewSettingsList()),
 }) async {
   final GoRouter router = GoRouter(
     routes: <RouteBase>[
@@ -251,7 +261,7 @@ Future<GoRouter> _pump(
         fluxerRouterProvider.overrideWithValue(router),
         ...overrides,
       ],
-      child: const Scaffold(body: SoloCrewSettingsList()),
+      child: child,
     ),
   );
   await _settle(tester);
@@ -287,10 +297,10 @@ void main() {
 
     final String online = testL10n.statusOnline;
     expect(find.text('Steward'), findsOneWidget);
-    expect(find.text('Garden · #steward · $online'), findsOneWidget);
+    expect(find.text('$online · Garden · #steward'), findsOneWidget);
     expect(find.text('Writer'), findsOneWidget);
     expect(
-      find.text('Garden · #den · ${testL10n.statusOffline}'),
+      find.text('${testL10n.statusOffline} · Garden · #den'),
       findsOneWidget,
     );
     expect(find.text('Loner'), findsOneWidget);
@@ -298,13 +308,28 @@ void main() {
 
     presenceStoreFor(database).set(_writer, status: 'online');
     await tester.pump();
-    expect(find.text('Garden · #den · $online'), findsOneWidget);
+    expect(find.text('$online · Garden · #den'), findsOneWidget);
   });
 
   testWidgets('without bots it says where to set up the Steward', (
     WidgetTester tester,
   ) async {
     await _pump(tester, database: await _seed(), client: _FakeClient());
+    expect(find.text(testL10n.soloCrewSettingsNoBots), findsOneWidget);
+  });
+
+  testWidgets('after a failure Retry loads the bots again', (
+    WidgetTester tester,
+  ) async {
+    await _pump(
+      tester,
+      database: await _seed(),
+      client: _FakeClient(failures: 1),
+    );
+    expect(find.text(testL10n.networkErrorMessage), findsOneWidget);
+
+    await tester.tap(find.text(testL10n.retry));
+    await _settle(tester);
     expect(find.text(testL10n.soloCrewSettingsNoBots), findsOneWidget);
   });
 
@@ -337,10 +362,12 @@ void main() {
     );
   });
 
-  testWidgets('watches the presence of the bots while the list is open', (
+  testWidgets('subscribes to the presence of the bots for the session', (
     WidgetTester tester,
   ) async {
     final _FakeGateway gateway = _FakeGateway();
+    final ValueNotifier<bool> open = ValueNotifier<bool>(true);
+    addTearDown(open.dispose);
     await _pump(
       tester,
       database: await _seed(),
@@ -349,6 +376,13 @@ void main() {
         gatewayHasAuthTokenProvider.overrideWithValue(true),
         gatewayConnectionProvider.overrideWithValue(gateway),
       ],
+      child: Scaffold(
+        body: ValueListenableBuilder<bool>(
+          valueListenable: open,
+          builder: (BuildContext _, bool isOpen, Widget? _) =>
+              isOpen ? const SoloCrewSettingsList() : const SizedBox.shrink(),
+        ),
+      ),
     );
     final Map<String, List<String>?> watch = <String, List<String>?>{
       _crew: <String>[_steward],
@@ -356,13 +390,16 @@ void main() {
     expect(gateway.sent, <Map<String, List<String>?>>[watch]);
 
     // A new or resumed gateway session asks again.
-    ProviderScope.containerOf(
+    final ProviderContainer container = ProviderScope.containerOf(
       tester.element(find.byType(SoloCrewSettingsList)),
-    ).read(gatewaySessionRecoveryProvider.notifier).bump();
-    expect(gateway.sent.last, watch);
+    );
+    container.read(gatewaySessionRecoveryProvider.notifier).bump();
+    expect(gateway.sent, <Map<String, List<String>?>>[watch, watch]);
 
-    await tester.pumpWidget(const SizedBox.shrink());
+    // Closing the screen keeps the subscription.
+    open.value = false;
     await tester.pump();
-    expect(gateway.sent.last, <String, List<String>?>{_crew: <String>[]});
+    expect(container.read(soloCrewBotsProvider.exists), isFalse);
+    expect(gateway.sent, hasLength(2));
   });
 }
