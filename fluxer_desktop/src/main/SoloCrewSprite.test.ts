@@ -12,7 +12,6 @@ import {
 	rmSync,
 	statSync,
 	symlinkSync,
-	utimesSync,
 	writeFileSync,
 } from 'node:fs';
 import os from 'node:os';
@@ -932,7 +931,7 @@ describe('checking and starting the Steward, with every command answered by the 
 		});
 	});
 
-	it('bounds retries and warns when a stale .lock directory cannot be removed', async () => {
+	it('bounds retries, leaves an existing .lock directory alone, and warns when the lock stays held', async () => {
 		const {paths} = fakeMac({tools: ['tmux', 'claude', 'bun'], pluginInstalled: true});
 		mkdirSync(config(), {recursive: true});
 		const stateFile = path.join(config(), '.claude.json');
@@ -940,11 +939,9 @@ describe('checking and starting the Steward, with every command answered by the 
 		writeFileSync(stateFile, original);
 		const lockDir = `${stateFile}.lock`;
 		mkdirSync(lockDir, {mode: 0o700});
-		writeFileSync(path.join(lockDir, 'pin'), 'non-empty');
-		const staleDate = new Date(Date.now() - 60_000);
-		utimesSync(lockDir, staleDate, staleDate);
 
 		await expect(start(paths)).resolves.toMatchObject({problem: null});
+		expect(existsSync(lockDir)).toBe(true);
 		expect(readFileSync(stateFile, 'utf8')).toBe(original);
 		expect(fake.warnings).toContain('Leaving the Claude state file untouched because another process holds its lock');
 		rmSync(lockDir, {recursive: true, force: true});

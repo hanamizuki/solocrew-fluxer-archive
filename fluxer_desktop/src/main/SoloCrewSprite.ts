@@ -681,32 +681,24 @@ async function resolveClaudeStateFile(claudeConfig: string, homedir: string): Pr
 }
 
 const STATE_LOCK_DELAYS_MS: ReadonlyArray<number> = [20, 40, 80, 160, 320, 640, 1000];
-const STALE_STATE_LOCK_MS = 15_000;
 
-/** Coordinates with Claude Code's own `<stateFile>.lock` directory lock (proper-lockfile). */
+/**
+ * Coordinates with Claude Code's own `<stateFile>.lock` directory lock (proper-lockfile). Never
+ * removes an existing lock it didn't create, avoiding a race where Claude Code replaces a stale
+ * lock right before our rmdir.
+ */
 async function withClaudeStateLock(
 	stateFile: string,
 	action: () => Promise<void>,
 	delaysMs: ReadonlyArray<number> = STATE_LOCK_DELAYS_MS,
 ): Promise<boolean> {
 	const lockDir = `${stateFile}.lock`;
-	let clearedStale = false;
 	for (let attempt = 0; ; attempt += 1) {
 		try {
 			await fs.mkdir(lockDir, {mode: 0o700});
 			break;
 		} catch (error) {
 			if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
-			if (!clearedStale) {
-				try {
-					const stats = await fs.stat(lockDir);
-					if (Date.now() - stats.mtimeMs >= STALE_STATE_LOCK_MS) {
-						clearedStale = true;
-						await fs.rmdir(lockDir);
-						continue;
-					}
-				} catch {}
-			}
 			const delay = delaysMs[attempt];
 			if (delay === undefined) return false;
 			await new Promise((resolve) => setTimeout(resolve, delay));
