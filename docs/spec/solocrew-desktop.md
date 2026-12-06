@@ -30,10 +30,12 @@ app don't show the button, because only the macOS app has the local half.
   Claude config folder, bot application and user IDs, community, channel, owner and the
   server's API address. It never holds the bot token.
 - `data/steward/`, the state folder of Claude's Discord channel plugin: `.env` with
-  `DISCORD_BOT_TOKEN` and `DISCORD_API_URL`, and `access.json`, which lets only the owner
+  `DISCORD_BOT_TOKEN` and `DISCORD_API_URL`, `access.json`, which lets only the owner
   through: by direct message on an allowlist, and in the Steward's channel without having
-  to mention it. A token the build before the rename left in `data/sprite/.env` is still
-  read; the next start writes it into `data/steward/` and removes the old file.
+  to mention it, and `claude-settings.json`, present while "Don't ask before each action" is
+  on so only this launch skips Claude Code's bypass-permissions warning. A token the build
+  before the rename left in `data/sprite/.env` is still read; the next start writes it into
+  `data/steward/` and removes the old file.
 - `bin/`: the `bun` SoloCrew downloads when the Mac has none (see Running the Steward).
 
 Folders are readable by the owner only (0700) and so are the files (0600), except
@@ -127,8 +129,8 @@ through Claude's official Discord channel plugin.
   shell functions named `claude` don't apply. `--allowedTools` lets every tool of the
   plugin's MCP server run without asking, so answering in its channel never waits for
   approval; anything else asks as the config's own permission settings say, unless the user
-  chose not to be asked, which adds `--dangerously-skip-permissions`. The two command lines
-  are fixed strings. When
+  chose not to be asked, which adds `--dangerously-skip-permissions` and `--settings`
+  pointing to `data/steward/claude-settings.json`. The two command lines are fixed strings. When
   claude exits, the login shell takes over and the window stays. A `#` in the folder's
   name is passed to tmux as `##`, since tmux reads formats there.
 - Before starting, the app checks the tools and the sign-in again and makes sure there is
@@ -165,13 +167,16 @@ through Claude's official Discord channel plugin.
     With Discord it is unchanged. It also applies to a file that has only the address
     part; when its place in the plugin has moved, it is skipped and the rest still applies.
 - Before opening the tmux window, the app marks onboarding complete and trusts the SoloCrew
-  folder (by its resolved real path) in the chosen config's `.claude.json` (`~/.claude.json`
-  for `~/.claude`), so a new config or folder doesn't stop at Claude Code's theme, security
-  or folder-trust prompts. When "Don't ask before each action" is on, it also marks the
-  bypass-permissions warning accepted in the SoloCrew folder's `.claude/settings.local.json`,
-  scoped to that folder rather than the config. Existing keys and file modes are kept; a
-  file that already has those flags isn't rewritten, and an unreadable JSON file (malformed
-  JSON or a non-object value) is logged and left untouched.
+  folder (by its resolved real path) in the chosen config's active state file (`.config.json`
+  when already present in the config folder, else `.claude.json`, or `~/.claude.json` for
+  `~/.claude`), so a new config or folder doesn't stop at Claude Code's theme, security or
+  folder-trust prompts. Updates coordinate with Claude Code's `<state file>.lock` directory
+  lock, write through symlinks without breaking them, keep existing keys and file modes
+  independently of `umask`, and skip writing when the flags are already set or when the file
+  is unreadable, malformed, non-object or locked. When "Don't ask before each action" is on,
+  `data/steward/claude-settings.json` accepts the bypass-permissions warning for the Steward
+  launch alone, without modifying the workspace's or the config's settings files; turning
+  that option off removes `claude-settings.json` on the next start.
 - Status:
   - Running: claude runs in the window and, under it, the Discord plugin's own server
     (started from the plugin's folder, `.../claude-plugins-official/discord/<version>`).

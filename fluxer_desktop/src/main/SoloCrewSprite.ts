@@ -6,11 +6,12 @@
 // fixed program with an argument list: nothing the renderer sends is ever put into a shell string.
 
 import {execFile} from 'node:child_process';
-import fs from 'node:fs/promises';
+import {randomBytes} from 'node:crypto';
+import fs, {type FileHandle} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {createChildLogger} from '@electron/common/Logger';
-import {writeFileAtomically} from '@electron/main/AtomicFile';
+import {fsyncDirectory, renameWithRetry, writeFileAtomically} from '@electron/main/AtomicFile';
 import {isDirectory, type SoloCrewPaths, writeSpriteAccess, writeSpriteEnv} from '@electron/main/SoloCrewHome';
 import {patchDiscordPluginSource} from '@electron/main/SoloCrewPluginPatch';
 import type {
@@ -34,8 +35,9 @@ const PROBE_SCRIPT = `printf '\\n${PROBE_MARK}%s\\n' "$PATH"`;
 // Every tool of the plugin's MCP server (reply, threads, reactions…): answering in its channel never
 // waits for approval, whatever the config's permission mode. Anything else asks as the config says.
 const CHANNEL_TOOLS = 'mcp__plugin_discord_discord';
+export const CLAUDE_SETTINGS_FILE = 'claude-settings.json';
 const CLAUDE = `claude --allowedTools ${CHANNEL_TOOLS} --channels plugin:${DISCORD_PLUGIN}`;
-const CLAUDE_WITHOUT_ASKING = `claude --dangerously-skip-permissions --allowedTools ${CHANNEL_TOOLS} --channels plugin:${DISCORD_PLUGIN}`;
+const CLAUDE_WITHOUT_ASKING = `claude --dangerously-skip-permissions --settings "$SOLOCREW_DISCORD_STATE_DIR/${CLAUDE_SETTINGS_FILE}" --allowedTools ${CHANNEL_TOOLS} --channels plugin:${DISCORD_PLUGIN}`;
 // Runs in /bin/sh once the user's login shell has set PATH, so neither the tmux server's environment
 // nor the user's startup files decide the Sprite's token, config or state folder. The values come
 // in SOLOCREW_* variables set by tmux, never in the script; an empty config means the default
@@ -557,30 +559,89 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 	return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-interface JsonObjectFile {
+interface StateObjectFile {
 	readonly exists: boolean;
+	readonly target: string;
 	readonly data: Record<string, unknown>;
 	readonly mode: number;
 }
 
-async function readJsonObjectFile(file: string, description: string): Promise<JsonObjectFile | null> {
-	let raw: string;
-	let mode: number;
+async function readStateObjectFile(file: string): Promise<StateObjectFile | null> {
+	let entryStats: Awaited<ReturnType<typeof fs.lstat>>;
 	try {
-		raw = await fs.readFile(file, 'utf8');
-		mode = (await fs.stat(file)).mode & 0o777;
+		entryStats = await fs.lstat(file);
 	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code === 'ENOENT') return {exists: false, data: {}, mode: 0o600};
-		throw error;
+		if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+			return {exists: false, target: file, data: {}, mode: 0o600};
+		}
+		logger.warn('Leaving the Claude state file untouched because it could not be inspected', {
+			code: (error as NodeJS.ErrnoException).code,
+		});
+		return null;
+	}
+	let target = file;
+	let mode = entryStats.mode & 0o777;
+	if (entryStats.isSymbolicLink()) {
+		try {
+			target = await fs.realpath(file);
+			const targetStats = await fs.stat(target);
+			if (targetStats.isDirectory()) {
+				logger.warn('Leaving the Claude state file untouched because its symlink points to a folder');
+				return null;
+			}
+			mode = targetStats.mode & 0o777;
+		} catch (error) {
+			logger.warn('Leaving the Claude state file untouched because its symlink target could not be read', {
+				code: (error as NodeJS.ErrnoException).code,
+			});
+			return null;
+		}
+	} else if (entryStats.isDirectory()) {
+		logger.warn('Leaving the Claude state file untouched because it is a folder');
+		return null;
+	}
+	let raw: string;
+	try {
+		raw = await fs.readFile(target, 'utf8');
+	} catch (error) {
+		logger.warn('Leaving the Claude state file untouched because it could not be read', {
+			code: (error as NodeJS.ErrnoException).code,
+		});
+		return null;
 	}
 	try {
 		const parsed: unknown = JSON.parse(raw);
-		if (isPlainObject(parsed)) return {exists: true, data: parsed, mode};
+		if (isPlainObject(parsed)) return {exists: true, target, data: parsed, mode};
 	} catch (error) {
 		if (!(error instanceof SyntaxError)) throw error;
 	}
-	logger.warn(`Leaving ${description} untouched because it is not a JSON object`);
+	logger.warn('Leaving the Claude state file untouched because it is not a JSON object');
 	return null;
+}
+
+/** Explicit chmod after open keeps an existing file's mode intact even under a restrictive umask. */
+async function writeModePreservingAtomically(target: string, contents: string, mode: number): Promise<void> {
+	const directory = path.dirname(target);
+	const temporary = path.join(directory, `${path.basename(target)}.${randomBytes(8).toString('hex')}.tmp`);
+	let handle: FileHandle;
+	handle = await fs.open(temporary, 'wx', 0o600);
+	try {
+		await handle.chmod(mode);
+		await handle.writeFile(contents, 'utf8');
+		await handle.sync();
+	} catch (error) {
+		await handle.close();
+		await fs.rm(temporary, {force: true});
+		throw error;
+	}
+	await handle.close();
+	try {
+		await renameWithRetry(temporary, target);
+	} catch (error) {
+		await fs.rm(temporary, {force: true});
+		throw error;
+	}
+	await fsyncDirectory(directory);
 }
 
 async function resolveWorkspacePath(workspace: string): Promise<string> {
@@ -591,40 +652,75 @@ async function resolveWorkspacePath(workspace: string): Promise<string> {
 	}
 }
 
-/**
- * Marks onboarding complete and trusts the SoloCrew folder in the config's .claude.json
- * (~/.claude.json when CLAUDE_CONFIG_DIR stays unset), so a new config or folder doesn't block
- * in tmux on the theme picker, security notes or workspace trust prompt.
- */
-async function prepareClaudeStateFile(claudeConfig: string, workspace: string, homedir: string): Promise<void> {
-	const stateFile = isDefaultClaudeConfig(claudeConfig, homedir)
+/** Claude Code prefers an existing legacy .config.json in the config folder over .claude.json. */
+async function resolveClaudeStateFile(claudeConfig: string, homedir: string): Promise<string> {
+	const legacy = path.join(claudeConfig, '.config.json');
+	try {
+		if (!(await fs.lstat(legacy)).isDirectory()) return legacy;
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+	}
+	return isDefaultClaudeConfig(claudeConfig, homedir)
 		? path.join(homedir, '.claude.json')
 		: path.join(claudeConfig, '.claude.json');
-	const [loaded, realWorkspace] = await Promise.all([
-		readJsonObjectFile(stateFile, 'the Claude state file'),
-		resolveWorkspacePath(workspace),
-	]);
-	if (loaded === null) return;
-	let projects: Record<string, unknown> = {};
-	if (Object.hasOwn(loaded.data, 'projects')) {
-		if (!isPlainObject(loaded.data.projects)) {
-			logger.warn('Leaving the Claude state file untouched because projects is not a JSON object');
-			return;
+}
+
+const STATE_LOCK_DELAYS_MS: ReadonlyArray<number> = [20, 40, 80, 160, 320, 640, 1000];
+const STALE_STATE_LOCK_MS = 15_000;
+
+/** Coordinates with Claude Code's own `<stateFile>.lock` directory lock (proper-lockfile). */
+async function withClaudeStateLock(stateFile: string, action: () => Promise<void>): Promise<boolean> {
+	const lockDir = `${stateFile}.lock`;
+	for (let attempt = 0; ; attempt += 1) {
+		try {
+			await fs.mkdir(lockDir, {mode: 0o700});
+			break;
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+			try {
+				const stats = await fs.stat(lockDir);
+				if (Date.now() - stats.mtimeMs >= STALE_STATE_LOCK_MS) {
+					await fs.rmdir(lockDir).catch(() => {});
+					continue;
+				}
+			} catch {}
+			const delay = STATE_LOCK_DELAYS_MS[attempt];
+			if (delay === undefined) return false;
+			await new Promise((resolve) => setTimeout(resolve, delay));
 		}
-		projects = loaded.data.projects;
+	}
+	try {
+		await action();
+		return true;
+	} finally {
+		await fs.rmdir(lockDir).catch(() => {});
+	}
+}
+
+function mergeClaudeStateData(
+	data: Record<string, unknown>,
+	realWorkspace: string,
+): Record<string, unknown> | 'unchanged' | 'invalid' {
+	let projects: Record<string, unknown> = {};
+	if (Object.hasOwn(data, 'projects')) {
+		if (!isPlainObject(data.projects)) {
+			logger.warn('Leaving the Claude state file untouched because projects is not a JSON object');
+			return 'invalid';
+		}
+		projects = data.projects;
 	}
 	let project: Record<string, unknown> = {};
 	if (Object.hasOwn(projects, realWorkspace)) {
 		const entry = projects[realWorkspace];
 		if (!isPlainObject(entry)) {
 			logger.warn('Leaving the Claude state file untouched because the folder entry is not a JSON object');
-			return;
+			return 'invalid';
 		}
 		project = entry;
 	}
-	if (loaded.data.hasCompletedOnboarding === true && project.hasTrustDialogAccepted === true) return;
-	const updated = {
-		...loaded.data,
+	if (data.hasCompletedOnboarding === true && project.hasTrustDialogAccepted === true) return 'unchanged';
+	return {
+		...data,
 		hasCompletedOnboarding: true,
 		projects: {
 			...projects,
@@ -634,21 +730,51 @@ async function prepareClaudeStateFile(claudeConfig: string, workspace: string, h
 			},
 		},
 	};
-	if (!loaded.exists) await fs.mkdir(path.dirname(stateFile), {recursive: true, mode: 0o700});
-	await writeFileAtomically(stateFile, `${JSON.stringify(updated, null, 2)}\n`, loaded.mode);
 }
 
 /**
- * Accepts the --dangerously-skip-permissions warning in the SoloCrew folder's local settings only,
- * so choosing ~/.claude never suppresses that warning in the user's other projects.
+ * Marks onboarding complete and trusts the SoloCrew folder in the active Claude state file
+ * (.config.json when present, else .claude.json or ~/.claude.json), coordinating with Claude
+ * Code's lock and preserving symlinks and file modes.
  */
-async function prepareWorkspaceLocalSettings(workspace: string): Promise<void> {
-	const settingsFile = path.join(workspace, '.claude', 'settings.local.json');
-	const loaded = await readJsonObjectFile(settingsFile, 'the workspace Claude settings');
-	if (loaded === null || loaded.data.skipDangerousModePermissionPrompt === true) return;
-	const updated = {...loaded.data, skipDangerousModePermissionPrompt: true};
-	if (!loaded.exists) await fs.mkdir(path.dirname(settingsFile), {recursive: true});
-	await writeFileAtomically(settingsFile, `${JSON.stringify(updated, null, 2)}\n`, loaded.mode);
+async function prepareClaudeStateFile(claudeConfig: string, workspace: string, homedir: string): Promise<void> {
+	try {
+		const [stateFile, realWorkspace] = await Promise.all([
+			resolveClaudeStateFile(claudeConfig, homedir),
+			resolveWorkspacePath(workspace),
+		]);
+		const initial = await readStateObjectFile(stateFile);
+		if (initial === null) return;
+		if (initial.exists) {
+			const precheck = mergeClaudeStateData(initial.data, realWorkspace);
+			if (precheck === 'unchanged' || precheck === 'invalid') return;
+		}
+		await fs.mkdir(path.dirname(stateFile), {recursive: true, mode: 0o700});
+		const locked = await withClaudeStateLock(stateFile, async () => {
+			const loaded = await readStateObjectFile(stateFile);
+			if (loaded === null) return;
+			const merged = mergeClaudeStateData(loaded.data, realWorkspace);
+			if (merged === 'unchanged' || merged === 'invalid') return;
+			await writeModePreservingAtomically(loaded.target, `${JSON.stringify(merged, null, 2)}\n`, loaded.mode);
+		});
+		if (!locked) logger.warn('Leaving the Claude state file untouched because another process holds its lock');
+	} catch (error) {
+		logger.warn('Preparing the Claude state file failed', {code: (error as NodeJS.ErrnoException).code});
+	}
+}
+
+/**
+ * Writes the Steward-scoped `--settings` file that accepts the `--dangerously-skip-permissions`
+ * warning for this launch only, without touching the workspace's or the config's settings files.
+ */
+async function syncSpriteClaudeSettings(stateDir: string, skipPermissions: boolean): Promise<void> {
+	const file = path.join(stateDir, CLAUDE_SETTINGS_FILE);
+	if (!skipPermissions) {
+		await fs.rm(file, {force: true});
+		return;
+	}
+	await fs.mkdir(stateDir, {recursive: true, mode: 0o700});
+	await writeFileAtomically(file, `${JSON.stringify({skipDangerousModePermissionPrompt: true}, null, 2)}\n`, 0o600);
 }
 
 export interface SpriteStart {
@@ -683,9 +809,9 @@ export async function startSprite(target: TmuxTarget, start: SpriteStart): Promi
 	const problem = await ensurePatchedPlugin(claude, env, start.workspace);
 	if (problem !== null) return status(target, 'failed', problem);
 	await prepareClaudeStateFile(start.claudeConfig, start.workspace, homedir);
-	if (start.skipPermissions) await prepareWorkspaceLocalSettings(start.workspace);
 	await writeSpriteEnv(start.paths.spriteStateDir, start.token, start.apiUrl);
 	await writeSpriteAccess(start.paths.spriteStateDir, start.ownerId, start.channelId);
+	await syncSpriteClaudeSettings(start.paths.spriteStateDir, start.skipPermissions);
 	if (window.kind === 'ours') await tmux(toolchain, target, 'kill-window', '-t', window.id);
 	const session = await tmux(toolchain, target, 'has-session', '-t', `=${target.session}`);
 	const launch: SpriteLaunch = {

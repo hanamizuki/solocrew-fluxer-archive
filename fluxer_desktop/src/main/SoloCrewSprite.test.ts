@@ -19,6 +19,7 @@ import path from 'node:path';
 import {type SoloCrewPaths, soloCrewPaths} from '@electron/main/SoloCrewHome';
 import {
 	attachCommand,
+	CLAUDE_SETTINGS_FILE,
 	checkSprite,
 	classifySprite,
 	claudeEnvironment,
@@ -284,7 +285,7 @@ describe('the window script, in every login shell', () => {
 				}),
 			).toBe(
 				[
-					'args=--dangerously-skip-permissions --allowedTools mcp__plugin_discord_discord --channels plugin:discord@claude-plugins-official',
+					`args=--dangerously-skip-permissions --settings /state/${CLAUDE_SETTINGS_FILE} --allowedTools mcp__plugin_discord_discord --channels plugin:discord@claude-plugins-official`,
 					`bun=${system}/bun`,
 					'CLAUDE_CONFIG_DIR unset',
 					'DISCORD_BOT_TOKEN unset',
@@ -759,7 +760,7 @@ describe('checking and starting the Steward, with every command answered by the 
 		expect(Object.hasOwn(parsed.projects, symlinkWorkspace)).toBe(false);
 	});
 
-	it('preserves existing keys and file mode in .claude.json, and performs no write when already set', async () => {
+	it('preserves existing keys and file mode in .claude.json even under umask 077, and performs no write when already set', async () => {
 		const {paths} = fakeMac({tools: ['tmux', 'claude', 'bun']});
 		const workspace = path.join(root, 'SoloCrew');
 		mkdirSync(workspace, {recursive: true});
@@ -778,8 +779,14 @@ describe('checking and starting the Steward, with every command answered by the 
 			}),
 		);
 		chmodSync(stateFile, 0o640);
-		await expect(start(paths)).resolves.toMatchObject({problem: null});
+		const previousUmask = process.umask(0o077);
+		try {
+			await expect(start(paths)).resolves.toMatchObject({problem: null});
+		} finally {
+			process.umask(previousUmask);
+		}
 		expect(statSync(stateFile).mode & 0o777).toBe(0o640);
+		expect(existsSync(`${stateFile}.lock`)).toBe(false);
 		expect(JSON.parse(readFileSync(stateFile, 'utf8'))).toEqual({
 			oauthAccount: {accountUuid: 'acct-1'},
 			theme: 'dark-daltonized',
@@ -801,46 +808,125 @@ describe('checking and starting the Steward, with every command answered by the 
 		expect(readFileSync(stateFile, 'utf8')).toBe(alreadySet);
 	});
 
-	it('marks the bypass-permissions warning accepted in .claude/settings.local.json only when skipPermissions is true', async () => {
+	it('updates an existing legacy .config.json instead of creating a parallel .claude.json', async () => {
 		const {paths} = fakeMac({tools: ['tmux', 'claude', 'bun']});
 		const workspace = path.join(root, 'SoloCrew');
-		const settingsFile = path.join(workspace, '.claude', 'settings.local.json');
-
-		await expect(start(paths, {skipPermissions: false})).resolves.toMatchObject({problem: null});
-		expect(JSON.parse(readFileSync(settingsFile, 'utf8'))).toEqual({
-			enabledPlugins: {[DISCORD_PLUGIN]: true},
+		mkdirSync(config(), {recursive: true});
+		const legacy = path.join(config(), '.config.json');
+		writeFileSync(legacy, JSON.stringify({mcpServers: {legacy: {url: 'http://127.0.0.1:9'}}}));
+		await expect(start(paths)).resolves.toMatchObject({problem: null});
+		expect(existsSync(path.join(config(), '.claude.json'))).toBe(false);
+		expect(JSON.parse(readFileSync(legacy, 'utf8'))).toEqual({
+			mcpServers: {legacy: {url: 'http://127.0.0.1:9'}},
+			hasCompletedOnboarding: true,
+			projects: {
+				[realpathSync(workspace)]: {
+					hasTrustDialogAccepted: true,
+				},
+			},
 		});
-
-		await expect(start(paths, {skipPermissions: true})).resolves.toMatchObject({problem: null});
-		expect(statSync(settingsFile).mode & 0o777).toBe(0o640);
-		expect(JSON.parse(readFileSync(settingsFile, 'utf8'))).toEqual({
-			enabledPlugins: {[DISCORD_PLUGIN]: true},
-			skipDangerousModePermissionPrompt: true,
-		});
-
-		// No-op when skipDangerousModePermissionPrompt is already true.
-		const compact = JSON.stringify({
-			enabledPlugins: {[DISCORD_PLUGIN]: true},
-			skipDangerousModePermissionPrompt: true,
-		});
-		writeFileSync(settingsFile, compact);
-		await expect(start(paths, {skipPermissions: true})).resolves.toMatchObject({problem: null});
-		expect(readFileSync(settingsFile, 'utf8')).toBe(compact);
 	});
 
-	it('creates .claude/settings.local.json when missing only when skipPermissions is true', async () => {
+	it('preserves a symlinked .claude.json by updating its target, and leaves a broken symlink untouched', async () => {
 		const {paths} = fakeMac({tools: ['tmux', 'claude', 'bun'], pluginInstalled: true});
 		const workspace = path.join(root, 'SoloCrew');
-		const settingsFile = path.join(workspace, '.claude', 'settings.local.json');
+		mkdirSync(config(), {recursive: true});
+		const dotfilesDir = path.join(root, 'dotfiles');
+		mkdirSync(dotfilesDir, {recursive: true});
+		const targetFile = path.join(dotfilesDir, 'claude-state.json');
+		writeFileSync(targetFile, JSON.stringify({oauthAccount: {accountUuid: 'acct-link'}}));
+		chmodSync(targetFile, 0o640);
+		const stateLink = path.join(config(), '.claude.json');
+		symlinkSync(targetFile, stateLink);
+
+		const previousUmask = process.umask(0o077);
+		try {
+			await expect(start(paths)).resolves.toMatchObject({problem: null});
+		} finally {
+			process.umask(previousUmask);
+		}
+		expect(existsSync(stateLink)).toBe(true);
+		expect(realpathSync(stateLink)).toBe(realpathSync(targetFile));
+		expect(statSync(targetFile).mode & 0o777).toBe(0o640);
+		expect(JSON.parse(readFileSync(targetFile, 'utf8'))).toEqual({
+			oauthAccount: {accountUuid: 'acct-link'},
+			hasCompletedOnboarding: true,
+			projects: {
+				[realpathSync(workspace)]: {
+					hasTrustDialogAccepted: true,
+				},
+			},
+		});
+		// Ensure stateLink itself is still a symbolic link.
+		expect((await import('node:fs')).lstatSync(stateLink).isSymbolicLink()).toBe(true);
+
+		// Broken symlink must stay untouched and warn.
+		rmSync(targetFile);
+		await expect(start(paths)).resolves.toMatchObject({problem: null});
+		expect((await import('node:fs')).lstatSync(stateLink).isSymbolicLink()).toBe(true);
+		expect(existsSync(targetFile)).toBe(false);
+		expect(fake.warnings.length).toBe(1);
+	});
+
+	it('re-reads .claude.json after acquiring its .lock directory so concurrent edits are kept', async () => {
+		const {paths} = fakeMac({tools: ['tmux', 'claude', 'bun'], pluginInstalled: true});
+		const workspace = path.join(root, 'SoloCrew');
+		mkdirSync(config(), {recursive: true});
+		const stateFile = path.join(config(), '.claude.json');
+		writeFileSync(stateFile, JSON.stringify({oauthAccount: {accountUuid: 'acct-1'}}));
+		const lockDir = `${stateFile}.lock`;
+		mkdirSync(lockDir, {mode: 0o700});
+
+		setTimeout(() => {
+			writeFileSync(
+				stateFile,
+				JSON.stringify({
+					oauthAccount: {accountUuid: 'acct-1'},
+					mcpServers: {concurrent: {url: 'http://127.0.0.1:9'}},
+				}),
+			);
+			rmSync(lockDir, {recursive: true, force: true});
+		}, 35);
+
+		await expect(start(paths)).resolves.toMatchObject({problem: null});
+		expect(existsSync(lockDir)).toBe(false);
+		expect(JSON.parse(readFileSync(stateFile, 'utf8'))).toEqual({
+			oauthAccount: {accountUuid: 'acct-1'},
+			mcpServers: {concurrent: {url: 'http://127.0.0.1:9'}},
+			hasCompletedOnboarding: true,
+			projects: {
+				[realpathSync(workspace)]: {
+					hasTrustDialogAccepted: true,
+				},
+			},
+		});
+	});
+
+	it('scopes bypass-permissions consent to data/steward/claude-settings.json without touching workspace settings', async () => {
+		const {paths} = fakeMac({tools: ['tmux', 'claude', 'bun']});
+		const workspace = path.join(root, 'SoloCrew');
+		const workspaceSettings = path.join(workspace, '.claude', 'settings.local.json');
+		const stewardSettings = path.join(paths.spriteStateDir, CLAUDE_SETTINGS_FILE);
 
 		await expect(start(paths, {skipPermissions: false})).resolves.toMatchObject({problem: null});
-		expect(existsSync(settingsFile)).toBe(false);
+		expect(existsSync(stewardSettings)).toBe(false);
+		expect(JSON.parse(readFileSync(workspaceSettings, 'utf8'))).toEqual({
+			enabledPlugins: {[DISCORD_PLUGIN]: true},
+		});
 
 		await expect(start(paths, {skipPermissions: true})).resolves.toMatchObject({problem: null});
-		expect(statSync(settingsFile).mode & 0o777).toBe(0o600);
-		expect(JSON.parse(readFileSync(settingsFile, 'utf8'))).toEqual({
+		expect(statSync(stewardSettings).mode & 0o777).toBe(0o600);
+		expect(JSON.parse(readFileSync(stewardSettings, 'utf8'))).toEqual({
 			skipDangerousModePermissionPrompt: true,
 		});
+		// Workspace settings.local.json remains untouched beyond plugin enablement.
+		expect(JSON.parse(readFileSync(workspaceSettings, 'utf8'))).toEqual({
+			enabledPlugins: {[DISCORD_PLUGIN]: true},
+		});
+
+		// Turning skipPermissions back off removes the Steward settings file on the next start.
+		await expect(start(paths, {skipPermissions: false})).resolves.toMatchObject({problem: null});
+		expect(existsSync(stewardSettings)).toBe(false);
 	});
 
 	it.each([
@@ -860,15 +946,10 @@ describe('checking and starting the Steward, with every command answered by the 
 				content === 'WORKSPACE_NON_OBJECT' ? JSON.stringify({projects: {[realpathSync(workspace)]: 'bad'}}) : content;
 			const stateFile = path.join(config(), '.claude.json');
 			writeFileSync(stateFile, raw);
-			const settingsDir = path.join(workspace, '.claude');
-			mkdirSync(settingsDir, {recursive: true});
-			const settingsFile = path.join(settingsDir, 'settings.local.json');
-			writeFileSync(settingsFile, '{broken');
 
 			await expect(start(paths, {skipPermissions: true})).resolves.toMatchObject({problem: null});
 			expect(readFileSync(stateFile, 'utf8')).toBe(raw);
-			expect(readFileSync(settingsFile, 'utf8')).toBe('{broken');
-			expect(fake.warnings.length).toBe(2);
+			expect(fake.warnings.length).toBe(1);
 		},
 	);
 });
