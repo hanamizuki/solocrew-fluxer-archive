@@ -1682,10 +1682,16 @@
             "value" : "Κοινότητα"
           }
         },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Crew"
+          }
+        },
         "en-GB" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Community"
+            "value" : "Crew"
           }
         },
         "es" : {
@@ -1835,13 +1841,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "社区"
+            "value" : "团队"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "社群"
+            "value" : "團隊"
           }
         }
       }
@@ -4317,13 +4323,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Join a SoloCrew voice channel after naming the community and channel."
+            "value" : "Join a SoloCrew voice channel after naming the crew and channel."
           }
         },
         "en-GB" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Join a SoloCrew voice channel after naming the community and channel."
+            "value" : "Join a SoloCrew voice channel after naming the crew and channel."
           }
         },
         "es" : {
@@ -4473,13 +4479,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "说出社区和频道名称后，加入 SoloCrew 语音频道。"
+            "value" : "说出团队和频道名称后，加入 SoloCrew 语音频道。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "說出社群和頻道名稱後，加入 SoloCrew 語音頻道。"
+            "value" : "說出團隊和頻道名稱後，加入 SoloCrew 語音頻道。"
           }
         }
       }
@@ -13960,10 +13966,16 @@
             "value" : "Ποια κοινότητα;"
           }
         },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Which crew?"
+          }
+        },
         "en-GB" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Which community?"
+            "value" : "Which crew?"
           }
         },
         "es" : {
@@ -14113,13 +14125,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "哪个社区？"
+            "value" : "哪个团队？"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "哪個社群？"
+            "value" : "哪個團隊？"
           }
         }
       }

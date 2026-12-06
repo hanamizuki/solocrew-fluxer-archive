@@ -164,7 +164,7 @@ fn guild_join_gate_inactive_reason(
     } else if accounts.interaction_tier == InteractionTierMode::Legacy {
         Some("Inactive: the older limits are on")
     } else if !guild_visits_enabled {
-        Some("Inactive: community previews are off")
+        Some("Inactive: crew previews are off")
     } else {
         None
     }
@@ -319,7 +319,7 @@ pub(super) fn accounts_section(
                     div class="flex flex-col gap-2" {
                         (choice_select(
                             "accounts_guild_join_gate",
-                            &format!("Joining a community {}", wording.missing),
+                            &format!("Joining a crew {}", wording.missing),
                             GUILD_JOIN_GATE_CHOICES,
                             &accounts.guild_join_gate,
                         ))
@@ -330,7 +330,7 @@ pub(super) fn accounts_section(
                     p class="text-xs text-neutral-500" {
                         (format!(
                             "Applies only while \u{201c}{interaction_tier_label}\u{201d} is set to \
-                             \u{201c}Only allow what does not reach other people\u{201d} and community \
+                             \u{201c}Only allow what does not reach other people\u{201d} and crew \
                              previews are on for that person."
                         ))
                     }

@@ -74,9 +74,9 @@ fn render_limit_page(
         .unwrap_or("default");
     let active_rule = rules.iter().find(|rule| rule.id == active_rule_id);
     let description = if response.self_hosted.unwrap_or(false) {
-        "Add rules that raise limits above the default for specific users or communities. The default rule applies to everyone and sets the baseline."
+        "Add rules that raise limits above the default for specific users or crews. The default rule applies to everyone and sets the baseline."
     } else {
-        "Configure limit rules that raise limits above the default for users or communities, based on user traits or community features."
+        "Configure limit rules that raise limits above the default for users or crews, based on user traits or crew features."
     };
     html! {
         (page_header("Limit Configuration", Some(description)))
@@ -188,7 +188,7 @@ fn rule_header(
                                 p { "Traits: " (filters.traits.join(", ")) }
                             }
                             @if !filters.guild_features.is_empty() {
-                                p { "Community features: " (filters.guild_features.join(", ")) }
+                                p { "Crew features: " (filters.guild_features.join(", ")) }
                             }
                         }
                     }
@@ -281,10 +281,10 @@ fn filter_inputs(base: &str, rule: &LimitRule) -> Markup {
         "Filters",
         html! {
             p class="mb-4 text-sm text-neutral-500" {
-                "Add traits or features to apply this rule only to some users or communities. Give a trait to a "
+                "Add traits or features to apply this rule only to some users or crews. Give a trait to a "
                 a href={(base) "/users"} hx-boost="false" class=(DATA_FIELD_LINK_CLASS) { "user" }
                 " or a feature to a "
-                a href={(base) "/guilds"} hx-boost="false" class=(DATA_FIELD_LINK_CLASS) { "community" }
+                a href={(base) "/guilds"} hx-boost="false" class=(DATA_FIELD_LINK_CLASS) { "crew" }
                 " on their admin page."
             }
             div class="grid grid-cols-1 gap-4 sm:grid-cols-2" {
@@ -298,11 +298,11 @@ fn filter_inputs(base: &str, rule: &LimitRule) -> Markup {
                 }
                 div class="space-y-2" {
                     label for="guild_features" class="font-semibold text-neutral-500 text-xs uppercase tracking-wide" {
-                        "Community features (optional)"
+                        "Crew features (optional)"
                     }
                     input type="text" id="guild_features" name="guild_features" value=(guild_features)
                         placeholder="e.g., VIP_COMMUNITY, BOOSTER_LEVEL_2" class=(FORM_INPUT_CLASS);
-                    p class="text-xs text-neutral-500" { "Separate values with commas. Leave this blank to turn the filter off. Feature names must match the community feature exactly, including case." }
+                    p class="text-xs text-neutral-500" { "Separate values with commas. Leave this blank to turn the filter off. Feature names must match the crew feature exactly, including case." }
                 }
             }
             div class="mt-4 space-y-2 rounded-lg border border-neutral-200 bg-neutral-50 p-3 text-xs text-neutral-600" {
@@ -312,7 +312,7 @@ fn filter_inputs(base: &str, rule: &LimitRule) -> Markup {
                     }
                 }
                 p {
-                    "A rule with filters applies only when every listed trait and every listed feature matches. A rule with only traits changes user limits and message limits for those users. A rule with only features changes community limits and message limits inside those communities. A rule with both only changes message limits, such as message length and attachments, for those users inside those communities."
+                    "A rule with filters applies only when every listed trait and every listed feature matches. A rule with only traits changes user limits and message limits for those users. A rule with only features changes crew limits and message limits inside those crews. A rule with both only changes message limits, such as message length and attachments, for those users inside those crews."
                 }
             }
         },
@@ -486,10 +486,10 @@ fn unused_value_message(reason: UnusedValueReason, metadata: &LimitKeyMetadata) 
             format_value_with_unit(baseline, metadata.unit.as_deref())
         ),
         UnusedValueReason::UserLimitWithGuildFeatures => {
-            "This never applies. It's a user limit, which is checked without a community, so a rule with community features never matches it. Remove the community features from this rule, or set this limit in a rule with only user traits.".to_owned()
+            "This never applies. It's a user limit, which is checked without a crew, so a rule with crew features never matches it. Remove the crew features from this rule, or set this limit in a rule with only user traits.".to_owned()
         }
         UnusedValueReason::GuildLimitWithOnlyTraits => {
-            "This never applies. It's a community limit, which only uses rules with community features or no filters. Add a community feature to this rule, or set this limit in the default rule.".to_owned()
+            "This never applies. It's a crew limit, which only uses rules with crew features or no filters. Add a crew feature to this rule, or set this limit in the default rule.".to_owned()
         }
     }
 }
@@ -621,7 +621,7 @@ fn scope_class(scope: &str) -> &'static str {
 fn scope_label(scope: &str) -> String {
     match scope {
         "user" => "User".to_owned(),
-        "guild" => "Community".to_owned(),
+        "guild" => "Crew".to_owned(),
         "both" => "Both".to_owned(),
         other => format_rule_name_str(other),
     }
@@ -662,7 +662,7 @@ fn create_rule_section(
                         }
                         div class="space-y-2" {
                             label for="new-rule-features" class="font-semibold text-neutral-500 text-xs uppercase tracking-wide" {
-                                "Community features (optional)"
+                                "Crew features (optional)"
                             }
                             input type="text" id="new-rule-features" name="guild_features"
                                 placeholder="e.g., VIP_COMMUNITY, BOOSTER_LEVEL_2" class=(FORM_INPUT_CLASS);

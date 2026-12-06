@@ -100,7 +100,7 @@ pub(super) fn build_accounts_update(
                 "accounts_verification_basis",
                 "What finishes setting up an account",
             )?,
-            guild_join_gate: parse_choice(form, "accounts_guild_join_gate", "Joining a community")?,
+            guild_join_gate: parse_choice(form, "accounts_guild_join_gate", "Joining a crew")?,
             unclaimed_account_cleanup: (unclaimed.mode.is_some()
                 || unclaimed.inactive_days.is_some()
                 || unclaimed.on_last_session_end.is_some())

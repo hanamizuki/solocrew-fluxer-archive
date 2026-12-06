@@ -71,7 +71,7 @@ void main() {
       );
 
       expect(find.text('Mutual friends (2)'), findsOneWidget);
-      expect(find.text('Mutual communities (1)'), findsOneWidget);
+      expect(find.text('Mutual crews (1)'), findsOneWidget);
     });
 
     testWidgets('opens friend list bottom sheet', (WidgetTester tester) async {
@@ -127,7 +127,7 @@ void main() {
         ),
       );
 
-      expect(find.text('No mutual communities found.'), findsOneWidget);
+      expect(find.text('No mutual crews found.'), findsOneWidget);
     });
   });
 }

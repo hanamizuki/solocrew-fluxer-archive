@@ -135,7 +135,7 @@ fn create_registration_url_form(base: &str, csrf_token: &str) -> Markup {
                         }
                     }
                     (form_field_group(
-                        "Join a community after sign-up (optional)",
+                        "Join a crew after sign-up (optional)",
                         "registration_url_invite_code",
                         false,
                         None,

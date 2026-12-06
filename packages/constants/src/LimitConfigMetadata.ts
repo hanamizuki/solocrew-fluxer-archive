@@ -214,9 +214,8 @@ export const LIMIT_KEY_METADATA: Record<LimitKey, LimitKeyMetadata> = {
 	},
 	max_guild_visits: {
 		key: 'max_guild_visits',
-		label: 'Max Community Visits',
-		description:
-			'Maximum communities a user can visit at once without joining. Accounts without a confirmed email get half',
+		label: 'Max Crew Visits',
+		description: 'Maximum crews a user can visit at once without joining. Accounts without a confirmed email get half',
 		category: 'guilds',
 		scope: 'user',
 		isToggle: false,
@@ -588,8 +587,8 @@ export const LIMIT_KEY_METADATA: Record<LimitKey, LimitKeyMetadata> = {
 	},
 	feature_guild_create: {
 		key: 'feature_guild_create',
-		label: 'Community Creation Access',
-		description: 'Create communities while the instance restricts community creation',
+		label: 'Crew Creation Access',
+		description: 'Create crews while the instance restricts crew creation',
 		category: 'features',
 		scope: 'user',
 		isToggle: true,
