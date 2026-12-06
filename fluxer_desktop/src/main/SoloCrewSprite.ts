@@ -75,8 +75,10 @@ export interface WindowOwner {
 	readonly option: string;
 	readonly value: string;
 	/**
-	 * How the attach command names the window before it has an ID. tmux also takes a name as a prefix
-	 * or a pattern, so an agent's is exact, `=<name>`, while the Steward's stays `steward`.
+	 * How the attach command names the window before it has an ID: the Steward's as `steward`, an
+	 * agent's not at all, so the command opens just the session. tmux reads a window name in a target
+	 * as an index, a window ID, a special token or a window and pane, even after `=`: in tmux 3.6a
+	 * `=Scout.0` opened window Scout, `=3` window index 3 and `=@1` the window with ID @1.
 	 */
 	readonly target: string;
 }
@@ -90,7 +92,7 @@ export const STEWARD_WINDOW: WindowOwner = {
 
 /** An agent's window is named after it and marked with its ID. */
 export function agentWindow(agent: Pick<SoloCrewAgentRecord, 'id' | 'name'>): WindowOwner {
-	return {name: agent.name, option: AGENT_OPTION, value: agent.id, target: `=${agent.name}`};
+	return {name: agent.name, option: AGENT_OPTION, value: agent.id, target: ''};
 }
 
 export interface TmuxTarget {
@@ -110,14 +112,6 @@ export function tmuxTarget(env: NodeJS.ProcessEnv = process.env): TmuxTarget {
 	};
 }
 
-// What a shell takes as it is, as Python's shlex.quote sees it.
-const SHELL_WORD = /^[\w@%+=:,./-]+$/;
-
-/** One word for the shell, single-quoted, with ' written as '\''. */
-function quoted(value: string): string {
-	return `'${value.replaceAll("'", "'\\''")}'`;
-}
-
 /** tmux takes an argument ending in ; as the end of its command, and one ending in \; as a ;. */
 function tmuxArgument(value: string): string {
 	return value.endsWith(';') ? `${value.slice(0, -1)}\\;` : value;
@@ -125,12 +119,12 @@ function tmuxArgument(value: string): string {
 
 /**
  * For the user to copy into Terminal. Targets the app's window by its ID when there is one, so a
- * renamed window still opens, else by name; quoted when the name needs it.
+ * renamed window still opens, else by the owner's target: the Steward's name or, for an agent,
+ * just the session. Never a name of the user's, so nothing in it needs quoting.
  */
 export function attachCommand(target: TmuxTarget, window: string = SPRITE_WINDOW): string {
 	const socket = target.socket === null ? '' : ` -L ${target.socket}`;
-	const where = tmuxArgument(`${target.session}:${window}`);
-	return `tmux${socket} attach -t ${SHELL_WORD.test(where) ? where : quoted(where)}`;
+	return `tmux${socket} attach -t ${target.session}:${window}`;
 }
 
 function tmuxArgs(target: TmuxTarget, ...args: Array<string>): Array<string> {
@@ -346,7 +340,7 @@ async function installedDiscordPlugin(
 /** For the user to copy into Terminal, never run by the app. */
 export function loginCommand(claudeConfig: string, homedir: string = os.homedir()): string {
 	if (isDefaultClaudeConfig(claudeConfig, homedir)) return 'claude auth login';
-	return `CLAUDE_CONFIG_DIR=${quoted(claudeConfig)} claude auth login`;
+	return `CLAUDE_CONFIG_DIR='${claudeConfig.replaceAll("'", "'\\''")}' claude auth login`;
 }
 
 export async function checkSprite(claudeConfig: string, binDir: string): Promise<SoloCrewCheck> {

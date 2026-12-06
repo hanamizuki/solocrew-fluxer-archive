@@ -432,7 +432,9 @@ export async function listWorkspaceFolders(
 	const folders: Array<string> = [];
 	const pending = [''];
 	// ponytail: a breadth-first walk with fixed limits, so a huge tree (node_modules, say) can't
-	// stall the app; the list says it was cut short, and a narrower filter finds the rest.
+	// stall the app; the list says it was cut short. A narrower filter finds more past the folder
+	// limit but not past the visit limit, which it doesn't change; there the folder picker reaches
+	// any folder, and saving takes any folder inside workspace/ as a main folder.
 	for (let index = 0; index < pending.length; index += 1) {
 		if (index === limits.visits) return {root, folders: folders.sort(), truncated: true};
 		const parent = pending[index];

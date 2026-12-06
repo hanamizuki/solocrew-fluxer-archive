@@ -364,7 +364,7 @@ describe('agents', () => {
 		name: agent.name,
 		option: '@solocrew_agent',
 		value: agent.id,
-		target: `=${agent.name}`,
+		target: '',
 	});
 
 	beforeEach(async () => {
@@ -416,6 +416,20 @@ describe('agents', () => {
 			/another account or on another server/,
 		);
 		await expect(save({id, ownerId: '5', ownerName: 'renamed'})).resolves.toMatchObject({ownerName: 'renamed'});
+	});
+
+	it('records an agent’s bot only with its owner and server, so the lock has both', async () => {
+		const {id} = await save({name: 'Scout', claudeConfig: OWN, mainFolder: MAIN});
+		const bot = {applicationId: '1', botId: '2', token: TOKEN};
+		const alone = 'An agent’s bot needs its owner and server saved with it';
+		await expect(save({id, ...bot})).rejects.toThrow(alone);
+		await expect(save({id, ...bot, ownerId: '5'})).rejects.toThrow(alone);
+		expect(existsSync(path.join(home, 'data', 'agents', id, '.env'))).toBe(false);
+		expect(((await call(SOLOCREW_CHANNELS.state)) as SoloCrewState).agents).toMatchObject([{botId: null}]);
+		await expect(save({id, ...bot, ownerId: '5', apiUrl: SERVER})).resolves.toMatchObject({
+			botId: '2',
+			hasToken: true,
+		});
 	});
 
 	it('refuses IDs it didn’t make, folders outside workspace/, missing extra folders and configs it never offered', async () => {
@@ -477,6 +491,16 @@ describe('agents', () => {
 		await expect(save({id: ledger.id, name: 'Scout'})).rejects.toThrow(taken);
 		await expect(save({id: scout.id, name: 'Scout'})).resolves.toMatchObject({id: scout.id});
 		await expect(save({...valid, name: 'Steward'})).resolves.toMatchObject({name: 'Steward'});
+	});
+
+	it('renames an agent only while its window is closed, as the window keeps its old name', async () => {
+		const scout = await save({name: 'Scout', claudeConfig: OWN, mainFolder: MAIN});
+		vi.mocked(spriteStatus).mockResolvedValueOnce(running);
+		await expect(save({id: scout.id, name: 'Ledger'})).rejects.toThrow('Stop the agent before renaming it');
+		expect(spriteStatus).toHaveBeenLastCalledWith(TARGET, windowOf(scout));
+		expect(((await call(SOLOCREW_CHANNELS.state)) as SoloCrewState).agents).toMatchObject([{name: 'Scout'}]);
+		vi.mocked(spriteStatus).mockResolvedValueOnce(failedStatus);
+		await expect(save({id: scout.id, name: 'Ledger'})).resolves.toMatchObject({name: 'Ledger'});
 	});
 
 	it('starts, stops and restarts an agent in its own folders, with its state folder and window', async () => {
@@ -559,7 +583,7 @@ describe('agents', () => {
 		vi.mocked(spriteStatus).mockResolvedValue(failedStatus);
 		const notSetUp = {state: 'failed', problem: 'not-set-up'};
 		await expect(call(SOLOCREW_CHANNELS.startAgent, agent.id)).resolves.toMatchObject(notSetUp);
-		expect(attachCommand).toHaveBeenLastCalledWith(TARGET, '=Scout Bot');
+		expect(attachCommand).toHaveBeenLastCalledWith(TARGET, '');
 		await expect(call(SOLOCREW_CHANNELS.agentStatus, agent.id)).resolves.toMatchObject(notSetUp);
 		await expect(call(SOLOCREW_CHANNELS.status)).resolves.toEqual(failedStatus);
 		await call(SOLOCREW_CHANNELS.stopAgent, agent.id);

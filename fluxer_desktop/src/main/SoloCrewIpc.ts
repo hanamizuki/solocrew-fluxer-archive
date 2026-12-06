@@ -207,6 +207,9 @@ function startSteward(paths: SoloCrewPaths): Promise<SoloCrewStatus> {
 
 function startAgent(paths: SoloCrewPaths, agent: SoloCrewAgentRecord): Promise<SoloCrewStatus> {
 	return start(agentWindow(agent), paths, async () => {
+		// Not checked against workspace/ again: a move of the SoloCrew folder can leave it at its old
+		// path on purpose, and whatever could swap it for a link out could rewrite config.json and
+		// Claude's own state file just as well, so a check here would guard nothing.
 		// startSprite would make it again, empty, and run the agent there.
 		if (!(await isDirectory(agent.mainFolder))) throw new Error(`The main folder ${agent.mainFolder} isn’t there`);
 		// Checked when saved, but moving the SoloCrew folder can lengthen them past one tmux command.
@@ -371,10 +374,19 @@ export function registerSoloCrewHandlers(): void {
 		}
 		const agent = mergeAgent(current, id, fields);
 		if (agent === null) throw new Error('A new agent needs a name, a Claude config and a main folder');
+		// The owner lock above only holds a bot to an owner and server recorded with it.
+		if ((agent.applicationId !== null || agent.botId !== null) && (agent.ownerId === null || agent.apiUrl === null)) {
+			throw new Error('An agent’s bot needs its owner and server saved with it');
+		}
 		// Its window is named after it, and a window with its name that isn't its own counts as taken.
 		const named = (other: SoloCrewAgentRecord) => other.id !== id && other.name === agent.name;
 		if (agent.name === STEWARD_WINDOW.name || config.agents.some(named)) {
 			throw new Error('Another agent, or the Steward’s window, already has that name');
+		}
+		// An open window keeps the name it opened with, which another agent could then save and not start under.
+		if (current !== null && agent.name !== current.name) {
+			const open = await spriteStatus(tmuxTarget(), agentWindow(current));
+			if (open.state !== 'stopped') throw new Error('Stop the agent before renaming it');
 		}
 		// The token first: a recorded bot without its token would make a retried setup create another.
 		if (token !== undefined) await writeSpriteEnv(agentStateDir(paths, id), token, agent.apiUrl);

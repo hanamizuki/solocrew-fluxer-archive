@@ -132,12 +132,9 @@ describe('tmux target', () => {
 		});
 	});
 
-	it('quotes an agent’s window name for the shell, keeping a ; at its end for tmux', () => {
-		const target = tmuxTarget({});
-		expect(attachCommand(target, 'Scout Bot')).toBe("tmux attach -t 'solocrew:Scout Bot'");
-		expect(attachCommand(target, "it's; rm -rf ~")).toBe("tmux attach -t 'solocrew:it'\\''s; rm -rf ~'");
-		expect(attachCommand(target, 'Bob;')).toBe("tmux attach -t 'solocrew:Bob\\;'");
-		expect(attachCommand(target, '小助手')).toBe("tmux attach -t 'solocrew:小助手'");
+	it('opens just the session for an agent without a window ID, since tmux reads a name as other things', () => {
+		const target = agentWindow({id: AGENT, name: 'Scout.0'}).target;
+		expect(attachCommand(tmuxTarget({}), target)).toBe('tmux attach -t solocrew:');
 	});
 });
 
@@ -1230,7 +1227,7 @@ describe('checking and starting the Steward, with every command answered by the 
 		await expect(start(paths, {stateDir: agentStateDir(paths, AGENT)}, alpha)).resolves.toMatchObject({
 			state: 'failed',
 			problem: 'window-taken',
-			attachCommand: 'tmux -L solocrew-test attach -t solocrew-test:=Alpha',
+			attachCommand: 'tmux -L solocrew-test attach -t solocrew-test:',
 		});
 		await expect(spriteStatus(target, alpha)).resolves.toMatchObject({state: 'stopped', problem: 'window-taken'});
 		await expect(stopSprite(target, alpha)).resolves.toMatchObject({state: 'stopped', problem: 'window-taken'});

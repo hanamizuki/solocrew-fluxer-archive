@@ -225,10 +225,11 @@ settings API.
 - Saving: like the Steward's setup, each save sends what the last step got and is merged
   into the agent's record, so a setup that stopped part way resumes where it stopped. The
   first save, without an ID, needs the agent's name, its Claude config (one of those offered
-  for the Steward) and its main folder, and the Mac app gives the agent an ID. Once a bot is
-  recorded, the agent's owner and server can't change. Its bot token is written only to its
-  own `.env`. Each agent's window is named after it, so no two agents share a name and none
-  is called `steward`.
+  for the Steward) and its main folder, and the Mac app gives the agent an ID. A bot is
+  recorded only with the agent's owner and server, which then can't change. Its bot token
+  is written only to its own `.env`. Each agent's window is named after it, so no two agents
+  share a name and none is called `steward`, and an agent can't be renamed while its window
+  is open, since the window keeps the name it opened with.
 - Folders: the main folder is a folder inside the SoloCrew folder's `workspace/`, and claude
   runs there. One reached through a symbolic link is saved as the folder inside `workspace/`
   it leads to, so it follows the SoloCrew folder when that changes. Extra folders may be
@@ -237,7 +238,10 @@ settings API.
   optionally only those whose path below `workspace/` contains some text, in any case. It
   leaves out hidden folders and what is under them, never follows a symbolic link, and
   stops after 200 folders or after looking into 5,000, saying the list was cut short; a
-  list cut short keeps the shallowest folders. It
+  list cut short keeps the shallowest folders. A narrower filter finds more of a list cut
+  short at 200 folders, not of one cut short at 5,000 looked into; then the folder picker
+  that opens at `workspace/` can choose the main folder, which is saved if it's inside
+  `workspace/`. It
   creates `workspace/<name>/` for a name without `/` that doesn't start with `.` (otherwise
   like an agent's name) and returns a folder already there untouched; for a link there, the
   folder inside `workspace/` it leads to. Extra folders come from a folder picker that opens
@@ -254,10 +258,10 @@ settings API.
   the SoloCrew folder changes. A window with
   the agent's name that isn't its own, whether the user's, the Steward's or another agent's,
   counts as taken: it is left alone, status says the name is taken and starting refuses.
-  Until an agent's window has an ID, the command that opens it names the window exactly,
-  `solocrew:=<name>`, since tmux would otherwise also take the name as a prefix and might
-  open another agent's window. Why an agent's last start failed is kept apart from the
-  Steward's and every other agent's.
+  Until an agent's window has an ID, the command offered opens just the `solocrew` session,
+  `solocrew:`, because tmux reads a window name in a target as a prefix, an index, a window
+  ID or a window and pane, even after `=`. Why an agent's last start failed is kept apart
+  from the Steward's and every other agent's.
 
 ### Security
 
@@ -271,7 +275,7 @@ settings API.
   `workspace/` once symbolic links are resolved, never `workspace/` itself; its extra
   folders are existing folders, together short enough for one tmux command (4 KB); a new
   folder's name has no `/` and doesn't start with `.`. Once a bot is recorded, the owner and
-  the API address can't change.
+  the API address can't change, and an agent's bot is recorded only with both.
 - Commands are fixed programs with argument lists. Values never go into a shell string, and
   the login shell is asked only for its PATH.
 
