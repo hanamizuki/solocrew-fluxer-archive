@@ -20,12 +20,12 @@ runner = Path(__file__).resolve().parent.parent / "flutter_client/ios/Runner"
 check = sys.argv[1:] == ["--check"]
 pending = []
 unreviewed = []
-# English and Chinese call the space a crew (Chinese also names its list the server sidebar);
+# English and Chinese call the space a crew (Chinese also says server for its list and members);
 # the Community Guidelines keep their name.
 community = re.compile(
     r"\bcommunit(?:y|ies)\b(?![ -](?:guidelines|team)\b)"
     r"|(?:社群|社区|社區)(?![ 　]*(?:規範|规范|守則|守则|指南|準則|准则|團隊|团队))"
-    r"|伺服器(?=側邊欄)|服务器(?=边栏)",
+    r"|伺服器(?=側邊欄|成員)|服务器(?=边栏)",
     re.IGNORECASE,
 )
 

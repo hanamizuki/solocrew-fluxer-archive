@@ -22,6 +22,7 @@ interface ReviewedMessages {
 const UPSTREAM_NAME = 'Fluxer';
 const SOURCE_LOCALE = 'en-US';
 const CREW_LOCALES = ['en-US', 'en-GB', 'zh-TW', 'zh-CN'];
+const CREW_WORDS: Record<string, string> = {'en-US': 'crew', 'en-GB': 'crew', 'zh-TW': '團隊', 'zh-CN': '团队'};
 // Upstream's English calls crews servers in these messages, where its translations say community.
 const ENGLISH_SERVER_MESSAGES = ['4bBUYv'];
 
@@ -51,7 +52,7 @@ const crewFile = path.join(scriptDir, 'CrewTerminology.reviewed.json');
 function renameCrew(text: string, locale: string): string {
 	if (locale === 'zh-TW' || locale === 'zh-CN') {
 		return text.replace(
-			/(?:社群|社区|社區)(?![ 　]*(?:規範|规范|守則|守则|指南|準則|准则|團隊|团队))|伺服器(?=側邊欄)|服务器(?=边栏)/g,
+			/(?:社群|社区|社區)(?![ 　]*(?:規範|规范|守則|守则|指南|準則|准则|團隊|团队))|伺服器(?=側邊欄|成員)|服务器(?=边栏)/g,
 			locale === 'zh-TW' ? '團隊' : '团队',
 		);
 	}
@@ -169,6 +170,8 @@ for (const locale of CREW_LOCALES) {
 		if (renamed !== original) pendingCrew.set(id, sourceText(source[id] ?? message));
 	}
 }
+const guidelinesIds = Object.keys(crewMessages).filter((id) => crewMessages[id]?.includes('community guidelines</0>'));
+assert.ok(guidelinesIds.length > 0, 'no reviewed message links the community guidelines');
 const unreviewedCrew = [...pendingCrew].filter(([id, message]) => crewMessages[id] !== message);
 const staleCrew = Object.keys(crewMessages).filter((id) => !pendingCrew.has(id));
 if (unreviewedCrew.length || staleCrew.length) {
@@ -210,12 +213,15 @@ for (const locale of fs.readdirSync(localesDir).sort()) {
 	}
 	if (locale === 'zh-TW') {
 		assert.ok(Object.values(branded).some((message) => sourceText(message) === '建立團隊'));
-		assert.ok(
-			Object.values(branded).some((message) => {
-				const text = sourceText(message);
-				return text.includes('建立團隊即表示') && text.includes('社群規範');
-			}),
-		);
+	}
+	// The linked Community Guidelines keep their title while the sentence around them says crew.
+	const crewWord = CREW_WORDS[locale];
+	if (crewWord !== undefined) {
+		for (const id of guidelinesIds) {
+			const [before = '', title = '', after = ''] = sourceText(branded[id]).split(/<\/?0>/);
+			assert.ok(`${before}${after}`.includes(crewWord), `${locale} ${id}: the sentence doesn't say ${crewWord}`);
+			assert.ok(!title.includes(crewWord), `${locale} ${id}: the guidelines title changed`);
+		}
 	}
 	fs.writeFileSync(
 		file,

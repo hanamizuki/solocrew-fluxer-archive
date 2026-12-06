@@ -511,6 +511,9 @@ mixin SoloCrewTerminology on FluxerLocalizations {
       _crewText(super.guildMembersCommunityOwner);
 
   @override
+  String get guildMembersIndexing => _crewText(super.guildMembersIndexing);
+
+  @override
   String get guildMembersJoinSourceCreator =>
       _crewText(super.guildMembersJoinSourceCreator);
 
@@ -1296,9 +1299,10 @@ final RegExp _englishCrewTerm = RegExp(
   r'\bcommunit(?:y|ies)\b(?![ -](?:guidelines|team)\b)|\bguild(?= sidebar\b)',
   caseSensitive: false,
 );
-// Upstream's Chinese also calls the crew list the server sidebar.
+// Upstream's Chinese also calls the crew list the server sidebar, and crew
+// members server members.
 final RegExp _chineseCrewTerm = RegExp(
   '(?:社群|社区|社區)(?![ 　]*(?:規範|规范|守則|守则|指南|準則|准则|團隊|团队))'
-  '|伺服器(?=側邊欄)|服务器(?=边栏)',
+  '|伺服器(?=側邊欄|成員)|服务器(?=边栏)',
 );
 final RegExp _crewArgument = RegExp(r'\uE000([0-9]+)\uE001');
