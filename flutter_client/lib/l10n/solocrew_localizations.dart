@@ -55,6 +55,7 @@ import 'package:fluxer_app/l10n/generated/fluxer_localizations_uk.dart';
 import 'package:fluxer_app/l10n/generated/fluxer_localizations_vi.dart';
 import 'package:fluxer_app/l10n/generated/fluxer_localizations_zh.dart';
 
+part 'crew_terms.dart';
 part 'solocrew_terminology.dart';
 
 /// The localizations delegate to use instead of [FluxerLocalizations.delegate].
@@ -62,56 +63,57 @@ const LocalizationsDelegate<FluxerLocalizations> soloCrewLocalizationsDelegate =
     _SoloCrewLocalizationsDelegate();
 
 /// [lookupFluxerLocalizations], with the product name rebranded.
-FluxerLocalizations lookupSoloCrewLocalizations(Locale locale) =>
-    switch (lookupFluxerLocalizations(locale)) {
-      // Regional classes first: a FluxerLocalizationsEnGb is also a FluxerLocalizationsEn.
-      FluxerLocalizationsAr() => _Ar(),
-      FluxerLocalizationsArt() => _Art(),
-      FluxerLocalizationsBe() => _Be(),
-      FluxerLocalizationsBg() => _Bg(),
-      FluxerLocalizationsBn() => _Bn(),
-      FluxerLocalizationsCa() => _Ca(),
-      FluxerLocalizationsCs() => _Cs(),
-      FluxerLocalizationsDa() => _Da(),
-      FluxerLocalizationsDe() => _De(),
-      FluxerLocalizationsEl() => _El(),
-      FluxerLocalizationsEnGb() => _EnGb(),
-      FluxerLocalizationsEnUs() => _EnUs(),
-      FluxerLocalizationsEs419() => _Es419(),
-      FluxerLocalizationsFi() => _Fi(),
-      FluxerLocalizationsFil() => _Fil(),
-      FluxerLocalizationsFr() => _Fr(),
-      FluxerLocalizationsHe() => _He(),
-      FluxerLocalizationsHi() => _Hi(),
-      FluxerLocalizationsHr() => _Hr(),
-      FluxerLocalizationsHu() => _Hu(),
-      FluxerLocalizationsId() => _Id(),
-      FluxerLocalizationsIt() => _It(),
-      FluxerLocalizationsJa() => _Ja(),
-      FluxerLocalizationsKo() => _Ko(),
-      FluxerLocalizationsLt() => _Lt(),
-      FluxerLocalizationsLv() => _Lv(),
-      FluxerLocalizationsNb() => _Nb(),
-      FluxerLocalizationsNl() => _Nl(),
-      FluxerLocalizationsPl() => _Pl(),
-      FluxerLocalizationsPtBr() => _PtBr(),
-      FluxerLocalizationsRo() => _Ro(),
-      FluxerLocalizationsRu() => _Ru(),
-      FluxerLocalizationsSk() => _Sk(),
-      FluxerLocalizationsSl() => _Sl(),
-      FluxerLocalizationsSq() => _Sq(),
-      FluxerLocalizationsSv() => _Sv(),
-      FluxerLocalizationsTh() => _Th(),
-      FluxerLocalizationsTr() => _Tr(),
-      FluxerLocalizationsUk() => _Uk(),
-      FluxerLocalizationsVi() => _Vi(),
-      FluxerLocalizationsZhHant() => _ZhHant(),
-      FluxerLocalizationsEn() => _En(),
-      FluxerLocalizationsEs() => _Es(),
-      FluxerLocalizationsPt() => _Pt(),
-      FluxerLocalizationsZh() => _Zh(),
-      final FluxerLocalizations other => other,
-    };
+FluxerLocalizations lookupSoloCrewLocalizations(
+  Locale locale,
+) => switch (lookupFluxerLocalizations(locale)) {
+  // Regional classes first: a FluxerLocalizationsEnGb is also a FluxerLocalizationsEn.
+  FluxerLocalizationsAr() => _Ar(),
+  FluxerLocalizationsArt() => _Art(),
+  FluxerLocalizationsBe() => _Be(),
+  FluxerLocalizationsBg() => _Bg(),
+  FluxerLocalizationsBn() => _Bn(),
+  FluxerLocalizationsCa() => _Ca(),
+  FluxerLocalizationsCs() => _Cs(),
+  FluxerLocalizationsDa() => _Da(),
+  FluxerLocalizationsDe() => _De(),
+  FluxerLocalizationsEl() => _El(),
+  FluxerLocalizationsEnGb() => _EnGb(),
+  FluxerLocalizationsEnUs() => _EnUs(),
+  FluxerLocalizationsEs419() => _Es419(),
+  FluxerLocalizationsFi() => _Fi(),
+  FluxerLocalizationsFil() => _Fil(),
+  FluxerLocalizationsFr() => _Fr(),
+  FluxerLocalizationsHe() => _He(),
+  FluxerLocalizationsHi() => _Hi(),
+  FluxerLocalizationsHr() => _Hr(),
+  FluxerLocalizationsHu() => _Hu(),
+  FluxerLocalizationsId() => _Id(),
+  FluxerLocalizationsIt() => _It(),
+  FluxerLocalizationsJa() => _Ja(),
+  FluxerLocalizationsKo() => _Ko(),
+  FluxerLocalizationsLt() => _Lt(),
+  FluxerLocalizationsLv() => _Lv(),
+  FluxerLocalizationsNb() => _Nb(),
+  FluxerLocalizationsNl() => _Nl(),
+  FluxerLocalizationsPl() => _Pl(),
+  FluxerLocalizationsPtBr() => _PtBr(),
+  FluxerLocalizationsRo() => _Ro(),
+  FluxerLocalizationsRu() => _Ru(),
+  FluxerLocalizationsSk() => _Sk(),
+  FluxerLocalizationsSl() => _Sl(),
+  FluxerLocalizationsSq() => _Sq(),
+  FluxerLocalizationsSv() => _Sv(),
+  FluxerLocalizationsTh() => _Th(),
+  FluxerLocalizationsTr() => _Tr(),
+  FluxerLocalizationsUk() => _Uk(),
+  FluxerLocalizationsVi() => _Vi(),
+  FluxerLocalizationsZhHant() => _ZhHant(),
+  FluxerLocalizationsEn() => _En(),
+  FluxerLocalizationsEs() => _Es(),
+  FluxerLocalizationsPt() => _Pt(),
+  FluxerLocalizationsZh() => _Zh(),
+  final FluxerLocalizations other => other,
+};
 
 /// Upstream's messages that use "Fluxer" as this app's name, rebranded.
 mixin SoloCrewProductName on FluxerLocalizations {

@@ -36,6 +36,37 @@ void main() {
     expect(en.emojiPlutoniumUpsellCommunity(2), contains('crews'));
   });
 
+  test('every supported locale uses crew wording on the add screen', () {
+    for (final Locale locale in FluxerLocalizations.supportedLocales) {
+      final FluxerLocalizations upstream = lookupFluxerLocalizations(locale);
+      final FluxerLocalizations crew = lookupSoloCrewLocalizations(locale);
+      expect(
+        crew.addGuildCreateTitle,
+        isNot(upstream.addGuildCreateTitle),
+        reason: '$locale create',
+      );
+      expect(
+        crew.addGuildJoinTitle,
+        isNot(upstream.addGuildJoinTitle),
+        reason: '$locale join',
+      );
+    }
+
+    final FluxerLocalizations fr = lookupSoloCrewLocalizations(
+      const Locale('fr'),
+    );
+    final FluxerLocalizations nb = lookupSoloCrewLocalizations(
+      const Locale('nb'),
+    );
+    final FluxerLocalizations pl = lookupSoloCrewLocalizations(
+      const Locale('pl'),
+    );
+    expect(fr.addGuildCreateTitle, 'Créer une équipe');
+    expect(fr.addGuildCreateGuidelinesLink('SoloCrew'), contains('communauté'));
+    expect(nb.addGuildCreateTitle, 'Opprett et lag');
+    expect(pl.addGuildJoinTitle, 'Dołącz do drużyny');
+  });
+
   test('new localization keys that mention a crew need review', () {
     final RegExp terms = RegExp(
       r'\bcommunit(?:y|ies)\b(?![ -](?:guidelines|team)\b)|'

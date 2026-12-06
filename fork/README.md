@@ -121,6 +121,11 @@ in `fluxer_app/scripts/BrandCompiledCatalogs.reviewed.json`.
 The same build checks crew terminology. Review newly listed messages and update
 `fluxer_app/scripts/CrewTerminology.reviewed.json` when upstream changes the wording.
 
+After editing the shared glossary in `fluxer_app/scripts/CrewTerms.json`,
+run `python3 fork/generate_crew_terms.py` for Flutter and
+`python3 fork/ios-brand-strings.py` for Siri. Check the matching weblate entries
+in the server catalogs when the term for a language changes.
+
 ## Build
 
 Push a tag named after the upstream release the commit is based on. The

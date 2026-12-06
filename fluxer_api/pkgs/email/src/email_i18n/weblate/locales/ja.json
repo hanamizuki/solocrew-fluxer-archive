@@ -142,7 +142,7 @@
 		"subject": "{product_name}への毎年のご寄付は{chargeAt, date, long}に更新されます"
 	},
 	"dsa_report_resolved": {
-		"about": "{target, select, message_community {{reportedAt, date, long}に、「{communityName}」の#{channelName}にあるメッセージについてご報告いただきました。} message_dm {{reportedAt, date, long}に、ダイレクトメッセージ内のメッセージについてご報告いただきました。} message {{reportedAt, date, long}に、メッセージについてご報告いただきました。} user {{reportedAt, date, long}に、アカウント「{username}」についてご報告いただきました。} community {{reportedAt, date, long}に、コミュニティ「{communityName}」についてご報告いただきました。} other {{reportedAt, date, long}にご報告をいただきました。}}",
+		"about": "{target, select, message_community {{reportedAt, date, long}に、「{communityName}」の#{channelName}にあるメッセージについてご報告いただきました。} message_dm {{reportedAt, date, long}に、ダイレクトメッセージ内のメッセージについてご報告いただきました。} message {{reportedAt, date, long}に、メッセージについてご報告いただきました。} user {{reportedAt, date, long}に、アカウント「{username}」についてご報告いただきました。} community {{reportedAt, date, long}に、クルー「{communityName}」についてご報告いただきました。} other {{reportedAt, date, long}にご報告をいただきました。}}",
 		"comment_label": "チームからのコメント",
 		"footer_reason": "このメールは、{product_name}でデジタルサービス法に基づく報告をお送りいただいたため送信されました。",
 		"intro": "{outcome, select, removed {ルールに違反していたため、削除しました。} restricted {このアカウントはルールに違反していたため、措置を取りました。皆さまのプライバシーを守るため、どのような措置かはお伝えしていません。} action_taken {ルールに違反していたため、措置を取りました。皆さまのプライバシーを守るため、どのような措置かはお伝えしていません。} no_violation {{concern, select, self_harm {その方を気にかけてくださり、ありがとうございます。チームが内容を確認しました。気分が落ち込んでいることや、安心できないと感じていることを話すのはルール違反ではないため、何も削除していませんが、ご本人にサポート窓口などの情報をお送りすることがあります。誰が報告したかを伝えることは決してありません。誰かが差し迫った危険にさらされていると思われる場合は、お住まいの地域の緊急通報番号に連絡してください。} other {チームが内容を確認しましたが、ルールに違反していなかったため、措置は取っていません。ただし、ご本人にサポート窓口などの情報をお送りするなど、報告をきっかけに別の対応をとることもあります。誰が報告したかを伝えることは決してありません。}}} other {報告への対応を終了しました。}}",
@@ -224,7 +224,7 @@
 		"rule_label": "ルール",
 		"signoff": "{product_name}チーム",
 		"statement": "{statement, select, null {} other {チームからのコメント: {statement}}}",
-		"subject": "{neutral, select, yes {{product_name}アカウントに関するお知らせ} other {{kind_label, select, warning {{product_name}アカウントに関する警告} suspension {{product_name}アカウントは一時停止されています} ban {{product_name}アカウントは永久停止されています} closure {{product_name}アカウントは閉鎖されています} feature_limit {{product_name}アカウントの一部の機能が制限されています} content_removal {{product_name}で送信したメッセージを削除しました} profile_reset {{product_name}プロフィールの一部をリセットしました} community_removal {{product_name}のあなたのコミュニティを削除しました} bot {{product_name}のボットに関するお知らせ} other {{product_name}アカウントに関するお知らせ}}}}",
+		"subject": "{neutral, select, yes {{product_name}アカウントに関するお知らせ} other {{kind_label, select, warning {{product_name}アカウントに関する警告} suspension {{product_name}アカウントは一時停止されています} ban {{product_name}アカウントは永久停止されています} closure {{product_name}アカウントは閉鎖されています} feature_limit {{product_name}アカウントの一部の機能が制限されています} content_removal {{product_name}で送信したメッセージを削除しました} profile_reset {{product_name}プロフィールの一部をリセットしました} community_removal {{product_name}のあなたのクルーを削除しました} bot {{product_name}のボットに関するお知らせ} other {{product_name}アカウントに関するお知らせ}}}}",
 		"why_body": "{facts}",
 		"why_title": "理由"
 	},
@@ -706,14 +706,14 @@
 	},
 	"report_received": {
 		"footer_reason": "このメールは、{product_name}でデジタルサービス法に基づく報告をお送りいただいたため送信されました。",
-		"intro": "{product_name}上の{targetKind, select, message {メッセージ} user {アカウント} guild {コミュニティ} other {コンテンツ}}に関する、デジタルサービス法に基づく報告を受け付けました。",
+		"intro": "{product_name}上の{targetKind, select, message {メッセージ} user {アカウント} guild {クルー} other {コンテンツ}}に関する、デジタルサービス法に基づく報告を受け付けました。",
 		"next": "判断が決まり次第、このアドレスにメールでお知らせします。",
 		"report_label": "報告ID",
 		"signoff": "{product_name}安全チーム",
 		"subject": "{product_name}への報告を受け付けました"
 	},
 	"report_resolved": {
-		"about": "{target, select, message_community {{reportedAt, date, long}に、「{communityName}」の#{channelName}にあるメッセージについてご報告いただきました。} message_dm {{reportedAt, date, long}に、ダイレクトメッセージ内のメッセージについてご報告いただきました。} message {{reportedAt, date, long}に、メッセージについてご報告いただきました。} user {{reportedAt, date, long}に、アカウント「{username}」についてご報告いただきました。} community {{reportedAt, date, long}に、コミュニティ「{communityName}」についてご報告いただきました。} other {{reportedAt, date, long}にご報告をいただきました。}}",
+		"about": "{target, select, message_community {{reportedAt, date, long}に、「{communityName}」の#{channelName}にあるメッセージについてご報告いただきました。} message_dm {{reportedAt, date, long}に、ダイレクトメッセージ内のメッセージについてご報告いただきました。} message {{reportedAt, date, long}に、メッセージについてご報告いただきました。} user {{reportedAt, date, long}に、アカウント「{username}」についてご報告いただきました。} community {{reportedAt, date, long}に、クルー「{communityName}」についてご報告いただきました。} other {{reportedAt, date, long}にご報告をいただきました。}}",
 		"comment_label": "チームからのコメント",
 		"footer_reason": "このメールは、{product_name}で報告をお送りいただいたため送信されました。",
 		"intro": "{outcome, select, removed {ルールに違反していたため、削除しました。} restricted {このアカウントはルールに違反していたため、措置を取りました。皆さまのプライバシーを守るため、どのような措置かはお伝えしていません。} action_taken {ルールに違反していたため、措置を取りました。皆さまのプライバシーを守るため、どのような措置かはお伝えしていません。} no_violation {{concern, select, self_harm {その方を気にかけてくださり、ありがとうございます。チームが内容を確認しました。気分が落ち込んでいることや、安心できないと感じていることを話すのはルール違反ではないため、何も削除していませんが、ご本人にサポート窓口などの情報をお送りすることがあります。誰が報告したかを伝えることは決してありません。誰かが差し迫った危険にさらされていると思われる場合は、お住まいの地域の緊急通報番号に連絡してください。} other {チームが内容を確認しましたが、ルールに違反していなかったため、措置は取っていません。ただし、ご本人にサポート窓口などの情報をお送りするなど、報告をきっかけに別の対応をとることもあります。誰が報告したかを伝えることは決してありません。}}} other {報告への対応を終了しました。}}",

@@ -15,6 +15,8 @@ import re
 import sys
 from pathlib import Path
 
+from generate_crew_terms import rename_localized_crew
+
 runner = Path(__file__).resolve().parent.parent / "flutter_client/ios/Runner"
 check = sys.argv[1:] == ["--check"]
 pending = []
@@ -74,6 +76,19 @@ for catalog in catalogs:
                     if locs.get(variant) != unit:
                         pending.append(f"{catalog.name} {key} ({variant})")
                         locs[variant] = unit
+            for locale, translation in locs.items():
+                unit = translation.get("stringUnit", {})
+                text = unit.get("value")
+                if not isinstance(text, str):
+                    continue
+                renamed = rename_localized_crew(text, locale)
+                if renamed == text and locale not in crew_strings[key]:
+                    english = key.replace("Fluxer", "SoloCrew")
+                    if text == english:
+                        renamed = crew_strings[key]["en"]
+                if renamed != text:
+                    pending.append(f"{catalog.name} {key} ({locale})")
+                    unit["value"] = renamed
             entry["localizations"] = dict(sorted(locs.items()))
         # A key that is its own English text has no "en" entry; English needs one too.
         if "Fluxer" in key and "en" not in locs:

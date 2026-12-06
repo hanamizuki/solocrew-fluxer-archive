@@ -142,7 +142,7 @@
 		"subject": "התרומה השנתית שלך ל-{product_name} תתחדש ב-{chargeAt, date, long}"
 	},
 	"dsa_report_resolved": {
-		"about": "{target, select, message_community {דיווחת על הודעה ב-#{channelName} בקהילה \"{communityName}\" ב-{reportedAt, date, long}.} message_dm {דיווחת על הודעה בשיחה פרטית ב-{reportedAt, date, long}.} message {דיווחת על הודעה ב-{reportedAt, date, long}.} user {דיווחת על החשבון \"{username}\" ב-{reportedAt, date, long}.} community {דיווחת על הקהילה \"{communityName}\" ב-{reportedAt, date, long}.} other {שלחת לנו דיווח ב-{reportedAt, date, long}.}}",
+		"about": "{target, select, message_community {דיווחת על הודעה ב-#{channelName} בחבורה \"{communityName}\" ב-{reportedAt, date, long}.} message_dm {דיווחת על הודעה בשיחה פרטית ב-{reportedAt, date, long}.} message {דיווחת על הודעה ב-{reportedAt, date, long}.} user {דיווחת על החשבון \"{username}\" ב-{reportedAt, date, long}.} community {דיווחת על החבורה \"{communityName}\" ב-{reportedAt, date, long}.} other {שלחת לנו דיווח ב-{reportedAt, date, long}.}}",
 		"comment_label": "הערה מהצוות שלנו",
 		"footer_reason": "קיבלת אימייל זה מכיוון שהגשת דיווח לפי חוק השירותים הדיגיטליים ב-{product_name}.",
 		"intro": "{outcome, select, removed {הסרנו את מה שדיווחת עליו כי הוא הפר את הכללים שלנו.} restricted {החשבון הפר את הכללים שלנו, ונקטנו נגדו פעולה. כדי להגן על הפרטיות של כולם, אנחנו לא משתפים איזו פעולה נקטנו.} action_taken {מה שדיווחת עליו הפר את הכללים שלנו, ונקטנו פעולה. כדי להגן על הפרטיות של כולם, אנחנו לא משתפים איזו פעולה נקטנו.} no_violation {{concern, select, self_harm {תודה על הדאגה לאדם הזה. הצוות שלנו בדק את הדיווח. דיבור על תחושות קשות או על כך שלא מרגישים בטוחים לא מפר את הכללים שלנו, ולכן לא הסרנו דבר, אבל ייתכן שנשלח לאדם הזה מידע על גורמי תמיכה. אנחנו אף פעם לא מגלים מי שלח דיווח. אם נראה לך שמישהו נמצא בסכנה מיידית, יש לפנות למספר החירום המקומי.} other {הצוות שלנו בדק את מה שדיווחת עליו ומצא שהוא לא מפר את הכללים שלנו, ולכן לא נקטנו פעולה. דיווח עדיין יכול להוביל לצעדים אחרים, למשל שליחת מידע על גורמי תמיכה לאדם. אנחנו אף פעם לא מגלים מי שלח דיווח.}}} other {סגרנו את הדיווח שלך.}}",
@@ -224,7 +224,7 @@
 		"rule_label": "כלל",
 		"signoff": "צוות {product_name}",
 		"statement": "{statement, select, null {} other {הערה מהצוות שלנו: {statement}}}",
-		"subject": "{neutral, select, yes {עדכון לגבי חשבון ה-{product_name} שלך} other {{kind_label, select, warning {אזהרה לגבי חשבון ה-{product_name} שלך} suspension {חשבון ה-{product_name} שלך הושעה} ban {חשבון ה-{product_name} שלך נחסם} closure {חשבון ה-{product_name} שלך נסגר} feature_limit {חלק מהתכונות בחשבון ה-{product_name} שלך הוגבלו} content_removal {הסרנו הודעות ששלחת ב-{product_name}} profile_reset {איפסנו חלקים מפרופיל ה-{product_name} שלך} community_removal {הסרנו את הקהילה שלך ב-{product_name}} bot {עדכון לגבי הבוט שלך ב-{product_name}} other {עדכון לגבי חשבון ה-{product_name} שלך}}}}",
+		"subject": "{neutral, select, yes {עדכון לגבי חשבון ה-{product_name} שלך} other {{kind_label, select, warning {אזהרה לגבי חשבון ה-{product_name} שלך} suspension {חשבון ה-{product_name} שלך הושעה} ban {חשבון ה-{product_name} שלך נחסם} closure {חשבון ה-{product_name} שלך נסגר} feature_limit {חלק מהתכונות בחשבון ה-{product_name} שלך הוגבלו} content_removal {הסרנו הודעות ששלחת ב-{product_name}} profile_reset {איפסנו חלקים מפרופיל ה-{product_name} שלך} community_removal {הסרנו את החבורה שלך ב-{product_name}} bot {עדכון לגבי הבוט שלך ב-{product_name}} other {עדכון לגבי חשבון ה-{product_name} שלך}}}}",
 		"why_body": "{facts}",
 		"why_title": "למה"
 	},
@@ -706,14 +706,14 @@
 	},
 	"report_received": {
 		"footer_reason": "קיבלת אימייל זה מכיוון שהגשת דיווח לפי חוק השירותים הדיגיטליים ב-{product_name}.",
-		"intro": "קיבלנו את הדיווח שלך לפי חוק השירותים הדיגיטליים על {targetKind, select, message {הודעה} user {חשבון} guild {קהילה} other {תוכן}} ב-{product_name}.",
+		"intro": "קיבלנו את הדיווח שלך לפי חוק השירותים הדיגיטליים על {targetKind, select, message {הודעה} user {חשבון} guild {חבורה} other {תוכן}} ב-{product_name}.",
 		"next": "נשלח לך אימייל לכתובת הזו כשנחליט.",
 		"report_label": "מזהה הדיווח",
 		"signoff": "צוות הבטיחות של {product_name}",
 		"subject": "קיבלנו את הדיווח שלך ב-{product_name}"
 	},
 	"report_resolved": {
-		"about": "{target, select, message_community {דיווחת על הודעה ב-#{channelName} בקהילה \"{communityName}\" ב-{reportedAt, date, long}.} message_dm {דיווחת על הודעה בשיחה פרטית ב-{reportedAt, date, long}.} message {דיווחת על הודעה ב-{reportedAt, date, long}.} user {דיווחת על החשבון \"{username}\" ב-{reportedAt, date, long}.} community {דיווחת על הקהילה \"{communityName}\" ב-{reportedAt, date, long}.} other {שלחת לנו דיווח ב-{reportedAt, date, long}.}}",
+		"about": "{target, select, message_community {דיווחת על הודעה ב-#{channelName} בחבורה \"{communityName}\" ב-{reportedAt, date, long}.} message_dm {דיווחת על הודעה בשיחה פרטית ב-{reportedAt, date, long}.} message {דיווחת על הודעה ב-{reportedAt, date, long}.} user {דיווחת על החשבון \"{username}\" ב-{reportedAt, date, long}.} community {דיווחת על החבורה \"{communityName}\" ב-{reportedAt, date, long}.} other {שלחת לנו דיווח ב-{reportedAt, date, long}.}}",
 		"comment_label": "הערה מהצוות שלנו",
 		"footer_reason": "קיבלת אימייל זה מכיוון ששלחת דיווח ב-{product_name}.",
 		"intro": "{outcome, select, removed {הסרנו את מה שדיווחת עליו כי הוא הפר את הכללים שלנו.} restricted {החשבון הפר את הכללים שלנו, ונקטנו נגדו פעולה. כדי להגן על הפרטיות של כולם, אנחנו לא משתפים איזו פעולה נקטנו.} action_taken {מה שדיווחת עליו הפר את הכללים שלנו, ונקטנו פעולה. כדי להגן על הפרטיות של כולם, אנחנו לא משתפים איזו פעולה נקטנו.} no_violation {{concern, select, self_harm {תודה על הדאגה לאדם הזה. הצוות שלנו בדק את הדיווח. דיבור על תחושות קשות או על כך שלא מרגישים בטוחים לא מפר את הכללים שלנו, ולכן לא הסרנו דבר, אבל ייתכן שנשלח לאדם הזה מידע על גורמי תמיכה. אנחנו אף פעם לא מגלים מי שלח דיווח. אם נראה לך שמישהו נמצא בסכנה מיידית, יש לפנות למספר החירום המקומי.} other {הצוות שלנו בדק את מה שדיווחת עליו ומצא שהוא לא מפר את הכללים שלנו, ולכן לא נקטנו פעולה. דיווח עדיין יכול להוביל לצעדים אחרים, למשל שליחת מידע על גורמי תמיכה לאדם. אנחנו אף פעם לא מגלים מי שלח דיווח.}}} other {סגרנו את הדיווח שלך.}}",

@@ -5,19 +5,43 @@ part of 'solocrew_localizations.dart';
 /// Guild terminology in the messages that refer to a user's crew.
 mixin SoloCrewTerminology on FluxerLocalizations {
   String _crewText(String text) {
+    String localized = text;
+    final String locale = localeName.replaceAll('_', '-');
+    final String language = locale.split('-').first;
+    final Map<String, String>? terms =
+        _crewTerms[locale] ?? _crewTerms[language == 'nb' ? 'no' : language];
+    if (terms != null) {
+      final RegExp pattern = _localizedCrewPatterns.putIfAbsent(
+        terms,
+        () => RegExp(
+          terms.keys
+              .map((String word) {
+                final String escaped = RegExp.escape(word);
+                return word.contains(' ')
+                    ? '$_crewPhraseBoundary$escaped'
+                    : escaped;
+              })
+              .join('|'),
+          caseSensitive: false,
+          unicode: true,
+        ),
+      );
+      localized = text.replaceAllMapped(pattern, (Match match) {
+        final String original = match.group(0)!;
+        return _matchCrewCase(
+          original,
+          terms[original.toLowerCase()] ?? original,
+        );
+      });
+    }
     final String crew = localeName == 'zh_Hant' ? '團隊' : '团队';
-    return text
+    return localized
         .replaceAllMapped(_englishCrewTerm, (Match match) {
           final String original = match.group(0)!;
           final String replacement = original.toLowerCase().endsWith('ies')
               ? 'crews'
               : 'crew';
-          if (original == original.toUpperCase()) {
-            return replacement.toUpperCase();
-          }
-          return original.startsWith('C')
-              ? 'C${replacement.substring(1)}'
-              : replacement;
+          return _matchCrewCase(original, replacement);
         })
         .replaceAll(_chineseCrewTerm, crew);
   }
@@ -134,6 +158,10 @@ mixin SoloCrewTerminology on FluxerLocalizations {
   @override
   String get auditLogActionGuildUpdate =>
       _crewText(super.auditLogActionGuildUpdate);
+
+  @override
+  String get auditLogActionMemberKick =>
+      _crewText(super.auditLogActionMemberKick);
 
   @override
   String get auditLogChangeAllowedEmojiCloning =>
@@ -406,6 +434,12 @@ mixin SoloCrewTerminology on FluxerLocalizations {
       _crewText(super.dmErrorCannotMessageMessage);
 
   @override
+  String dmInviteSentFor(String communityName) => _crewWithArguments(
+    (List<String> marks) => super.dmInviteSentFor(marks[0]),
+    <String>[communityName],
+  );
+
+  @override
   String get dmInviteToCommunity => _crewText(super.dmInviteToCommunity);
 
   @override
@@ -418,6 +452,12 @@ mixin SoloCrewTerminology on FluxerLocalizations {
   String get embedInvitePaused => _crewText(super.embedInvitePaused);
 
   @override
+  String embedInvitePausedRaid(String productName) => _crewWithArguments(
+    (List<String> marks) => super.embedInvitePausedRaid(marks[0]),
+    <String>[productName],
+  );
+
+  @override
   String get emojiInfoCustomGuildDescription =>
       _crewText(super.emojiInfoCustomGuildDescription);
 
@@ -428,6 +468,9 @@ mixin SoloCrewTerminology on FluxerLocalizations {
   @override
   String get emojiInfoCustomUnknownDescription =>
       _crewText(super.emojiInfoCustomUnknownDescription);
+
+  @override
+  String get emojiInfoFromHeader => _crewText(super.emojiInfoFromHeader);
 
   @override
   String get emojiInfoPrivateCommunity =>
@@ -556,6 +599,12 @@ mixin SoloCrewTerminology on FluxerLocalizations {
       _crewText(super.guildNavbarExploreDiscoverableCommunities);
 
   @override
+  String guildNavbarInviteFriendsTo(String communityName) => _crewWithArguments(
+    (List<String> marks) => super.guildNavbarInviteFriendsTo(marks[0]),
+    <String>[communityName],
+  );
+
+  @override
   String get guildNavbarInvitesPaused =>
       _crewText(super.guildNavbarInvitesPaused);
 
@@ -615,6 +664,10 @@ mixin SoloCrewTerminology on FluxerLocalizations {
       _crewText(super.guildSettingsCommunitySettings);
 
   @override
+  String get guildSettingsContentFilterAllDescription =>
+      _crewText(super.guildSettingsContentFilterAllDescription);
+
+  @override
   String get guildSettingsContentFilterNoRoleDescription =>
       _crewText(super.guildSettingsContentFilterNoRoleDescription);
 
@@ -653,6 +706,10 @@ mixin SoloCrewTerminology on FluxerLocalizations {
   @override
   String guildSettingsDiscoveryNotEligible(int count) =>
       _crewText(super.guildSettingsDiscoveryNotEligible(count));
+
+  @override
+  String get guildSettingsDiscoveryPendingInfo =>
+      _crewText(super.guildSettingsDiscoveryPendingInfo);
 
   @override
   String get guildSettingsDiscoveryPrimaryLanguageHelp =>
@@ -705,6 +762,10 @@ mixin SoloCrewTerminology on FluxerLocalizations {
   @override
   String get guildSettingsModerationVerificationDiscoveryNote =>
       _crewText(super.guildSettingsModerationVerificationDiscoveryNote);
+
+  @override
+  String get guildSettingsModerationVerificationRolesBypass =>
+      _crewText(super.guildSettingsModerationVerificationRolesBypass);
 
   @override
   String get guildSettingsOverviewDetachedBannerHint =>
@@ -774,6 +835,16 @@ mixin SoloCrewTerminology on FluxerLocalizations {
       );
 
   @override
+  String guildStaffOnlyAccessibleNagbar(
+    String communityName,
+    String productName,
+  ) => _crewWithArguments(
+    (List<String> marks) =>
+        super.guildStaffOnlyAccessibleNagbar(marks[0], marks[1]),
+    <String>[communityName, productName],
+  );
+
+  @override
   String guildUnavailableOutageTooltip(int count) =>
       _crewText(super.guildUnavailableOutageTooltip(count));
 
@@ -802,6 +873,9 @@ mixin SoloCrewTerminology on FluxerLocalizations {
       );
 
   @override
+  String get inviteAcceptTitle => _crewText(super.inviteAcceptTitle);
+
+  @override
   String get inviteErrorAtCapacityMessage =>
       _crewText(super.inviteErrorAtCapacityMessage);
 
@@ -816,6 +890,10 @@ mixin SoloCrewTerminology on FluxerLocalizations {
   @override
   String get inviteErrorIpBannedMessage =>
       _crewText(super.inviteErrorIpBannedMessage);
+
+  @override
+  String get inviteErrorPausedMessage =>
+      _crewText(super.inviteErrorPausedMessage);
 
   @override
   String get inviteJoinFailedTitle => _crewText(super.inviteJoinFailedTitle);
@@ -875,6 +953,10 @@ mixin SoloCrewTerminology on FluxerLocalizations {
   @override
   String get keybindActionToggleLastGuildDms =>
       _crewText(super.keybindActionToggleLastGuildDms);
+
+  @override
+  String get leaveCommunityFailedMessage =>
+      _crewText(super.leaveCommunityFailedMessage);
 
   @override
   String get leaveCommunityFailedTitle =>
@@ -971,12 +1053,33 @@ mixin SoloCrewTerminology on FluxerLocalizations {
       _crewText(super.messagesMediaSidebarGroupDescription);
 
   @override
+  String get moderationKickFailed => _crewText(super.moderationKickFailed);
+
+  @override
+  String nagbarGuildMembershipCta(String communityName) => _crewWithArguments(
+    (List<String> marks) => super.nagbarGuildMembershipCta(marks[0]),
+    <String>[communityName],
+  );
+
+  @override
+  String nagbarJoinCommunity(String communityName) => _crewWithArguments(
+    (List<String> marks) => super.nagbarJoinCommunity(marks[0]),
+    <String>[communityName],
+  );
+
+  @override
   String get notificationCommunitySettings =>
       _crewText(super.notificationCommunitySettings);
 
   @override
   String get notificationMuteDescription =>
       _crewText(super.notificationMuteDescription);
+
+  @override
+  String notificationMuteGuild(String guildName) => _crewWithArguments(
+    (List<String> marks) => super.notificationMuteGuild(marks[0]),
+    <String>[guildName],
+  );
 
   @override
   String get notificationUseCommunityDefault =>
@@ -1009,6 +1112,9 @@ mixin SoloCrewTerminology on FluxerLocalizations {
   @override
   String get permissionCategoryCommunityWide =>
       _crewText(super.permissionCategoryCommunityWide);
+
+  @override
+  String get permissionKickMembers => _crewText(super.permissionKickMembers);
 
   @override
   String get permissionManageCommunity =>
@@ -1056,6 +1162,10 @@ mixin SoloCrewTerminology on FluxerLocalizations {
   @override
   String get privacyDashboardDataRequestExportCustomDesc =>
       _crewText(super.privacyDashboardDataRequestExportCustomDesc);
+
+  @override
+  String get privacyDashboardDataRequestExportEverythingDesc =>
+      _crewText(super.privacyDashboardDataRequestExportEverythingDesc);
 
   @override
   String get privacyDashboardDataRequestGuildFilterExclude =>
@@ -1202,6 +1312,16 @@ mixin SoloCrewTerminology on FluxerLocalizations {
       _crewText(super.stickerPickerEmptyNoCommunitiesBody);
 
   @override
+  String stickerPlutoniumUpsellText(
+    String stickerCount,
+    String communityCount,
+  ) => _crewWithArguments(
+    (List<String> marks) =>
+        super.stickerPlutoniumUpsellText(marks[0], marks[1]),
+    <String>[stickerCount, communityCount],
+  );
+
+  @override
   String get storePlutoniumCompareCommunities =>
       _crewText(super.storePlutoniumCompareCommunities);
 
@@ -1226,12 +1346,29 @@ mixin SoloCrewTerminology on FluxerLocalizations {
       _crewText(super.storePlutoniumProfileBody);
 
   @override
+  String systemJoinGreatToSeeYouWelcomeIn(String username) =>
+      _crewWithArguments(
+        (List<String> marks) =>
+            super.systemJoinGreatToSeeYouWelcomeIn(marks[0]),
+        <String>[username],
+      );
+
+  @override
+  String systemJoinHeyWelcomeAboard(String username) => _crewWithArguments(
+    (List<String> marks) => super.systemJoinHeyWelcomeAboard(marks[0]),
+    <String>[username],
+  );
+
+  @override
   String get threadBrowserSearchIndexing =>
       _crewText(super.threadBrowserSearchIndexing);
 
   @override
   String get threadErrorMaxActiveThreads =>
       _crewText(super.threadErrorMaxActiveThreads);
+
+  @override
+  String get userProfileKick => _crewText(super.userProfileKick);
 
   @override
   String userProfileMutualCommunities(int count) =>
@@ -1248,6 +1385,10 @@ mixin SoloCrewTerminology on FluxerLocalizations {
   @override
   String get userProfileNoRolesInCommunity =>
       _crewText(super.userProfileNoRolesInCommunity);
+
+  @override
+  String get userProfileTimeoutSubmit =>
+      _crewText(super.userProfileTimeoutSubmit);
 
   @override
   String userProfileTransferConfirmDescription(String username) =>
@@ -1283,6 +1424,20 @@ mixin SoloCrewTerminology on FluxerLocalizations {
   @override
   String get voiceParticipantTooltipCommunityMuted =>
       _crewText(super.voiceParticipantTooltipCommunityMuted);
+}
+
+const String _crewPhraseBoundary = r'(?<![\p{L}\p{M}])';
+
+final Map<Map<String, String>, RegExp> _localizedCrewPatterns =
+    <Map<String, String>, RegExp>{};
+
+String _matchCrewCase(String original, String replacement) {
+  if (original == original.toUpperCase()) {
+    return replacement.toUpperCase();
+  }
+  return original[0] == original[0].toUpperCase()
+      ? '${replacement[0].toUpperCase()}${replacement.substring(1)}'
+      : replacement;
 }
 
 final RegExp _englishCrewTerm = RegExp(

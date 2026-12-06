@@ -29,9 +29,8 @@ picker is hidden, because the alternate icons are Fluxer artwork, and on start
 the iOS app puts the SoloCrew icon back on a phone that still shows one of
 them; iOS confirms that with its "icon changed" alert.
 
-The app calls its guild spaces crews in English and 團隊 or 团队 in Chinese.
-Creation, invitations, settings and errors use the same terminology. Siri
-and Shortcuts also ask which crew and voice channel to join.
+The app uses the localized crew name in creation, invitations, settings and errors.
+Siri and Shortcuts use the same terms when asking which crew and voice channel to join.
 
 In builds from `fork/ios-ota.sh`, Settings → App licenses starts with
 "SoloCrew source code", marked "Built on Fluxer", which opens the source

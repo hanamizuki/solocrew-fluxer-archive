@@ -142,7 +142,7 @@
 		"subject": "การบริจาครายปีให้ {product_name} ของคุณจะต่ออายุในวันที่ {chargeAt, date, long}"
 	},
 	"dsa_report_resolved": {
-		"about": "{target, select, message_community {คุณรายงานข้อความใน #{channelName} ใน \"{communityName}\" เมื่อ {reportedAt, date, long}} message_dm {คุณรายงานข้อความในข้อความส่วนตัวเมื่อ {reportedAt, date, long}} message {คุณรายงานข้อความเมื่อ {reportedAt, date, long}} user {คุณรายงานบัญชี \"{username}\" เมื่อ {reportedAt, date, long}} community {คุณรายงานคอมมูนิตี้ \"{communityName}\" เมื่อ {reportedAt, date, long}} other {คุณส่งรายงานถึงเราเมื่อ {reportedAt, date, long}}}",
+		"about": "{target, select, message_community {คุณรายงานข้อความใน #{channelName} ใน \"{communityName}\" เมื่อ {reportedAt, date, long}} message_dm {คุณรายงานข้อความในข้อความส่วนตัวเมื่อ {reportedAt, date, long}} message {คุณรายงานข้อความเมื่อ {reportedAt, date, long}} user {คุณรายงานบัญชี \"{username}\" เมื่อ {reportedAt, date, long}} community {คุณรายงานทีม \"{communityName}\" เมื่อ {reportedAt, date, long}} other {คุณส่งรายงานถึงเราเมื่อ {reportedAt, date, long}}}",
 		"comment_label": "หมายเหตุจากทีมของเรา",
 		"footer_reason": "คุณได้รับอีเมลนี้เนื่องจากคุณได้ส่งรายงานตามกฎหมายบริการดิจิทัล (Digital Services Act) บน {product_name}",
 		"intro": "{outcome, select, removed {เราได้ลบเนื้อหานั้นแล้ว เนื่องจากเนื้อหานั้นละเมิดกฎของเรา} restricted {บัญชีนี้ละเมิดกฎของเรา และเราได้ดำเนินการกับบัญชีนี้แล้ว เพื่อปกป้องความเป็นส่วนตัวของทุกคน เราจึงไม่เปิดเผยว่าดำเนินการอย่างไร} action_taken {สิ่งนี้ละเมิดกฎของเรา และเราได้ดำเนินการแล้ว เพื่อปกป้องความเป็นส่วนตัวของทุกคน เราจึงไม่เปิดเผยว่าดำเนินการอย่างไร} no_violation {{concern, select, self_harm {ขอบคุณที่ห่วงใยเขา ทีมของเราได้ตรวจสอบแล้ว การพูดถึงความรู้สึกหดหู่หรือไม่ปลอดภัยไม่ถือว่าละเมิดกฎของเรา เราจึงไม่ได้ลบสิ่งใด แต่เราอาจส่งข้อมูลแหล่งช่วยเหลือให้กับบุคคลนั้น เราจะไม่เปิดเผยว่าใครเป็นผู้ส่งรายงาน หากคุณคิดว่ามีใครกำลังตกอยู่ในอันตรายเร่งด่วน โปรดติดต่อหมายเลขฉุกเฉินในพื้นที่ของคุณ} other {ทีมของเราได้ตรวจสอบแล้วและพบว่าไม่ได้ละเมิดกฎของเรา เราจึงไม่ได้ดำเนินการใด ๆ อย่างไรก็ตาม รายงานยังอาจนำไปสู่ขั้นตอนอื่นได้ เช่น การส่งข้อมูลแหล่งช่วยเหลือให้กับบุคคลนั้น เราจะไม่เปิดเผยว่าใครเป็นผู้ส่งรายงาน}}} other {เราได้ปิดรายงานของคุณแล้ว}}",
@@ -224,7 +224,7 @@
 		"rule_label": "กฎ",
 		"signoff": "ทีม {product_name}",
 		"statement": "{statement, select, null {} other {หมายเหตุจากทีมของเรา: {statement}}}",
-		"subject": "{neutral, select, yes {ข้อมูลอัปเดตเกี่ยวกับบัญชี {product_name} ของคุณ} other {{kind_label, select, warning {คำเตือนเกี่ยวกับบัญชี {product_name} ของคุณ} suspension {บัญชี {product_name} ของคุณถูกระงับชั่วคราว} ban {บัญชี {product_name} ของคุณถูกแบน} closure {บัญชี {product_name} ของคุณถูกปิด} feature_limit {ฟีเจอร์บางอย่างในบัญชี {product_name} ของคุณถูกจำกัด} content_removal {เราได้ลบข้อความที่คุณส่งใน {product_name}} profile_reset {เราได้รีเซ็ตบางส่วนของโปรไฟล์ {product_name} ของคุณ} community_removal {เราได้ลบคอมมูนิตี้ของคุณใน {product_name}} bot {ข้อมูลอัปเดตเกี่ยวกับบอทของคุณใน {product_name}} other {ข้อมูลอัปเดตเกี่ยวกับบัญชี {product_name} ของคุณ}}}}",
+		"subject": "{neutral, select, yes {ข้อมูลอัปเดตเกี่ยวกับบัญชี {product_name} ของคุณ} other {{kind_label, select, warning {คำเตือนเกี่ยวกับบัญชี {product_name} ของคุณ} suspension {บัญชี {product_name} ของคุณถูกระงับชั่วคราว} ban {บัญชี {product_name} ของคุณถูกแบน} closure {บัญชี {product_name} ของคุณถูกปิด} feature_limit {ฟีเจอร์บางอย่างในบัญชี {product_name} ของคุณถูกจำกัด} content_removal {เราได้ลบข้อความที่คุณส่งใน {product_name}} profile_reset {เราได้รีเซ็ตบางส่วนของโปรไฟล์ {product_name} ของคุณ} community_removal {เราได้ลบทีมของคุณใน {product_name}} bot {ข้อมูลอัปเดตเกี่ยวกับบอทของคุณใน {product_name}} other {ข้อมูลอัปเดตเกี่ยวกับบัญชี {product_name} ของคุณ}}}}",
 		"why_body": "{facts}",
 		"why_title": "เหตุผล"
 	},
@@ -706,14 +706,14 @@
 	},
 	"report_received": {
 		"footer_reason": "คุณได้รับอีเมลนี้เนื่องจากคุณได้ส่งรายงานตามกฎหมายบริการดิจิทัล (Digital Services Act) บน {product_name}",
-		"intro": "เราได้รับรายงานตามกฎหมายบริการดิจิทัล (Digital Services Act) ของคุณเกี่ยวกับ{targetKind, select, message {ข้อความ} user {บัญชี} guild {คอมมูนิตี้} other {เนื้อหา}}บน {product_name} แล้ว",
+		"intro": "เราได้รับรายงานตามกฎหมายบริการดิจิทัล (Digital Services Act) ของคุณเกี่ยวกับ{targetKind, select, message {ข้อความ} user {บัญชี} guild {ทีม} other {เนื้อหา}}บน {product_name} แล้ว",
 		"next": "เราจะส่งอีเมลถึงคุณที่ที่อยู่นี้เมื่อเราตัดสินใจแล้ว",
 		"report_label": "ID รายงาน",
 		"signoff": "ทีมความปลอดภัย {product_name}",
 		"subject": "เราได้รับรายงานของคุณใน {product_name} แล้ว"
 	},
 	"report_resolved": {
-		"about": "{target, select, message_community {คุณรายงานข้อความใน #{channelName} ใน \"{communityName}\" เมื่อ {reportedAt, date, long}} message_dm {คุณรายงานข้อความในข้อความส่วนตัวเมื่อ {reportedAt, date, long}} message {คุณรายงานข้อความเมื่อ {reportedAt, date, long}} user {คุณรายงานบัญชี \"{username}\" เมื่อ {reportedAt, date, long}} community {คุณรายงานคอมมูนิตี้ \"{communityName}\" เมื่อ {reportedAt, date, long}} other {คุณส่งรายงานถึงเราเมื่อ {reportedAt, date, long}}}",
+		"about": "{target, select, message_community {คุณรายงานข้อความใน #{channelName} ใน \"{communityName}\" เมื่อ {reportedAt, date, long}} message_dm {คุณรายงานข้อความในข้อความส่วนตัวเมื่อ {reportedAt, date, long}} message {คุณรายงานข้อความเมื่อ {reportedAt, date, long}} user {คุณรายงานบัญชี \"{username}\" เมื่อ {reportedAt, date, long}} community {คุณรายงานทีม \"{communityName}\" เมื่อ {reportedAt, date, long}} other {คุณส่งรายงานถึงเราเมื่อ {reportedAt, date, long}}}",
 		"comment_label": "หมายเหตุจากทีมของเรา",
 		"footer_reason": "คุณได้รับอีเมลนี้เนื่องจากคุณได้ส่งรายงานบน {product_name}",
 		"intro": "{outcome, select, removed {เราได้ลบเนื้อหานั้นแล้ว เนื่องจากเนื้อหานั้นละเมิดกฎของเรา} restricted {บัญชีนี้ละเมิดกฎของเรา และเราได้ดำเนินการกับบัญชีนี้แล้ว เพื่อปกป้องความเป็นส่วนตัวของทุกคน เราจึงไม่เปิดเผยว่าดำเนินการอย่างไร} action_taken {สิ่งนี้ละเมิดกฎของเรา และเราได้ดำเนินการแล้ว เพื่อปกป้องความเป็นส่วนตัวของทุกคน เราจึงไม่เปิดเผยว่าดำเนินการอย่างไร} no_violation {{concern, select, self_harm {ขอบคุณที่ห่วงใยเขา ทีมของเราได้ตรวจสอบแล้ว การพูดถึงความรู้สึกหดหู่หรือไม่ปลอดภัยไม่ถือว่าละเมิดกฎของเรา เราจึงไม่ได้ลบสิ่งใด แต่เราอาจส่งข้อมูลแหล่งช่วยเหลือให้กับบุคคลนั้น เราจะไม่เปิดเผยว่าใครเป็นผู้ส่งรายงาน หากคุณคิดว่ามีใครกำลังตกอยู่ในอันตรายเร่งด่วน โปรดติดต่อหมายเลขฉุกเฉินในพื้นที่ของคุณ} other {ทีมของเราได้ตรวจสอบแล้วและพบว่าไม่ได้ละเมิดกฎของเรา เราจึงไม่ได้ดำเนินการใด ๆ อย่างไรก็ตาม รายงานยังอาจนำไปสู่ขั้นตอนอื่นได้ เช่น การส่งข้อมูลแหล่งช่วยเหลือให้กับบุคคลนั้น เราจะไม่เปิดเผยว่าใครเป็นผู้ส่งรายงาน}}} other {เราได้ปิดรายงานของคุณแล้ว}}",

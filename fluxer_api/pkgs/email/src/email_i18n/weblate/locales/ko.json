@@ -142,7 +142,7 @@
 		"subject": "{product_name} 연간 후원이 {chargeAt, date, long}에 갱신됩니다"
 	},
 	"dsa_report_resolved": {
-		"about": "{target, select, message_community {{reportedAt, date, long}에 \"{communityName}\"의 #{channelName}에 있는 메시지를 신고하셨습니다.} message_dm {{reportedAt, date, long}에 DM에서 메시지를 신고하셨습니다.} message {{reportedAt, date, long}에 메시지를 신고하셨습니다.} user {{reportedAt, date, long}에 \"{username}\" 계정을 신고하셨습니다.} community {{reportedAt, date, long}에 \"{communityName}\" 커뮤니티를 신고하셨습니다.} other {{reportedAt, date, long}에 신고를 보내 주셨습니다.}}",
+		"about": "{target, select, message_community {{reportedAt, date, long}에 \"{communityName}\"의 #{channelName}에 있는 메시지를 신고하셨습니다.} message_dm {{reportedAt, date, long}에 DM에서 메시지를 신고하셨습니다.} message {{reportedAt, date, long}에 메시지를 신고하셨습니다.} user {{reportedAt, date, long}에 \"{username}\" 계정을 신고하셨습니다.} community {{reportedAt, date, long}에 \"{communityName}\" 크루를 신고하셨습니다.} other {{reportedAt, date, long}에 신고를 보내 주셨습니다.}}",
 		"comment_label": "팀에서 남긴 메모",
 		"footer_reason": "{product_name}에 디지털 서비스법 신고를 제출하셔서 이 이메일을 받으셨습니다.",
 		"intro": "{outcome, select, removed {규칙을 위반해서 삭제했습니다.} restricted {해당 계정이 규칙을 위반해서 조치를 취했습니다. 모두의 개인정보를 보호하기 위해 어떤 조치인지는 알려 드리지 않습니다.} action_taken {규칙을 위반해서 조치를 취했습니다. 모두의 개인정보를 보호하기 위해 어떤 조치인지는 알려 드리지 않습니다.} no_violation {{concern, select, self_harm {그분을 걱정해 주셔서 감사합니다. 저희 팀이 검토했습니다. 기분이 가라앉거나 안전하지 않다고 느끼는 것에 대해 이야기하는 건 규칙 위반이 아니라서 아무것도 삭제하지 않았지만, 당사자에게 지원 정보를 보내 드릴 수도 있습니다. 누가 신고했는지는 절대 알리지 않습니다. 누군가 당장 위험한 상황이라고 생각되면 지역 긴급 전화번호로 연락해 주세요.} other {저희 팀이 검토한 결과 규칙에 어긋나지 않아서 조치를 취하지 않았습니다. 그래도 신고를 계기로 당사자에게 지원 정보를 보내는 등 다른 조치로 이어질 수 있습니다. 누가 신고했는지는 절대 알리지 않습니다.}}} other {신고를 종료했습니다.}}",
@@ -224,7 +224,7 @@
 		"rule_label": "규칙",
 		"signoff": "{product_name} 팀 드림",
 		"statement": "{statement, select, null {} other {팀에서 남긴 메모: {statement}}}",
-		"subject": "{neutral, select, yes {{product_name} 계정 관련 안내} other {{kind_label, select, warning {{product_name} 계정에 대한 경고} suspension {{product_name} 계정이 일시 정지되었습니다} ban {{product_name} 계정이 영구 정지되었습니다} closure {{product_name} 계정이 폐쇄되었습니다} feature_limit {{product_name} 계정의 일부 기능이 제한되었습니다} content_removal {{product_name}에서 보낸 메시지를 삭제했습니다} profile_reset {{product_name} 프로필의 일부를 초기화했습니다} community_removal {{product_name}에서 회원님의 커뮤니티를 삭제했습니다} bot {{product_name} 봇 관련 안내} other {{product_name} 계정 관련 안내}}}}",
+		"subject": "{neutral, select, yes {{product_name} 계정 관련 안내} other {{kind_label, select, warning {{product_name} 계정에 대한 경고} suspension {{product_name} 계정이 일시 정지되었습니다} ban {{product_name} 계정이 영구 정지되었습니다} closure {{product_name} 계정이 폐쇄되었습니다} feature_limit {{product_name} 계정의 일부 기능이 제한되었습니다} content_removal {{product_name}에서 보낸 메시지를 삭제했습니다} profile_reset {{product_name} 프로필의 일부를 초기화했습니다} community_removal {{product_name}에서 회원님의 크루를 삭제했습니다} bot {{product_name} 봇 관련 안내} other {{product_name} 계정 관련 안내}}}}",
 		"why_body": "{facts}",
 		"why_title": "사유"
 	},
@@ -706,14 +706,14 @@
 	},
 	"report_received": {
 		"footer_reason": "{product_name}에 디지털 서비스법 신고를 제출하셔서 이 이메일을 받으셨습니다.",
-		"intro": "{product_name}의 {targetKind, select, message {메시지} user {계정} guild {커뮤니티} other {콘텐츠}}에 대한 디지털 서비스법 신고가 접수되었습니다.",
+		"intro": "{product_name}의 {targetKind, select, message {메시지} user {계정} guild {크루} other {콘텐츠}}에 대한 디지털 서비스법 신고가 접수되었습니다.",
 		"next": "결정이 내려지면 이 주소로 이메일을 보내 드리겠습니다.",
 		"report_label": "신고 ID",
 		"signoff": "{product_name} 안전팀 드림",
 		"subject": "{product_name} 신고가 접수되었습니다"
 	},
 	"report_resolved": {
-		"about": "{target, select, message_community {{reportedAt, date, long}에 \"{communityName}\"의 #{channelName}에 있는 메시지를 신고하셨습니다.} message_dm {{reportedAt, date, long}에 DM에서 메시지를 신고하셨습니다.} message {{reportedAt, date, long}에 메시지를 신고하셨습니다.} user {{reportedAt, date, long}에 \"{username}\" 계정을 신고하셨습니다.} community {{reportedAt, date, long}에 \"{communityName}\" 커뮤니티를 신고하셨습니다.} other {{reportedAt, date, long}에 신고를 보내 주셨습니다.}}",
+		"about": "{target, select, message_community {{reportedAt, date, long}에 \"{communityName}\"의 #{channelName}에 있는 메시지를 신고하셨습니다.} message_dm {{reportedAt, date, long}에 DM에서 메시지를 신고하셨습니다.} message {{reportedAt, date, long}에 메시지를 신고하셨습니다.} user {{reportedAt, date, long}에 \"{username}\" 계정을 신고하셨습니다.} community {{reportedAt, date, long}에 \"{communityName}\" 크루를 신고하셨습니다.} other {{reportedAt, date, long}에 신고를 보내 주셨습니다.}}",
 		"comment_label": "팀에서 남긴 메모",
 		"footer_reason": "{product_name}에 신고를 제출하셔서 이 이메일을 받으셨습니다.",
 		"intro": "{outcome, select, removed {규칙을 위반해서 삭제했습니다.} restricted {해당 계정이 규칙을 위반해서 조치를 취했습니다. 모두의 개인정보를 보호하기 위해 어떤 조치인지는 알려 드리지 않습니다.} action_taken {규칙을 위반해서 조치를 취했습니다. 모두의 개인정보를 보호하기 위해 어떤 조치인지는 알려 드리지 않습니다.} no_violation {{concern, select, self_harm {그분을 걱정해 주셔서 감사합니다. 저희 팀이 검토했습니다. 기분이 가라앉거나 안전하지 않다고 느끼는 것에 대해 이야기하는 건 규칙 위반이 아니라서 아무것도 삭제하지 않았지만, 당사자에게 지원 정보를 보내 드릴 수도 있습니다. 누가 신고했는지는 절대 알리지 않습니다. 누군가 당장 위험한 상황이라고 생각되면 지역 긴급 전화번호로 연락해 주세요.} other {저희 팀이 검토한 결과 규칙에 어긋나지 않아서 조치를 취하지 않았습니다. 그래도 신고를 계기로 당사자에게 지원 정보를 보내는 등 다른 조치로 이어질 수 있습니다. 누가 신고했는지는 절대 알리지 않습니다.}}} other {신고를 종료했습니다.}}",

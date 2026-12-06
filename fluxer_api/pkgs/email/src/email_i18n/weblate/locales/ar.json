@@ -142,7 +142,7 @@
 		"subject": "يتجدد تبرعك السنوي لـ {product_name} في {chargeAt, date, long}"
 	},
 	"dsa_report_resolved": {
-		"about": "{target, select, message_community {أبلغت عن رسالة في #{channelName} في \"{communityName}\" بتاريخ {reportedAt, date, long}.} message_dm {أبلغت عن رسالة مباشرة بتاريخ {reportedAt, date, long}.} message {أبلغت عن رسالة بتاريخ {reportedAt, date, long}.} user {أبلغت عن الحساب \"{username}\" بتاريخ {reportedAt, date, long}.} community {أبلغت عن المجتمع \"{communityName}\" بتاريخ {reportedAt, date, long}.} other {أرسلت إلينا بلاغًا بتاريخ {reportedAt, date, long}.}}",
+		"about": "{target, select, message_community {أبلغت عن رسالة في #{channelName} في \"{communityName}\" بتاريخ {reportedAt, date, long}.} message_dm {أبلغت عن رسالة مباشرة بتاريخ {reportedAt, date, long}.} message {أبلغت عن رسالة بتاريخ {reportedAt, date, long}.} user {أبلغت عن الحساب \"{username}\" بتاريخ {reportedAt, date, long}.} community {أبلغت عن الفريق \"{communityName}\" بتاريخ {reportedAt, date, long}.} other {أرسلت إلينا بلاغًا بتاريخ {reportedAt, date, long}.}}",
 		"comment_label": "ملاحظة من فريقنا",
 		"footer_reason": "تلقيت هذه الرسالة لأنك قدمت بلاغًا بموجب قانون الخدمات الرقمية على {product_name}.",
 		"intro": "{outcome, select, removed {أزلنا المحتوى لأنه خالف قواعدنا.} restricted {خالف الحساب قواعدنا، واتخذنا إجراءً بشأنه. حفاظًا على خصوصية الجميع، لا نشارك نوع الإجراء.} action_taken {خالف ما أبلغت عنه قواعدنا، واتخذنا إجراءً بشأنه. حفاظًا على خصوصية الجميع، لا نشارك نوع الإجراء.} no_violation {{concern, select, self_harm {شكرًا على اهتمامك بهذا الشخص. راجع فريقنا البلاغ. الحديث عن الشعور بالضيق أو بعدم الأمان لا يخالف قواعدنا، لذلك لم نُزِل أي شيء، لكن قد نرسل إلى الشخص موارد للدعم. لا نكشف أبدًا هوية من أرسل البلاغ. إذا كنت تعتقد أن أحدًا في خطر مباشر، فاتصل برقم الطوارئ في منطقتك.} other {راجع فريقنا البلاغ ووجد أنه لا يخالف قواعدنا، لذلك لم نتخذ إجراءً بشأنه. ومع ذلك قد يؤدي البلاغ إلى خطوات أخرى، مثل إرسال موارد للدعم إلى الشخص. لا نكشف أبدًا هوية من أرسل البلاغ.}}} other {أغلقنا بلاغك.}}",
@@ -224,7 +224,7 @@
 		"rule_label": "القاعدة",
 		"signoff": "فريق {product_name}",
 		"statement": "{statement, select, null {} other {ملاحظة من فريقنا: {statement}}}",
-		"subject": "{neutral, select, yes {تحديث بشأن حسابك في {product_name}} other {{kind_label, select, warning {تحذير بشأن حسابك في {product_name}} suspension {تم تعليق حسابك في {product_name}} ban {تم حظر حسابك في {product_name}} closure {تم إغلاق حسابك في {product_name}} feature_limit {تم تقييد بعض الميزات في حسابك في {product_name}} content_removal {أزلنا رسائل أرسلتها في {product_name}} profile_reset {أعدنا تعيين أجزاء من ملفك الشخصي في {product_name}} community_removal {أزلنا مجتمعك في {product_name}} bot {تحديث بشأن البوت الخاص بك في {product_name}} other {تحديث بشأن حسابك في {product_name}}}}}",
+		"subject": "{neutral, select, yes {تحديث بشأن حسابك في {product_name}} other {{kind_label, select, warning {تحذير بشأن حسابك في {product_name}} suspension {تم تعليق حسابك في {product_name}} ban {تم حظر حسابك في {product_name}} closure {تم إغلاق حسابك في {product_name}} feature_limit {تم تقييد بعض الميزات في حسابك في {product_name}} content_removal {أزلنا رسائل أرسلتها في {product_name}} profile_reset {أعدنا تعيين أجزاء من ملفك الشخصي في {product_name}} community_removal {أزلنا فريقك في {product_name}} bot {تحديث بشأن البوت الخاص بك في {product_name}} other {تحديث بشأن حسابك في {product_name}}}}}",
 		"why_body": "{facts}",
 		"why_title": "السبب"
 	},
@@ -706,14 +706,14 @@
 	},
 	"report_received": {
 		"footer_reason": "تلقيت هذه الرسالة لأنك قدمت بلاغًا بموجب قانون الخدمات الرقمية على {product_name}.",
-		"intro": "لقد استلمنا بلاغك بموجب قانون الخدمات الرقمية بشأن {targetKind, select, message {رسالة} user {حساب} guild {مجتمع} other {محتوى}} على {product_name}.",
+		"intro": "لقد استلمنا بلاغك بموجب قانون الخدمات الرقمية بشأن {targetKind, select, message {رسالة} user {حساب} guild {فريق} other {محتوى}} على {product_name}.",
 		"next": "سنراسلك على هذا العنوان عندما نتخذ قرارنا.",
 		"report_label": "معرف البلاغ",
 		"signoff": "فريق السلامة في {product_name}",
 		"subject": "لقد استلمنا بلاغك في {product_name}"
 	},
 	"report_resolved": {
-		"about": "{target, select, message_community {أبلغت عن رسالة في #{channelName} في \"{communityName}\" بتاريخ {reportedAt, date, long}.} message_dm {أبلغت عن رسالة مباشرة بتاريخ {reportedAt, date, long}.} message {أبلغت عن رسالة بتاريخ {reportedAt, date, long}.} user {أبلغت عن الحساب \"{username}\" بتاريخ {reportedAt, date, long}.} community {أبلغت عن المجتمع \"{communityName}\" بتاريخ {reportedAt, date, long}.} other {أرسلت إلينا بلاغًا بتاريخ {reportedAt, date, long}.}}",
+		"about": "{target, select, message_community {أبلغت عن رسالة في #{channelName} في \"{communityName}\" بتاريخ {reportedAt, date, long}.} message_dm {أبلغت عن رسالة مباشرة بتاريخ {reportedAt, date, long}.} message {أبلغت عن رسالة بتاريخ {reportedAt, date, long}.} user {أبلغت عن الحساب \"{username}\" بتاريخ {reportedAt, date, long}.} community {أبلغت عن الفريق \"{communityName}\" بتاريخ {reportedAt, date, long}.} other {أرسلت إلينا بلاغًا بتاريخ {reportedAt, date, long}.}}",
 		"comment_label": "ملاحظة من فريقنا",
 		"footer_reason": "لقد تلقيت هذا البريد الإلكتروني لأنك أرسلت بلاغًا على {product_name}.",
 		"intro": "{outcome, select, removed {أزلنا المحتوى لأنه خالف قواعدنا.} restricted {خالف الحساب قواعدنا، واتخذنا إجراءً بشأنه. حفاظًا على خصوصية الجميع، لا نشارك نوع الإجراء.} action_taken {خالف ما أبلغت عنه قواعدنا، واتخذنا إجراءً بشأنه. حفاظًا على خصوصية الجميع، لا نشارك نوع الإجراء.} no_violation {{concern, select, self_harm {شكرًا على اهتمامك بهذا الشخص. راجع فريقنا البلاغ. الحديث عن الشعور بالضيق أو بعدم الأمان لا يخالف قواعدنا، لذلك لم نُزِل أي شيء، لكن قد نرسل إلى الشخص موارد للدعم. لا نكشف أبدًا هوية من أرسل البلاغ. إذا كنت تعتقد أن أحدًا في خطر مباشر، فاتصل برقم الطوارئ في منطقتك.} other {راجع فريقنا البلاغ ووجد أنه لا يخالف قواعدنا، لذلك لم نتخذ إجراءً بشأنه. ومع ذلك قد يؤدي البلاغ إلى خطوات أخرى، مثل إرسال موارد للدعم إلى الشخص. لا نكشف أبدًا هوية من أرسل البلاغ.}}} other {أغلقنا بلاغك.}}",

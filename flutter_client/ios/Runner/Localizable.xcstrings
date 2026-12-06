@@ -1649,37 +1649,37 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "المجتمع"
+            "value" : "الفريق"
           }
         },
         "bg" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Общност"
+            "value" : "Група"
           }
         },
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Komunita"
+            "value" : "Parta"
           }
         },
         "da" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Fællesskab"
+            "value" : "Hold"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Community"
+            "value" : "Crew"
           }
         },
         "el" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Κοινότητα"
+            "value" : "Ομάδα"
           }
         },
         "en" : {
@@ -1697,145 +1697,145 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Comunidad"
+            "value" : "Tripulación"
           }
         },
         "es-419" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Comunidad"
+            "value" : "Tripulación"
           }
         },
         "fi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Yhteisö"
+            "value" : "Tiimi"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Communauté"
+            "value" : "Équipe"
           }
         },
         "he" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "קהילה"
+            "value" : "חבורה"
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "कम्युनिटी"
+            "value" : "टीम"
           }
         },
         "hr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Zajednica"
+            "value" : "Ekipa"
           }
         },
         "hu" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Közösség"
+            "value" : "Csapat"
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Komunitas"
+            "value" : "Kru"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Community"
+            "value" : "Crew"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "コミュニティ"
+            "value" : "クルー"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "커뮤니티"
+            "value" : "크루"
           }
         },
         "lt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bendruomenė"
+            "value" : "Komanda"
           }
         },
         "nb" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Fellesskap"
+            "value" : "Lag"
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Community"
+            "value" : "Crew"
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Społeczność"
+            "value" : "Drużyna"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Comunidade"
+            "value" : "Equipe"
           }
         },
         "ro" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Comunitate"
+            "value" : "Echipă"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Сообщество"
+            "value" : "Объединение"
           }
         },
         "sv" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Community"
+            "value" : "Besättning"
           }
         },
         "th" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "คอมมูนิตี้"
+            "value" : "ทีม"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Topluluk"
+            "value" : "Takım"
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Спільнота"
+            "value" : "Команда"
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cộng đồng"
+            "value" : "Đội"
           }
         },
         "zh-Hans" : {
@@ -4287,37 +4287,37 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "انضم إلى قناة صوتية في SoloCrew بعد تحديد اسم المجتمع والقناة."
+            "value" : "انضم إلى قناة صوتية في SoloCrew بعد تحديد اسم الفريق والقناة."
           }
         },
         "bg" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Влез в гласов канал във SoloCrew, след като посочиш общността и канала."
+            "value" : "Влез в гласов канал във SoloCrew, след като посочиш групата и канала."
           }
         },
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Připojí se k hlasovému kanálu ve SoloCrewu, jakmile řeknete komunitu a kanál."
+            "value" : "Připojí se k hlasovému kanálu ve SoloCrewu, jakmile řeknete partu a kanál."
           }
         },
         "da" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Deltag i en SoloCrew-talekanal, når du har angivet fællesskabet og kanalen."
+            "value" : "Deltag i en SoloCrew-talekanal, når du har angivet holdet og kanalen."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tritt einem SoloCrew-Sprachkanal bei, nachdem du Community und Kanal genannt hast."
+            "value" : "Tritt einem SoloCrew-Sprachkanal bei, nachdem du Crew und Kanal genannt hast."
           }
         },
         "el" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Συμμετοχή σε φωνητικό κανάλι του SoloCrew αφού πείτε την κοινότητα και το κανάλι."
+            "value" : "Συμμετοχή σε φωνητικό κανάλι του SoloCrew αφού πείτε την ομάδα και το κανάλι."
           }
         },
         "en" : {
@@ -4335,145 +4335,145 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Únete a un canal de voz de SoloCrew tras indicar la comunidad y el canal."
+            "value" : "Únete a un canal de voz de SoloCrew tras indicar la tripulación y el canal."
           }
         },
         "es-419" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Únete a un canal de voz de SoloCrew después de indicar la comunidad y el canal."
+            "value" : "Únete a un canal de voz de SoloCrew después de indicar la tripulación y el canal."
           }
         },
         "fi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Liity SoloCrewin äänikanavalle kertomalla yhteisön ja kanavan nimet."
+            "value" : "Liity SoloCrewin äänikanavalle kertomalla tiimin ja kanavan nimet."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Rejoindre un salon vocal SoloCrew après avoir indiqué la communauté et le salon."
+            "value" : "Rejoindre un salon vocal SoloCrew après avoir indiqué l’équipe et le salon."
           }
         },
         "he" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "הצטרפות לערוץ קולי ב-SoloCrew אחרי שתציין את הקהילה ואת הערוץ."
+            "value" : "הצטרפות לערוץ קולי ב-SoloCrew אחרי שתציין את החבורה ואת הערוץ."
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "कम्युनिटी और चैनल का नाम बताकर SoloCrew के किसी वॉइस चैनल से जुड़ें।"
+            "value" : "टीम और चैनल का नाम बताकर SoloCrew के किसी वॉइस चैनल से जुड़ें।"
           }
         },
         "hr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pridružite se glasovnom kanalu u SoloCrewu nakon što navedete zajednicu i kanal."
+            "value" : "Pridružite se glasovnom kanalu u SoloCrewu nakon što navedete ekipu i kanal."
           }
         },
         "hu" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Csatlakozás egy SoloCrew-hangcsatornához a közösség és a csatorna megnevezése után."
+            "value" : "Csatlakozás egy SoloCrew-hangcsatornához a csapat és a csatorna megnevezése után."
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Gabung ke saluran suara SoloCrew setelah menyebutkan komunitas dan salurannya."
+            "value" : "Gabung ke saluran suara SoloCrew setelah menyebutkan kru dan salurannya."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Partecipa a un canale vocale di SoloCrew dopo aver indicato la community e il canale."
+            "value" : "Partecipa a un canale vocale di SoloCrew dopo aver indicato la crew e il canale."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "コミュニティとチャンネルを指定して、SoloCrewのボイスチャンネルに参加します。"
+            "value" : "クルーとチャンネルを指定して、SoloCrewのボイスチャンネルに参加します。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "커뮤니티와 채널 이름을 말하면 SoloCrew 음성 채널에 참여합니다."
+            "value" : "크루와 채널 이름을 말하면 SoloCrew 음성 채널에 참여합니다."
           }
         },
         "lt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Prisijunkite prie SoloCrew balso kanalo nurodę bendruomenę ir kanalą."
+            "value" : "Prisijunkite prie SoloCrew balso kanalo nurodę komandą ir kanalą."
           }
         },
         "nb" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bli med i en talekanal i SoloCrew etter at du har oppgitt fellesskapet og kanalen."
+            "value" : "Bli med i en talekanal i SoloCrew etter at du har oppgitt laget og kanalen."
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Neem deel aan een SoloCrew-spraakkanaal nadat je de community en het kanaal hebt genoemd."
+            "value" : "Neem deel aan een SoloCrew-spraakkanaal nadat je de crew en het kanaal hebt genoemd."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dołącz do kanału głosowego we SoloCrew po podaniu społeczności i kanału."
+            "value" : "Dołącz do kanału głosowego we SoloCrew po podaniu drużyny i kanału."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Entre em um canal de voz do SoloCrew depois de dizer o nome da comunidade e do canal."
+            "value" : "Entre em um canal de voz do SoloCrew depois de dizer o nome da equipe e do canal."
           }
         },
         "ro" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Intră într-un canal vocal SoloCrew după ce spui comunitatea și canalul."
+            "value" : "Intră într-un canal vocal SoloCrew după ce spui echipa și canalul."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Подключиться к голосовому каналу SoloCrew, указав сообщество и канал."
+            "value" : "Подключиться к голосовому каналу SoloCrew, указав объединение и канал."
           }
         },
         "sv" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Gå med i en röstkanal i SoloCrew när du har angett community och kanal."
+            "value" : "Gå med i en röstkanal i SoloCrew när du har angett besättning och kanal."
           }
         },
         "th" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "เข้าร่วมช่องเสียงใน SoloCrew หลังจากระบุคอมมูนิตี้และช่อง"
+            "value" : "เข้าร่วมช่องเสียงใน SoloCrew หลังจากระบุทีมและช่อง"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Topluluğu ve kanalı söyledikten sonra bir SoloCrew sesli kanalına katılın."
+            "value" : "Takımı ve kanalı söyledikten sonra bir SoloCrew sesli kanalına katılın."
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Приєднатися до голосового каналу SoloCrew, назвавши спільноту й канал."
+            "value" : "Приєднатися до голосового каналу SoloCrew, назвавши команду й канал."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tham gia một kênh thoại SoloCrew sau khi nêu tên cộng đồng và kênh."
+            "value" : "Tham gia một kênh thoại SoloCrew sau khi nêu tên đội và kênh."
           }
         },
         "zh-Hans" : {
@@ -13933,37 +13933,37 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "أي مجتمع؟"
+            "value" : "أي فريق؟"
           }
         },
         "bg" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Коя общност?"
+            "value" : "Коя група?"
           }
         },
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Která komunita?"
+            "value" : "Která parta?"
           }
         },
         "da" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hvilket fællesskab?"
+            "value" : "Hvilket hold?"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Welche Community?"
+            "value" : "Welche Crew?"
           }
         },
         "el" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ποια κοινότητα;"
+            "value" : "Ποια ομάδα;"
           }
         },
         "en" : {
@@ -13981,145 +13981,145 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "¿Qué comunidad?"
+            "value" : "¿Qué tripulación?"
           }
         },
         "es-419" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "¿Qué comunidad?"
+            "value" : "¿Qué tripulación?"
           }
         },
         "fi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mikä yhteisö?"
+            "value" : "Mikä tiimi?"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Quelle communauté ?"
+            "value" : "Quelle équipe ?"
           }
         },
         "he" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "באיזו קהילה?"
+            "value" : "באיזו חבורה?"
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "कौन-सी कम्युनिटी?"
+            "value" : "कौन-सी टीम?"
           }
         },
         "hr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Koja zajednica?"
+            "value" : "Koja ekipa?"
           }
         },
         "hu" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Melyik közösség?"
+            "value" : "Melyik csapat?"
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Komunitas yang mana?"
+            "value" : "Kru yang mana?"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Quale community?"
+            "value" : "Quale crew?"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "どのコミュニティですか？"
+            "value" : "どのクルーですか？"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "어느 커뮤니티인가요?"
+            "value" : "어느 크루인가요?"
           }
         },
         "lt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Kuri bendruomenė?"
+            "value" : "Kuri komanda?"
           }
         },
         "nb" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hvilket fellesskap?"
+            "value" : "Hvilket lag?"
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Welke community?"
+            "value" : "Welke crew?"
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Która społeczność?"
+            "value" : "Która drużyna?"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Qual comunidade?"
+            "value" : "Qual equipe?"
           }
         },
         "ro" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Care comunitate?"
+            "value" : "Care echipă?"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Какое сообщество?"
+            "value" : "Какое объединение?"
           }
         },
         "sv" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Vilken community?"
+            "value" : "Vilken besättning?"
           }
         },
         "th" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "คอมมูนิตี้ไหน"
+            "value" : "ทีมไหน"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hangi topluluk?"
+            "value" : "Hangi takım?"
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Яка спільнота?"
+            "value" : "Яка команда?"
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cộng đồng nào?"
+            "value" : "Đội nào?"
           }
         },
         "zh-Hans" : {

@@ -48,14 +48,16 @@ The English UI says “Create a crew” and “Join a crew”. Traditional Chine
 The platform's Community Guidelines keep their title. Names people give their crews
 and channels display as entered.
 
-The term appears in the web and desktop clients, mobile apps, moderation messages,
-API errors and email in these languages. Other languages use their current
-translations, with the SoloCrew wording where the UI falls back to source English.
-The API represents crews as guilds, using the same routes, IDs and event names as the
-Discord-compatible clients.
+The web, desktop and mobile clients translate the crew name in the languages they
+support. Toki Pona uses the existing term *kulupu*, which also means a group or team.
+A message with no upstream translation uses its source English with SoloCrew wording.
+API errors, moderation copy and email also use the localized terminology. The API
+represents crews as guilds for Discord-compatible clients.
 
-The web build checks `fluxer_app/scripts/CrewTerminology.reviewed.json` against
-the source catalog and reports messages that need review after an upstream sync.
+`fluxer_app/scripts/CrewTerms.json` records the terms used by locale, including
+forms that depend on the words next to the term. The web build checks
+`CrewTerminology.reviewed.json` against the source catalog and reports messages
+that need review after an upstream sync.
 
 ## Images
 

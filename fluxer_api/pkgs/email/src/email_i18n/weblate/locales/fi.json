@@ -142,7 +142,7 @@
 		"subject": "Vuosittainen lahjoituksesi {product_name}-palvelulle uusiutuu {chargeAt, date, long}"
 	},
 	"dsa_report_resolved": {
-		"about": "{target, select, message_community {Ilmoitit {reportedAt, date, long} viestistä kanavalla #{channelName} yhteisössä ”{communityName}”.} message_dm {Ilmoitit {reportedAt, date, long} yksityisviestissä olleesta viestistä.} message {Ilmoitit {reportedAt, date, long} viestistä.} user {Ilmoitit {reportedAt, date, long} tilistä ”{username}”.} community {Ilmoitit {reportedAt, date, long} yhteisöstä ”{communityName}”.} other {Lähetit meille ilmoituksen {reportedAt, date, long}.}}",
+		"about": "{target, select, message_community {Ilmoitit {reportedAt, date, long} viestistä kanavalla #{channelName} tiimissä ”{communityName}”.} message_dm {Ilmoitit {reportedAt, date, long} yksityisviestissä olleesta viestistä.} message {Ilmoitit {reportedAt, date, long} viestistä.} user {Ilmoitit {reportedAt, date, long} tilistä ”{username}”.} community {Ilmoitit {reportedAt, date, long} tiimistä ”{communityName}”.} other {Lähetit meille ilmoituksen {reportedAt, date, long}.}}",
 		"comment_label": "Tiimimme huomautus",
 		"footer_reason": "Sait tämän sähköpostin, koska lähetit digipalvelusäädöksen mukaisen ilmoituksen {product_name}-palvelussa.",
 		"intro": "{outcome, select, removed {Poistimme sen, koska se rikkoi sääntöjämme.} restricted {Tili rikkoi sääntöjämme, ja ryhdyimme toimiin. Suojataksemme kaikkien yksityisyyttä emme kerro, mihin toimiin ryhdyimme.} action_taken {Ilmoittamasi asia rikkoi sääntöjämme, ja ryhdyimme toimiin. Suojataksemme kaikkien yksityisyyttä emme kerro, mihin toimiin ryhdyimme.} no_violation {{concern, select, self_harm {Kiitos, että välität hänestä. Tiimimme kävi asian läpi. Alakulosta tai turvattomuuden tunteesta puhuminen ei riko sääntöjämme, joten emme poistaneet mitään, mutta saatamme lähettää hänelle tietoa tukipalveluista. Emme koskaan kerro, kuka ilmoituksen teki. Jos epäilet, että joku on välittömässä vaarassa, soita paikalliseen hätänumeroon.} other {Tiimimme kävi asian läpi ja totesi, ettei se riko sääntöjämme, joten emme ryhtyneet toimiin. Ilmoituksen perusteella voimme silti tehdä muutakin, esimerkiksi lähettää henkilölle tietoa tukipalveluista. Emme koskaan kerro, kuka ilmoituksen teki.}}} other {Suljimme ilmoituksesi.}}",
@@ -224,7 +224,7 @@
 		"rule_label": "Sääntö",
 		"signoff": "{product_name}-tiimi",
 		"statement": "{statement, select, null {} other {Tiimimme huomautus: {statement}}}",
-		"subject": "{neutral, select, yes {Tietoa {product_name}-tilistäsi} other {{kind_label, select, warning {Varoitus {product_name}-tilisi toiminnasta} suspension {{product_name}-tilisi on jäädytetty} ban {{product_name}-tilisi on jäädytetty pysyvästi} closure {{product_name}-tilisi on suljettu} feature_limit {Joitakin {product_name}-tilisi ominaisuuksia on rajoitettu} content_removal {Poistimme {product_name}-palvelussa lähettämiäsi viestejä} profile_reset {Nollasimme osia {product_name}-profiilistasi} community_removal {Poistimme yhteisösi {product_name}-palvelusta} bot {Tietoa botistasi {product_name}-palvelussa} other {Tietoa {product_name}-tilistäsi}}}}",
+		"subject": "{neutral, select, yes {Tietoa {product_name}-tilistäsi} other {{kind_label, select, warning {Varoitus {product_name}-tilisi toiminnasta} suspension {{product_name}-tilisi on jäädytetty} ban {{product_name}-tilisi on jäädytetty pysyvästi} closure {{product_name}-tilisi on suljettu} feature_limit {Joitakin {product_name}-tilisi ominaisuuksia on rajoitettu} content_removal {Poistimme {product_name}-palvelussa lähettämiäsi viestejä} profile_reset {Nollasimme osia {product_name}-profiilistasi} community_removal {Poistimme tiimisi {product_name}-palvelusta} bot {Tietoa botistasi {product_name}-palvelussa} other {Tietoa {product_name}-tilistäsi}}}}",
 		"why_body": "{facts}",
 		"why_title": "Miksi"
 	},
@@ -706,14 +706,14 @@
 	},
 	"report_received": {
 		"footer_reason": "Sait tämän sähköpostin, koska lähetit digipalvelusäädöksen mukaisen ilmoituksen {product_name}-palvelussa.",
-		"intro": "Vastaanotimme digipalvelusäädöksen mukaisen ilmoituksesi, joka koskee {targetKind, select, message {viestiä} user {tiliä} guild {yhteisöä} other {sisältöä}} {product_name}-palvelussa.",
+		"intro": "Vastaanotimme digipalvelusäädöksen mukaisen ilmoituksesi, joka koskee {targetKind, select, message {viestiä} user {tiliä} guild {tiimiä} other {sisältöä}} {product_name}-palvelussa.",
 		"next": "Lähetämme sinulle sähköpostia tähän osoitteeseen, kun olemme tehneet päätöksen.",
 		"report_label": "Ilmoituksen tunnus",
 		"signoff": "{product_name}-turvallisuustiimi",
 		"subject": "Vastaanotimme {product_name}-ilmoituksesi"
 	},
 	"report_resolved": {
-		"about": "{target, select, message_community {Ilmoitit {reportedAt, date, long} viestistä kanavalla #{channelName} yhteisössä ”{communityName}”.} message_dm {Ilmoitit {reportedAt, date, long} yksityisviestissä olleesta viestistä.} message {Ilmoitit {reportedAt, date, long} viestistä.} user {Ilmoitit {reportedAt, date, long} tilistä ”{username}”.} community {Ilmoitit {reportedAt, date, long} yhteisöstä ”{communityName}”.} other {Lähetit meille ilmoituksen {reportedAt, date, long}.}}",
+		"about": "{target, select, message_community {Ilmoitit {reportedAt, date, long} viestistä kanavalla #{channelName} tiimissä ”{communityName}”.} message_dm {Ilmoitit {reportedAt, date, long} yksityisviestissä olleesta viestistä.} message {Ilmoitit {reportedAt, date, long} viestistä.} user {Ilmoitit {reportedAt, date, long} tilistä ”{username}”.} community {Ilmoitit {reportedAt, date, long} tiimistä ”{communityName}”.} other {Lähetit meille ilmoituksen {reportedAt, date, long}.}}",
 		"comment_label": "Tiimimme huomautus",
 		"footer_reason": "Sait tämän sähköpostin, koska teit ilmoituksen {product_name}-palvelussa.",
 		"intro": "{outcome, select, removed {Poistimme sen, koska se rikkoi sääntöjämme.} restricted {Tili rikkoi sääntöjämme, ja ryhdyimme toimiin. Suojataksemme kaikkien yksityisyyttä emme kerro, mihin toimiin ryhdyimme.} action_taken {Ilmoittamasi asia rikkoi sääntöjämme, ja ryhdyimme toimiin. Suojataksemme kaikkien yksityisyyttä emme kerro, mihin toimiin ryhdyimme.} no_violation {{concern, select, self_harm {Kiitos, että välität hänestä. Tiimimme kävi asian läpi. Alakulosta tai turvattomuuden tunteesta puhuminen ei riko sääntöjämme, joten emme poistaneet mitään, mutta saatamme lähettää hänelle tietoa tukipalveluista. Emme koskaan kerro, kuka ilmoituksen teki. Jos epäilet, että joku on välittömässä vaarassa, soita paikalliseen hätänumeroon.} other {Tiimimme kävi asian läpi ja totesi, ettei se riko sääntöjämme, joten emme ryhtyneet toimiin. Ilmoituksen perusteella voimme silti tehdä muutakin, esimerkiksi lähettää henkilölle tietoa tukipalveluista. Emme koskaan kerro, kuka ilmoituksen teki.}}} other {Suljimme ilmoituksesi.}}",

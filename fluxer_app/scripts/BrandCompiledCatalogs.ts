@@ -21,7 +21,7 @@ interface ReviewedMessages {
 
 const UPSTREAM_NAME = 'Fluxer';
 const SOURCE_LOCALE = 'en-US';
-const CREW_LOCALES = ['en-US', 'en-GB', 'zh-TW', 'zh-CN'];
+const CREW_REVIEW_LOCALES = ['en-US', 'en-GB', 'zh-TW', 'zh-CN'];
 
 // Only a suggestion for a message nobody has reviewed yet. A message about Fluxer the company or
 // something it runs keeps the name, because renaming it would misstate who provides it.
@@ -45,6 +45,37 @@ const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const localesDir = path.resolve(scriptDir, '../src/features/i18n/locales');
 const reviewedFile = path.join(scriptDir, 'BrandCompiledCatalogs.reviewed.json');
 const crewFile = path.join(scriptDir, 'CrewTerminology.reviewed.json');
+const crewTerms = JSON.parse(fs.readFileSync(path.join(scriptDir, 'CrewTerms.json'), 'utf8')) as Record<
+	string,
+	Record<string, string>
+>;
+const crewPatterns = Object.fromEntries(
+	Object.entries(crewTerms).map(([locale, terms]) => {
+		const alternatives = Object.keys(terms)
+			.sort((a, b) => b.length - a.length)
+			.map((word) => {
+				const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+				return word.includes(' ') ? `(?<![\\p{L}\\p{M}])${escaped}` : escaped;
+			});
+		return [locale, new RegExp(alternatives.join('|'), 'giu')] as const;
+	}),
+);
+
+function matchCase(original: string, replacement: string): string {
+	if (original === original.toUpperCase()) return replacement.toUpperCase();
+	if (original.charAt(0) === original.charAt(0).toUpperCase()) {
+		return `${replacement.charAt(0).toUpperCase()}${replacement.slice(1)}`;
+	}
+	return replacement;
+}
+
+function localizeCrewTerms(text: string, locale: string): string {
+	const language = Object.hasOwn(crewTerms, locale) ? locale : (locale.split('-')[0] ?? locale);
+	const pattern = crewPatterns[language];
+	const terms = crewTerms[language];
+	if (!pattern || !terms) return text;
+	return text.replace(pattern, (original) => matchCase(original, terms[original.toLowerCase()] ?? original));
+}
 
 function renameCrew(text: string, locale: string): string {
 	if (locale === 'zh-TW' || locale === 'zh-CN') {
@@ -55,8 +86,7 @@ function renameCrew(text: string, locale: string): string {
 	}
 	return text.replace(/\bcommunit(y|ies)\b(?![ -](?:guidelines|team)\b)/gi, (term: string, ending: string) => {
 		const crew = ending.toLowerCase() === 'ies' ? 'crews' : 'crew';
-		if (term === term.toUpperCase()) return crew.toUpperCase();
-		return term[0] === 'C' ? `C${crew.slice(1)}` : crew;
+		return matchCase(term, crew);
 	});
 }
 
@@ -77,6 +107,26 @@ function renameArgument(argument: ReadonlyArray<unknown>, rename: (text: string)
 		Object.fromEntries(Object.entries(options).map(([key, value]) => [key, renameText(value, rename)])),
 		...rest,
 	];
+}
+
+function renameCrewMessage(message: unknown, locale: string, source: string): unknown {
+	if (CREW_REVIEW_LOCALES.includes(locale)) return renameText(message, (text) => renameCrew(text, locale));
+	if (!source.includes('community guidelines</0>')) {
+		return renameText(message, (text) => localizeCrewTerms(text, locale));
+	}
+
+	// The linked policy keeps its title even when the surrounding sentence calls the space a crew.
+	let insideGuidelines = false;
+	return renameText(message, (text) =>
+		text
+			.split(/(<\/?0>)/g)
+			.map((part) => {
+				if (part === '<0>') insideGuidelines = true;
+				if (part === '</0>') insideGuidelines = false;
+				return insideGuidelines ? part : localizeCrewTerms(part, locale);
+			})
+			.join(''),
+	);
 }
 
 function nestedMessages(argument: ReadonlyArray<unknown>): Array<unknown> {
@@ -157,13 +207,17 @@ if (unreviewed.length > 0 || gone.length > 0) {
 
 const crewMessages = JSON.parse(fs.readFileSync(crewFile, 'utf8')) as Record<string, string>;
 const pendingCrew = new Map<string, string>();
-for (const locale of CREW_LOCALES) {
+for (const locale of CREW_REVIEW_LOCALES) {
 	const {messages} = await load(locale);
 	for (const [id, message] of Object.entries(messages)) {
 		const original = sourceText(message);
 		const renamed = sourceText(renameText(message, (text) => renameCrew(text, locale)));
 		if (renamed !== original) pendingCrew.set(id, sourceText(source[id] ?? message));
 	}
+}
+// Some translations explicitly name the space where the source only inserts its name.
+for (const id of Object.keys(crewMessages)) {
+	if (Object.hasOwn(source, id)) pendingCrew.set(id, sourceText(source[id]));
 }
 const unreviewedCrew = [...pendingCrew].filter(([id, message]) => crewMessages[id] !== message);
 const staleCrew = Object.keys(crewMessages).filter((id) => !pendingCrew.has(id));
@@ -175,6 +229,11 @@ if (unreviewedCrew.length || staleCrew.length) {
 	process.exit(1);
 }
 
+const createAndJoinIds = Object.entries(crewMessages)
+	.filter(([, text]) => text === 'Create a community' || text === 'Join a community')
+	.map(([id]) => id);
+assert.equal(createAndJoinIds.length, 2);
+
 const kept = new Set(Object.keys(reviewed.keep));
 let renamedCount = 0;
 for (const locale of fs.readdirSync(localesDir).sort()) {
@@ -185,12 +244,10 @@ for (const locale of fs.readdirSync(localesDir).sort()) {
 			? message
 			: renameText(message, (text) => text.replaceAll(UPSTREAM_NAME, PRODUCT_NAME));
 		let next = brandedName;
-		if (Object.hasOwn(crewMessages, id)) {
-			if (JSON.stringify(message) === JSON.stringify(source[id])) {
-				next = renameText(brandedName, (text) => renameCrew(text, SOURCE_LOCALE));
-			} else if (CREW_LOCALES.includes(locale)) {
-				next = renameText(brandedName, (text) => renameCrew(text, locale));
-			}
+		const reviewedSource = crewMessages[id];
+		if (typeof reviewedSource === 'string') {
+			const messageLocale = JSON.stringify(message) === JSON.stringify(source[id]) ? SOURCE_LOCALE : locale;
+			next = renameCrewMessage(brandedName, messageLocale, reviewedSource);
 		}
 		assert.deepEqual(argumentNames(next), argumentNames(message), `${locale} ${id}: arguments changed`);
 		if (locale === SOURCE_LOCALE && !kept.has(id)) {
@@ -198,6 +255,19 @@ for (const locale of fs.readdirSync(localesDir).sort()) {
 		}
 		if (JSON.stringify(brandedName) !== JSON.stringify(message)) renamedCount++;
 		branded[id] = next;
+	}
+	if (locale !== 'tok') {
+		for (const id of createAndJoinIds) {
+			assert.notEqual(sourceText(branded[id]), sourceText(messages[id]), `${locale}: ${crewMessages[id]}`);
+		}
+	}
+	if (locale === 'fr') {
+		assert.ok(
+			Object.values(branded).some((message) => {
+				const text = sourceText(message);
+				return text.includes('En créant une équipe') && text.includes('règles de la communauté');
+			}),
+		);
 	}
 	if (locale === SOURCE_LOCALE) {
 		assert.ok(Object.values(branded).some((message) => sourceText(message) === 'Create a crew'));
