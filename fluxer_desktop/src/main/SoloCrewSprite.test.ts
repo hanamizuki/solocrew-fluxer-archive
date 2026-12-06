@@ -921,16 +921,24 @@ describe('checking and starting the Steward, with every command answered by the 
 		const lockDir = `${stateFile}.lock`;
 		mkdirSync(lockDir, {mode: 0o700});
 
-		setTimeout(() => {
-			writeFileSync(
-				stateFile,
-				JSON.stringify({
-					oauthAccount: {accountUuid: 'acct-1'},
-					mcpServers: {concurrent: {url: 'http://127.0.0.1:9'}},
-				}),
-			);
-			rmSync(lockDir, {recursive: true, force: true});
-		}, 35);
+		const baseReply = fake.reply;
+		fake.reply = (call) => {
+			// plugin list runs right before prepareClaudeStateFile; waiting 50ms puts the edit
+			// strictly after the unlocked precheck read and inside the lock-retry loop.
+			if (call.args.join(' ') === 'plugin list --json') {
+				setTimeout(() => {
+					writeFileSync(
+						stateFile,
+						JSON.stringify({
+							oauthAccount: {accountUuid: 'acct-1'},
+							mcpServers: {concurrent: {url: 'http://127.0.0.1:9'}},
+						}),
+					);
+					rmSync(lockDir, {recursive: true, force: true});
+				}, 50);
+			}
+			return baseReply(call);
+		};
 
 		await expect(start(paths)).resolves.toMatchObject({problem: null});
 		expect(existsSync(lockDir)).toBe(false);

@@ -585,8 +585,8 @@ async function readStateObjectFile(file: string): Promise<StateObjectFile | null
 		try {
 			target = await fs.realpath(file);
 			const targetStats = await fs.stat(target);
-			if (targetStats.isDirectory()) {
-				logger.warn('Leaving the Claude state file untouched because its symlink points to a folder');
+			if (!targetStats.isFile()) {
+				logger.warn('Leaving the Claude state file untouched because its symlink does not point to a regular file');
 				return null;
 			}
 			mode = targetStats.mode & 0o777;
@@ -596,8 +596,8 @@ async function readStateObjectFile(file: string): Promise<StateObjectFile | null
 			});
 			return null;
 		}
-	} else if (entryStats.isDirectory()) {
-		logger.warn('Leaving the Claude state file untouched because it is a folder');
+	} else if (!entryStats.isFile()) {
+		logger.warn('Leaving the Claude state file untouched because it is not a regular file');
 		return null;
 	}
 	let raw: string;
@@ -620,11 +620,15 @@ async function readStateObjectFile(file: string): Promise<StateObjectFile | null
 }
 
 /** Explicit chmod after open keeps an existing file's mode intact even under a restrictive umask. */
-async function writeModePreservingAtomically(target: string, contents: string, mode: number): Promise<void> {
+async function writeModePreservingAtomically(
+	target: string,
+	contents: string,
+	mode: number,
+	canPublish?: () => Promise<boolean>,
+): Promise<boolean> {
 	const directory = path.dirname(target);
 	const temporary = path.join(directory, `${path.basename(target)}.${randomBytes(8).toString('hex')}.tmp`);
-	let handle: FileHandle;
-	handle = await fs.open(temporary, 'wx', 0o600);
+	const handle: FileHandle = await fs.open(temporary, 'wx', 0o600);
 	try {
 		await handle.chmod(mode);
 		await handle.writeFile(contents, 'utf8');
@@ -635,6 +639,10 @@ async function writeModePreservingAtomically(target: string, contents: string, m
 		throw error;
 	}
 	await handle.close();
+	if (canPublish !== undefined && !(await canPublish())) {
+		await fs.rm(temporary, {force: true});
+		return false;
+	}
 	try {
 		await renameWithRetry(temporary, target);
 	} catch (error) {
@@ -642,6 +650,7 @@ async function writeModePreservingAtomically(target: string, contents: string, m
 		throw error;
 	}
 	await fsyncDirectory(directory);
+	return true;
 }
 
 async function resolveRealPath(target: string): Promise<string> {
@@ -718,13 +727,16 @@ async function withClaudeStateLock(
 		}
 	}
 	const created = await fs.lstat(lockDir);
-	const stillOwned = () => sameLockInode(lockDir, created.dev, created.ino);
+	let compromised = false;
+	const stillOwned = async () => !compromised && (await sameLockInode(lockDir, created.dev, created.ino));
 	const heartbeat = setInterval(() => {
 		const now = new Date();
-		void stillOwned().then(
-			(owned) => (owned ? fs.utimes(lockDir, now, now) : undefined),
-			() => undefined,
-		);
+		void stillOwned()
+			.then((owned) => (owned ? fs.utimes(lockDir, now, now) : undefined))
+			.catch((error: NodeJS.ErrnoException) => {
+				compromised = true;
+				logger.warn('Refreshing the Claude state lock failed', {code: error.code});
+			});
 	}, STATE_LOCK_HEARTBEAT_MS);
 	heartbeat.unref();
 	try {
@@ -799,11 +811,13 @@ async function prepareClaudeStateFile(claudeConfig: string, workspace: string, h
 			if (loaded === null) return;
 			const merged = mergeClaudeStateData(loaded.data, realWorkspace, trustWorkspace);
 			if (merged === 'unchanged' || merged === 'invalid') return;
-			if (!(await stillOwned())) {
-				logger.warn('Leaving the Claude state file untouched because its lock was lost before writing');
-				return;
-			}
-			await writeModePreservingAtomically(loaded.target, `${JSON.stringify(merged, null, 2)}\n`, loaded.mode);
+			const published = await writeModePreservingAtomically(
+				loaded.target,
+				`${JSON.stringify(merged, null, 2)}\n`,
+				loaded.mode,
+				stillOwned,
+			);
+			if (!published) logger.warn('Leaving the Claude state file untouched because its lock was lost before writing');
 		});
 		if (!locked) logger.warn('Leaving the Claude state file untouched because another process holds its lock');
 	} catch (error) {
