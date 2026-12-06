@@ -197,7 +197,7 @@ for (const locale of fs.readdirSync(localesDir).sort()) {
 		if (Object.hasOwn(crewMessages, id) && CREW_LOCALES.includes(locale)) {
 			const ruleLocale = JSON.stringify(message) === JSON.stringify(source[id]) ? SOURCE_LOCALE : locale;
 			next = renameText(brandedName, (text) => renameCrew(text, ruleLocale));
-			if (ruleLocale === SOURCE_LOCALE && ENGLISH_SERVER_MESSAGES.includes(id)) {
+			if (ruleLocale.startsWith('en-') && ENGLISH_SERVER_MESSAGES.includes(id)) {
 				next = renameText(next, (text) => text.replace(/\bservers\b/g, 'crews'));
 			}
 		}
