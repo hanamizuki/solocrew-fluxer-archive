@@ -1,0 +1,367 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// fork: SoloCrew settings on the phone
+// (lib/features/solocrew/solocrew_settings.dart).
+
+import 'dart:convert';
+
+import 'package:dio/dio.dart';
+import 'package:drift/drift.dart' show Value;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:fluxer_app/core/api/fluxer_client_provider.dart';
+import 'package:fluxer_app/core/database/fluxer_database.dart';
+import 'package:fluxer_app/core/gateway/presence_store.dart';
+import 'package:fluxer_app/core/providers/database_provider.dart';
+import 'package:fluxer_app/core/providers/gateway/gateway_connection_provider.dart';
+import 'package:fluxer_app/core/providers/gateway/gateway_session_recovery_provider.dart';
+import 'package:fluxer_app/core/router/fluxer_router.dart';
+import 'package:fluxer_app/features/solocrew/solocrew_settings.dart';
+import 'package:fluxer_app/l10n/solocrew_localizations.dart';
+import 'package:fluxer_app/material_ui.dart';
+import 'package:fluxer_dart/export.dart' hide ChannelType, Locale;
+import 'package:fluxer_dart/gateway.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../helpers/open_test_database.dart';
+import '../../helpers/pump_fluxer_app.dart';
+import '../../helpers/test_l10n.dart';
+
+const String _crew = '100';
+const String _stewardChannel = '101';
+const String _denChannel = '102';
+const String _steward = '201';
+const String _writer = '202';
+const String _loner = '203';
+const String _writerRole = '301';
+const int _viewChannel = 1 << 10;
+
+ApplicationResponse _application(String botId, String name) =>
+    ApplicationResponse(
+      id: '1$botId',
+      name: name,
+      redirectUris: const <String>[],
+      botPublic: false,
+      botRequireCodeGrant: false,
+      bot: ApplicationResponseBot(
+        id: botId,
+        username: name,
+        discriminator: '0001',
+        bio: null,
+        flags: 0,
+      ),
+    );
+
+UserPartialResponse _user(String id) => UserPartialResponse(
+  id: id,
+  username: id,
+  discriminator: '0001',
+  globalName: null,
+  avatar: null,
+  avatarColor: null,
+  flags: 0,
+  bot: true,
+);
+
+class _FakeOAuth2 implements OAuth2Api {
+  _FakeOAuth2(this.applications);
+
+  final List<ApplicationResponse> applications;
+
+  @override
+  Future<List<ApplicationResponse>> listUserApplications() async =>
+      applications;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _FakeUsers implements UsersApi {
+  _FakeUsers(this.crewsByBot);
+
+  final Map<String, List<String>> crewsByBot;
+
+  @override
+  Future<UserProfileFullResponse> getUserProfile({
+    required String targetId,
+    String? withMutualFriends = 'false',
+    String? withMutualGuilds = 'false',
+    String? guildId,
+  }) async => UserProfileFullResponse(
+    user: _user(targetId),
+    userProfile: const UserProfileFullResponseUserProfile(
+      bio: null,
+      pronouns: null,
+      banner: null,
+      accentColor: null,
+    ),
+    timezoneOffset: null,
+    mutualGuilds: <UserProfileFullResponseMutualGuilds>[
+      for (final String crew in crewsByBot[targetId] ?? const <String>[])
+        UserProfileFullResponseMutualGuilds(id: crew, nick: null),
+    ],
+  );
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _FakeGuilds implements GuildsApi {
+  _FakeGuilds(this.rolesByBot);
+
+  final Map<String, List<String>> rolesByBot;
+
+  @override
+  Future<GuildMemberResponse> getGuildMember({
+    required String guildId,
+    required String userId,
+  }) async => GuildMemberResponse(
+    user: _user(userId),
+    roles: rolesByBot[userId] ?? const <String>[],
+    joinedAt: DateTime.utc(2026),
+    mute: false,
+    deaf: false,
+  );
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _FakeClient extends FluxerClient {
+  _FakeClient({
+    List<ApplicationResponse> applications = const <ApplicationResponse>[],
+    Map<String, List<String>> crewsByBot = const <String, List<String>>{},
+    Map<String, List<String>> rolesByBot = const <String, List<String>>{},
+  }) : oAuth2 = _FakeOAuth2(applications),
+       users = _FakeUsers(crewsByBot),
+       guilds = _FakeGuilds(rolesByBot),
+       super(Dio());
+
+  @override
+  final OAuth2Api oAuth2;
+
+  @override
+  final UsersApi users;
+
+  @override
+  final GuildsApi guilds;
+}
+
+// Records the presence subscriptions the list asks for.
+class _FakeGateway extends Fake implements GatewayConnection {
+  final List<Map<String, List<String>?>> sent = <Map<String, List<String>?>>[];
+
+  @override
+  void sendLazyRequest({
+    required Map<String, LazyRequestSubscription> subscriptions,
+  }) {
+    sent.add(<String, List<String>?>{
+      for (final MapEntry<String, LazyRequestSubscription> guild
+          in subscriptions.entries)
+        guild.key: guild.value.members,
+    });
+  }
+}
+
+_FakeClient _stewardOnly() => _FakeClient(
+  applications: <ApplicationResponse>[_application(_steward, 'Steward')],
+  crewsByBot: <String, List<String>>{
+    _steward: <String>[_crew],
+  },
+);
+
+Future<FluxerDatabase> _seed() async {
+  final FluxerDatabase database = openTestDatabase();
+  await database.guildDao.upsertServer(
+    ServersCompanion.insert(id: _crew, name: 'Garden'),
+  );
+  Future<void> channel(
+    String id,
+    String name, {
+    int type = 0,
+    String? overwrites,
+  }) => database.channelDao.upsertChannel(
+    ChannelsCompanion.insert(
+      id: id,
+      guildId: _crew,
+      name: name,
+      type: Value<int>(type),
+      permissionOverwritesJson: Value<String?>(overwrites),
+    ),
+  );
+  await channel('103', 'general');
+  await channel(_stewardChannel, 'steward');
+  // A voice channel named after the writer isn't its channel.
+  await channel('104', 'writer', type: 2);
+  // The writer's private channel: everyone is shut out, its role let in.
+  await channel(
+    _denChannel,
+    'den',
+    overwrites: jsonEncode(<Map<String, Object>>[
+      <String, Object>{
+        'id': _crew,
+        'type': 0,
+        'allow': '0',
+        'deny': '$_viewChannel',
+      },
+      <String, Object>{
+        'id': _writerRole,
+        'type': 0,
+        'allow': '$_viewChannel',
+        'deny': '0',
+      },
+    ]),
+  );
+  return database;
+}
+
+Future<void> _settle(WidgetTester tester) async {
+  for (int i = 0; i < 5; i++) {
+    await tester.pump();
+  }
+}
+
+Future<GoRouter> _pump(
+  WidgetTester tester, {
+  required FluxerDatabase database,
+  required FluxerClient client,
+  Locale locale = kTestLocale,
+  List<Override> overrides = const <Override>[],
+}) async {
+  final GoRouter router = GoRouter(
+    routes: <RouteBase>[
+      GoRoute(
+        path: '/',
+        builder: (BuildContext _, GoRouterState _) => const SizedBox.shrink(),
+      ),
+      GoRoute(
+        path: '/channels/:guildId/:channelId',
+        builder: (BuildContext _, GoRouterState _) => const SizedBox.shrink(),
+      ),
+    ],
+  );
+  addTearDown(router.dispose);
+  await tester.pumpWidget(
+    pumpFluxerApp(
+      locale: locale,
+      overrides: <Override>[
+        fluxerDatabaseProvider.overrideWithValue(database),
+        fluxerClientProvider.overrideWithValue(client),
+        fluxerRouterProvider.overrideWithValue(router),
+        ...overrides,
+      ],
+      child: const Scaffold(body: SoloCrewSettingsList()),
+    ),
+  );
+  await _settle(tester);
+  return router;
+}
+
+void main() {
+  testWidgets('lists the bots with their crew, channel and presence', (
+    WidgetTester tester,
+  ) async {
+    final FluxerDatabase database = await _seed();
+    presenceStoreFor(database).set(_steward, status: 'online');
+    await _pump(
+      tester,
+      database: database,
+      client: _FakeClient(
+        applications: <ApplicationResponse>[
+          _application(_steward, 'Steward'),
+          _application(_writer, 'Writer'),
+          _application(_loner, 'Loner'),
+        ],
+        crewsByBot: <String, List<String>>{
+          _steward: <String>[_crew],
+          _writer: <String>[_crew],
+          // A crew this device doesn't know.
+          _loner: <String>['999'],
+        },
+        rolesByBot: <String, List<String>>{
+          _writer: <String>[_writerRole],
+        },
+      ),
+    );
+
+    expect(find.text('Steward'), findsOneWidget);
+    expect(find.text('Garden · #steward'), findsOneWidget);
+    expect(find.text(testL10n.statusOnline), findsOneWidget);
+    expect(find.text('Writer'), findsOneWidget);
+    expect(find.text('Garden · #den'), findsOneWidget);
+    expect(find.text(testL10n.statusOffline), findsOneWidget);
+    expect(find.text('Loner'), findsOneWidget);
+    expect(find.text(testL10n.soloCrewBotNotInCrew), findsOneWidget);
+
+    presenceStoreFor(database).set(_writer, status: 'online');
+    await tester.pump();
+    expect(find.text(testL10n.statusOnline), findsNWidgets(2));
+    expect(find.text(testL10n.statusOffline), findsNothing);
+  });
+
+  testWidgets('without bots it says where to set up the Steward', (
+    WidgetTester tester,
+  ) async {
+    await _pump(tester, database: await _seed(), client: _FakeClient());
+    expect(find.text(testL10n.soloCrewSettingsNoBots), findsOneWidget);
+  });
+
+  testWidgets('says it in Traditional Chinese', (WidgetTester tester) async {
+    const Locale zhHant = Locale.fromSubtags(
+      languageCode: 'zh',
+      scriptCode: 'Hant',
+    );
+    await _pump(
+      tester,
+      database: await _seed(),
+      client: _FakeClient(),
+      locale: zhHant,
+    );
+    expect(find.text('在 Mac 上的「SoloCrew 設定」設定好小精靈，它就會出現在這裡。'), findsOneWidget);
+    expect(lookupSoloCrewLocalizations(zhHant).soloCrewSettings, 'SoloCrew 設定');
+  });
+
+  testWidgets('tapping a bot opens its channel', (WidgetTester tester) async {
+    final GoRouter router = await _pump(
+      tester,
+      database: await _seed(),
+      client: _stewardOnly(),
+    );
+    await tester.tap(find.text('Steward'));
+    await tester.pump();
+    expect(
+      router.routeInformationProvider.value.uri.path,
+      '/channels/$_crew/$_stewardChannel',
+    );
+  });
+
+  testWidgets('watches the presence of the bots while the list is open', (
+    WidgetTester tester,
+  ) async {
+    final _FakeGateway gateway = _FakeGateway();
+    await _pump(
+      tester,
+      database: await _seed(),
+      client: _stewardOnly(),
+      overrides: <Override>[
+        gatewayHasAuthTokenProvider.overrideWithValue(true),
+        gatewayConnectionProvider.overrideWithValue(gateway),
+      ],
+    );
+    final Map<String, List<String>?> watch = <String, List<String>?>{
+      _crew: <String>[_steward],
+    };
+    expect(gateway.sent, <Map<String, List<String>?>>[watch]);
+
+    // A new or resumed gateway session asks again.
+    ProviderScope.containerOf(
+      tester.element(find.byType(SoloCrewSettingsList)),
+    ).read(gatewaySessionRecoveryProvider.notifier).bump();
+    expect(gateway.sent.last, watch);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+    expect(gateway.sent.last, <String, List<String>?>{_crew: <String>[]});
+  });
+}

@@ -55,6 +55,7 @@ import 'package:fluxer_app/l10n/generated/fluxer_localizations_uk.dart';
 import 'package:fluxer_app/l10n/generated/fluxer_localizations_vi.dart';
 import 'package:fluxer_app/l10n/generated/fluxer_localizations_zh.dart';
 
+part 'solocrew_messages.dart';
 part 'solocrew_terminology.dart';
 
 /// The localizations delegate to use instead of [FluxerLocalizations.delegate].
