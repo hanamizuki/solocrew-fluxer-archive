@@ -8,8 +8,10 @@ import {
 	mkdtempSync,
 	readdirSync,
 	readFileSync,
+	realpathSync,
 	rmSync,
 	statSync,
+	symlinkSync,
 	writeFileSync,
 } from 'node:fs';
 import os from 'node:os';
@@ -27,6 +29,7 @@ import {
 	parseProbedPath,
 	parseProcessTable,
 	runsWithoutAsking,
+	type SpriteStart,
 	spriteWindowArgs,
 	startSprite,
 	tmuxTarget,
@@ -34,12 +37,11 @@ import {
 } from '@electron/main/SoloCrewSprite';
 import {afterAll, afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 
-vi.mock('@electron/common/Logger', () => ({createChildLogger: () => ({info() {}, warn() {}})}));
-
 interface FakeCall {
 	readonly file: string;
 	readonly args: ReadonlyArray<string>;
 	readonly env: NodeJS.ProcessEnv;
+	readonly cwd?: string;
 }
 
 interface FakeReply {
@@ -51,7 +53,17 @@ interface FakeReply {
 // runs and nothing is downloaded; a program that isn't on disk fails as it would for real.
 const fake = vi.hoisted(() => ({
 	calls: [] as Array<FakeCall>,
+	warnings: [] as Array<string>,
 	reply: (_call: FakeCall): FakeReply => ({code: 99}),
+}));
+
+vi.mock('@electron/common/Logger', () => ({
+	createChildLogger: () => ({
+		info() {},
+		warn(message: string) {
+			fake.warnings.push(message);
+		},
+	}),
 }));
 
 vi.mock('node:child_process', async (importOriginal) => {
@@ -60,8 +72,13 @@ vi.mock('node:child_process', async (importOriginal) => {
 	type Callback = (error: (Error & {code?: number | string}) | null, stdout: string, stderr: string) => void;
 	return {
 		...actual,
-		execFile: (file: string, args: ReadonlyArray<string>, options: {env: NodeJS.ProcessEnv}, callback: Callback) => {
-			const call = {file, args, env: options.env};
+		execFile: (
+			file: string,
+			args: ReadonlyArray<string>,
+			options: {env: NodeJS.ProcessEnv; cwd?: string},
+			callback: Callback,
+		) => {
+			const call = {file, args, env: options.env, cwd: options.cwd};
 			fake.calls.push(call);
 			setImmediate(() => {
 				if (!exists(file)) {
@@ -437,6 +454,7 @@ describe('checking and starting the Steward, with every command answered by the 
 	beforeEach(() => {
 		root = mkdtempSync(path.join(os.tmpdir(), 'solocrew-start-'));
 		fake.calls.length = 0;
+		fake.warnings.length = 0;
 	});
 	afterEach(() => {
 		if (arch) Object.defineProperty(process, 'arch', arch);
@@ -451,6 +469,7 @@ describe('checking and starting the Steward, with every command answered by the 
 		readonly download?: 'works' | 'fails' | 'broken';
 		readonly marketplaces?: ReadonlyArray<string>;
 		readonly installs?: boolean;
+		readonly pluginInstalled?: boolean;
 	}
 
 	/** A Mac whose programs the test plays: claude signed in, tmux opening window @7. */
@@ -472,8 +491,8 @@ describe('checking and starting the Steward, with every command answered by the 
 		mkdirSync(pluginDir);
 		writeFileSync(path.join(pluginDir, 'server.ts'), PLUGIN_SOURCE);
 		const marketplaces = [...(options.marketplaces ?? ['claude-plugins-official'])];
-		let installed = false;
-		fake.reply = ({file, args}) => {
+		let installed = options.pluginInstalled === true;
+		fake.reply = ({file, args, cwd}) => {
 			const command = args.join(' ');
 			if (args[3]?.includes('__solocrew_path__')) return {stdout: `motd\n__solocrew_path__${tools}\n`};
 			switch (path.basename(file)) {
@@ -492,6 +511,18 @@ describe('checking and starting the Steward, with every command answered by the 
 					}
 					if (command === `plugin install ${DISCORD_PLUGIN} --scope local`) {
 						installed = options.installs !== false && marketplaces.includes('claude-plugins-official');
+						if (installed && cwd !== undefined) {
+							const claudeDir = path.join(cwd, '.claude');
+							mkdirSync(claudeDir, {recursive: true});
+							const localSettings = path.join(claudeDir, 'settings.local.json');
+							if (!existsSync(localSettings)) {
+								writeFileSync(
+									localSettings,
+									`${JSON.stringify({enabledPlugins: {[DISCORD_PLUGIN]: true}}, null, 2)}\n`,
+								);
+								chmodSync(localSettings, 0o640);
+							}
+						}
 						return installed ? {} : {code: 1};
 					}
 					return {code: 99};
@@ -520,9 +551,10 @@ describe('checking and starting the Steward, with every command answered by the 
 	}
 
 	const config = () => path.join(root, 'SoloCrew', 'harness', 'claude', 'steward');
+	const userHome = () => path.join(root, 'user-home');
 	const ran = (program: string) => fake.calls.filter((call) => path.basename(call.file) === program);
 
-	function start(paths: SoloCrewPaths) {
+	function start(paths: SoloCrewPaths, overrides: Partial<SpriteStart> = {}) {
 		return startSprite(
 			{socket: 'solocrew-test', session: 'solocrew-test'},
 			{
@@ -534,6 +566,8 @@ describe('checking and starting the Steward, with every command answered by the 
 				ownerId: '5',
 				channelId: '4',
 				skipPermissions: false,
+				homedir: userHome(),
+				...overrides,
 			},
 		);
 	}
@@ -658,5 +692,183 @@ describe('checking and starting the Steward, with every command answered by the 
 	it('stops with plugin-install-failed when the plugin still isn’t there', async () => {
 		const {paths} = fakeMac({tools: ['tmux', 'claude', 'bun'], marketplaces: [], installs: false});
 		await expect(start(paths)).resolves.toMatchObject({state: 'failed', problem: 'plugin-install-failed'});
+		expect(existsSync(path.join(config(), '.claude.json'))).toBe(false);
 	});
+
+	it('marks onboarding complete and trusts the resolved SoloCrew folder in a custom config’s .claude.json', async () => {
+		const {paths} = fakeMac({tools: ['tmux', 'claude', 'bun']});
+		const workspace = path.join(root, 'SoloCrew');
+		await expect(start(paths)).resolves.toMatchObject({problem: null});
+		const stateFile = path.join(config(), '.claude.json');
+		expect(statSync(config()).mode & 0o777).toBe(0o700);
+		expect(statSync(stateFile).mode & 0o777).toBe(0o600);
+		expect(JSON.parse(readFileSync(stateFile, 'utf8'))).toEqual({
+			hasCompletedOnboarding: true,
+			projects: {
+				[realpathSync(workspace)]: {
+					hasTrustDialogAccepted: true,
+				},
+			},
+		});
+		expect(existsSync(path.join(userHome(), '.claude.json'))).toBe(false);
+	});
+
+	it('writes <homedir>/.claude.json when starting with the default ~/.claude config', async () => {
+		const {paths} = fakeMac({tools: ['tmux', 'claude', 'bun']});
+		const homeDir = userHome();
+		const defaultConfig = path.join(homeDir, '.claude');
+		const workspace = path.join(root, 'SoloCrew');
+		await expect(start(paths, {claudeConfig: defaultConfig})).resolves.toMatchObject({problem: null});
+		const stateFile = path.join(homeDir, '.claude.json');
+		expect(statSync(homeDir).mode & 0o777).toBe(0o700);
+		expect(statSync(stateFile).mode & 0o777).toBe(0o600);
+		expect(JSON.parse(readFileSync(stateFile, 'utf8'))).toEqual({
+			hasCompletedOnboarding: true,
+			projects: {
+				[realpathSync(workspace)]: {
+					hasTrustDialogAccepted: true,
+				},
+			},
+		});
+		expect(existsSync(path.join(defaultConfig, '.claude.json'))).toBe(false);
+		for (const call of ran('claude')) {
+			expect(call.env.CLAUDE_CONFIG_DIR).toBeUndefined();
+		}
+		const window = ran('tmux').find((call) => call.args.includes('new-session'));
+		expect(window?.args).toContain('SOLOCREW_CLAUDE_CONFIG_DIR=');
+	});
+
+	it('keys projects by the symlink’s real path in .claude.json', async () => {
+		const {paths} = fakeMac({tools: ['tmux', 'claude', 'bun']});
+		const realTarget = path.join(root, 'real-folder');
+		mkdirSync(realTarget, {recursive: true});
+		const symlinkWorkspace = path.join(root, 'linked-folder');
+		symlinkSync(realTarget, symlinkWorkspace);
+		const customConfig = path.join(root, 'custom-claude');
+		await expect(start(paths, {claudeConfig: customConfig, workspace: symlinkWorkspace})).resolves.toMatchObject({
+			problem: null,
+		});
+		const parsed = JSON.parse(readFileSync(path.join(customConfig, '.claude.json'), 'utf8')) as {
+			projects: Record<string, unknown>;
+		};
+		expect(parsed.projects).toEqual({
+			[realpathSync(realTarget)]: {
+				hasTrustDialogAccepted: true,
+			},
+		});
+		expect(Object.hasOwn(parsed.projects, symlinkWorkspace)).toBe(false);
+	});
+
+	it('preserves existing keys and file mode in .claude.json, and performs no write when already set', async () => {
+		const {paths} = fakeMac({tools: ['tmux', 'claude', 'bun']});
+		const workspace = path.join(root, 'SoloCrew');
+		mkdirSync(workspace, {recursive: true});
+		const realWorkspace = realpathSync(workspace);
+		mkdirSync(config(), {recursive: true});
+		const stateFile = path.join(config(), '.claude.json');
+		writeFileSync(
+			stateFile,
+			JSON.stringify({
+				oauthAccount: {accountUuid: 'acct-1'},
+				theme: 'dark-daltonized',
+				projects: {
+					'/other/project': {allowedTools: ['Read'], hasTrustDialogAccepted: true},
+					[realWorkspace]: {allowedTools: ['Bash'], hasTrustDialogAccepted: false},
+				},
+			}),
+		);
+		chmodSync(stateFile, 0o640);
+		await expect(start(paths)).resolves.toMatchObject({problem: null});
+		expect(statSync(stateFile).mode & 0o777).toBe(0o640);
+		expect(JSON.parse(readFileSync(stateFile, 'utf8'))).toEqual({
+			oauthAccount: {accountUuid: 'acct-1'},
+			theme: 'dark-daltonized',
+			hasCompletedOnboarding: true,
+			projects: {
+				'/other/project': {allowedTools: ['Read'], hasTrustDialogAccepted: true},
+				[realWorkspace]: {allowedTools: ['Bash'], hasTrustDialogAccepted: true},
+			},
+		});
+
+		// Compact formatting without trailing newline proves a second start performs no write at all.
+		const alreadySet = JSON.stringify({
+			oauthAccount: {accountUuid: 'acct-1'},
+			hasCompletedOnboarding: true,
+			projects: {[realWorkspace]: {hasTrustDialogAccepted: true}},
+		});
+		writeFileSync(stateFile, alreadySet);
+		await expect(start(paths)).resolves.toMatchObject({problem: null});
+		expect(readFileSync(stateFile, 'utf8')).toBe(alreadySet);
+	});
+
+	it('marks the bypass-permissions warning accepted in .claude/settings.local.json only when skipPermissions is true', async () => {
+		const {paths} = fakeMac({tools: ['tmux', 'claude', 'bun']});
+		const workspace = path.join(root, 'SoloCrew');
+		const settingsFile = path.join(workspace, '.claude', 'settings.local.json');
+
+		await expect(start(paths, {skipPermissions: false})).resolves.toMatchObject({problem: null});
+		expect(JSON.parse(readFileSync(settingsFile, 'utf8'))).toEqual({
+			enabledPlugins: {[DISCORD_PLUGIN]: true},
+		});
+
+		await expect(start(paths, {skipPermissions: true})).resolves.toMatchObject({problem: null});
+		expect(statSync(settingsFile).mode & 0o777).toBe(0o640);
+		expect(JSON.parse(readFileSync(settingsFile, 'utf8'))).toEqual({
+			enabledPlugins: {[DISCORD_PLUGIN]: true},
+			skipDangerousModePermissionPrompt: true,
+		});
+
+		// No-op when skipDangerousModePermissionPrompt is already true.
+		const compact = JSON.stringify({
+			enabledPlugins: {[DISCORD_PLUGIN]: true},
+			skipDangerousModePermissionPrompt: true,
+		});
+		writeFileSync(settingsFile, compact);
+		await expect(start(paths, {skipPermissions: true})).resolves.toMatchObject({problem: null});
+		expect(readFileSync(settingsFile, 'utf8')).toBe(compact);
+	});
+
+	it('creates .claude/settings.local.json when missing only when skipPermissions is true', async () => {
+		const {paths} = fakeMac({tools: ['tmux', 'claude', 'bun'], pluginInstalled: true});
+		const workspace = path.join(root, 'SoloCrew');
+		const settingsFile = path.join(workspace, '.claude', 'settings.local.json');
+
+		await expect(start(paths, {skipPermissions: false})).resolves.toMatchObject({problem: null});
+		expect(existsSync(settingsFile)).toBe(false);
+
+		await expect(start(paths, {skipPermissions: true})).resolves.toMatchObject({problem: null});
+		expect(statSync(settingsFile).mode & 0o777).toBe(0o600);
+		expect(JSON.parse(readFileSync(settingsFile, 'utf8'))).toEqual({
+			skipDangerousModePermissionPrompt: true,
+		});
+	});
+
+	it.each([
+		['malformed JSON', '{not valid json'],
+		['a non-object root', '["array"]'],
+		['a null root', 'null'],
+		['a non-object projects value', '{"projects": []}'],
+		['a non-object workspace entry', 'WORKSPACE_NON_OBJECT'],
+	] as const)(
+		'logs a warning and leaves .claude.json untouched on %s without failing startSprite',
+		async (_label, content) => {
+			const {paths} = fakeMac({tools: ['tmux', 'claude', 'bun'], pluginInstalled: true});
+			const workspace = path.join(root, 'SoloCrew');
+			mkdirSync(workspace, {recursive: true});
+			mkdirSync(config(), {recursive: true});
+			const raw =
+				content === 'WORKSPACE_NON_OBJECT' ? JSON.stringify({projects: {[realpathSync(workspace)]: 'bad'}}) : content;
+			const stateFile = path.join(config(), '.claude.json');
+			writeFileSync(stateFile, raw);
+			const settingsDir = path.join(workspace, '.claude');
+			mkdirSync(settingsDir, {recursive: true});
+			const settingsFile = path.join(settingsDir, 'settings.local.json');
+			writeFileSync(settingsFile, '{broken');
+
+			await expect(start(paths, {skipPermissions: true})).resolves.toMatchObject({problem: null});
+			expect(readFileSync(stateFile, 'utf8')).toBe(raw);
+			expect(readFileSync(settingsFile, 'utf8')).toBe('{broken');
+			expect(fake.warnings.length).toBe(2);
+		},
+	);
 });

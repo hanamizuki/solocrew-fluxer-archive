@@ -112,12 +112,17 @@ export interface SpriteLaunch {
  * tmux arguments that open the Sprite's window, in a new session or beside the session's other
  * windows, printing the new window's ID.
  */
-export function spriteWindowArgs(target: TmuxTarget, launch: SpriteLaunch, sessionExists: boolean): Array<string> {
+export function spriteWindowArgs(
+	target: TmuxTarget,
+	launch: SpriteLaunch,
+	sessionExists: boolean,
+	homedir: string = os.homedir(),
+): Array<string> {
 	const placement = sessionExists
 		? ['new-window', '-d', '-t', `=${target.session}:`, '-n', SPRITE_WINDOW]
 		: ['new-session', '-d', '-s', target.session, '-n', SPRITE_WINDOW];
 	const environment = {
-		SOLOCREW_CLAUDE_CONFIG_DIR: claudeEnvironment(launch.claudeConfig).CLAUDE_CONFIG_DIR ?? '',
+		SOLOCREW_CLAUDE_CONFIG_DIR: claudeEnvironment(launch.claudeConfig, homedir).CLAUDE_CONFIG_DIR ?? '',
 		SOLOCREW_DISCORD_STATE_DIR: launch.stateDir,
 		SOLOCREW_SKIP_PERMISSIONS: launch.skipPermissions ? '1' : '0',
 		SOLOCREW_EXTRA_PATH: launch.binDir,
@@ -229,10 +234,15 @@ async function recentToolchain(): Promise<Toolchain> {
 }
 
 /** claude runs with the login shell's PATH, then SoloCrew's bin folder, where its own bun may be. */
-function toolEnvironment(toolchain: Toolchain, claudeConfig: string, binDir: string): NodeJS.ProcessEnv {
+function toolEnvironment(
+	toolchain: Toolchain,
+	claudeConfig: string,
+	binDir: string,
+	homedir: string = os.homedir(),
+): NodeJS.ProcessEnv {
 	const env: NodeJS.ProcessEnv = {...process.env, PATH: `${toolchain.path}:${binDir}`};
 	delete env.CLAUDE_CONFIG_DIR;
-	return {...env, ...claudeEnvironment(claudeConfig)};
+	return {...env, ...claudeEnvironment(claudeConfig, homedir)};
 }
 
 async function claudeLoggedIn(claude: string, env: NodeJS.ProcessEnv): Promise<boolean> {
@@ -543,6 +553,104 @@ async function ensureBun(toolchain: Toolchain, paths: SoloCrewPaths): Promise<st
 	}
 }
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+	return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+interface JsonObjectFile {
+	readonly exists: boolean;
+	readonly data: Record<string, unknown>;
+	readonly mode: number;
+}
+
+async function readJsonObjectFile(file: string, description: string): Promise<JsonObjectFile | null> {
+	let raw: string;
+	let mode: number;
+	try {
+		raw = await fs.readFile(file, 'utf8');
+		mode = (await fs.stat(file)).mode & 0o777;
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === 'ENOENT') return {exists: false, data: {}, mode: 0o600};
+		throw error;
+	}
+	try {
+		const parsed: unknown = JSON.parse(raw);
+		if (isPlainObject(parsed)) return {exists: true, data: parsed, mode};
+	} catch (error) {
+		if (!(error instanceof SyntaxError)) throw error;
+	}
+	logger.warn(`Leaving ${description} untouched because it is not a JSON object`);
+	return null;
+}
+
+async function resolveWorkspacePath(workspace: string): Promise<string> {
+	try {
+		return await fs.realpath(workspace);
+	} catch {
+		return path.resolve(workspace);
+	}
+}
+
+/**
+ * Marks onboarding complete and trusts the SoloCrew folder in the config's .claude.json
+ * (~/.claude.json when CLAUDE_CONFIG_DIR stays unset), so a new config or folder doesn't block
+ * in tmux on the theme picker, security notes or workspace trust prompt.
+ */
+async function prepareClaudeStateFile(claudeConfig: string, workspace: string, homedir: string): Promise<void> {
+	const stateFile = isDefaultClaudeConfig(claudeConfig, homedir)
+		? path.join(homedir, '.claude.json')
+		: path.join(claudeConfig, '.claude.json');
+	const [loaded, realWorkspace] = await Promise.all([
+		readJsonObjectFile(stateFile, 'the Claude state file'),
+		resolveWorkspacePath(workspace),
+	]);
+	if (loaded === null) return;
+	let projects: Record<string, unknown> = {};
+	if (Object.hasOwn(loaded.data, 'projects')) {
+		if (!isPlainObject(loaded.data.projects)) {
+			logger.warn('Leaving the Claude state file untouched because projects is not a JSON object');
+			return;
+		}
+		projects = loaded.data.projects;
+	}
+	let project: Record<string, unknown> = {};
+	if (Object.hasOwn(projects, realWorkspace)) {
+		const entry = projects[realWorkspace];
+		if (!isPlainObject(entry)) {
+			logger.warn('Leaving the Claude state file untouched because the folder entry is not a JSON object');
+			return;
+		}
+		project = entry;
+	}
+	if (loaded.data.hasCompletedOnboarding === true && project.hasTrustDialogAccepted === true) return;
+	const updated = {
+		...loaded.data,
+		hasCompletedOnboarding: true,
+		projects: {
+			...projects,
+			[realWorkspace]: {
+				...project,
+				hasTrustDialogAccepted: true,
+			},
+		},
+	};
+	if (!loaded.exists) await fs.mkdir(path.dirname(stateFile), {recursive: true, mode: 0o700});
+	await writeFileAtomically(stateFile, `${JSON.stringify(updated, null, 2)}\n`, loaded.mode);
+}
+
+/**
+ * Accepts the --dangerously-skip-permissions warning in the SoloCrew folder's local settings only,
+ * so choosing ~/.claude never suppresses that warning in the user's other projects.
+ */
+async function prepareWorkspaceLocalSettings(workspace: string): Promise<void> {
+	const settingsFile = path.join(workspace, '.claude', 'settings.local.json');
+	const loaded = await readJsonObjectFile(settingsFile, 'the workspace Claude settings');
+	if (loaded === null || loaded.data.skipDangerousModePermissionPrompt === true) return;
+	const updated = {...loaded.data, skipDangerousModePermissionPrompt: true};
+	if (!loaded.exists) await fs.mkdir(path.dirname(settingsFile), {recursive: true});
+	await writeFileAtomically(settingsFile, `${JSON.stringify(updated, null, 2)}\n`, loaded.mode);
+}
+
 export interface SpriteStart {
 	readonly claudeConfig: string;
 	readonly workspace: string;
@@ -552,9 +660,11 @@ export interface SpriteStart {
 	readonly ownerId: string;
 	readonly channelId: string;
 	readonly skipPermissions: boolean;
+	readonly homedir?: string;
 }
 
 export async function startSprite(target: TmuxTarget, start: SpriteStart): Promise<SoloCrewStatus> {
+	const homedir = start.homedir ?? os.homedir();
 	const toolchain = await resolveToolchain();
 	const claude = toolchain.tools.claude;
 	if (claude === null || TOOLS.some((tool) => toolchain.tools[tool] === null)) {
@@ -564,14 +674,16 @@ export async function startSprite(target: TmuxTarget, start: SpriteStart): Promi
 	if (window.kind === 'foreign') return status(target, 'failed', 'window-taken');
 	const current = await readStatus(toolchain, target, window);
 	if (current.state === 'running' || current.state === 'waiting') return current;
-	const env = toolEnvironment(toolchain, start.claudeConfig, start.paths.binDir);
+	const env = toolEnvironment(toolchain, start.claudeConfig, start.paths.binDir, homedir);
 	if (!(await claudeLoggedIn(claude, env))) {
-		return {...status(target, 'failed', 'not-logged-in'), loginCommand: loginCommand(start.claudeConfig)};
+		return {...status(target, 'failed', 'not-logged-in'), loginCommand: loginCommand(start.claudeConfig, homedir)};
 	}
 	if ((await ensureBun(toolchain, start.paths)) === null) return status(target, 'failed', 'bun-install-failed');
 	await fs.mkdir(start.workspace, {recursive: true});
 	const problem = await ensurePatchedPlugin(claude, env, start.workspace);
 	if (problem !== null) return status(target, 'failed', problem);
+	await prepareClaudeStateFile(start.claudeConfig, start.workspace, homedir);
+	if (start.skipPermissions) await prepareWorkspaceLocalSettings(start.workspace);
 	await writeSpriteEnv(start.paths.spriteStateDir, start.token, start.apiUrl);
 	await writeSpriteAccess(start.paths.spriteStateDir, start.ownerId, start.channelId);
 	if (window.kind === 'ours') await tmux(toolchain, target, 'kill-window', '-t', window.id);
@@ -584,7 +696,7 @@ export async function startSprite(target: TmuxTarget, start: SpriteStart): Promi
 		workspace: start.workspace,
 		skipPermissions: start.skipPermissions,
 	};
-	const opened = await tmux(toolchain, target, ...spriteWindowArgs(target, launch, session.code === 0));
+	const opened = await tmux(toolchain, target, ...spriteWindowArgs(target, launch, session.code === 0, homedir));
 	const id = opened.stdout.trim();
 	if (opened.code !== 0 || !/^@\d+$/.test(id)) {
 		logger.warn('Opening the Sprite window failed', {code: opened.code});

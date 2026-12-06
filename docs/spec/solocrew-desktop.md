@@ -164,6 +164,14 @@ through Claude's official Discord channel plugin.
     fit), and says to reply `yes <code>` or `no <code>`, which the plugin already reads.
     With Discord it is unchanged. It also applies to a file that has only the address
     part; when its place in the plugin has moved, it is skipped and the rest still applies.
+- Before opening the tmux window, the app marks onboarding complete and trusts the SoloCrew
+  folder (by its resolved real path) in the chosen config's `.claude.json` (`~/.claude.json`
+  for `~/.claude`), so a new config or folder doesn't stop at Claude Code's theme, security
+  or folder-trust prompts. When "Don't ask before each action" is on, it also marks the
+  bypass-permissions warning accepted in the SoloCrew folder's `.claude/settings.local.json`,
+  scoped to that folder rather than the config. Existing keys and file modes are kept; a
+  file that already has those flags isn't rewritten, and an unreadable JSON file (malformed
+  JSON or a non-object value) is logged and left untouched.
 - Status:
   - Running: claude runs in the window and, under it, the Discord plugin's own server
     (started from the plugin's folder, `.../claude-plugins-official/discord/<version>`).
