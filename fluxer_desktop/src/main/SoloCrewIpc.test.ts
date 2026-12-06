@@ -1,13 +1,20 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import {existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs';
+import {randomUUID} from 'node:crypto';
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {mergeSprite, soloCrewPaths, writeSoloCrewConfig, writeSpriteEnv} from '@electron/main/SoloCrewHome';
-import {checkSprite, spriteStatus, startSprite, stopSprite} from '@electron/main/SoloCrewSprite';
-import {SOLOCREW_CHANNELS, type SoloCrewState, type SoloCrewStatus} from '@fluxer/desktop_ipc/src/SoloCrewContract';
+import {mergeAgent, mergeSprite, soloCrewPaths, writeSoloCrewConfig, writeSpriteEnv} from '@electron/main/SoloCrewHome';
+import {attachCommand, checkSprite, spriteStatus, startSprite, stopSprite} from '@electron/main/SoloCrewSprite';
+import {
+	SOLOCREW_CHANNELS,
+	type SoloCrewAgent,
+	type SoloCrewAgentRecord,
+	type SoloCrewState,
+	type SoloCrewStatus,
+} from '@fluxer/desktop_ipc/src/SoloCrewContract';
 import {dialog} from 'electron';
-import {afterAll, describe, expect, it, vi} from 'vitest';
+import {afterAll, beforeEach, describe, expect, it, vi} from 'vitest';
 
 // Never the real ~/.solocrew, ~/SoloCrew or ~/.claude: HOME is a scratch folder too.
 const home = mkdtempSync(path.join(os.tmpdir(), 'solocrew-ipc-'));
@@ -15,7 +22,7 @@ const realHome = process.env.HOME;
 process.env.SOLOCREW_HOME = home;
 process.env.HOME = home;
 const WORKSPACE = path.join(home, 'Work', 'SoloCrew');
-await writeSoloCrewConfig(soloCrewPaths(), {workspace: WORKSPACE, claudeConfigs: [], sprite: null});
+await writeSoloCrewConfig(soloCrewPaths(), {workspace: WORKSPACE, claudeConfigs: [], sprite: null, agents: []});
 
 const handlers = new Map<string, (event: unknown, value?: unknown) => Promise<unknown>>();
 
@@ -35,7 +42,7 @@ vi.mock('@electron/main/PrivilegedRendererDocuments', () => ({
 vi.mock('@electron/common/Logger', () => ({createChildLogger: () => ({info() {}, warn() {}})}));
 vi.mock('@electron/main/SoloCrewSprite', async (importOriginal) => ({
 	...(await importOriginal<typeof import('@electron/main/SoloCrewSprite')>()),
-	attachCommand: () => 'tmux attach -t solocrew:steward',
+	attachCommand: vi.fn(() => 'tmux attach -t solocrew:steward'),
 	checkSprite: vi.fn(),
 	spriteStatus: vi.fn(),
 	startSprite: vi.fn(),
@@ -64,7 +71,7 @@ const failedStatus: SoloCrewStatus = {
 /** Records a Steward using `claudeConfig` in the folder `from`, then picks `to` in the folder picker. */
 async function moveFolder(from: string, to: string, claudeConfig: string): Promise<SoloCrewState> {
 	const sprite = mergeSprite(null, {claudeConfig});
-	await writeSoloCrewConfig(soloCrewPaths(), {workspace: from, claudeConfigs: [], sprite});
+	await writeSoloCrewConfig(soloCrewPaths(), {workspace: from, claudeConfigs: [], sprite, agents: []});
 	vi.mocked(dialog.showOpenDialog).mockResolvedValueOnce({canceled: false, filePaths: [to]});
 	return (await handlers.get(SOLOCREW_CHANNELS.chooseWorkspace)?.({trusted: true})) as SoloCrewState;
 }
@@ -97,7 +104,7 @@ describe('registerSoloCrewHandlers', () => {
 		const state = (await handlers.get(SOLOCREW_CHANNELS.chooseWorkspace)?.({trusted: true})) as SoloCrewState;
 		expect(state.workspace).toBe(picked);
 		expect(existsSync(picked)).toBe(true);
-		await writeSoloCrewConfig(soloCrewPaths(), {workspace: WORKSPACE, claudeConfigs: [], sprite: null});
+		await writeSoloCrewConfig(soloCrewPaths(), {workspace: WORKSPACE, claudeConfigs: [], sprite: null, agents: []});
 	});
 
 	it('moves the Steward’s config along with the SoloCrew folder, unless only the old one is there', async () => {
@@ -122,7 +129,7 @@ describe('registerSoloCrewHandlers', () => {
 		const beside = path.join(home, 'Moving', 'Old-copy', own);
 		expect(await pickNewFolder(beside)).toBe(beside);
 		expect(await pickNewFolder(path.join(home, 'elsewhere'))).toBe(path.join(home, 'elsewhere'));
-		await writeSoloCrewConfig(soloCrewPaths(), {workspace: WORKSPACE, claudeConfigs: [], sprite: null});
+		await writeSoloCrewConfig(soloCrewPaths(), {workspace: WORKSPACE, claudeConfigs: [], sprite: null, agents: []});
 	});
 
 	it('never moves ~/.claude, nor to a path too long to keep', async () => {
@@ -134,18 +141,18 @@ describe('registerSoloCrewHandlers', () => {
 		const deep = path.join(home, 'Short', 'd'.repeat(200), 'e'.repeat(200), 'f'.repeat(200), 'steward');
 		const long = path.join(home, 'n'.repeat(200), 'o'.repeat(200));
 		expect((await moveFolder(path.join(home, 'Short'), long, deep)).sprite?.claudeConfig).toBe(deep);
-		await writeSoloCrewConfig(soloCrewPaths(), {workspace: WORKSPACE, claudeConfigs: [], sprite: null});
+		await writeSoloCrewConfig(soloCrewPaths(), {workspace: WORKSPACE, claudeConfigs: [], sprite: null, agents: []});
 	});
 
 	it('still opens settings when the folder can’t be created, so the user can pick another', async () => {
 		const file = path.join(home, 'not-a-folder');
 		writeFileSync(file, '');
 		const unreachable = path.join(file, 'SoloCrew');
-		await writeSoloCrewConfig(soloCrewPaths(), {workspace: unreachable, claudeConfigs: [], sprite: null});
+		await writeSoloCrewConfig(soloCrewPaths(), {workspace: unreachable, claudeConfigs: [], sprite: null, agents: []});
 		await expect(handlers.get(SOLOCREW_CHANNELS.state)?.({trusted: true})).resolves.toMatchObject({
 			workspace: unreachable,
 		});
-		await writeSoloCrewConfig(soloCrewPaths(), {workspace: WORKSPACE, claudeConfigs: [], sprite: null});
+		await writeSoloCrewConfig(soloCrewPaths(), {workspace: WORKSPACE, claudeConfigs: [], sprite: null, agents: []});
 	});
 
 	it('offers the SoloCrew folder’s own config first, even before it exists, then ~/.claude, then the user’s', async () => {
@@ -153,7 +160,7 @@ describe('registerSoloCrewHandlers', () => {
 		const someone = path.join(home, 'someone');
 		const own = path.join(WORKSPACE, 'harness', 'claude', 'steward');
 		const added = path.join(home, 'work-config');
-		const config = {workspace: WORKSPACE, claudeConfigs: [added, own], sprite: null};
+		const config = {workspace: WORKSPACE, claudeConfigs: [added, own], sprite: null, agents: []};
 		expect(await claudeConfigCandidates(config, someone)).toEqual([own, added]);
 		mkdirSync(path.join(someone, '.claude'), {recursive: true});
 		expect(await claudeConfigCandidates(config, someone)).toEqual([own, path.join(someone, '.claude'), added]);
@@ -171,7 +178,7 @@ describe('registerSoloCrewHandlers', () => {
 	it('keeps offering the config a recorded Steward uses after the SoloCrew folder moved away from it', async () => {
 		const recorded = path.join(home, 'Old', 'harness', 'claude', 'steward');
 		const sprite = mergeSprite(null, {claudeConfig: recorded});
-		await writeSoloCrewConfig(soloCrewPaths(), {workspace: WORKSPACE, claudeConfigs: [], sprite});
+		await writeSoloCrewConfig(soloCrewPaths(), {workspace: WORKSPACE, claudeConfigs: [], sprite, agents: []});
 		const state = (await handlers.get(SOLOCREW_CHANNELS.state)?.({trusted: true})) as SoloCrewState;
 		expect(state.claudeConfigs).toContain(recorded);
 		vi.mocked(checkSprite).mockResolvedValueOnce({
@@ -186,7 +193,7 @@ describe('registerSoloCrewHandlers', () => {
 		await expect(
 			handlers.get(SOLOCREW_CHANNELS.saveSprite)?.({trusted: true}, {claudeConfig: recorded, name: 'Steward'}),
 		).resolves.toMatchObject({sprite: {claudeConfig: recorded}});
-		await writeSoloCrewConfig(soloCrewPaths(), {workspace: WORKSPACE, claudeConfigs: [], sprite: null});
+		await writeSoloCrewConfig(soloCrewPaths(), {workspace: WORKSPACE, claudeConfigs: [], sprite: null, agents: []});
 	});
 
 	it('refuses a Claude config the user was never offered', async () => {
@@ -210,7 +217,12 @@ describe('registerSoloCrewHandlers', () => {
 			ownerId: '5',
 			apiUrl: API_URL,
 		});
-		await writeSoloCrewConfig(paths, {workspace: path.join(home, 'SoloCrew'), claudeConfigs: [CONFIG], sprite});
+		await writeSoloCrewConfig(paths, {
+			workspace: path.join(home, 'SoloCrew'),
+			claudeConfigs: [CONFIG],
+			sprite,
+			agents: [],
+		});
 		await writeSpriteEnv(paths.spriteStateDir, 'MTIzNDU2Nzg5MDEyMzQ1Njc4.GabcDE.fake_token-for-tests_only', API_URL);
 	}
 
@@ -293,7 +305,7 @@ describe('registerSoloCrewHandlers', () => {
 			ownerId: '5',
 			apiUrl: API_URL,
 		});
-		await writeSoloCrewConfig(paths, {workspace: from, claudeConfigs: [], sprite});
+		await writeSoloCrewConfig(paths, {workspace: from, claudeConfigs: [], sprite, agents: []});
 		await writeSpriteEnv(paths.spriteStateDir, 'MTIzNDU2Nzg5MDEyMzQ1Njc4.GabcDE.fake_token-for-tests_only', API_URL);
 		vi.mocked(spriteStatus).mockResolvedValue(failedStatus);
 		vi.mocked(startSprite).mockResolvedValueOnce({
@@ -309,6 +321,223 @@ describe('registerSoloCrewHandlers', () => {
 		vi.mocked(dialog.showOpenDialog).mockResolvedValueOnce({canceled: false, filePaths: [path.join(home, 'Fixed')]});
 		await handlers.get(SOLOCREW_CHANNELS.chooseWorkspace)?.({trusted: true});
 		await expect(handlers.get(SOLOCREW_CHANNELS.status)?.({trusted: true})).resolves.toEqual(failedStatus);
-		await writeSoloCrewConfig(paths, {workspace: WORKSPACE, claudeConfigs: [], sprite: null});
+		await writeSoloCrewConfig(paths, {workspace: WORKSPACE, claudeConfigs: [], sprite: null, agents: []});
+	});
+});
+
+describe('agents', () => {
+	const ROOT = path.join(WORKSPACE, 'workspace');
+	const OWN = path.join(WORKSPACE, 'harness', 'claude', 'steward');
+	const MAIN = path.join(ROOT, 'scout');
+	const NOTES = path.join(home, 'notes');
+	const TOKEN = 'MTIzNDU2Nzg5MDEyMzQ1Njc4.GabcDE.fake_token-for-tests_only';
+	const SERVER = 'https://chat.example.com/api/v10';
+	const TARGET = {socket: null, session: 'solocrew'};
+	const running: SoloCrewStatus = {...failedStatus, state: 'running', runningWithoutAsking: true};
+	const call = (channel: string, value?: unknown) => handlers.get(channel)?.({trusted: true}, value);
+	const save = (value: unknown) => call(SOLOCREW_CHANNELS.saveAgent, value) as Promise<SoloCrewAgent>;
+	const windowOf = (agent: SoloCrewAgentRecord) => ({name: agent.name, option: '@solocrew_agent', value: agent.id});
+
+	beforeEach(async () => {
+		await writeSoloCrewConfig(soloCrewPaths(), {workspace: WORKSPACE, claudeConfigs: [], sprite: null, agents: []});
+		mkdirSync(MAIN, {recursive: true});
+		mkdirSync(NOTES, {recursive: true});
+	});
+
+	it('creates an agent with an ID of its own and merges what a retried setup sends after it', async () => {
+		const created = await save({name: 'Scout', claudeConfig: OWN, mainFolder: MAIN});
+		expect(created).toMatchObject({
+			name: 'Scout',
+			harness: 'claude',
+			device: 'local',
+			claudeConfig: OWN,
+			mainFolder: MAIN,
+			extraFolders: [],
+			applicationId: null,
+			hasToken: false,
+		});
+		expect(created.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+		const bot = {applicationId: '1', botId: '2', ownerId: '5', ownerName: 'someone', apiUrl: SERVER};
+		const withBot = await save({id: created.id, ...bot, token: TOKEN});
+		expect(withBot).toEqual({...created, ...bot, hasToken: true});
+		const withChannel = await save({id: created.id, guildId: '3', channelId: '4', extraFolders: [NOTES]});
+		expect(withChannel).toEqual({...withBot, guildId: '3', channelId: '4', extraFolders: [NOTES]});
+		// The token is in the agent's own state folder only.
+		const stateDir = path.join(home, 'data', 'agents', created.id);
+		expect(readFileSync(path.join(stateDir, '.env'), 'utf8')).toBe(
+			`DISCORD_BOT_TOKEN=${TOKEN}\nDISCORD_API_URL=${SERVER}\n`,
+		);
+		expect(statSync(stateDir).mode & 0o777).toBe(0o700);
+		expect(statSync(path.join(stateDir, '.env')).mode & 0o777).toBe(0o600);
+		expect(readFileSync(soloCrewPaths().configFile, 'utf8')).not.toContain(TOKEN);
+		const second = await save({name: 'Ledger', claudeConfig: OWN, mainFolder: MAIN});
+		expect(second.id).not.toBe(created.id);
+		const state = (await call(SOLOCREW_CHANNELS.state)) as SoloCrewState;
+		expect(state.agents).toEqual([withChannel, second]);
+		expect(state.sprite).toBeNull();
+	});
+
+	it('keeps an agent’s bot with the account and server that made it', async () => {
+		const {id} = await save({name: 'Scout', claudeConfig: OWN, mainFolder: MAIN, ownerId: '5', apiUrl: SERVER});
+		// Until there is a bot, a setup may still go on under another account or server.
+		await save({id, ownerId: '6', apiUrl: 'https://other.example.com/api/v10'});
+		await save({id, ownerId: '5', apiUrl: SERVER, applicationId: '1', botId: '2'});
+		await expect(save({id, ownerId: '6'})).rejects.toThrow(/another account or on another server/);
+		await expect(save({id, apiUrl: 'https://other.example.com/api/v10'})).rejects.toThrow(
+			/another account or on another server/,
+		);
+		await expect(save({id, ownerId: '5', ownerName: 'renamed'})).resolves.toMatchObject({ownerName: 'renamed'});
+	});
+
+	it('refuses IDs it didn’t make, folders outside workspace/, missing extra folders and configs it never offered', async () => {
+		const outside = path.join(home, 'outside');
+		mkdirSync(outside, {recursive: true});
+		symlinkSync(outside, path.join(ROOT, 'escape'));
+		writeFileSync(path.join(ROOT, 'file'), '');
+		const valid = {name: 'Scout', claudeConfig: OWN, mainFolder: MAIN};
+		await expect(save({...valid, id: 'scout'})).rejects.toThrow('Invalid agent update');
+		await expect(save({...valid, id: randomUUID()})).rejects.toThrow('Unknown agent');
+		await expect(save({...valid, claudeConfig: '/etc'})).rejects.toThrow('Invalid agent update');
+		await expect(save({...valid, mainFolder: 'workspace/scout'})).rejects.toThrow('Invalid agent update');
+		for (const mainFolder of [outside, ROOT, WORKSPACE, path.join(ROOT, 'escape'), path.join(ROOT, 'file')]) {
+			await expect(save({...valid, mainFolder})).rejects.toThrow(
+				'The main folder must be a folder inside the SoloCrew folder’s workspace',
+			);
+		}
+		await expect(save({...valid, extraFolders: ['notes']})).rejects.toThrow('Invalid agent update');
+		await expect(save({...valid, extraFolders: [path.join(home, 'missing')]})).rejects.toThrow(
+			'An extra folder isn’t there',
+		);
+		await expect(save({...valid, extraFolders: [path.join(ROOT, 'file')]})).rejects.toThrow(
+			'An extra folder isn’t there',
+		);
+		await expect(save({...valid, harness: 'codex'})).rejects.toThrow('Invalid agent update');
+		await expect(save({...valid, apiUrl: 'http://chat.example.com/api/v10'})).rejects.toThrow(
+			'The server’s address must use https, or http on this Mac',
+		);
+		await expect(save({name: 'Scout', claudeConfig: OWN})).rejects.toThrow(
+			'A new agent needs a name, a Claude config and a main folder',
+		);
+		expect(((await call(SOLOCREW_CHANNELS.state)) as SoloCrewState).agents).toEqual([]);
+		const byId = [
+			SOLOCREW_CHANNELS.agentStatus,
+			SOLOCREW_CHANNELS.startAgent,
+			SOLOCREW_CHANNELS.stopAgent,
+			SOLOCREW_CHANNELS.restartAgent,
+		];
+		for (const channel of byId) {
+			await expect(call(channel, 'scout')).rejects.toThrow('Invalid agent');
+			await expect(call(channel, randomUUID())).rejects.toThrow('Unknown agent');
+		}
+	});
+
+	it('keeps agents’ names apart, from each other and from the Steward’s window', async () => {
+		const valid = {name: 'Scout', claudeConfig: OWN, mainFolder: MAIN};
+		const taken = 'Another agent, or the Steward’s window, already has that name';
+		await expect(save({...valid, name: 'steward'})).rejects.toThrow(taken);
+		const scout = await save(valid);
+		await expect(save(valid)).rejects.toThrow(taken);
+		const ledger = await save({...valid, name: 'Ledger'});
+		await expect(save({id: ledger.id, name: 'Scout'})).rejects.toThrow(taken);
+		await expect(save({id: scout.id, name: 'Scout'})).resolves.toMatchObject({id: scout.id});
+		await expect(save({...valid, name: 'Steward'})).resolves.toMatchObject({name: 'Steward'});
+	});
+
+	it('starts, stops and restarts an agent in its own folders, with its state folder and window', async () => {
+		const agent = await save({name: 'Scout', claudeConfig: OWN, mainFolder: MAIN, extraFolders: [NOTES], ownerId: '5'});
+		await save({id: agent.id, apiUrl: SERVER, skipPermissions: true});
+		await save({id: agent.id, applicationId: '1', botId: '2', token: TOKEN, guildId: '3', channelId: '4'});
+		const launched = {
+			claudeConfig: OWN,
+			workspace: MAIN,
+			extraFolders: [NOTES],
+			stateDir: path.join(home, 'data', 'agents', agent.id),
+			paths: soloCrewPaths(),
+			token: TOKEN,
+			apiUrl: SERVER,
+			ownerId: '5',
+			channelId: '4',
+			skipPermissions: true,
+		};
+		vi.mocked(startSprite).mockResolvedValueOnce(running);
+		await expect(call(SOLOCREW_CHANNELS.startAgent, agent.id)).resolves.toEqual(running);
+		expect(startSprite).toHaveBeenLastCalledWith(TARGET, launched, windowOf(agent));
+		vi.mocked(spriteStatus).mockResolvedValueOnce(running);
+		await expect(call(SOLOCREW_CHANNELS.agentStatus, agent.id)).resolves.toEqual(running);
+		expect(spriteStatus).toHaveBeenLastCalledWith(TARGET, windowOf(agent));
+		vi.mocked(stopSprite).mockResolvedValueOnce(failedStatus);
+		await expect(call(SOLOCREW_CHANNELS.stopAgent, agent.id)).resolves.toEqual(failedStatus);
+		expect(stopSprite).toHaveBeenLastCalledWith(TARGET, windowOf(agent));
+		const stops = vi.mocked(stopSprite).mock.calls.length;
+		vi.mocked(startSprite).mockResolvedValueOnce(running);
+		await expect(call(SOLOCREW_CHANNELS.restartAgent, agent.id)).resolves.toEqual(running);
+		expect(vi.mocked(stopSprite).mock.calls.length).toBe(stops + 1);
+		expect(startSprite).toHaveBeenLastCalledWith(TARGET, launched, windowOf(agent));
+	});
+
+	it('keeps why an agent couldn’t start apart from the Steward’s, with its own attach command', async () => {
+		const agent = await save({name: 'Scout Bot', claudeConfig: OWN, mainFolder: MAIN});
+		vi.mocked(spriteStatus).mockResolvedValue(failedStatus);
+		const notSetUp = {state: 'failed', problem: 'not-set-up'};
+		await expect(call(SOLOCREW_CHANNELS.startAgent, agent.id)).resolves.toMatchObject(notSetUp);
+		expect(attachCommand).toHaveBeenLastCalledWith(TARGET, 'Scout Bot');
+		await expect(call(SOLOCREW_CHANNELS.agentStatus, agent.id)).resolves.toMatchObject(notSetUp);
+		await expect(call(SOLOCREW_CHANNELS.status)).resolves.toEqual(failedStatus);
+		await call(SOLOCREW_CHANNELS.stopAgent, agent.id);
+		await expect(call(SOLOCREW_CHANNELS.agentStatus, agent.id)).resolves.toEqual(failedStatus);
+	});
+
+	it('moves an agent’s config and folders along with the SoloCrew folder, but never one outside workspace/', async () => {
+		const from = path.join(home, 'Agents', 'Old');
+		const to = path.join(home, 'Agents', 'New');
+		const agent = mergeAgent(null, randomUUID(), {
+			name: 'Scout',
+			claudeConfig: path.join(from, 'harness', 'claude', 'steward'),
+			mainFolder: path.join(from, 'workspace', 'scout'),
+			extraFolders: [path.join(from, 'workspace', 'shared'), path.join(from, 'Documents'), NOTES],
+		}) as SoloCrewAgentRecord;
+		await writeSoloCrewConfig(soloCrewPaths(), {workspace: from, claudeConfigs: [], sprite: null, agents: [agent]});
+		// The user moved the whole folder, so the new one has all of it.
+		for (const folder of ['harness/claude/steward', 'workspace/scout', 'workspace/shared', 'Documents']) {
+			mkdirSync(path.join(to, folder), {recursive: true});
+		}
+		vi.mocked(dialog.showOpenDialog).mockResolvedValueOnce({canceled: false, filePaths: [to]});
+		const state = (await call(SOLOCREW_CHANNELS.chooseWorkspace)) as SoloCrewState;
+		expect(state.agents).toEqual([
+			{
+				...agent,
+				claudeConfig: path.join(to, 'harness', 'claude', 'steward'),
+				mainFolder: path.join(to, 'workspace', 'scout'),
+				extraFolders: [path.join(to, 'workspace', 'shared'), path.join(from, 'Documents'), NOTES],
+				hasToken: false,
+			},
+		]);
+	});
+
+	it('lists and makes folders under workspace/, and picks an extra folder anywhere', async () => {
+		rmSync(ROOT, {recursive: true, force: true});
+		await expect(call(SOLOCREW_CHANNELS.listFolders)).resolves.toEqual({root: ROOT, folders: [], truncated: false});
+		await expect(call(SOLOCREW_CHANNELS.createFolder, 'Scout Bot')).resolves.toBe(path.join(ROOT, 'Scout Bot'));
+		mkdirSync(path.join(ROOT, 'acme', 'ledger'), {recursive: true});
+		await expect(call(SOLOCREW_CHANNELS.listFolders, 'LEDGER')).resolves.toEqual({
+			root: ROOT,
+			folders: ['acme/ledger'],
+			truncated: false,
+		});
+		await expect(call(SOLOCREW_CHANNELS.listFolders, '')).resolves.toMatchObject({
+			folders: ['Scout Bot', 'acme', 'acme/ledger'],
+		});
+		for (const filter of [7, {}, 'x'.repeat(1025)]) {
+			await expect(call(SOLOCREW_CHANNELS.listFolders, filter)).rejects.toThrow('Invalid folder filter');
+		}
+		for (const name of ['../escape', 'a/b', '.', '..', '.hidden', '', ' padded', 7]) {
+			await expect(call(SOLOCREW_CHANNELS.createFolder, name)).rejects.toThrow('Invalid folder name');
+		}
+		expect(existsSync(path.join(WORKSPACE, 'escape'))).toBe(false);
+		vi.mocked(dialog.showOpenDialog).mockResolvedValueOnce({canceled: false, filePaths: ['/Volumes/Shared/docs']});
+		await expect(call(SOLOCREW_CHANNELS.chooseExtraFolder)).resolves.toBe('/Volumes/Shared/docs');
+		expect(vi.mocked(dialog.showOpenDialog).mock.lastCall?.[0]).toMatchObject({defaultPath: ROOT});
+		vi.mocked(dialog.showOpenDialog).mockResolvedValueOnce({canceled: true, filePaths: []});
+		await expect(call(SOLOCREW_CHANNELS.chooseExtraFolder)).resolves.toBeNull();
 	});
 });

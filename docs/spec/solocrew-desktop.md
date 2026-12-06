@@ -25,10 +25,14 @@ app don't show the button, because only the macOS app has the local half.
 
 `SOLOCREW_HOME`, by default `~/.solocrew`, holds:
 
-- `config.json`: the SoloCrew folder, the Claude config folders the user added, and the
+- `config.json`: the SoloCrew folder, the Claude config folders the user added, the
   Steward (under `steward`; a file that still calls it `sprite` is read too): its name,
   Claude config folder, bot application and user IDs, community, channel, owner and the
-  server's API address. It never holds the bot token.
+  server's API address, and the agents (under `agents`; see Agents): each with the ID the
+  Mac app gave it when it was first saved, its name, harness (`claude`), Claude config
+  folder, main folder, extra folders, device (`local`), bot application and user IDs, crew,
+  channel, owner, the server's API address and whether it asks before each action. It
+  never holds a bot token.
 - `data/steward/`, the state folder of Claude's Discord channel plugin: `.env` with
   `DISCORD_BOT_TOKEN` and `DISCORD_API_URL`, `access.json`, which lets only the owner
   through: by direct message on an allowlist, and in the Steward's channel without having
@@ -36,6 +40,9 @@ app don't show the button, because only the macOS app has the local half.
   on so only this launch skips Claude Code's bypass-permissions warning. A token the build
   before the rename left in `data/sprite/.env` is still read; the next start writes it into
   `data/steward/` and removes the old file.
+- `data/agents/<agent ID>/`: each agent's own state folder for the plugin, with the same
+  `.env`, `access.json` (for that agent's owner and channel) and `claude-settings.json` as
+  the Steward's.
 - `bin/`: the `bun` SoloCrew downloads when the Mac has none (see Running the Steward).
 
 Folders are readable by the owner only (0700) and so are the files (0600), except
@@ -52,7 +59,9 @@ the user can pick another folder. The Steward runs in this folder.
 When the folder changes and a recorded Steward's Claude config sits inside the old one (as
 its own `harness/claude/steward` does; `~/.claude` never moves), the config follows to the same place in the new
 folder when that is there or the old one is gone, as after moving the whole folder. While
-only the old one is there it stays, so a config that is signed in isn't cut off.
+only the old one is there it stays, so a config that is signed in isn't cut off. Each
+agent's Claude config follows the same way, and so do its main folder and the extra folders
+inside the old folder's `workspace/`; extra folders anywhere else stay where they are.
 
 ### Setting up the Steward
 
@@ -61,11 +70,11 @@ through Claude's official Discord channel plugin.
 
 - Claude configs: first the SoloCrew folder's own, `<SoloCrew folder>/harness/claude/steward`,
   chosen by default and listed even before it exists; then `~/.claude` when it exists; then
-  the config a recorded Steward uses, which stays on offer after the SoloCrew folder moves
-  away from it; then folders the user adds with a folder picker. The disk isn't searched. A
-  choice the list no longer offers (the old folder's own config, after the SoloCrew folder
-  changed) moves to the recorded Steward's config, or to the first one when there is none;
-  any other choice stays.
+  the configs the recorded Steward and agents use, which stay on offer after the SoloCrew
+  folder moves away from them; then folders the user adds with a folder picker. The disk
+  isn't searched. A choice the list no longer offers (the old folder's own config, after the
+  SoloCrew folder changed) moves to the recorded Steward's config, or to the first one when
+  there is none; any other choice stays.
 - The chosen config is checked: `tmux` and `claude` must be on the PATH of the user's login
   shell (an app opened from Finder gets a minimal PATH), the config must be signed in, and
   the plugin is installed or not. `bun` isn't asked for: starting fetches it when needed.
@@ -109,7 +118,10 @@ through Claude's official Discord channel plugin.
 ### Running the Steward
 
 - tmux session `solocrew`, window `steward`, on tmux's default socket.
-  `SOLOCREW_TMUX_SOCKET` and `SOLOCREW_TMUX_SESSION` choose others, for tests.
+  `SOLOCREW_TMUX_SOCKET` and `SOLOCREW_TMUX_SESSION` choose others, for tests. The app runs
+  tmux with `-u`, so what tmux lists keeps its tabs and non-ASCII names even when the app,
+  opened from Finder, has no UTF-8 locale, and it passes an argument ending in `;`, which
+  tmux would take as the end of its command, with that `;` written as `\;`.
 - The app marks the windows it opens with a tmux user option, `@solocrew_steward`; windows
   the build before the rename marked `@solocrew_sprite` count as its own too, so it can
   still stop or replace them. A window with the Steward's name but without a mark isn't the
@@ -120,19 +132,22 @@ through Claude's official Discord channel plugin.
   `DISCORD_BOT_TOKEN`, `DISCORD_ACCESS_MODE` and `CLAUDE_CONFIG_DIR`, whatever the tmux
   server or the user's startup files set, puts SoloCrew's `bin/` folder last on PATH (the
   user's own `bun` comes first), and runs
-  `claude --allowedTools mcp__plugin_discord_discord --channels plugin:discord@claude-plugins-official`
+  `claude --allowedTools mcp__plugin_discord_discord --channels plugin:discord@claude-plugins-official`,
+  followed by one `--add-dir` for each extra folder an agent has (the Steward has none),
   with `DISCORD_STATE_DIR` set to the state folder and `CLAUDE_CONFIG_DIR` set to the chosen
   config, except for
   `~/.claude`, where it stays unset because Claude Code keeps that config's sign-in under
   the unset name. The values reach the script in variables of its own set by tmux, never
-  inside it, and it works whatever the login shell is (sh, bash, zsh or fish). Aliases and
+  inside it (the extra folders in one, separated by tabs, which folder paths can't
+  contain, and read with globbing off), and it works whatever the login shell is (sh,
+  bash, zsh or fish). Aliases and
   shell functions named `claude` don't apply. `--allowedTools` lets every tool of the
   plugin's MCP server run without asking, so answering in its channel never waits for
   approval; anything else asks as the config's own permission settings say, unless the user
   chose not to be asked, which adds `--dangerously-skip-permissions` and `--settings`
   pointing to `data/steward/claude-settings.json`. The two command lines are fixed strings. When
-  claude exits, the login shell takes over and the window stays. A `#` in the folder's
-  name is passed to tmux as `##`, since tmux reads formats there.
+  claude exits, the login shell takes over and the window stays. A `#` in the folder's or
+  the window's name is passed to tmux as `##`, since tmux reads formats there.
 - Before starting, the app checks the tools and the sign-in again and makes sure there is
   a `bun`, which Claude Code runs the plugin with: the one on the login shell's PATH, else
   `~/.solocrew/bin/bun` when it runs (`--version`), else it downloads Bun's latest macOS
@@ -200,6 +215,39 @@ through Claude's official Discord channel plugin.
   answered in that window, for when its direct message doesn't arrive. Stop closes the
   window. The page asks for status every five seconds, never while a request is pending.
 
+### Agents
+
+Besides the Steward, the macOS app runs other Claude Code agents on this Mac, each a bot of
+its own in a crew. Settings don't list them yet; the window reaches them through the
+settings API.
+
+- Saving: like the Steward's setup, each save sends what the last step got and is merged
+  into the agent's record, so a setup that stopped part way resumes where it stopped. The
+  first save, without an ID, needs the agent's name, its Claude config (one of those offered
+  for the Steward) and its main folder, and the Mac app gives the agent an ID. Once a bot is
+  recorded, the agent's owner and server can't change. Its bot token is written only to its
+  own `.env`. Each agent's window is named after it, so no two agents share a name and none
+  is called `steward`.
+- Folders: the main folder is a folder inside the SoloCrew folder's `workspace/`, and claude
+  runs there. Extra folders may be anywhere on the Mac and are passed to Claude Code with
+  `--add-dir`. The app lists the folders under `workspace/` at any depth, shallowest first,
+  optionally only those whose path below `workspace/` contains some text, in any case. It
+  leaves out hidden folders and what is under them, never follows a symbolic link, and
+  stops after 200 folders or after looking into 5,000, saying the list was cut short. It
+  creates `workspace/<name>/` for a name without `/` that doesn't start with `.` (otherwise
+  like an agent's name) and returns a folder already there untouched. Extra folders come
+  from a folder picker that opens at `workspace/`.
+- Running: start, stop, restart and status work as for the Steward, with the same checks,
+  `bun`, plugin installation and patch, first-run preparation and problems, and the
+  agent's own values: a window in the `solocrew` session named after the agent and marked
+  with `@solocrew_agent` set to its ID; its main folder as the folder claude starts in,
+  where the plugin is turned on and which is trusted; one `--add-dir` for each extra
+  folder; its own state folder; and its own Claude config. Agents that share a config still
+  have their own state folders, bots and windows. A window with the agent's name that isn't
+  its own, whether the user's, the Steward's or another agent's, counts as taken: it is
+  left alone, status says the name is taken and starting refuses. Why an agent's last start
+  failed is kept apart from the Steward's and every other agent's.
+
 ### Security
 
 - Only the app's own top-level document may call the settings API. A message's embed, an
@@ -208,11 +256,16 @@ through Claude's official Discord channel plugin.
   `https`, or `http` to this Mac, and ends in `/v<n>`, the token has only token characters,
   folders are absolute paths without control characters, names have none either, the
   permission and created-community choices are booleans, and the Claude config is one it
-  offered. Once a bot is recorded, the owner and the API address can't change.
+  offered. Agent IDs are ones the Mac app made. An agent's main folder is a folder inside
+  `workspace/` once symbolic links are resolved, never `workspace/` itself; its extra
+  folders are existing folders, together short enough for one tmux command (4 KB); a new
+  folder's name has no `/` and doesn't start with `.`. Once a bot is recorded, the owner and
+  the API address can't change.
 - Commands are fixed programs with argument lists. Values never go into a shell string, and
   the login shell is asked only for its PATH.
 
 ### Not yet
 
 The Steward doesn't start at login and can't be removed from these settings. The app
-doesn't create a Claude config or install tmux or Claude Code.
+doesn't create a Claude config or install tmux or Claude Code. Agents run only on this Mac
+and only with Claude Code; they don't start at login and can't be removed.

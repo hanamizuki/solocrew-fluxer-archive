@@ -1,15 +1,22 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // fork: SoloCrew's files on this Mac. SOLOCREW_HOME (default ~/.solocrew) holds config.json,
-// with the workspace folder, the Claude configs the user added and the Steward, data/steward/,
-// the Discord channel plugin's state folder (.env with the bot token, access.json), and bin/,
-// where SoloCrew keeps the bun it downloads when the Mac has none.
+// with the workspace folder, the Claude configs the user added, the Steward and the agents,
+// data/steward/, the Discord channel plugin's state folder (.env with the bot token, access.json),
+// data/agents/<id>/, each agent's own, and bin/, where SoloCrew keeps the bun it downloads when
+// the Mac has none. Agents work in folders under the SoloCrew folder's workspace/.
 
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {writeFileAtomically} from '@electron/main/AtomicFile';
-import type {SoloCrewSpriteRecord, SoloCrewSpriteUpdate} from '@fluxer/desktop_ipc/src/SoloCrewContract';
+import type {
+	SoloCrewAgentRecord,
+	SoloCrewAgentUpdate,
+	SoloCrewFolders,
+	SoloCrewSpriteRecord,
+	SoloCrewSpriteUpdate,
+} from '@fluxer/desktop_ipc/src/SoloCrewContract';
 
 export interface SoloCrewPaths {
 	readonly home: string;
@@ -22,6 +29,7 @@ export interface SoloCrewConfig {
 	readonly workspace: string;
 	readonly claudeConfigs: ReadonlyArray<string>;
 	readonly sprite: SoloCrewSpriteRecord | null;
+	readonly agents: ReadonlyArray<SoloCrewAgentRecord>;
 }
 
 const MAX_PATH_LENGTH = 1024;
@@ -32,6 +40,11 @@ const SNOWFLAKE = /^[0-9]{1,20}$/;
 const API_URL =
 	/^(?:https:\/\/[^/\s?#@\\]+|http:\/\/(?:localhost|127\.0\.0\.1)(?::[0-9]{1,5})?)(?:\/[A-Za-z0-9._~%-]+)*\/v[0-9]+$/;
 const BOT_TOKEN = /^[A-Za-z0-9._-]{20,256}$/;
+// As crypto.randomUUID makes them, lowercase only: an ID differing in case would name the same
+// state folder on a case-insensitive disk.
+const AGENT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+// tmux refuses a command over about 16 KB, and an agent's window gets these in one variable.
+const MAX_EXTRA_FOLDER_BYTES = 4096;
 
 function hasControlCharacter(value: string): boolean {
 	for (let index = 0; index < value.length; index += 1) {
@@ -79,32 +92,82 @@ export function isSpriteName(value: unknown): value is string {
 	);
 }
 
-const UPDATE_CHECKS: Readonly<Record<keyof SoloCrewSpriteUpdate, (value: unknown) => boolean>> = {
-	skipPermissions: (value) => typeof value === 'boolean',
-	name: isSpriteName,
-	claudeConfig: isAbsolutePathValue,
+export function isAgentId(value: unknown): value is string {
+	return typeof value === 'string' && AGENT_ID.test(value);
+}
+
+/** A folder name for workspace/: like a name, without '/', and not hidden ('.', '..' and '.x' alike). */
+export function isFolderName(value: unknown): value is string {
+	return isSpriteName(value) && !value.includes('/') && !value.startsWith('.');
+}
+
+function isBoolean(value: unknown): value is boolean {
+	return typeof value === 'boolean';
+}
+
+function isExtraFolders(value: unknown): boolean {
+	return (
+		Array.isArray(value) &&
+		value.every(isAbsolutePathValue) &&
+		Buffer.byteLength(value.join('\t')) <= MAX_EXTRA_FOLDER_BYTES
+	);
+}
+
+type Check = (value: unknown) => boolean;
+
+// The bot, where it is, and whose it is: the Steward's and the agents' updates alike.
+const BOT_CHECKS = {
 	applicationId: isSnowflake,
 	botId: isSnowflake,
 	token: isBotToken,
 	guildId: isSnowflake,
-	guildCreated: (value) => typeof value === 'boolean',
 	channelId: isSnowflake,
 	ownerId: isSnowflake,
 	ownerName: isSpriteName,
 	apiUrl: isApiUrl,
+	skipPermissions: isBoolean,
+};
+
+const UPDATE_CHECKS: Readonly<Record<keyof SoloCrewSpriteUpdate, Check>> = {
+	...BOT_CHECKS,
+	name: isSpriteName,
+	claudeConfig: isAbsolutePathValue,
+	guildCreated: isBoolean,
+};
+
+const AGENT_UPDATE_CHECKS: Readonly<Record<keyof SoloCrewAgentUpdate, Check>> = {
+	...BOT_CHECKS,
+	id: isAgentId,
+	name: isSpriteName,
+	claudeConfig: isAbsolutePathValue,
+	mainFolder: isAbsolutePathValue,
+	extraFolders: isExtraFolders,
 };
 
 /** The update, or null when any key is unknown or any value is malformed, or the config isn't offered. */
-export function readSpriteUpdate(value: unknown, claudeConfigs: ReadonlyArray<string>): SoloCrewSpriteUpdate | null {
+function readUpdate(
+	value: unknown,
+	checks: Readonly<Record<string, Check>>,
+	claudeConfigs: ReadonlyArray<string>,
+): Record<string, unknown> | null {
 	if (value == null || typeof value !== 'object' || Array.isArray(value)) return null;
-	const update: Record<string, string | boolean> = {};
+	const update: Record<string, unknown> = {};
 	for (const [key, field] of Object.entries(value)) {
-		if (!Object.hasOwn(UPDATE_CHECKS, key) || !UPDATE_CHECKS[key as keyof SoloCrewSpriteUpdate](field)) return null;
-		update[key] = field as string | boolean;
+		if (!Object.hasOwn(checks, key) || !checks[key](field)) return null;
+		update[key] = field;
 	}
 	const {claudeConfig} = update;
 	if (typeof claudeConfig === 'string' && !claudeConfigs.includes(claudeConfig)) return null;
-	return update as SoloCrewSpriteUpdate;
+	return update;
+}
+
+export function readSpriteUpdate(value: unknown, claudeConfigs: ReadonlyArray<string>): SoloCrewSpriteUpdate | null {
+	return readUpdate(value, UPDATE_CHECKS, claudeConfigs) as SoloCrewSpriteUpdate | null;
+}
+
+/** Checks the shape only: the IPC handler checks the folders on disk. */
+export function readAgentUpdate(value: unknown, claudeConfigs: ReadonlyArray<string>): SoloCrewAgentUpdate | null {
+	return readUpdate(value, AGENT_UPDATE_CHECKS, claudeConfigs) as SoloCrewAgentUpdate | null;
 }
 
 export function soloCrewPaths(env: NodeJS.ProcessEnv = process.env, homedir: string = os.homedir()): SoloCrewPaths {
@@ -122,8 +185,27 @@ export function defaultWorkspace(homedir: string = os.homedir()): string {
 	return path.join(homedir, 'SoloCrew');
 }
 
+/** An agent's own plugin state folder, as data/steward/ is the Steward's. */
+export function agentStateDir(paths: SoloCrewPaths, id: string): string {
+	return path.join(paths.home, 'data', 'agents', id);
+}
+
 function optional<T>(value: unknown, guard: (value: unknown) => value is T): T | null {
 	return guard(value) ? value : null;
+}
+
+/** A Steward's or agent's bot fields, each null when it doesn't validate (all of them for `{}`). */
+function botFields(record: Record<string, unknown>) {
+	return {
+		applicationId: optional(record.applicationId, isSnowflake),
+		botId: optional(record.botId, isSnowflake),
+		guildId: optional(record.guildId, isSnowflake),
+		channelId: optional(record.channelId, isSnowflake),
+		ownerId: optional(record.ownerId, isSnowflake),
+		ownerName: optional(record.ownerName, isSpriteName),
+		apiUrl: optional(record.apiUrl, isApiUrl),
+		skipPermissions: record.skipPermissions === true,
+	};
 }
 
 function readSpriteRecord(value: unknown): SoloCrewSpriteRecord | null {
@@ -133,16 +215,20 @@ function readSpriteRecord(value: unknown): SoloCrewSpriteRecord | null {
 	return {
 		name: record.name,
 		claudeConfig: record.claudeConfig,
-		applicationId: optional(record.applicationId, isSnowflake),
-		botId: optional(record.botId, isSnowflake),
-		guildId: optional(record.guildId, isSnowflake),
+		...botFields(record),
 		guildCreated: record.guildCreated === true,
-		channelId: optional(record.channelId, isSnowflake),
-		ownerId: optional(record.ownerId, isSnowflake),
-		ownerName: optional(record.ownerName, isSpriteName),
-		apiUrl: optional(record.apiUrl, isApiUrl),
-		skipPermissions: record.skipPermissions === true,
 	};
+}
+
+function readAgentRecord(value: unknown): SoloCrewAgentRecord | null {
+	if (value == null || typeof value !== 'object' || Array.isArray(value)) return null;
+	const record = value as Record<string, unknown>;
+	const {id, name, claudeConfig, mainFolder} = record;
+	if (!isAgentId(id) || !isSpriteName(name) || !isAbsolutePathValue(claudeConfig) || !isAbsolutePathValue(mainFolder)) {
+		return null;
+	}
+	const extraFolders = Array.isArray(record.extraFolders) ? record.extraFolders.filter(isAbsolutePathValue) : [];
+	return {id, name, harness: 'claude', claudeConfig, mainFolder, extraFolders, device: 'local', ...botFields(record)};
 }
 
 /** Reads config.json, dropping anything that doesn't validate. A missing file is an empty config. */
@@ -158,18 +244,26 @@ export async function readSoloCrewConfig(
 		if ((error as NodeJS.ErrnoException).code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error;
 	}
 	const claudeConfigs = Array.isArray(parsed.claudeConfigs) ? parsed.claudeConfigs.filter(isAbsolutePathValue) : [];
+	const agents: Array<SoloCrewAgentRecord> = [];
+	for (const value of Array.isArray(parsed.agents) ? parsed.agents : []) {
+		const agent = readAgentRecord(value);
+		// A copy of a record would share the other's state folder, token and window.
+		if (agent !== null && !agents.some((other) => other.id === agent.id)) agents.push(agent);
+	}
 	return {
 		workspace: isAbsolutePathValue(parsed.workspace) ? parsed.workspace : defaultWorkspace(homedir),
 		claudeConfigs: [...new Set(claudeConfigs)],
 		// Files written before the rename call the Steward `sprite`.
 		sprite: readSpriteRecord(parsed.steward ?? parsed.sprite),
+		agents,
 	};
 }
 
 export async function writeSoloCrewConfig(paths: SoloCrewPaths, config: SoloCrewConfig): Promise<void> {
 	await fs.mkdir(paths.home, {recursive: true, mode: 0o700});
-	const {sprite, ...rest} = config;
-	await writeFileAtomically(paths.configFile, `${JSON.stringify({...rest, steward: sprite}, null, '\t')}\n`, 0o600);
+	const {sprite, agents, ...rest} = config;
+	const contents = `${JSON.stringify({...rest, steward: sprite, agents}, null, '\t')}\n`;
+	await writeFileAtomically(paths.configFile, contents, 0o600);
 }
 
 /** Merges an already validated update. Recorded ids stay, so a retried setup reuses the bot and channel. */
@@ -208,11 +302,40 @@ export function mergeSprite(
 }
 
 /**
+ * Merges an already validated update into an agent, or makes a new one with `id`, which needs a
+ * name, a config and a main folder. Recorded ids stay, so a retried setup reuses the bot and channel.
+ */
+export function mergeAgent(
+	current: SoloCrewAgentRecord | null,
+	id: string,
+	update: Omit<SoloCrewAgentUpdate, 'id' | 'token'>,
+): SoloCrewAgentRecord | null {
+	if (current !== null) return {...current, ...update};
+	const {name, claudeConfig, mainFolder} = update;
+	if (name === undefined || claudeConfig === undefined || mainFolder === undefined) return null;
+	const base: SoloCrewAgentRecord = {
+		id,
+		name,
+		harness: 'claude',
+		claudeConfig,
+		mainFolder,
+		extraFolders: [],
+		device: 'local',
+		...botFields({}),
+	};
+	return {...base, ...update};
+}
+
+/**
  * Whether the update would hand a recorded bot to another account or server. The bot, its token
  * and its community belong to the account that made them on that server; another account
- * resuming the setup, or the same one on another server, must not take them over.
+ * resuming the setup, or the same one on another server, must not take them over. The same goes
+ * for an agent's.
  */
-export function changesSpriteOwner(current: SoloCrewSpriteRecord | null, update: SoloCrewSpriteUpdate): boolean {
+export function changesSpriteOwner(
+	current: Pick<SoloCrewSpriteRecord, 'applicationId' | 'botId' | 'ownerId' | 'apiUrl'> | null,
+	update: SoloCrewSpriteUpdate | SoloCrewAgentUpdate,
+): boolean {
 	if (current === null || (current.applicationId === null && current.botId === null)) return false;
 	return (
 		(update.ownerId !== undefined && update.ownerId !== current.ownerId) ||
@@ -266,4 +389,74 @@ export async function writeSpriteAccess(stateDir: string, ownerId: string, chann
 	await fs.mkdir(stateDir, {recursive: true, mode: 0o700});
 	const contents = `${JSON.stringify(spriteAccess(ownerId, channelId), null, 2)}\n`;
 	await writeFileAtomically(path.join(stateDir, ACCESS_FILE), contents, 0o600);
+}
+
+/** The SoloCrew folder's workspace/, where agents' main folders are. */
+export function agentsWorkspace(soloCrewFolder: string): string {
+	return path.join(soloCrewFolder, 'workspace');
+}
+
+/** `target` relative to `root` when it is strictly inside it, else null. Paths are compared as written. */
+export function relativeInside(root: string, target: string): string | null {
+	const inside = path.relative(root, target);
+	return inside === '' || inside.split(path.sep)[0] === '..' || path.isAbsolute(inside) ? null : inside;
+}
+
+/** Whether `folder` is a folder strictly inside `root` once symbolic links are resolved. */
+export async function isFolderInside(root: string, folder: string): Promise<boolean> {
+	try {
+		const [realRoot, realFolder] = await Promise.all([fs.realpath(root), fs.realpath(folder)]);
+		return relativeInside(realRoot, realFolder) !== null && (await isDirectory(realFolder));
+	} catch {
+		return false;
+	}
+}
+
+/** Makes workspace/<name>/ unless it is there; one that is stays untouched. */
+export async function createWorkspaceFolder(root: string, name: string): Promise<string> {
+	const folder = path.join(root, name);
+	await fs.mkdir(root, {recursive: true});
+	await fs.mkdir(folder).catch((error: NodeJS.ErrnoException) => {
+		if (error.code !== 'EEXIST') throw error;
+	});
+	// What was there already may be a file, or a link out of workspace/.
+	if (!(await isFolderInside(root, folder)))
+		throw new Error(`${name} in the workspace folder isn’t a folder inside it`);
+	return folder;
+}
+
+const FOLDER_LIMITS = {folders: 200, visits: 5_000};
+
+/**
+ * Folders under workspace/ at any depth, shallowest first. Hidden ones and what is under them are
+ * left out, and symbolic links are never followed. `filter` matches any part of the path relative
+ * to root, in any case.
+ */
+export async function listWorkspaceFolders(
+	root: string,
+	filter = '',
+	limits: {readonly folders: number; readonly visits: number} = FOLDER_LIMITS,
+): Promise<SoloCrewFolders> {
+	const needle = filter.normalize('NFC').toLowerCase();
+	const folders: Array<string> = [];
+	const pending = [''];
+	// ponytail: a breadth-first walk with fixed limits, so a huge tree (node_modules, say) can't
+	// stall the app; the list says it was cut short, and a narrower filter finds the rest.
+	for (let index = 0; index < pending.length; index += 1) {
+		if (index === limits.visits) return {root, folders: folders.sort(), truncated: true};
+		const parent = pending[index];
+		// A folder that is gone or unreadable, or a root that isn't made yet, has nothing to list.
+		const entries = await fs.readdir(path.join(root, parent), {withFileTypes: true}).catch(() => null);
+		if (entries === null) continue;
+		for (const entry of entries.sort((a, b) => (a.name < b.name ? -1 : 1))) {
+			// A symbolic link isn't a directory here, so none is followed out of root.
+			if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
+			const relative = parent === '' ? entry.name : `${parent}/${entry.name}`;
+			pending.push(relative);
+			if (!relative.normalize('NFC').toLowerCase().includes(needle)) continue;
+			if (folders.length === limits.folders) return {root, folders: folders.sort(), truncated: true};
+			folders.push(relative);
+		}
+	}
+	return {root, folders: folders.sort(), truncated: false};
 }

@@ -16,8 +16,9 @@ import {
 } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {type SoloCrewPaths, soloCrewPaths} from '@electron/main/SoloCrewHome';
+import {agentStateDir, type SoloCrewPaths, soloCrewPaths} from '@electron/main/SoloCrewHome';
 import {
+	agentWindow,
 	attachCommand,
 	CLAUDE_SETTINGS_FILE,
 	checkSprite,
@@ -31,10 +32,13 @@ import {
 	parseProcessTable,
 	runsWithoutAsking,
 	type SpriteStart,
+	spriteStatus,
 	spriteWindowArgs,
 	startSprite,
+	stopSprite,
 	tmuxTarget,
 	WINDOW_SCRIPT,
+	type WindowOwner,
 } from '@electron/main/SoloCrewSprite';
 import {afterAll, afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 
@@ -95,12 +99,16 @@ vi.mock('node:child_process', async (importOriginal) => {
 });
 
 const HOME = '/Users/someone';
+const AGENT = '0b5e7c2a-4d1f-4c3e-9a8b-1f2e3d4c5b6a';
+const OTHER = '7d3f9e1b-2a4c-4b6d-8e0f-a1b2c3d4e5f6';
 const launch = {
 	shell: '/bin/zsh',
+	window: 'steward',
 	claudeConfig: '/Users/someone/Claude Configs/work',
 	stateDir: '/Users/someone/.solocrew/data/steward',
 	binDir: '/Users/someone/.solocrew/bin',
 	workspace: '/Users/someone/SoloCrew',
+	extraFolders: [],
 	skipPermissions: false,
 };
 
@@ -121,6 +129,14 @@ describe('tmux target', () => {
 			socket: null,
 			session: 'solocrew',
 		});
+	});
+
+	it('quotes an agent’s window name for the shell, keeping a ; at its end for tmux', () => {
+		const target = tmuxTarget({});
+		expect(attachCommand(target, 'Scout Bot')).toBe("tmux attach -t 'solocrew:Scout Bot'");
+		expect(attachCommand(target, "it's; rm -rf ~")).toBe("tmux attach -t 'solocrew:it'\\''s; rm -rf ~'");
+		expect(attachCommand(target, 'Bob;')).toBe("tmux attach -t 'solocrew:Bob\\;'");
+		expect(attachCommand(target, '小助手')).toBe("tmux attach -t 'solocrew:小助手'");
 	});
 });
 
@@ -146,6 +162,8 @@ describe('spriteWindowArgs', () => {
 			'SOLOCREW_SKIP_PERMISSIONS=0',
 			'-e',
 			'SOLOCREW_EXTRA_PATH=/Users/someone/.solocrew/bin',
+			'-e',
+			'SOLOCREW_ADD_DIRS=',
 			'--',
 			'/bin/zsh',
 			'-l',
@@ -199,6 +217,26 @@ describe('spriteWindowArgs', () => {
 		expect(claudeEnvironment(`${HOME}/.claude`, HOME)).toEqual({});
 		expect(claudeEnvironment(`${HOME}/.claude/`, HOME)).toEqual({});
 		expect(claudeEnvironment(`${HOME}/work`, HOME)).toEqual({CLAUDE_CONFIG_DIR: `${HOME}/work`});
+	});
+
+	it('names an agent’s window after it and opens it in its main folder, with its own state folder', () => {
+		const stateDir = `/Users/someone/.solocrew/data/agents/${AGENT}`;
+		const args = spriteWindowArgs(
+			{socket: null, session: 'solocrew'},
+			{
+				...launch,
+				window: 'Scout #1',
+				workspace: '/Users/someone/SoloCrew/workspace/scout',
+				stateDir,
+				extraFolders: ['/Users/someone/notes', '/Volumes/Shared Drive/docs'],
+			},
+			true,
+		);
+		// tmux expands formats in -n too.
+		expect(args.slice(0, 6)).toEqual(['new-window', '-d', '-t', '=solocrew:', '-n', 'Scout ##1']);
+		expect(args[args.indexOf('-c') + 1]).toBe('/Users/someone/SoloCrew/workspace/scout');
+		expect(args).toContain(`SOLOCREW_DISCORD_STATE_DIR=${stateDir}`);
+		expect(args).toContain('SOLOCREW_ADD_DIRS=/Users/someone/notes\t/Volumes/Shared Drive/docs');
 	});
 });
 
@@ -296,6 +334,48 @@ describe('the window script, in every login shell', () => {
 			);
 		});
 	}
+
+	// Stands in for claude and writes each argument on a line of its own.
+	const argv = path.join(scratch, 'argv');
+	mkdirSync(argv);
+	writeFileSync(path.join(argv, 'claude'), '#!/bin/sh\nprintf "%s\\n" "$@" > "$SOLOCREW_TEST_OUT"\n');
+	chmodSync(path.join(argv, 'claude'), 0o755);
+	// The * matches the files in scratch, were globbing on.
+	const extraFolders = [awkward, path.join(scratch, '*'), '/Users/someone/two  spaces ', '/Users/someone/小助手'];
+
+	function claudeArgs(shell: string, skipPermissions: '0' | '1', addDirs: string): Array<string> {
+		const out = path.join(scratch, `${path.basename(shell)}-argv-${skipPermissions}.txt`);
+		execFileSync(shell, ['-c', WINDOW_SCRIPT], {
+			env: {
+				PATH: `${argv}:/usr/bin:/bin`,
+				HOME: scratch,
+				SHELL: '/usr/bin/true',
+				SOLOCREW_TEST_OUT: out,
+				SOLOCREW_CLAUDE_CONFIG_DIR: '',
+				SOLOCREW_DISCORD_STATE_DIR: '/state',
+				SOLOCREW_SKIP_PERMISSIONS: skipPermissions,
+				SOLOCREW_EXTRA_PATH: '',
+				SOLOCREW_ADD_DIRS: addDirs,
+			},
+		});
+		return readFileSync(out, 'utf8').split('\n').slice(0, -1);
+	}
+
+	for (const shell of shells.filter((candidate) => existsSync(candidate))) {
+		it(`${path.basename(shell)}: gives each extra folder its own --add-dir, exactly as written`, () => {
+			const channel = ['--allowedTools', 'mcp__plugin_discord_discord', '--channels', `plugin:${DISCORD_PLUGIN}`];
+			const addDirs = extraFolders.flatMap((folder) => ['--add-dir', folder]);
+			expect(claudeArgs(shell, '0', extraFolders.join('\t'))).toEqual([...channel, ...addDirs]);
+			expect(claudeArgs(shell, '1', extraFolders.join('\t'))).toEqual([
+				'--dangerously-skip-permissions',
+				'--settings',
+				`/state/${CLAUDE_SETTINGS_FILE}`,
+				...channel,
+				...addDirs,
+			]);
+			expect(claudeArgs(shell, '0', '')).toEqual(channel);
+		});
+	}
 });
 
 describe('findSpriteWindow', () => {
@@ -324,14 +404,18 @@ describe('findSpriteWindow', () => {
 	const tmuxBinary = ['/opt/homebrew/bin/tmux', '/usr/local/bin/tmux', '/usr/bin/tmux'].find((file) =>
 		existsSync(file),
 	);
-	it.skipIf(tmuxBinary === undefined)('reads either mark from a real tmux', () => {
+	it.skipIf(tmuxBinary === undefined)('reads every mark from a real tmux', () => {
 		// A server of its own on a socket in a scratch folder, which goes away with the folder.
 		const scratch = mkdtempSync(path.join(os.tmpdir(), 'solocrew-tmux-'));
+		// As an app opened from Finder has it: no locale, where only -u keeps tabs and names intact.
+		const env = Object.fromEntries(
+			Object.entries(process.env).filter(([key]) => key !== 'LANG' && key !== 'TMUX' && !key.startsWith('LC_')),
+		);
 		const tmux = (...args: Array<string>) =>
 			// -f /dev/null: no .tmux.conf hook renames the windows.
-			execFileSync(tmuxBinary as string, ['-f', '/dev/null', '-S', path.join(scratch, 'socket'), ...args], {
+			execFileSync(tmuxBinary as string, ['-u', '-f', '/dev/null', '-S', path.join(scratch, 'socket'), ...args], {
 				encoding: 'utf8',
-				env: {...process.env, TERM: 'xterm'},
+				env: {...env, TERM: 'xterm'},
 			});
 		try {
 			tmux('new-session', '-d', '-s', 'solocrew-test', '-n', 'sprite', 'sleep 60');
@@ -346,6 +430,27 @@ describe('findSpriteWindow', () => {
 			expect(
 				tmux('display-message', '-p', '-t', marked.kind === 'ours' ? marked.id : '', '#{window_name}').trim(),
 			).toBe('mine');
+			// An agent's window, named in any script and marked with its ID.
+			const id = tmux(
+				'new-window',
+				'-d',
+				'-P',
+				'-F',
+				'#{window_id}',
+				'-t',
+				'=solocrew-test:',
+				'-n',
+				'小助手',
+				'sleep 60',
+			);
+			tmux('set-option', '-w', '-t', id.trim(), '@solocrew_agent', AGENT);
+			const withAgent = tmux('list-panes', '-s', '-t', '=solocrew-test', '-F', PANE_FORMAT);
+			expect(findSpriteWindow(withAgent, agentWindow({id: AGENT, name: '小助手'}))).toMatchObject({
+				kind: 'ours',
+				id: id.trim(),
+			});
+			expect(findSpriteWindow(withAgent, agentWindow({id: OTHER, name: '小助手'}))).toEqual({kind: 'foreign'});
+			expect(findSpriteWindow(withAgent)).toEqual(marked);
 		} finally {
 			try {
 				tmux('kill-server');
@@ -360,6 +465,23 @@ describe('findSpriteWindow', () => {
 		expect(findSpriteWindow('@2\tsteward\t\t0\t80\n@5\tsteward\t1\t0\t81\n')).toMatchObject({kind: 'ours', id: '@5'});
 		expect(findSpriteWindow('@1\tzsh\t\t0\t90\n')).toEqual({kind: 'none'});
 		expect(findSpriteWindow('')).toEqual({kind: 'none'});
+	});
+
+	it('knows an agent’s window by its ID, and any other window with the agent’s name as taken', () => {
+		const alpha = agentWindow({id: AGENT, name: 'Alpha'});
+		expect(findSpriteWindow(`@4\tRenamed\t,,${AGENT}\t0\t95\n`, alpha)).toEqual({
+			kind: 'ours',
+			id: '@4',
+			paneDead: false,
+			panePid: 95,
+		});
+		// The user's own window, the Steward's renamed after the agent, and another agent's of that name.
+		expect(findSpriteWindow('@2\tAlpha\t,,\t0\t80\n', alpha)).toEqual({kind: 'foreign'});
+		expect(findSpriteWindow('@1\tAlpha\t1,,\t0\t70\n', alpha)).toEqual({kind: 'foreign'});
+		expect(findSpriteWindow(`@3\tAlpha\t,,${OTHER}\t0\t90\n`, alpha)).toEqual({kind: 'foreign'});
+		expect(findSpriteWindow(`@1\tsteward\t1,,\t0\t70\n@3\tBeta\t,,${OTHER}\t0\t90\n`, alpha)).toEqual({kind: 'none'});
+		// Nor is an agent's window named steward ever the Steward's.
+		expect(findSpriteWindow(`@5\tsteward\t,,${AGENT}\t0\t99\n`)).toEqual({kind: 'foreign'});
 	});
 });
 
@@ -438,6 +560,15 @@ describe('runsWithoutAsking', () => {
 			'100 1 -zsh\n200 100 claude --dangerously-skip-permissions --allowedTools mcp__plugin_discord_discord --channels x',
 		);
 		expect(runsWithoutAsking(100, skipping)).toBe(true);
+	});
+
+	it('reads the flag right after the program only, never from a folder further on', () => {
+		const folder = table(
+			`100 1 -zsh\n200 100 claude --allowedTools x --channels y --add-dir /x/claude --dangerously-skip-permissions`,
+		);
+		expect(runsWithoutAsking(100, folder)).toBe(false);
+		const throughNode = table('100 1 -zsh\n200 100 node /opt/homebrew/bin/claude --dangerously-skip-permissions --x');
+		expect(runsWithoutAsking(100, throughNode)).toBe(true);
 	});
 
 	it('knows nothing while no claude runs in the window', () => {
@@ -555,12 +686,14 @@ describe('checking and starting the Steward, with every command answered by the 
 	const userHome = () => path.join(root, 'user-home');
 	const ran = (program: string) => fake.calls.filter((call) => path.basename(call.file) === program);
 
-	function start(paths: SoloCrewPaths, overrides: Partial<SpriteStart> = {}) {
+	function start(paths: SoloCrewPaths, overrides: Partial<SpriteStart> = {}, owner?: WindowOwner) {
 		return startSprite(
 			{socket: 'solocrew-test', session: 'solocrew-test'},
 			{
 				claudeConfig: config(),
 				workspace: path.join(root, 'SoloCrew'),
+				extraFolders: [],
+				stateDir: paths.spriteStateDir,
 				paths,
 				token: 'MTIzNDU2Nzg5MDEyMzQ1Njc4.GabcDE.fake_token-for-tests_only',
 				apiUrl: 'https://chat.example.com/api/v10',
@@ -570,6 +703,7 @@ describe('checking and starting the Steward, with every command answered by the 
 				homedir: userHome(),
 				...overrides,
 			},
+			owner,
 		);
 	}
 
@@ -1020,4 +1154,89 @@ describe('checking and starting the Steward, with every command answered by the 
 			expect(fake.warnings.length).toBe(1);
 		},
 	);
+
+	it('runs two agents that share a Claude config, each in its main folder with its own state folder and window', async () => {
+		const {paths} = fakeMac({tools: ['tmux', 'claude', 'bun']});
+		const notes = [path.join(root, 'notes'), path.join(root, 'more notes')];
+		const agents = [
+			{id: AGENT, name: 'Alpha', channelId: '41', extraFolders: notes},
+			{id: OTHER, name: 'Beta;', channelId: '42', extraFolders: []},
+		];
+		const mainFolder = (id: string) => path.join(root, 'SoloCrew', 'workspace', id === AGENT ? 'alpha' : 'beta');
+		const token = (id: string) => `MTIzNDU2Nzg5MDEyMzQ1Njc4.GabcDE.fake_token-for-${id}`;
+		for (const agent of agents) {
+			const overrides = {
+				workspace: mainFolder(agent.id),
+				extraFolders: agent.extraFolders,
+				stateDir: agentStateDir(paths, agent.id),
+				token: token(agent.id),
+				channelId: agent.channelId,
+			};
+			await expect(start(paths, overrides, agentWindow(agent))).resolves.toMatchObject({problem: null});
+		}
+		const opened = ran('tmux').filter((call) => call.args.includes('new-session'));
+		const after = (call: FakeCall, flag: string) => call.args[call.args.indexOf(flag) + 1];
+		const variable = (call: FakeCall, name: string) => call.args.find((arg) => arg.startsWith(`${name}=`));
+		// tmux reads an argument ending in ; as the end of its command, so that ; goes as \;.
+		expect(opened.map((call) => after(call, '-n'))).toEqual(['Alpha', 'Beta\\;']);
+		expect(opened.map((call) => after(call, '-c'))).toEqual([mainFolder(AGENT), mainFolder(OTHER)]);
+		expect(opened.map((call) => variable(call, 'SOLOCREW_DISCORD_STATE_DIR'))).toEqual([
+			`SOLOCREW_DISCORD_STATE_DIR=${agentStateDir(paths, AGENT)}`,
+			`SOLOCREW_DISCORD_STATE_DIR=${agentStateDir(paths, OTHER)}`,
+		]);
+		expect(opened.map((call) => variable(call, 'SOLOCREW_CLAUDE_CONFIG_DIR'))).toEqual([
+			`SOLOCREW_CLAUDE_CONFIG_DIR=${config()}`,
+			`SOLOCREW_CLAUDE_CONFIG_DIR=${config()}`,
+		]);
+		expect(opened.map((call) => variable(call, 'SOLOCREW_ADD_DIRS'))).toEqual([
+			`SOLOCREW_ADD_DIRS=${notes.join('\t')}`,
+			'SOLOCREW_ADD_DIRS=',
+		]);
+		const marked = ran('tmux').filter(
+			(call) => call.args.includes('set-option') && call.args.includes('@solocrew_agent'),
+		);
+		expect(marked.map((call) => call.args.at(-1))).toEqual([AGENT, OTHER]);
+		expect(ran('tmux').some((call) => call.args.includes('@solocrew_steward'))).toBe(false);
+		// Every tmux call prints UTF-8, whatever the app's locale.
+		expect(ran('tmux').every((call) => call.args[0] === '-u')).toBe(true);
+		for (const agent of agents) {
+			const dir = agentStateDir(paths, agent.id);
+			expect(statSync(dir).mode & 0o777).toBe(0o700);
+			expect(statSync(path.join(dir, '.env')).mode & 0o777).toBe(0o600);
+			expect(readFileSync(path.join(dir, '.env'), 'utf8')).toContain(`DISCORD_BOT_TOKEN=${token(agent.id)}\n`);
+			expect(JSON.parse(readFileSync(path.join(dir, 'access.json'), 'utf8')).groups).toEqual({
+				[agent.channelId]: {requireMention: false, allowFrom: ['5']},
+			});
+		}
+		expect(existsSync(paths.spriteStateDir)).toBe(false);
+		// The plugin is looked for from each main folder, and the shared config trusts both.
+		const pluginLists = ran('claude').filter((call) => call.args.join(' ') === 'plugin list --json');
+		expect(new Set(pluginLists.map((call) => call.cwd))).toEqual(new Set([mainFolder(AGENT), mainFolder(OTHER)]));
+		const {projects} = JSON.parse(readFileSync(path.join(config(), '.claude.json'), 'utf8'));
+		expect(Object.keys(projects).sort()).toEqual(
+			[realpathSync(mainFolder(AGENT)), realpathSync(mainFolder(OTHER))].sort(),
+		);
+	});
+
+	it('leaves a window with an agent’s name that isn’t its own alone, and says the name is taken', async () => {
+		const {paths} = fakeMac({tools: ['tmux', 'claude', 'bun'], pluginInstalled: true});
+		const reply = fake.reply;
+		// The Steward's window, renamed after the agent, and a window of the user's with that name.
+		fake.reply = (call) =>
+			call.args.includes('list-panes') ? {stdout: '@1\tAlpha\t1,,\t0\t70\n@2\tAlpha\t,,\t0\t80\n'} : reply(call);
+		const target = {socket: 'solocrew-test', session: 'solocrew-test'};
+		const alpha = agentWindow({id: AGENT, name: 'Alpha'});
+		await expect(start(paths, {stateDir: agentStateDir(paths, AGENT)}, alpha)).resolves.toMatchObject({
+			state: 'failed',
+			problem: 'window-taken',
+			attachCommand: 'tmux -L solocrew-test attach -t solocrew-test:Alpha',
+		});
+		await expect(spriteStatus(target, alpha)).resolves.toMatchObject({state: 'stopped', problem: 'window-taken'});
+		await expect(stopSprite(target, alpha)).resolves.toMatchObject({state: 'stopped', problem: 'window-taken'});
+		const commands = ['new-session', 'new-window', 'kill-window', 'set-option'];
+		expect(ran('tmux').filter((call) => commands.some((command) => call.args.includes(command)))).toEqual([]);
+		expect(existsSync(agentStateDir(paths, AGENT))).toBe(false);
+		// The Steward still knows its own window by its mark.
+		expect((await spriteStatus(target)).problem).toBeNull();
+	});
 });

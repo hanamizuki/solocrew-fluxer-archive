@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// fork: SoloCrew's own settings, the workspace folder and the default Sprite (a Claude Code
-// session in tmux that talks to the server through Claude's Discord channel plugin). Only the
-// macOS app exposes this API; the web app shows the settings button only when it exists.
+// fork: SoloCrew's own settings, the workspace folder, the default Sprite (a Claude Code
+// session in tmux that talks to the server through Claude's Discord channel plugin) and the
+// agents, more such sessions, each with a bot of its own. Only the macOS app exposes this API;
+// the web app shows the settings button only when it exists.
 
 export const SOLOCREW_CHANNELS = {
 	state: 'solocrew:state',
@@ -14,6 +15,14 @@ export const SOLOCREW_CHANNELS = {
 	start: 'solocrew:start',
 	stop: 'solocrew:stop',
 	restart: 'solocrew:restart',
+	saveAgent: 'solocrew:save-agent',
+	agentStatus: 'solocrew:agent-status',
+	startAgent: 'solocrew:start-agent',
+	stopAgent: 'solocrew:stop-agent',
+	restartAgent: 'solocrew:restart-agent',
+	listFolders: 'solocrew:list-folders',
+	createFolder: 'solocrew:create-folder',
+	chooseExtraFolder: 'solocrew:choose-extra-folder',
 } as const;
 
 /** What the user installs; the macOS app fetches bun itself when the Mac has none. */
@@ -42,10 +51,46 @@ export interface SoloCrewSprite extends SoloCrewSpriteRecord {
 	readonly hasToken: boolean;
 }
 
+/** What runs an agent; Claude Code is the only one so far. */
+export type SoloCrewHarness = 'claude';
+
+/** Where an agent runs; this Mac is the only choice so far. */
+export type SoloCrewDevice = 'local';
+
+/** An agent as config.json records it. Like the Sprite's, its bot token is kept only in its state folder. */
+export interface SoloCrewAgentRecord {
+	/** Made by the macOS app when the agent is first saved; it names the agent's state folder. */
+	readonly id: string;
+	readonly name: string;
+	readonly harness: SoloCrewHarness;
+	readonly claudeConfig: string;
+	/** A folder inside the SoloCrew folder's workspace/, where claude runs. */
+	readonly mainFolder: string;
+	/** Folders anywhere on the Mac, each passed to claude with --add-dir. */
+	readonly extraFolders: ReadonlyArray<string>;
+	readonly device: SoloCrewDevice;
+	readonly applicationId: string | null;
+	readonly botId: string | null;
+	/** The crew the agent's bot was added to. */
+	readonly guildId: string | null;
+	readonly channelId: string | null;
+	/** Once a bot is recorded, the owner and the server stay those it was made for. */
+	readonly ownerId: string | null;
+	readonly ownerName: string | null;
+	readonly apiUrl: string | null;
+	/** Starts claude with --dangerously-skip-permissions: it never asks before acting. */
+	readonly skipPermissions: boolean;
+}
+
+export interface SoloCrewAgent extends SoloCrewAgentRecord {
+	readonly hasToken: boolean;
+}
+
 export interface SoloCrewState {
 	readonly workspace: string;
 	readonly claudeConfigs: ReadonlyArray<string>;
 	readonly sprite: SoloCrewSprite | null;
+	readonly agents: ReadonlyArray<SoloCrewAgent>;
 }
 
 /** What the setup step sends after each server call, so a failed setup resumes where it stopped. */
@@ -62,6 +107,38 @@ export interface SoloCrewSpriteUpdate {
 	readonly ownerName?: string;
 	readonly apiUrl?: string;
 	readonly skipPermissions?: boolean;
+}
+
+/**
+ * What the create-agent flow sends after each server call, so a failed setup resumes where it
+ * stopped. Without an id it creates the agent, which then needs a name, a config and a main folder.
+ */
+export interface SoloCrewAgentUpdate {
+	readonly id?: string;
+	readonly name?: string;
+	readonly claudeConfig?: string;
+	readonly mainFolder?: string;
+	/** Replaces the whole list. */
+	readonly extraFolders?: ReadonlyArray<string>;
+	readonly applicationId?: string;
+	readonly botId?: string;
+	readonly token?: string;
+	readonly guildId?: string;
+	readonly channelId?: string;
+	readonly ownerId?: string;
+	readonly ownerName?: string;
+	readonly apiUrl?: string;
+	readonly skipPermissions?: boolean;
+}
+
+/** Folders under the SoloCrew folder's workspace/, for choosing an agent's main folder. */
+export interface SoloCrewFolders {
+	/** The workspace/ folder itself. */
+	readonly root: string;
+	/** Paths relative to root, with / between folders. */
+	readonly folders: ReadonlyArray<string>;
+	/** More folders may match than the list holds: a narrower filter finds them. */
+	readonly truncated: boolean;
 }
 
 export interface SoloCrewCheck {
@@ -84,7 +161,7 @@ export type SoloCrewProblem =
 	| 'plugin-install-failed'
 	| 'plugin-incompatible'
 	| 'tmux-failed'
-	/** A window with the Sprite's name that the app didn't open; it is left alone. */
+	/** A window with the Sprite's or agent's name that isn't its own; it is left alone. */
 	| 'window-taken'
 	/** Starting threw before tmux, for example a missing plugin file; `reason` says what. */
 	| 'start-error';
@@ -99,7 +176,7 @@ export interface SoloCrewStatus {
 	readonly reason: string | null;
 	/** Whether the running claude has --dangerously-skip-permissions; null when claude isn't running. */
 	readonly runningWithoutAsking: boolean | null;
-	/** With `not-logged-in`: what to run in Terminal to sign the Steward's config in. */
+	/** With `not-logged-in`: what to run in Terminal to sign the Steward's or agent's config in. */
 	readonly loginCommand: string | null;
 }
 
@@ -113,4 +190,16 @@ export interface SoloCrewDesktopAPI {
 	start(): Promise<SoloCrewStatus>;
 	stop(): Promise<SoloCrewStatus>;
 	restart(): Promise<SoloCrewStatus>;
+	/** Creates the agent when the update has no id, else merges into it; returns the saved agent. */
+	saveAgent(update: SoloCrewAgentUpdate): Promise<SoloCrewAgent>;
+	agentStatus(id: string): Promise<SoloCrewStatus>;
+	startAgent(id: string): Promise<SoloCrewStatus>;
+	stopAgent(id: string): Promise<SoloCrewStatus>;
+	restartAgent(id: string): Promise<SoloCrewStatus>;
+	/** Folders under workspace/ at any depth, those whose relative path contains `filter` (any case). */
+	listFolders(filter?: string): Promise<SoloCrewFolders>;
+	/** Creates workspace/<name>/, or leaves the one already there untouched, and returns its path. */
+	createFolder(name: string): Promise<string>;
+	/** A folder picker for an extra folder, which may be anywhere; null when cancelled. */
+	chooseExtraFolder(): Promise<string | null>;
 }
