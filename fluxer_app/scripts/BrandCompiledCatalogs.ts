@@ -214,10 +214,12 @@ for (const locale of fs.readdirSync(localesDir).sort()) {
 	if (locale === 'zh-TW') {
 		assert.ok(Object.values(branded).some((message) => sourceText(message) === '建立團隊'));
 	}
-	// The linked Community Guidelines keep their title while the sentence around them says crew.
-	const crewWord = CREW_WORDS[locale];
-	if (crewWord !== undefined) {
+	// The linked Community Guidelines keep their title while the sentence around them says crew,
+	// in English when the message isn't translated yet.
+	if (CREW_LOCALES.includes(locale)) {
 		for (const id of guidelinesIds) {
+			const untranslated = JSON.stringify(messages[id]) === JSON.stringify(source[id]);
+			const crewWord = CREW_WORDS[untranslated ? SOURCE_LOCALE : locale];
 			const [before = '', title = '', after = ''] = sourceText(branded[id]).split(/<\/?0>/);
 			assert.ok(`${before}${after}`.includes(crewWord), `${locale} ${id}: the sentence doesn't say ${crewWord}`);
 			assert.ok(!title.includes(crewWord), `${locale} ${id}: the guidelines title changed`);
