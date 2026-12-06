@@ -22,6 +22,8 @@ interface ReviewedMessages {
 const UPSTREAM_NAME = 'Fluxer';
 const SOURCE_LOCALE = 'en-US';
 const CREW_LOCALES = ['en-US', 'en-GB', 'zh-TW', 'zh-CN'];
+// Upstream's English calls crews servers in these messages, where its translations say community.
+const ENGLISH_SERVER_MESSAGES = ['4bBUYv'];
 
 // Only a suggestion for a message nobody has reviewed yet. A message about Fluxer the company or
 // something it runs keeps the name, because renaming it would misstate who provides it.
@@ -49,7 +51,7 @@ const crewFile = path.join(scriptDir, 'CrewTerminology.reviewed.json');
 function renameCrew(text: string, locale: string): string {
 	if (locale === 'zh-TW' || locale === 'zh-CN') {
 		return text.replace(
-			/(?:社群|社区)(?![ 　]*(?:規範|规范|守則|守则|指南|準則|准则|團隊|团队))/g,
+			/(?:社群|社区)(?![ 　]*(?:規範|规范|守則|守则|指南|準則|准则|團隊|团队))|伺服器(?=側邊欄)|服务器(?=边栏)/g,
 			locale === 'zh-TW' ? '團隊' : '团队',
 		);
 	}
@@ -156,6 +158,8 @@ if (unreviewed.length > 0 || gone.length > 0) {
 }
 
 const crewMessages = JSON.parse(fs.readFileSync(crewFile, 'utf8')) as Record<string, string>;
+for (const id of ENGLISH_SERVER_MESSAGES)
+	assert.ok(Object.hasOwn(crewMessages, id), `${id} is no longer reviewed; update ENGLISH_SERVER_MESSAGES`);
 const pendingCrew = new Map<string, string>();
 for (const locale of CREW_LOCALES) {
 	const {messages} = await load(locale);
@@ -190,6 +194,9 @@ for (const locale of fs.readdirSync(localesDir).sort()) {
 		if (Object.hasOwn(crewMessages, id) && CREW_LOCALES.includes(locale)) {
 			const ruleLocale = JSON.stringify(message) === JSON.stringify(source[id]) ? SOURCE_LOCALE : locale;
 			next = renameText(brandedName, (text) => renameCrew(text, ruleLocale));
+			if (ruleLocale === SOURCE_LOCALE && ENGLISH_SERVER_MESSAGES.includes(id)) {
+				next = renameText(next, (text) => text.replace(/\bservers\b/g, 'crews'));
+			}
 		}
 		assert.deepEqual(argumentNames(next), argumentNames(message), `${locale} ${id}: arguments changed`);
 		if (locale === SOURCE_LOCALE && !kept.has(id)) {
