@@ -140,8 +140,17 @@ export class AgentSetupState {
 		agents: ReadonlyArray<SoloCrewAgent>,
 		request: Pick<AgentSetupRequest, 'name' | 'ownerId' | 'apiUrl'>,
 	): SoloCrewAgent | undefined {
-		const named = agents.find((agent) => agent.name === request.name && !isSetUp(agent) && isOf(agent, request));
-		return named === undefined ? this.saved(agents, request) : this.withUnsaved(named);
+		return this.named(agents, request) ?? this.saved(agents, request);
+	}
+
+	/** This account's agent of that name whose setup didn't finish, as `continued` gives it. */
+	named(
+		agents: ReadonlyArray<SoloCrewAgent>,
+		request: Pick<AgentSetupRequest, 'name' | 'ownerId' | 'apiUrl'>,
+	): SoloCrewAgent | undefined {
+		return this.withUnsaved(
+			agents.find((agent) => agent.name === request.name && !isSetUp(agent) && isOf(agent, request)),
+		);
 	}
 
 	/** The agent the last try saved, if it is this account's on this server, as `continued` gives it. */

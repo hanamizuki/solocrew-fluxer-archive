@@ -322,6 +322,11 @@ export const CREATING_AGENT_DESCRIPTOR = msg({
 	message: 'Creating {name}…',
 	comment: 'Shown while the agent’s bot and channel are made and it starts. {name} is the agent’s name.',
 });
+export const CREATE_ANOTHER_AGENT_DESCRIPTOR = msg({
+	message: 'Create a different agent',
+	comment:
+		'Button under a failed Create an Agent setup that starts the flow afresh. The agent that failed stays unfinished, to be finished later by asking for its name again.',
+});
 export const AGENT_CREATED_DESCRIPTOR = msg({
 	message: '{name} is set up.',
 	comment:

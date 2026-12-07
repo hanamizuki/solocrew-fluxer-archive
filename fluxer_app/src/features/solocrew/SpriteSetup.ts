@@ -374,12 +374,14 @@ export async function setUpAgent(
 		readonly onSaved?: (agent: SoloCrewAgent) => void;
 	} = {},
 ): Promise<SoloCrewAgent> {
-	const record = recorder(async (update: SoloCrewAgentUpdate) => {
-		const agent = await desktop.saveAgent(update);
+	const save = recorder((update: SoloCrewAgentUpdate) => desktop.saveAgent(update), 'save the agent');
+	const record = async (update: SoloCrewAgentUpdate, keep: boolean): Promise<SoloCrewAgent> => {
+		const agent = await save(update, keep);
 		options.onSaved?.(agent);
 		return agent;
-	}, 'save the agent');
-	if (options.unsaved !== undefined) await record(options.unsaved, true);
+	};
+	// What an earlier try couldn't save goes to its own agent first, which doesn't make it this try's.
+	if (options.unsaved !== undefined) await save(options.unsaved, true);
 	let mainFolder = request.mainFolder;
 	if (mainFolder === null) {
 		try {

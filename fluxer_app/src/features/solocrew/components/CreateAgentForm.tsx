@@ -60,7 +60,20 @@ function isMine(record: {ownerId: string | null; apiUrl: string | null} | null):
 	return record !== null && ownerId !== null && record.ownerId === ownerId && record.apiUrl === currentApiUrl();
 }
 
-export const CreateAgentForm = observer(({desktop}: {desktop: SoloCrewDesktopAPI}) => {
+export const CreateAgentForm = ({desktop}: {desktop: SoloCrewDesktopAPI}) => {
+	// Starting over after a failure shows a fresh form. The agent that failed stays unfinished, and
+	// asking for its name again finishes it.
+	const [round, setRound] = useState(0);
+	const startOver = () => {
+		agentSetup.reset();
+		setRound((current) => current + 1);
+	};
+	return (
+		<AgentForm key={round} desktop={desktop} onStartOver={startOver} data-flx="solocrew.create-agent-form.agent-form" />
+	);
+};
+
+const AgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktopAPI; onStartOver: () => void}) => {
 	const {i18n} = useLingui();
 	const footer = useContext(ModalFooterContext);
 	// What this account's last try asked for, while it runs or after it failed; another account's
@@ -128,18 +141,17 @@ export const CreateAgentForm = observer(({desktop}: {desktop: SoloCrewDesktopAPI
 	};
 	const ready = STEPS.every((each) => valid[each]);
 
-	// Asking for the name of an unfinished agent from before continues it, so the later steps start
-	// from what it has instead of overwriting it, and another name puts back the form's own. A try
-	// kept from this session already shows what it asked for.
-	const resumedId = kept === null ? continued?.id : undefined;
+	// Asking for the name of an unfinished agent continues it, so the later steps start from what it
+	// has instead of overwriting it, and another name puts back the form's own. Only the name picks
+	// it, so pressing Create, or a try saving the agent, leaves the settings as they are.
+	const resumed = account === null ? undefined : agentSetup.named(agents, {...account, name: trimmed});
+	const resumedId = resumed?.id;
 	const ownSettings = useRef<AgentSettings | null>(null);
 	useEffect(() => {
-		// Create keeps what it was asked for, so pressing it, and trying again, leave the settings be.
-		if (kept !== null) return;
 		const next = resumedSettings(
 			{claudeConfig: picked, mainFolder, extraFolders, skipPermissions},
 			ownSettings.current,
-			resumedId === undefined ? undefined : continued,
+			resumed,
 		);
 		ownSettings.current = next.aside;
 		setPicked(next.shown.claudeConfig);
@@ -449,9 +461,21 @@ export const CreateAgentForm = observer(({desktop}: {desktop: SoloCrewDesktopAPI
 						</p>
 					)}
 					{error !== null && !creating && (
-						<p className={styles.problem} data-flx="solocrew.create-agent-form.problem--3">
-							{i18n._(M.SETUP_FAILED_DESCRIPTOR, {error})}
-						</p>
+						<>
+							<p className={styles.problem} data-flx="solocrew.create-agent-form.problem--3">
+								{i18n._(M.SETUP_FAILED_DESCRIPTOR, {error})}
+							</p>
+							<div className={styles.actions} data-flx="solocrew.create-agent-form.agent-form.actions">
+								<Button
+									variant="secondary"
+									small
+									onClick={onStartOver}
+									data-flx="solocrew.create-agent-form.agent-form.button.start-over"
+								>
+									{i18n._(M.CREATE_ANOTHER_AGENT_DESCRIPTOR)}
+								</Button>
+							</div>
+						</>
 					)}
 				</>
 			);

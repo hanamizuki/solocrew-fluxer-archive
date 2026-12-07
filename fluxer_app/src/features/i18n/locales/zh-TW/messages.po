@@ -144,6 +144,11 @@ msgstr "建立 Agent"
 msgid "Creating {name}…"
 msgstr "正在建立 {name}…"
 
+#. Button under a failed Create an Agent setup that starts the flow afresh. The agent that failed stays unfinished, to be finished later by asking for its name again.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Create a different agent"
+msgstr "改建立別的 Agent"
+
 #. Checkbox in SoloCrew settings that starts the Steward with --dangerously-skip-permissions.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "Don’t ask before each action"

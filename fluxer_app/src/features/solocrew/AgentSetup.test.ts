@@ -481,6 +481,31 @@ describe('AgentSetupState', () => {
 		assert.partialDeepStrictEqual([...desktop.agents.values()], [{guildId: '300', channelId: '400'}]);
 	});
 
+	it('starts over without continuing the agent that failed, which its name still finishes', async () => {
+		const failing = {token: true, editor: true};
+		const creation = new AgentSetupState();
+		const desktop = fakeDesktop({
+			failSave: (update) =>
+				(failing.token && update.token !== undefined) || (failing.editor && update.name === 'Editor'),
+		});
+		const server = fakeServer();
+		assert.strictEqual(await creation.create(server.post, desktop, request), false);
+		creation.reset(); // Create a different agent.
+		failing.token = false;
+		// The Writer's bot is saved to the Writer, then the Editor's first save fails.
+		assert.strictEqual(await creation.create(server.post, desktop, {...request, name: 'Editor'}), false);
+		failing.editor = false;
+		assert.strictEqual(await creation.create(server.post, desktop, {...request, name: 'Editor'}), true);
+		assert.deepStrictEqual(
+			[...desktop.agents.values()].map((agent) => [agent.name, agent.applicationId, agent.channelId]),
+			[
+				['Writer', '200', null],
+				['Editor', '201', '400'],
+			],
+		);
+		assert.partialDeepStrictEqual(creation.continued((await desktop.state()).agents, request), {name: 'Writer'});
+	});
+
 	it('creates one agent at a time', async () => {
 		const creation = new AgentSetupState();
 		const desktop = fakeDesktop();

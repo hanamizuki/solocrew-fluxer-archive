@@ -336,7 +336,9 @@ The Add a crew dialog's Create an Agent makes an agent on this Mac in these step
    so a new agent never keeps an old one's folders or permission choice. Another account's
    agent, or one that is set up, is left alone, and the Mac app refuses a second agent with
    its name. Each retry adds the bot to the crew again once the channel exists, a bot
-   already there counting as added.
+   already there counting as added. After a failure the step also offers Create a different
+   agent, which starts the flow afresh: the agent that failed stays unfinished, and asking
+   for its name again finishes it.
 8. Done: the agent's status, as on the Agents tab, with the button that opens its channel,
    so a start that failed says why and can be tried again.
 
