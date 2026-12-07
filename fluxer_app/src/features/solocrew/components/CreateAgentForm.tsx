@@ -65,8 +65,8 @@ export const CreateAgentForm = observer(({desktop}: {desktop: SoloCrewDesktopAPI
 	// Starting over after a failure shows a fresh form. The agent that failed stays unfinished, and
 	// asking for its name again finishes it. Another account or server gets a form of its own too.
 	const [round, setRound] = useState(0);
-	const startOver = async () => {
-		await agentSetup.startOver(desktop);
+	const startOver = () => {
+		agentSetup.startOver(desktop);
 		setRound((current) => current + 1);
 	};
 	return (

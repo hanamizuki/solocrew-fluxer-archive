@@ -171,13 +171,14 @@ export class AgentSetupState {
 
 	/**
 	 * Create a different agent: forgets the agent that failed, which its name still finishes. What
-	 * the Mac app couldn't save for it is tried once more and then let go, as quitting the app would,
-	 * so a save the Mac app keeps refusing can't hold up every other agent.
+	 * the Mac app couldn't save for it is tried once more and let go, as quitting the app would, so
+	 * a save the Mac app keeps refusing can't hold up every other agent. That try isn't waited for:
+	 * the Mac app saves one thing at a time, so the next setup's saves come after it anyway.
 	 */
-	async startOver(desktop: Pick<SoloCrewDesktopAPI, 'saveAgent'>): Promise<void> {
+	startOver(desktop: Pick<SoloCrewDesktopAPI, 'saveAgent'>): void {
 		if (this.setup.running) return;
 		const {unsaved} = this.setup;
-		if (unsaved !== undefined) await desktop.saveAgent(unsaved).catch(() => undefined);
+		if (unsaved !== undefined) void desktop.saveAgent(unsaved).catch(() => undefined);
 		this.forgetUnsaved();
 		this.reset();
 	}

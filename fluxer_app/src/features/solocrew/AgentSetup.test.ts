@@ -555,7 +555,7 @@ describe('AgentSetupState', () => {
 		});
 		const server = fakeServer();
 		assert.strictEqual(await creation.create(server.post, desktop, request), false);
-		await creation.startOver(desktop);
+		creation.startOver(desktop);
 		assert.strictEqual(creation.setup.unsaved, undefined);
 		failing = false;
 		assert.strictEqual(await creation.create(server.post, desktop, {...request, name: 'Reader'}), true);
