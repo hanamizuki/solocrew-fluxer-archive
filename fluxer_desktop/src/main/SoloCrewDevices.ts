@@ -90,7 +90,8 @@ function deviceScript(prepare: ReadonlyArray<string>, steps: ReadonlyArray<strin
 }
 
 const ADD_KEY_SCRIPT = deviceScript(
-	['[ -d "$HOME/.ssh" ] || mkdir -m 700 "$HOME/.ssh" || exit 1'],
+	// -p: another Mac making the same folder at the same moment isn't an error, so both reach the lock.
+	['mkdir -p -m 700 "$HOME/.ssh" || exit 1'],
 	[
 		'f="$HOME/.ssh/authorized_keys"',
 		// Made by appending, which never cuts a line another program adds meanwhile.
@@ -102,15 +103,20 @@ const ADD_KEY_SCRIPT = deviceScript(
 	],
 );
 // The file without our line is written beside it and moved over it, so a failure halfway never
-// leaves a cut file, and it is 0600 afterwards. A link is written through instead, so it keeps
-// pointing where it did.
+// leaves a cut file, and it is 0600 afterwards. A link is followed to its file (a relative one from
+// the link's folder), and that file is replaced the same way, so the link stays.
+// ponytail: no lock that other programs honor exists, so one editing authorized_keys in the few
+// milliseconds between our read and our rename could lose its change; comparing the file again
+// before the rename would only move that window.
 const REMOVE_KEY_SCRIPT = deviceScript(
 	['[ -f "$HOME/.ssh/authorized_keys" ] && grep -qxF -e "$2" "$HOME/.ssh/authorized_keys" || exit 0'],
 	[
 		'f="$HOME/.ssh/authorized_keys"',
+		'n=0; while [ -L "$f" ] && [ $n -lt 8 ]; do l=$(readlink "$f") || exit 1; case "$l" in /*) f="$l" ;; *) f="$(dirname "$f")/$l" ;; esac; n=$((n+1)); done',
+		// Still a link after eight, a loop most likely: give up rather than replace a link.
+		'[ -L "$f" ] && exit 1',
 		't=$(mktemp "$f.XXXXXX") || exit 1',
 		'grep -vxF -e "$1" "$f" > "$t"; [ $? -le 1 ] || { rm -f "$t"; exit 1; }',
-		'if [ -L "$f" ]; then cat "$t" > "$f"; r=$?; rm -f "$t"; exit $r; fi',
 		'mv -f "$t" "$f" || { rm -f "$t"; exit 1; }',
 	],
 );
@@ -310,12 +316,19 @@ export async function deleteDeviceKey(paths: SoloCrewPaths, id: string): Promise
 	await fs.rm(path.dirname(deviceKey(paths, id)), {recursive: true, force: true});
 }
 
-/** The network interface with this Mac's own Tailscale address on it; null while Tailscale isn't up. */
+/**
+ * The one network interface with this Mac's own Tailscale address on it; null while Tailscale isn't
+ * up. With two there's no telling which is Tailscale's, and the other would take the password out
+ * another way, so it throws, and pairing fails before it makes or sends anything.
+ */
 function tailscaleInterface(ownIp: string): string | null {
-	const found = Object.entries(os.networkInterfaces()).find(
-		([name, addresses]) => INTERFACE_NAME.test(name) && addresses?.some((entry) => entry.address === ownIp),
+	const interfaces = os.networkInterfaces();
+	const [name, ...others] = Object.keys(interfaces).filter((candidate) =>
+		interfaces[candidate]?.some((entry) => entry.address === ownIp),
 	);
-	return found?.[0] ?? null;
+	if (others.length > 0) throw new Error('This Mac’s Tailscale address is on more than one network interface');
+	if (name !== undefined && !INTERFACE_NAME.test(name)) throw new Error('Not a network interface');
+	return name ?? null;
 }
 
 async function pairWithNewKey(

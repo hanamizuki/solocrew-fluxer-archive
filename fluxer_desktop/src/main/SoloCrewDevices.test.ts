@@ -9,11 +9,11 @@ import {createHash, randomBytes, randomUUID} from 'node:crypto';
 import {
 	chmodSync,
 	existsSync,
-	lstatSync,
 	mkdirSync,
 	mkdtempSync,
 	readdirSync,
 	readFileSync,
+	readlinkSync,
 	rmSync,
 	statSync,
 	symlinkSync,
@@ -80,6 +80,10 @@ vi.mock('@electron/main/SoloCrewDevices', async (importOriginal) => ({
 	SYSTEM_OPENSSH: fake.tools,
 	tailscaleClis: async () => fake.tailscale,
 }));
+
+// The device scripts run here as on a device, so they need macOS's /usr/bin/lockf. Read at import,
+// before beforeAll makes process.platform darwin for the IPC.
+const DEVICE_SCRIPTS = process.platform === 'darwin' && existsSync('/usr/bin/lockf');
 
 const root = mkdtempSync(path.join(os.tmpdir(), 'solocrew-devices-'));
 const realHome = process.env.HOME;
@@ -411,7 +415,7 @@ describe('discovery', () => {
 		expect(clis[0]).toBe(fake.tailscale[0]);
 	});
 
-	it('lists them through the IPC, with the paired ones marked and no IPs', async () => {
+	it.skipIf(!DEVICE_SCRIPTS)('lists them through the IPC, with the paired ones marked and no IPs', async () => {
 		expect((await pair(STUDIO)).outcome).toBe('paired');
 		const found = (await call(SOLOCREW_CHANNELS.discoverDevices)) as {peers: Array<{name: string; paired: boolean}>};
 		expect(found.peers.map(({name, paired}) => [name, paired])).toEqual([
@@ -424,7 +428,7 @@ describe('discovery', () => {
 	});
 });
 
-describe('pairing', () => {
+describe.skipIf(!DEVICE_SCRIPTS)('pairing', () => {
 	it('adds a new key with one password login, then uses only that key and the host key it recorded', async () => {
 		const pairing = await pair(STUDIO);
 		expect(pairing).toMatchObject({
@@ -555,14 +559,35 @@ describe('pairing', () => {
 		await expect(pair(MINI)).resolves.toMatchObject({outcome: 'paired'});
 	});
 
-	it('sends nothing while no interface here has this Mac’s Tailscale address', async () => {
+	it('sends nothing unless exactly one interface here has this Mac’s Tailscale address', async () => {
 		setTailscale(tailscaleStatus({TailscaleIPs: ['192.0.2.1']}));
 		await expect(pair(STUDIO)).resolves.toEqual({
 			outcome: 'failed',
 			problem: 'offline',
 			reason: 'Tailscale isn’t up on this Mac',
 		});
+		// Two with it: either could be the one that isn't Tailscale's.
+		setTailscale(tailscaleStatus());
+		const own = {
+			address: '127.0.0.1',
+			netmask: '255.0.0.0',
+			family: 'IPv4',
+			mac: '00:00:00:00:00:00',
+			internal: true,
+			cidr: '127.0.0.1/8',
+		} as const;
+		const interfaces = vi.spyOn(os, 'networkInterfaces').mockReturnValue({lo0: [own], utun4: [own]});
+		try {
+			await expect(pair(STUDIO)).resolves.toEqual({
+				outcome: 'failed',
+				problem: 'failed',
+				reason: 'This Mac’s Tailscale address is on more than one network interface',
+			});
+		} finally {
+			interfaces.mockRestore();
+		}
 		expect(calls('ssh')).toEqual([]);
+		expect(calls('ssh-keygen')).toEqual([]);
 		expect(existsSync(path.join(paths.home, 'ssh'))).toBe(false);
 	});
 
@@ -661,7 +686,7 @@ describe('pairing', () => {
 	});
 });
 
-describe('paired devices', () => {
+describe.skipIf(!DEVICE_SCRIPTS)('paired devices', () => {
 	async function paired(address = STUDIO): Promise<SoloCrewDeviceRecord> {
 		const pairing = await pair(address);
 		if (pairing.outcome === 'failed') throw new Error(`Pairing failed: ${pairing.problem}`);
@@ -731,7 +756,7 @@ describe('paired devices', () => {
 	});
 });
 
-describe('commands run on a device', () => {
+describe.skipIf(!DEVICE_SCRIPTS)('commands run on a device', () => {
 	it('are fixed scripts with the key line as one quoted word', () => {
 		const key = `ssh-ed25519 ${keyBlob()} solocrew@this-mac.local`;
 		for (const command of [addKeyCommand(key), removeKeyCommand(key)]) {
@@ -767,25 +792,32 @@ describe('commands run on a device', () => {
 		}
 	});
 
-	it('keep a linked authorized_keys a link, editing the file it points to', () => {
+	it('keep a linked authorized_keys a link, replacing the file it points to', () => {
+		const key = `ssh-ed25519 ${keyBlob()} solocrew@this-mac.local`;
 		const home = mkdtempSync(path.join(root, 'linked-'));
-		const target = path.join(home, 'dotfiles', 'authorized_keys');
+		const target = path.join(home, 'keys', 'authorized_keys');
 		const file = path.join(home, '.ssh', 'authorized_keys');
 		mkdirSync(path.dirname(target));
 		mkdirSync(path.dirname(file), {mode: 0o700});
-		writeFileSync(target, `${OTHER_KEY}\n`);
-		symlinkSync(target, file);
-		const key = `ssh-ed25519 ${keyBlob()} solocrew@this-mac.local`;
 		const run = (command: string) =>
 			execFileSync('/bin/sh', ['-c', command], {env: {HOME: home, PATH: '/usr/bin:/bin:/usr/sbin:/sbin'}});
-		run(addKeyCommand(key));
-		expect(readFileSync(target, 'utf8')).toBe(`${OTHER_KEY}\n${key}\n`);
-		run(removeKeyCommand(key));
-		expect(lstatSync(file).isSymbolicLink()).toBe(true);
-		expect(readFileSync(target, 'utf8')).toBe(`${OTHER_KEY}\n`);
-		// No copy left behind, and the lock file, which stays, is the owner's only.
-		expect(readdirSync(path.dirname(file)).sort()).toEqual(['.solocrew-lock', 'authorized_keys']);
-		expect(statSync(path.join(home, '.ssh', '.solocrew-lock')).mode & 0o777).toBe(0o600);
+		for (const link of [target, '../keys/authorized_keys']) {
+			rmSync(file, {force: true});
+			symlinkSync(link, file);
+			writeFileSync(target, `${OTHER_KEY}\n`);
+			chmodSync(target, 0o644);
+			run(addKeyCommand(key));
+			expect(readFileSync(target, 'utf8'), link).toBe(`${OTHER_KEY}\n${key}\n`);
+			run(removeKeyCommand(key));
+			// Still the same link, to a file that lost only our line and is the owner's only now.
+			expect(readlinkSync(file), link).toBe(link);
+			expect(readFileSync(target, 'utf8'), link).toBe(`${OTHER_KEY}\n`);
+			expect(statSync(target).mode & 0o777, link).toBe(0o600);
+			// No copy left beside either, and the lock file, which stays, is the owner's only.
+			expect(readdirSync(path.dirname(file)).sort(), link).toEqual(['.solocrew-lock', 'authorized_keys']);
+			expect(readdirSync(path.dirname(target)), link).toEqual(['authorized_keys']);
+			expect(statSync(path.join(home, '.ssh', '.solocrew-lock')).mode & 0o777, link).toBe(0o600);
+		}
 	});
 
 	it('wait while another Mac edits the file, and not for a lock file left behind', async () => {
@@ -846,7 +878,8 @@ const SSHD = '/usr/sbin/sshd';
 
 // The key-only path for real: OpenSSH's ssh against an sshd this test starts as the current user on
 // 127.0.0.1, with its own host key, authorized_keys and HOME, so the scripts never see the real ~/.ssh.
-describe.skipIf(process.platform !== 'darwin' || !existsSync(SSHD))('against a throwaway sshd', () => {
+// Going out of an interface takes the Mac's /usr/bin/nc too.
+describe.skipIf(!DEVICE_SCRIPTS || !existsSync(SSHD) || !existsSync('/usr/bin/nc'))('against a throwaway sshd', () => {
 	const scratch = path.join(root, 'sshd');
 	const home = path.join(scratch, 'home');
 	const authorized = path.join(home, '.ssh', 'authorized_keys');

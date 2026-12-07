@@ -392,7 +392,8 @@ devices yet; the window reaches them through the settings API.
   interface that has this Mac's own Tailscale address of that family: ssh connects through
   `/usr/bin/nc -b <interface>` (a `ProxyCommand`, run by `/bin/sh`), which binds its socket
   to that interface. While Tailscale is down, or another route claims that address, nothing
-  is sent.
+  is sent. When more than one interface has that address, there is no telling which is
+  Tailscale's, so pairing fails (`failed`) before it makes a key or sends anything.
 - The password reaches ssh only through `SSH_ASKPASS` with `SSH_ASKPASS_REQUIRE=force`:
   `ssh/askpass` prints the variable `SOLOCREW_SSH_PASSWORD`, which only the pairing's ssh
   gets in its environment, for a password prompt and no other (not one with "new" before
@@ -414,7 +415,9 @@ devices yet; the window reaches them through the settings API.
 - On the device, each change to `authorized_keys` holds `~/.ssh/.solocrew-lock` with
   `/usr/bin/lockf`, so another Mac changing the same account's file at the same moment
   waits its turn, for 10 seconds at most. The lock goes with the process holding it, so a
-  change cut short never leaves the file locked; the empty lock file stays.
+  change cut short never leaves the file locked; the empty lock file stays. Other programs
+  don't take that lock: one editing `authorized_keys` in the few milliseconds between a
+  removal's read of the file and its rename can lose that edit.
 - Records: `config.json` keeps each device under `devices`: the ID the Mac app gave it, its
   name, its address (its MagicDNS name while the tailnet has MagicDNS, else its Tailscale IP,
   IPv4 first), the account, the host key fingerprint and when it was paired. There is one
@@ -431,10 +434,10 @@ devices yet; the window reaches them through the settings API.
   that can't be reached stays listed.
 - Removing: the app takes exactly its line off the device's `authorized_keys` when the
   device answers (the file without it is written beside it and moved over it, so it ends up
-  0600; a link is written through instead, so it keeps pointing where it did), then deletes
-  the key pair, the host key it knew and the record. A device that doesn't answer keeps the
-  line, but without the private key nothing on this Mac can sign in there; using it again
-  takes pairing again.
+  0600; a link is followed to its file, through eight links at most, and that file is
+  replaced the same way, so the link stays), then deletes the key pair, the host key it knew
+  and the record. A device that doesn't answer keeps the line, but without the private key
+  nothing on this Mac can sign in there; using it again takes pairing again.
 - Pairings and removals go one at a time, apart from the Steward's and the agents' queue,
   in which their records are written.
 
