@@ -334,6 +334,12 @@ msgstr "The agent works in this folder, inside workspace/ in your SoloCrew folde
 msgid "The Discord channel plugin will be installed in this config and turned on for the agent’s main folder only."
 msgstr "The Discord channel plugin will be installed in this config and turned on for the agent’s main folder only."
 
+#. Status of the Steward or an agent: its start was asked for and isn’t over yet; there is nothing to answer.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgctxt "solocrew-status"
+msgid "Starting…"
+msgstr "Starting…"
+
 #. Tells the user that setting up the Steward installs Claude Code’s Discord channel plugin.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "The Discord channel plugin will be installed in this config and turned on for the SoloCrew folder only."

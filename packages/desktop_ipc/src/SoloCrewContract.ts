@@ -130,7 +130,12 @@ export interface SoloCrewCheck {
 	readonly loginCommand: string;
 }
 
-export type SoloCrewSpriteState = 'running' | 'stopped' | 'waiting' | 'failed';
+/**
+ * `waiting`: claude is on its way in its window, or waits there for an answer. `starting`: a start
+ * of an agent was asked for and isn't over, waiting its turn included, and it has no window of its
+ * own yet; there is nothing to answer.
+ */
+export type SoloCrewSpriteState = 'running' | 'stopped' | 'waiting' | 'starting' | 'failed';
 
 export type SoloCrewProblem =
 	| 'not-set-up'
@@ -150,6 +155,7 @@ export interface SoloCrewStatus {
 	readonly state: SoloCrewSpriteState;
 	/** The window's last lines, when it isn't healthy. */
 	readonly lastLines: string | null;
+	/** Empty while starting: before an agent has a window, any command would open another one. */
 	readonly attachCommand: string;
 	readonly problem: SoloCrewProblem | null;
 	/** The error behind a `start-error`. */

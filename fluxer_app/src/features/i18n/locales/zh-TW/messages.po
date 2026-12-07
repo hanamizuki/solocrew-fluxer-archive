@@ -334,6 +334,12 @@ msgstr "Agent 在這個資料夾裡工作，位置在 SoloCrew 資料夾的 work
 msgid "The Discord channel plugin will be installed in this config and turned on for the agent’s main folder only."
 msgstr "會替這個設定檔安裝 Discord 頻道外掛，只在 Agent 的主資料夾啟用。"
 
+#. Status of the Steward or an agent: its start was asked for and isn’t over yet; there is nothing to answer.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgctxt "solocrew-status"
+msgid "Starting…"
+msgstr "啟動中"
+
 #. Tells the user that setting up the Steward installs Claude Code’s Discord channel plugin.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "The Discord channel plugin will be installed in this config and turned on for the SoloCrew folder only."

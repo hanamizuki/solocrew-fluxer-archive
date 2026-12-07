@@ -102,6 +102,11 @@ export const SPRITE_WAITING_DESCRIPTOR = msg({
 	message: 'Waiting for you',
 	comment: 'Status of the Steward: Claude Code is starting or waits for an answer in its window.',
 });
+export const SPRITE_STARTING_DESCRIPTOR = msg({
+	message: 'Starting…',
+	context: 'solocrew-status',
+	comment: 'Status of the Steward or an agent: its start was asked for and isn’t over yet; there is nothing to answer.',
+});
 export const SPRITE_FAILED_DESCRIPTOR = msg({
 	message: 'Failed to start',
 	comment: 'Status of the Steward: it couldn’t start or has exited.',
