@@ -240,7 +240,8 @@ function startAgent(paths: SoloCrewPaths, agent: SoloCrewAgentRecord): Promise<S
 		// A Fluxer bot token starts with the ID of the application it was made for, and one saved for
 		// another bot would sign the agent in as that bot. A token of any other shape isn't judged.
 		const madeFor = /^(\d+)\./.exec((await readSpriteToken(agentStateDir(paths, agent.id))) ?? '')?.[1];
-		if (madeFor !== undefined && agent.applicationId !== null && madeFor !== agent.applicationId) {
+		const bot = agent.applicationId ?? agent.botId;
+		if (madeFor !== undefined && bot !== null && madeFor !== bot) {
 			throw new Error('The agent’s saved bot token is for another bot');
 		}
 		return {
@@ -299,12 +300,21 @@ function server(apiUrl: string | null): string | null {
 	return `${url.origin}${url.pathname.replace(/\/v[0-9]+$/, '')}`;
 }
 
-/** One bot, one agent or Steward: a bot two of them shared on a server would carry each DM to both. */
+/**
+ * One bot, one agent or Steward: a bot two of them shared on a server would carry each DM to both. A
+ * Fluxer bot's user has its application's ID, so either ID, in either field, names the bot.
+ */
 function sameBot(one: BotOnServer, other: BotOnServer): boolean {
+	const ids = (bot: BotOnServer) => [bot.applicationId, bot.botId].filter((value) => value !== null);
+	return server(other.apiUrl) === server(one.apiUrl) && ids(one).some((value) => ids(other).includes(value));
+}
+
+/** Whether a save gives a bot in place of the recorded one (a first bot replaces none). */
+function replacesBot(current: BotOnServer | null, next: BotOnServer): boolean {
 	return (
-		server(other.apiUrl) === server(one.apiUrl) &&
-		((one.applicationId !== null && other.applicationId === one.applicationId) ||
-			(one.botId !== null && other.botId === one.botId))
+		current !== null &&
+		((current.applicationId !== null && next.applicationId !== current.applicationId) ||
+			(current.botId !== null && next.botId !== current.botId))
 	);
 }
 
@@ -447,6 +457,10 @@ export function registerSoloCrewHandlers(): void {
 		const sprite = mergeSprite(config.sprite, fields);
 		if (sprite === null) throw new Error('Choose a Claude config first');
 		if (config.agents.some((agent) => sameBot(sprite, agent))) throw new Error('An agent already has that bot');
+		// As for an agent: a running window keeps the bot token it started with.
+		if (replacesBot(config.sprite, sprite) && (await spriteStatus(tmuxTarget(), STEWARD_WINDOW)).state !== 'stopped') {
+			throw new Error('Stop the Steward before giving it another bot');
+		}
 		// The token first: a recorded bot without its token would make a retried setup create another.
 		if (token !== undefined) await writeSpriteEnv(paths.spriteStateDir, token, sprite.apiUrl);
 		await writeSoloCrewConfig(paths, {...config, sprite});
@@ -492,10 +506,7 @@ export function registerSoloCrewHandlers(): void {
 		}
 		if (token !== undefined && !hasBot) throw new Error('An agent’s bot token needs its bot saved with it');
 		// The recorded bot is the one whose token is saved, so another bot comes with its own token.
-		const newBot =
-			current !== null &&
-			((current.applicationId !== null && agent.applicationId !== current.applicationId) ||
-				(current.botId !== null && agent.botId !== current.botId));
+		const newBot = replacesBot(current, agent);
 		if (newBot && token === undefined) throw new Error('An agent’s new bot needs its token saved with it');
 		const others = [config.sprite, ...config.agents.filter((other) => other.id !== id)];
 		if (others.some((other) => other !== null && sameBot(agent, other))) {
@@ -506,24 +517,32 @@ export function registerSoloCrewHandlers(): void {
 		if (agent.name === STEWARD_WINDOW.name || config.agents.some(named)) {
 			throw new Error('Another agent, or the Steward’s window, already has that name');
 		}
-		// An open window keeps the name it opened with, which another agent could then save and not start under.
-		if (current !== null && agent.name !== current.name) {
+		// An open window keeps the name it opened with, which another agent could then save and not start
+		// under, and the bot token it started with, which would let another agent take the bot it runs.
+		if (current !== null && (agent.name !== current.name || newBot)) {
 			const open = await spriteStatus(tmuxTarget(), agentWindow(current));
-			if (open.state !== 'stopped') throw new Error('Stop the agent before renaming it');
+			if (open.state !== 'stopped') {
+				throw new Error(newBot ? 'Stop the agent before giving it another bot' : 'Stop the agent before renaming it');
+			}
 		}
 		// The token first: a recorded bot without its token would make a retried setup create another.
-		if (token !== undefined) await writeSpriteEnv(agentStateDir(paths, id), token, agent.apiUrl);
+		const stateDir = agentStateDir(paths, id);
+		const previousToken =
+			token === undefined || current === null ? null : await readSpriteToken(stateDir).catch(() => null);
+		if (token !== undefined) await writeSpriteEnv(stateDir, token, agent.apiUrl);
 		const agents =
 			current === null ? [...config.agents, agent] : config.agents.map((other) => (other.id === id ? agent : other));
 		await writeSoloCrewConfig(paths, {...config, agents}).catch(async (error: unknown) => {
-			// A new agent's ID reaches the window only when this works, so nothing would find its token
-			// again, unless config.json was replaced before the error (syncing its folder failed, say).
+			// Unless config.json was replaced before the error (syncing its folder failed, say), the token
+			// goes back to what the record names: none for a new agent, whose ID reaches the window only
+			// when this works, else the token of the bot it keeps.
 			const recorded = await readSoloCrewConfig(paths).then(
-				(written) => written.agents.some((other) => other.id === id),
+				(written) => written.agents.some((other) => other.id === id && sameBot(other, agent)),
 				() => true,
 			);
-			if (current === null && !recorded) {
-				await fs.rm(agentStateDir(paths, id), {recursive: true, force: true}).catch(() => {});
+			if (token !== undefined && !recorded) {
+				if (current === null) await fs.rm(stateDir, {recursive: true, force: true}).catch(() => {});
+				else if (previousToken !== null) await writeSpriteEnv(stateDir, previousToken, current.apiUrl).catch(() => {});
 			}
 			throw error;
 		});

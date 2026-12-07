@@ -974,6 +974,61 @@ describe('agents', () => {
 		await expect(readyAgent('Ledger', path.join(ROOT, 'ledger'), '8')).resolves.toMatchObject({applicationId: '8'});
 	});
 
+	it('keeps an agent’s bot and its token when a save giving it another can’t be written', async () => {
+		const scout = await readyAgent('Scout', MAIN);
+		const env = path.join(home, 'data', 'agents', scout.id, '.env');
+		const other = 'NjY2NjY2NjY2NjY2NjY2NjY2.GabcDE.another_token-for-tests';
+		try {
+			atomic.failConfig = 'before-writing';
+			await expect(save({id: scout.id, applicationId: '6', botId: '62', token: other})).rejects.toThrow('ENOSPC');
+		} finally {
+			atomic.failConfig = null;
+		}
+		expect(readFileSync(env, 'utf8')).toContain(`DISCORD_BOT_TOKEN=${TOKEN}\n`);
+		const state = (await call(SOLOCREW_CHANNELS.state)) as SoloCrewState;
+		expect(state.agents).toMatchObject([{id: scout.id, applicationId: '1', botId: '12'}]);
+	});
+
+	it('knows one bot by either of its IDs, as a Fluxer bot’s user has its application’s ID', async () => {
+		const {id} = await save({name: 'Scout', claudeConfig: OWN, mainFolder: MAIN, ownerId: '5', apiUrl: SERVER});
+		await save({id, applicationId: '77', token: TOKEN});
+		const ledger = await save({name: 'Ledger', claudeConfig: OWN, mainFolder: MAIN, ownerId: '5', apiUrl: SERVER});
+		await expect(save({id: ledger.id, botId: '77', token: TOKEN})).rejects.toThrow(
+			'Another agent, or the Steward, already has that bot',
+		);
+		// With only the bot's user ID recorded, its token is still held to that bot when it starts.
+		const {id: solo} = await save({name: 'Solo', claudeConfig: OWN, mainFolder: MAIN, ownerId: '5', apiUrl: SERVER});
+		await save({id: solo, botId: '88', guildId: '3', channelId: '4', token: `99.${'x'.repeat(24)}`});
+		await expect(call(SOLOCREW_CHANNELS.startAgent, solo)).resolves.toMatchObject({
+			problem: 'start-error',
+			reason: 'The agent’s saved bot token is for another bot',
+		});
+	});
+
+	it('gives a running agent another bot only once it is stopped', async () => {
+		const scout = await readyAgent('Scout', MAIN);
+		const other = 'NjY2NjY2NjY2NjY2NjY2NjY2.GabcDE.another_token-for-tests';
+		vi.mocked(spriteStatus).mockResolvedValueOnce(running);
+		await expect(save({id: scout.id, applicationId: '6', botId: '62', token: other})).rejects.toThrow(
+			'Stop the agent before giving it another bot',
+		);
+		vi.mocked(spriteStatus).mockResolvedValueOnce(failedStatus);
+		await expect(save({id: scout.id, applicationId: '6', botId: '62', token: other})).resolves.toMatchObject({
+			applicationId: '6',
+		});
+	});
+
+	it('gives a running Steward another bot only once it is stopped', async () => {
+		await call(SOLOCREW_CHANNELS.saveSprite, {claudeConfig: OWN, applicationId: '1', botId: '12', token: TOKEN});
+		const other = {applicationId: '6', botId: '62', token: 'NjY2NjY2NjY2NjY2NjY2NjY2.GabcDE.another_token-for-tests'};
+		vi.mocked(spriteStatus).mockResolvedValueOnce({...failedStatus, state: 'running'});
+		await expect(call(SOLOCREW_CHANNELS.saveSprite, other)).rejects.toThrow(
+			'Stop the Steward before giving it another bot',
+		);
+		vi.mocked(spriteStatus).mockResolvedValueOnce(failedStatus);
+		await expect(call(SOLOCREW_CHANNELS.saveSprite, other)).resolves.toMatchObject({sprite: {applicationId: '6'}});
+	});
+
 	it('refuses the Steward a bot an agent has on the same server', async () => {
 		const scout = await readyAgent('Scout', MAIN);
 		const steward = {claudeConfig: OWN, applicationId: scout.applicationId, botId: scout.botId, ownerId: '5'};

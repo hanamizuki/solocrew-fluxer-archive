@@ -104,7 +104,8 @@ through Claude's official Discord channel plugin.
   community or channel again. Avoiding that needs the server's help and isn't done yet. A
   bot that is already in the community counts as added. When the token is gone but the
   record isn't (only `config.json` restored, say), setup makes a new bot and adds it to the
-  recorded crew. Until the channel exists the user
+  recorded crew. The Steward can't be given another bot while its window is open, since the
+  window keeps the bot token it opened with. Until the channel exists the user
   may switch to another crew: picking another one they own moves the Steward there,
   and picking a new one makes it, unless this setup already made one, which is reused.
 - The Steward belongs to the account that made its bot, on that server. From then on the Mac
@@ -258,18 +259,20 @@ settings API.
   recorded only with the agent's owner and server, which then can't change, and a bot token
   is saved only with its bot, so it is held to them too; a save that records another bot
   needs that bot's token with it. No two agents, nor an agent and the Steward, have the same
-  bot on one server, since its direct messages would reach them all; saving the Steward
+  bot on one server, since its direct messages would reach them all (either of a bot's IDs
+  names it, as a Fluxer bot's user has its application's ID); saving the Steward
   likewise refuses a bot an agent has on its server. For this check servers are compared by
   their address in one spelling, so a default port, a capital letter in the host, `localhost`
   for `127.0.0.1` or another `/v<n>` is still the same one; an address that can't be read as
   a URL is compared as written. The token is written only to the agent's
-  own `.env`, and a new agent's is removed again when its record can't be written, since
-  nothing would point to it; one that can't be read still counts as saved, so a setup doesn't
+  own `.env`. When the record can't be written, a new agent's token is removed again, since
+  nothing would point to it, and an agent given another bot gets back the token of the bot
+  it keeps; one that can't be read still counts as saved, so a setup doesn't
   make another bot over it, and starting the agent says why. Each agent's window is named
   after it, so no two agents share a name, none is called `steward` and none has `#[` in it
   (tmux keeps a run of `#` before `[` as written, so the window wouldn't keep the name), and
-  an agent can't be renamed while its window is open, since the window keeps the name it
-  opened with.
+  an agent can't be renamed or given another bot while its window is open, since the window
+  keeps the name and the bot token it opened with.
 - Folders: the main folder is a folder inside the SoloCrew folder's `workspace/`, and claude
   runs there. One reached through a symbolic link is saved as the folder inside `workspace/`
   it leads to, so it follows the SoloCrew folder when that changes. Extra folders may be
@@ -300,7 +303,7 @@ settings API.
   the start waited on the sign-in check or `bun` fails it too. Starting refuses likewise
   when the extra folders together are too long for one tmux command, as they can become
   when the SoloCrew folder changes, and when the saved token was made for another bot (a
-  Fluxer bot token starts with its application's ID). A window with
+  Fluxer bot token starts with its application's ID, which is also its bot user's). A window with
   the agent's name that isn't its own, whether the user's, the Steward's or another agent's,
   counts as taken: it is left alone, status says the name is taken and starting refuses.
   Until an agent's window has an ID, the command offered opens just the `solocrew` session,
