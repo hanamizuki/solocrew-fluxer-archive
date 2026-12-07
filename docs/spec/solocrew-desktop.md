@@ -405,9 +405,9 @@ dialog's menu.
    refuses an overwrite allowing what its maker lacks, Create Public Threads and Send Messages
    in Threads (Administrator implies them all), so a crew without them isn't offered either.
    With no such crew, the field says so and names those permissions. For an agent whose
-   channel already exists the crew is the channel's, whether or not another is picked, and
-   the field names that crew and says so. Create needs the crew the setup uses to pass this
-   check, and the field names it and says when it no longer does.
+   channel already exists the crew is the channel's: while none or another is picked, the
+   field names that crew and says it stays there. Create needs the crew the setup uses to pass
+   this check, and the field names it and says when it no longer does.
 2. Name: one the Mac app takes for an agent (trimmed, not empty, at most 80 characters,
    no control characters and no `#[`, which tmux would read as a style in the window's
    name), checked before anything is made; not the Steward's window name (`steward`) nor
@@ -481,7 +481,7 @@ gets an old one's settings, and only a change of name switches them, so reopenin
 keeps what it asked for. A switch of account or server starts the form afresh. Another
 account's agent, or one that is set up, is left alone, and the Mac app refuses a second agent
 with its name. Each retry adds the bot to the crew again once the channel exists, a bot
-already there counting as added. After a failure the page says why at its end, which it brings
+already there counting as added. After a failure the page says why at its top, which it brings
 into view, and also offers Create a different agent, which starts the form afresh: the agent
 that failed stays unfinished, and asking for its name again finishes it. A server result the
 Mac app couldn't save is kept until it is saved, its agent is gone, or the user starts over,

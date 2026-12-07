@@ -273,8 +273,8 @@ const AgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktopAPI
 		if (chosen !== null) change({mainFolder: chosen});
 	};
 
-	// A failure is said at the end of the page, which is long; bring it into view, by the footer's
-	// Try again.
+	// A try's status leads the page, above fields that load and grow below it; a failure is brought
+	// into view, as the page is long and the footer's Try again may be pressed far down it.
 	const failure = useRef<HTMLParagraphElement>(null);
 	useEffect(() => {
 		if (error !== null && !creating) failure.current?.scrollIntoView({block: 'nearest'});
@@ -339,6 +339,28 @@ const AgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktopAPI
 				<strong data-flx="solocrew.create-agent-form.strong">{i18n._(M.DEVICE_DESCRIPTOR)}</strong>{' '}
 				<span data-flx="solocrew.create-agent-form.span">{i18n._(M.THIS_MAC_DESCRIPTOR)}</span>
 			</p>
+			{creating && kept !== null && (
+				<p className={styles.description} data-flx="solocrew.create-agent-form.description--9">
+					{i18n._(M.CREATING_AGENT_DESCRIPTOR, {name: kept.name})}
+				</p>
+			)}
+			{error !== null && !creating && (
+				<>
+					<p ref={failure} className={styles.problem} data-flx="solocrew.create-agent-form.problem--6">
+						{i18n._(M.SETUP_FAILED_DESCRIPTOR, {error})}
+					</p>
+					<div className={styles.actions} data-flx="solocrew.create-agent-form.agent-form.actions">
+						<Button
+							variant="secondary"
+							small
+							onClick={onStartOver}
+							data-flx="solocrew.create-agent-form.agent-form.button.start-over"
+						>
+							{i18n._(M.CREATE_ANOTHER_AGENT_DESCRIPTOR)}
+						</Button>
+					</div>
+				</>
+			)}
 
 			<h3 className={styles.heading} data-flx="solocrew.create-agent-form.heading">
 				{i18n._(M.COMMUNITY_DESCRIPTOR)}
@@ -613,29 +635,6 @@ const AgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktopAPI
 				onChange={(skipPermissions) => change({skipPermissions})}
 				data-flx="solocrew.create-agent-form.skip-permissions-choice.change"
 			/>
-
-			{creating && kept !== null && (
-				<p className={styles.description} data-flx="solocrew.create-agent-form.description--9">
-					{i18n._(M.CREATING_AGENT_DESCRIPTOR, {name: kept.name})}
-				</p>
-			)}
-			{error !== null && !creating && (
-				<>
-					<p ref={failure} className={styles.problem} data-flx="solocrew.create-agent-form.problem--6">
-						{i18n._(M.SETUP_FAILED_DESCRIPTOR, {error})}
-					</p>
-					<div className={styles.actions} data-flx="solocrew.create-agent-form.agent-form.actions">
-						<Button
-							variant="secondary"
-							small
-							onClick={onStartOver}
-							data-flx="solocrew.create-agent-form.agent-form.button.start-over"
-						>
-							{i18n._(M.CREATE_ANOTHER_AGENT_DESCRIPTOR)}
-						</Button>
-					</div>
-				</>
-			)}
 		</section>
 	);
 });
