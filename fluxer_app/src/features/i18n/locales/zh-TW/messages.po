@@ -96,13 +96,13 @@ msgstr "確認以下內容後建立 Agent。"
 
 #. On Create an Agent’s confirm step, when the user lost the permissions to add the bot or make its channel in the community a failed try used.
 #: src/features/solocrew/SoloCrewMessages.ts
-msgid "You no longer have the permissions to add bots and make channels in this community."
-msgstr "你在這個社群裡已經沒有加入機器人和建立頻道的權限。"
+msgid "You no longer have all the permissions this takes in this community: Manage community, Manage channels and Manage roles."
+msgstr "你在這個社群裡已經沒有這需要的全部權限：「管理社群」「管理頻道」和「管理身分組」。"
 
 #. On Create an Agent’s confirm step, when the agent being finished has its channel in a community where the user lost the permissions to add bots or make channels. {name} is the agent’s name.
 #: src/features/solocrew/SoloCrewMessages.ts
-msgid "{name} already has its channel in this community, where you no longer have the permissions to add bots and make channels, so it can’t be finished."
-msgstr "{name} 的頻道已經在這個社群裡，但你在這裡已經沒有加入機器人和建立頻道的權限，所以無法完成設定。"
+msgid "{name} already has its channel in this community, where you no longer have all the permissions this takes (Manage community, Manage channels and Manage roles), so it can’t be finished."
+msgstr "{name} 的頻道已經在這個社群裡，但你在這裡已經沒有這需要的全部權限（「管理社群」「管理頻道」和「管理身分組」），所以無法完成設定。"
 
 #. On Create an Agent’s confirm step, when the agent being finished already has its channel in another community than the one picked. {name} is the agent’s name.
 #: src/features/solocrew/SoloCrewMessages.ts
@@ -231,8 +231,8 @@ msgstr "沒收到私訊的話，也可以在小精靈的視窗裡回答：上面
 
 #. Shown in Create an Agent when no community the user is in lets them add a bot, or make the bot’s channel (Manage Channels and Manage Roles).
 #: src/features/solocrew/SoloCrewMessages.ts
-msgid "None of your communities lets you add bots and make channels. Create a community of your own, or ask a community’s owner for permission."
-msgstr "你沒有可以加入機器人並建立頻道的社群。請建立自己的社群，或請社群擁有者給你權限。"
+msgid "None of your communities gives you all the permissions creating an agent takes: Manage community, Manage channels and Manage roles. Create a community of your own, or ask a community’s owner for them."
+msgstr "你沒有任何社群具備建立 Agent 所需的全部權限：「管理社群」「管理頻道」和「管理身分組」。請建立自己的社群，或請社群擁有者給你這些權限。"
 
 #. Shown under the folder list in Create an Agent when there are too many folders to list them all.
 #: src/features/solocrew/SoloCrewMessages.ts
