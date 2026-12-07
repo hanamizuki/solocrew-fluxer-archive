@@ -421,6 +421,9 @@ const BotStatusView = observer(({record, actions, problems, ownedElsewhere, extr
 	};
 	if (status === null) return <Spinner data-flx="solocrew.solo-crew-settings-modal.bot-status-view.spinner" />;
 	const live = status.state === 'running' || status.state === 'waiting';
+	// A start still under way, waiting its turn included, can be stopped; it has no window yet to
+	// restart or attach to.
+	const starting = status.state === 'starting';
 	const {guildId, channelId} = record;
 	// A setup that stopped part way is said before Start is tried, which would only say the same;
 	// another account's isn't this one's to finish, nor is one still being created.
@@ -467,7 +470,7 @@ const BotStatusView = observer(({record, actions, problems, ownedElsewhere, extr
 				<Command value={status.loginCommand} data-flx="solocrew.solo-crew-settings-modal.bot-status-view.command" />
 			)}
 			<div className={styles.actions} data-flx="solocrew.solo-crew-settings-modal.bot-status-view.actions">
-				{live ? (
+				{live || starting ? (
 					<>
 						<Button
 							variant="secondary"
@@ -478,15 +481,17 @@ const BotStatusView = observer(({record, actions, problems, ownedElsewhere, extr
 						>
 							{i18n._(M.STOP_DESCRIPTOR)}
 						</Button>
-						<Button
-							variant="secondary"
-							small
-							submitting={busy}
-							onClick={() => run(actions.restart)}
-							data-flx="solocrew.solo-crew-settings-modal.bot-status-view.button.run--2"
-						>
-							{i18n._(M.RESTART_DESCRIPTOR)}
-						</Button>
+						{live && (
+							<Button
+								variant="secondary"
+								small
+								submitting={busy}
+								onClick={() => run(actions.restart)}
+								data-flx="solocrew.solo-crew-settings-modal.bot-status-view.button.run--2"
+							>
+								{i18n._(M.RESTART_DESCRIPTOR)}
+							</Button>
+						)}
 					</>
 				) : (
 					<Button
@@ -519,10 +524,18 @@ const BotStatusView = observer(({record, actions, problems, ownedElsewhere, extr
 					</pre>
 				</>
 			)}
-			<p className={styles.description} data-flx="solocrew.solo-crew-settings-modal.bot-status-view.description--4">
-				{i18n._(M.ATTACH_DESCRIPTOR)}
-			</p>
-			<Command value={status.attachCommand} data-flx="solocrew.solo-crew-settings-modal.bot-status-view.command--2" />
+			{/* Empty while starting: before the window exists, a command would open another one. */}
+			{status.attachCommand !== '' && (
+				<>
+					<p className={styles.description} data-flx="solocrew.solo-crew-settings-modal.bot-status-view.description--4">
+						{i18n._(M.ATTACH_DESCRIPTOR)}
+					</p>
+					<Command
+						value={status.attachCommand}
+						data-flx="solocrew.solo-crew-settings-modal.bot-status-view.command--2"
+					/>
+				</>
+			)}
 			{extra?.(status, busy)}
 		</section>
 	);

@@ -400,7 +400,9 @@ with, as the Steward's setup is, and keeps running when the dialog closes; openi
 Agent again shows it while it runs or after it failed, with Try again, and the done step
 once. Another account or server doesn't see it, and its own creation starts afresh; a result
 the Mac app couldn't save for the first account is still saved for that account first. A bot
-made because an agent's token was lost joins its crew, on a retry too if adding it failed.
+made because an agent's token was lost joins its crew, on a retry too if adding it failed;
+since the Mac app doesn't give a running agent another bot, a window still open on the lost
+bot is stopped first.
 If the agent's channel isn't made yet, the channel is made with that bot's member overwrite;
 a channel already made keeps the lost bot's overwrite and doesn't get one for the new bot. A
 server result the Mac app couldn't save stays in the window's memory, not on disk, since it may
@@ -413,9 +415,9 @@ why it didn't start (the Steward's problems, naming the agent; an agent of this 
 setup didn't finish, and isn't being created right now, says so, and how to finish it,
 before Start is tried; another account's says whose it is from its first save), why the
 Mac app refused a Start, Stop or Restart, the sign-in command when its config isn't signed
-in,
-Start, or Stop and Restart, the window's last lines when it isn't running, the command that
-opens its window, and a button that opens its channel once it has one. An agent made by
+in, Start, or Stop and Restart (only Stop while it is Starting…, before it has a window), the
+window's last lines when it isn't running, the command that opens its window once it has
+one, and a button that opens its channel once it has one. An agent made by
 another account or on another server shows whose it is instead of its crew and channel. Each
 agent's status is asked for every five seconds, never while a request is pending.
 

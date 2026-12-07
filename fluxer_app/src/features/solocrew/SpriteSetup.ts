@@ -390,7 +390,7 @@ export async function setUpSprite(
  */
 export async function setUpAgent(
 	post: SpritePost,
-	desktop: Pick<SoloCrewDesktopAPI, 'saveAgent' | 'createFolder' | 'removeFolder'>,
+	desktop: Pick<SoloCrewDesktopAPI, 'saveAgent' | 'createFolder' | 'removeFolder' | 'stopAgent'>,
 	request: AgentSetupRequest,
 	options: {
 		readonly id?: string;
@@ -408,7 +408,12 @@ export async function setUpAgent(
 		return agent;
 	};
 	// What an earlier try couldn't save goes to its own agent first, which doesn't make it this try's.
+	// The Mac app won't give a running agent another bot: a window still open on the bot whose token
+	// was lost is stopped first, here for a bot an earlier try made and below for one this try makes.
 	if (options.unsaved !== undefined) {
+		if (options.unsaved.id !== undefined && options.unsaved.applicationId !== undefined) {
+			await desktop.stopAgent(options.unsaved.id);
+		}
 		await save(options.unsaved, true);
 		options.onReplayed?.();
 	}
@@ -444,6 +449,7 @@ export async function setUpAgent(
 		if (request.mainFolder === null) await desktop.removeFolder(request.name).catch(() => undefined);
 		throw error;
 	}
+	if (agent.applicationId !== null && !agent.hasToken) await desktop.stopAgent(agent.id);
 	return setUpBot(
 		post,
 		agent,

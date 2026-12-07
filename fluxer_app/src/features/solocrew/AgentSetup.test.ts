@@ -70,6 +70,8 @@ function fakeDesktop(options: {failSave?: (update: SoloCrewAgentUpdate) => boole
 	const started: Array<string> = [];
 	const created: Array<string> = [];
 	const removed: Array<string> = [];
+	// Windows the fake has started and not stopped: the Mac app won't give their agents another bot.
+	const running = new Set<string>();
 	let ids = 0;
 	const desktop = {
 		agents,
@@ -109,6 +111,11 @@ function fakeDesktop(options: {failSave?: (update: SoloCrewAgentUpdate) => boole
 			if ([...agents.values()].some((other) => other.id !== id && other.name === name)) {
 				throw new Error('Another agent, or the Steward’s window, already has that name');
 			}
+			const newBot =
+				current?.applicationId != null &&
+				fields.applicationId !== undefined &&
+				fields.applicationId !== current.applicationId;
+			if (newBot && running.has(id)) throw new Error('Stop the agent before giving it another bot');
 			saved.push(update);
 			const base: SoloCrewAgent = current ?? {
 				id,
@@ -135,6 +142,7 @@ function fakeDesktop(options: {failSave?: (update: SoloCrewAgentUpdate) => boole
 		startAgent: async (id: string): Promise<SoloCrewStatus> => {
 			if (options.failStart?.()) throw new Error('Unknown agent');
 			started.push(id);
+			running.add(id);
 			return {
 				state: 'running',
 				lastLines: null,
@@ -142,6 +150,18 @@ function fakeDesktop(options: {failSave?: (update: SoloCrewAgentUpdate) => boole
 				problem: null,
 				reason: null,
 				runningWithoutAsking: true,
+				loginCommand: null,
+			};
+		},
+		stopAgent: async (id: string): Promise<SoloCrewStatus> => {
+			running.delete(id);
+			return {
+				state: 'stopped',
+				lastLines: null,
+				attachCommand: 'tmux attach -t solocrew:',
+				problem: null,
+				reason: null,
+				runningWithoutAsking: null,
 				loginCommand: null,
 			};
 		},
@@ -327,6 +347,17 @@ describe('AgentSetupState', () => {
 		assert.strictEqual(server.channels, 1);
 		assert.strictEqual(desktop.agents.size, 1);
 		assert.strictEqual(desktop.started.length, 1);
+	});
+
+	it('stops a running agent whose token was lost before giving it another bot', async () => {
+		const desktop = fakeDesktop();
+		const server = fakeServer();
+		assert.strictEqual(await new AgentSetupState().create(server.post, desktop, request), true);
+		const [made] = desktop.agents.values();
+		desktop.agents.set(made.id, {...made, hasToken: false}); // Its .env went missing while it ran.
+		assert.strictEqual(await new AgentSetupState().create(server.post, desktop, request), true);
+		assert.partialDeepStrictEqual(desktop.agents.get(made.id), {applicationId: '201', hasToken: true});
+		assert.strictEqual(server.channels, 1);
 	});
 
 	it('adds a bot made for a lost token to the crew on the retry after adding it failed', async () => {
