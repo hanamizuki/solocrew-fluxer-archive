@@ -15,6 +15,7 @@ import 'package:fluxer_app/core/permissions/permission.dart';
 import 'package:fluxer_app/core/providers/database_provider.dart';
 import 'package:fluxer_app/core/providers/gateway/gateway_connection_provider.dart';
 import 'package:fluxer_app/core/providers/gateway/gateway_session_recovery_provider.dart';
+import 'package:fluxer_app/core/router/fluxer_router.dart';
 import 'package:fluxer_app/core/router/navigate_to_content.dart';
 import 'package:fluxer_app/core/router/route_names.dart';
 import 'package:fluxer_app/core/talker.dart';
@@ -52,12 +53,20 @@ final FutureProvider<List<SoloCrewBot>> soloCrewBotsProvider =
     FutureProvider.autoDispose<List<SoloCrewBot>>((Ref ref) async {
       final FluxerClient client = ref.watch(fluxerClientProvider);
       final db.FluxerDatabase database = ref.watch(fluxerDatabaseProvider);
+      // The client and the database stay the same when the user switches
+      // accounts on a server, so load again for the new account.
+      ref.watch(currentUserIdProvider);
       final List<SoloCrewBot> bots;
       try {
         // GET /users/@me/applications: for a user session the same list as
         // GET /oauth2/applications/@me, which the SDK can't decode from there.
         final List<ApplicationResponse> applications = await client.oAuth2
             .listUserApplications();
+        // Switched meanwhile: the requests below would go out as the new
+        // account, and this load's result is dropped anyway.
+        if (!ref.mounted) {
+          return const <SoloCrewBot>[];
+        }
         bots = await Future.wait(<Future<SoloCrewBot>>[
           for (final ApplicationResponse application in applications)
             if (application.bot case final ApplicationResponseBot bot)
@@ -92,17 +101,33 @@ Future<SoloCrewBot> _locate(
                 const <UserProfileFullResponseMutualGuilds>[])
           crew.id,
       ]);
-  for (final db.Server crew in crews) {
-    final List<db.Channel> channels = await database.channelDao.getChannels(
-      crew.id,
+  final List<(db.Server, List<db.Channel>)> channelsByCrew =
+      <(db.Server, List<db.Channel>)>[
+        for (final db.Server crew in crews)
+          (crew, await database.channelDao.getChannels(crew.id)),
+      ];
+  // A channel named after the bot in any of its crews comes before one only
+  // granted to it, whichever crew this device lists first; so does a name
+  // equal but for case before one equal by letters and digits only.
+  for (final String Function(String name) key in _nameKeys) {
+    for (final (db.Server crew, List<db.Channel> channels) in channelsByCrew) {
+      if (_namedChannel(channels, <String>[name, bot.username], key)
+          case final db.Channel channel) {
+        return (user: bot, name: name, crew: crew, channel: channel);
+      }
+    }
+  }
+  for (final (db.Server crew, List<db.Channel> channels) in channelsByCrew) {
+    final db.Channel? channel = _grantedChannel(
+      channels,
+      botId: bot.id,
+      roleIds: await _roleIds(client, crew.id, bot.id),
+      everyone: BigInt.from(
+        everyoneRolePermissionsFromString(
+          (await database.roleDao.getRoleById(crew.id))?.permissions,
+        ),
+      ),
     );
-    final db.Channel? channel =
-        _namedChannel(channels, <String>[name, bot.username]) ??
-        _grantedChannel(
-          channels,
-          botId: bot.id,
-          roleIds: await _roleIds(client, crew.id, bot.id),
-        );
     if (channel != null) {
       return (user: bot, name: name, crew: crew, channel: channel);
     }
@@ -131,49 +156,59 @@ Future<Set<String>> _roleIds(
 
 final RegExp _notLetterOrDigit = RegExp(r'[^\p{L}\p{N}]', unicode: true);
 
+/// How a channel's name is compared with a bot's, in order: equal but for
+/// case, then by letters and digits only, so spaces and punctuation don't
+/// matter either.
+final List<String Function(String name)> _nameKeys =
+    <String Function(String name)>[
+      (String name) => name.toLowerCase(),
+      (String name) => name.toLowerCase().replaceAll(_notLetterOrDigit, ''),
+    ];
+
 /// The text channel named after a bot, the way SoloCrew names the Steward's
-/// (`steward`) and an agent's channels. Names compare by their letters and
-/// digits only, so case, spaces and punctuation don't matter.
+/// (`steward`) and an agent's channels, with names compared by [key].
 db.Channel? _namedChannel(
   Iterable<db.Channel> channels,
   Iterable<String> names,
+  String Function(String name) key,
 ) {
-  String letters(String name) =>
-      name.toLowerCase().replaceAll(_notLetterOrDigit, '');
   final Set<String> wanted = <String>{
-    for (final String name in names) letters(name),
+    for (final String name in names) key(name),
   }..remove('');
   return channels
       .where(_isText)
-      .where((db.Channel channel) => wanted.contains(letters(channel.name)))
+      .where((db.Channel channel) => wanted.contains(key(channel.name)))
       .firstOrNull;
 }
 
-/// The text channel whose permission overwrites let a bot, or one of its
-/// roles, see it: a private channel made for the bot. They apply as on the
-/// server, the bot's own last, leaving out everyone's.
+/// A private channel made for a bot: a text channel everyone else is kept
+/// out of, which its permission overwrites let the bot, or one of its roles,
+/// see. They apply as on the server: on [everyone]'s permissions in the crew,
+/// everyone's overwrite first and the bot's own last. A channel everyone sees
+/// is no bot's own, even if it also lets one of the bot's roles in.
 db.Channel? _grantedChannel(
   Iterable<db.Channel> channels, {
   required String botId,
   required Set<String> roleIds,
+  required BigInt everyone,
 }) {
   final BigInt view = BigInt.from(Permission.viewChannel.value);
   return channels.where(_isText).where((db.Channel channel) {
-    final BigInt granted = applyChannelOverwriteStage(
-      BigInt.zero,
-      <ChannelOverwriteEntry>[
-        for (final ChannelOverwriteEntry overwrite
-            in parseChannelPermissionOverwritesJson(
-              channel.permissionOverwritesJson,
-            ))
-          if (overwrite.id != channel.guildId) overwrite,
-      ],
-      guildId: channel.guildId,
-      userId: botId,
-      memberRoleIds: roleIds,
-      memberRecordPresent: true,
-    );
-    return (granted & view) != BigInt.zero;
+    final List<ChannelOverwriteEntry> overwrites =
+        parseChannelPermissionOverwritesJson(channel.permissionOverwritesJson);
+    bool sees(String userId, Set<String> userRoleIds) =>
+        (applyChannelOverwriteStage(
+              everyone,
+              overwrites,
+              guildId: channel.guildId,
+              userId: userId,
+              memberRoleIds: userRoleIds,
+              memberRecordPresent: true,
+            ) &
+            view) !=
+        BigInt.zero;
+    // No member is '', so this is anyone without a role of their own.
+    return !sees('', const <String>{}) && sees(botId, roleIds);
   }).firstOrNull;
 }
 
