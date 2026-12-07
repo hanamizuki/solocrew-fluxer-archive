@@ -367,9 +367,10 @@ devices yet; the window reaches them through the settings API.
   `TAILSCALE_BE_CLI=1`, without which the app's binary, run from an app opened in Finder,
   would open Tailscale's app instead. It returns the peers whose system is macOS, named as
   Tailscale shows them (the first part of the DNS name, else the host name), each online or
-  not as Tailscale sees it, with `paired: true` when a device has its address. Another
-  user's Mac this one is only shared with isn't returned, nor is a Mac whose Tailscale IP is
-  of a family (IPv4 or IPv6) this Mac has no Tailscale address of. Without Tailscale, or
+  not as Tailscale sees it, with `paired: true` when a device has its address. Of a Mac's
+  Tailscale IPs, pairing connects to one of a family (IPv4 or IPv6) this Mac also has a
+  Tailscale address of, the IPv4 one when there are both; a Mac with no such IP isn't
+  returned, nor is another user's Mac this one is only shared with. Without Tailscale, or
   while it isn't running or connected, discovery says `missing` or `off`, and agents on this
   Mac work as before. It also gives this Mac's account name, the default to offer for the
   account on the device.
@@ -386,14 +387,21 @@ devices yet; the window reaches them through the settings API.
   password), `offline` (the Mac isn't reachable, or Tailscale isn't up on this Mac),
   `key-refused`, `host-key-changed` or `failed`, with ssh's or the script's last error line
   as its reason. A paired outcome carries the device's record, whose host key fingerprint
-  is for the user to confirm.
+  is for the user to confirm. While Tailscale isn't connected on this Mac, a request fails
+  as `offline` before anything is made or sent.
 - The password login goes to the Mac's Tailscale IP, so the host key the password is sent
-  under comes over Tailscale and never from a DNS answer, and only out of the network
-  interface that has this Mac's own Tailscale address of that family: ssh connects through
-  `/usr/bin/nc -b <interface>` (a `ProxyCommand`, run by `/bin/sh`), which binds its socket
-  to that interface. While Tailscale is down, or another route claims that address, nothing
-  is sent. When more than one interface has that address, there is no telling which is
-  Tailscale's, so pairing fails (`failed`) before it makes a key or sends anything.
+  under comes over Tailscale and never from a DNS answer, and only from this Mac's own
+  Tailscale address of that family, out of the network interface that has it: ssh connects
+  through `/usr/bin/nc -b <interface> -s <address>` (a `ProxyCommand`, run by `/bin/sh`),
+  which binds its socket to that interface and to that address as its source. The interface
+  is looked up right before each password login, the one that takes a refused key's line
+  off again included. While Tailscale is down, even with another tunnel under its
+  interface's name, or while another route claims the device's address, nothing is sent.
+  When more than one interface has this Mac's address, there is no telling which is
+  Tailscale's, so pairing fails (`failed`) before it makes a key or sends anything. Should
+  Tailscale move to another interface while another tunnel takes its old name, in the
+  moment between that lookup and nc's connect, the login would still go out through that
+  tunnel.
 - The password reaches ssh only through `SSH_ASKPASS` with `SSH_ASKPASS_REQUIRE=force`:
   `ssh/askpass` prints the variable `SOLOCREW_SSH_PASSWORD`, which only the pairing's ssh
   gets in its environment, for a password prompt and no other (not one with "new" before
@@ -419,8 +427,8 @@ devices yet; the window reaches them through the settings API.
   don't take that lock: one editing `authorized_keys` in the few milliseconds between a
   removal's read of the file and its rename can lose that edit.
 - Records: `config.json` keeps each device under `devices`: the ID the Mac app gave it, its
-  name, its address (its MagicDNS name while the tailnet has MagicDNS, else its Tailscale IP,
-  IPv4 first), the account, the host key fingerprint and when it was paired. There is one
+  name, its address (its MagicDNS name while the tailnet has MagicDNS, else the Tailscale IP
+  pairing uses), the account, the host key fingerprint and when it was paired. There is one
   record per address: pairing an address already paired gives that device back without
   signing in. A Mac renamed in Tailscale has a new address, so it is offered as a new one,
   and a Mac that doesn't use Tailscale's DNS (`--accept-dns=false`) can't reach devices by

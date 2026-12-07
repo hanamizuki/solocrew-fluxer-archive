@@ -68,6 +68,7 @@ const PUBLIC_KEY = /^ssh-ed25519 [A-Za-z0-9+/]+={0,2} solocrew@[A-Za-z0-9.-]+$/;
 const SSH_UNSAFE_PATH = /[\s"'\\%$]/;
 // A network interface's name (lo0, utun4), as it goes into the ProxyCommand line.
 const INTERFACE_NAME = /^[A-Za-z0-9]+$/;
+const TAILSCALE_DOWN = 'Tailscale isn’t up on this Mac';
 
 /**
  * What runs on the device: /bin/sh runs `prepare`, then `steps` while holding ~/.ssh/.solocrew-lock,
@@ -156,23 +157,25 @@ const limitsOf = (login: DeviceLogin) => ('password' in login ? LOGINS.password 
 
 /**
  * Whom to sign in as, and where: the address, or with `tailnet` the Tailscale IP behind it, reached
- * only through `via`, the interface with this Mac's own Tailscale address. The host key is kept
- * under the address either way.
+ * only from `ownIp`, this Mac's own Tailscale address, and through the interface that has it. The
+ * host key is kept under the address either way.
  */
 interface DeviceTarget extends Pick<SoloCrewDeviceRecord, 'address' | 'user'> {
-	readonly tailnet?: {readonly ip: string; readonly via: string};
+	readonly tailnet?: {readonly ip: string; readonly ownIp: string};
 }
 
 /**
  * ssh's arguments: no ssh config file, the user's or the system's (no ProxyCommand of theirs, shared
  * connection or settings for other hosts), our known_hosts only, and no agent, which could offer
- * other keys or ask the user to approve each use.
+ * other keys or ask the user to approve each use. With `tailnet`, `via` is the interface found with
+ * its `ownIp`.
  */
 export function sshArgs(
 	paths: SoloCrewPaths,
 	target: DeviceTarget,
 	login: DeviceLogin,
 	command: string,
+	via?: string,
 ): Array<string> {
 	if (SSH_UNSAFE_PATH.test(sshFolder(paths))) throw new Error('SOLOCREW_HOME has a space, a quote, % or $ in it');
 	const {connectSeconds} = limitsOf(login);
@@ -191,20 +194,24 @@ export function sshArgs(
 	return [
 		...['-F', '/dev/null', '-o', `UserKnownHostsFile=${knownHostsFile(paths)}`, '-o', 'GlobalKnownHostsFile=/dev/null'],
 		...['-o', `HostKeyAlias=${target.address}`, '-o', 'IdentityAgent=none', '-o', 'LogLevel=ERROR', ...auth],
-		...['-o', `ConnectTimeout=${connectSeconds}`, ...throughTailscale(target, connectSeconds)],
+		...['-o', `ConnectTimeout=${connectSeconds}`, ...throughTailscale(target, via, connectSeconds)],
 		...['-l', target.user, '--', target.tailnet?.ip ?? target.address, command],
 	];
 }
 
 /**
- * With `tailnet`, ssh connects through nc bound to that interface (IP_BOUND_IF), so its bytes leave
- * only through Tailscale: while Tailscale is down, or another route claims the address, nothing is
- * sent. ssh runs a ProxyCommand with $SHELL, which onDevice sets to /bin/sh.
+ * With `tailnet`, ssh connects through nc bound to the interface `via` (IP_BOUND_IF) and to this
+ * Mac's own Tailscale address as its source, so its bytes leave only through Tailscale: while
+ * Tailscale is down, even with another tunnel under its interface's name, or while another route
+ * claims the address, nothing is sent. ssh runs a ProxyCommand with $SHELL, which onDevice sets to
+ * /bin/sh.
  */
-function throughTailscale(target: DeviceTarget, connectSeconds: number): Array<string> {
+function throughTailscale(target: DeviceTarget, via: string | undefined, connectSeconds: number): Array<string> {
 	if (target.tailnet === undefined) return [];
-	if (!INTERFACE_NAME.test(target.tailnet.via)) throw new Error('Not a network interface');
-	return ['-o', `ProxyCommand=/usr/bin/nc -v -b ${target.tailnet.via} -G ${connectSeconds} %h %p`];
+	if (via === undefined || !INTERFACE_NAME.test(via)) throw new Error('Not a network interface');
+	// Read as an IP from Tailscale's status already, but nothing goes into this line unchecked.
+	if (net.isIP(target.tailnet.ownIp) === 0) throw new Error('Not an IP address');
+	return ['-o', `ProxyCommand=/usr/bin/nc -v -b ${via} -s ${target.tailnet.ownIp} -G ${connectSeconds} %h %p`];
 }
 
 type SshProblem = Exclude<SoloCrewDeviceReach, 'reachable'>;
@@ -251,9 +258,17 @@ export async function onDevice(
 			await writeFileAtomically(askpass, ASKPASS_SCRIPT, 0o700);
 			Object.assign(env, {SSH_ASKPASS: askpass, SSH_ASKPASS_REQUIRE: 'force', [PASSWORD_VARIABLE]: login.password});
 		}
-		result = await run(tools.ssh, sshArgs(paths, target, login, command), env, limitsOf(login).timeoutMs);
+		// Looked up right before each login, so a later one (taking our line off again, say) never goes
+		// out of an interface found earlier.
+		// ponytail: should Tailscale move to another interface and another tunnel take its old name in
+		// the moment between this lookup and nc's connect, the login would go out through that tunnel; a
+		// transport through Tailscale's own daemon would close that if it ever matters.
+		const via = target.tailnet === undefined ? undefined : tailscaleInterface(target.tailnet.ownIp);
+		if (via === null) return {problem: 'offline', reason: TAILSCALE_DOWN};
+		result = await run(tools.ssh, sshArgs(paths, target, login, command, via), env, limitsOf(login).timeoutMs);
 	} catch (error) {
-		// ssh couldn't be run: a SOLOCREW_HOME it would misread, say, or no askpass written.
+		// ssh couldn't be run: a SOLOCREW_HOME it would misread, say, no askpass written, or this Mac's
+		// Tailscale address on two interfaces.
 		return {problem: 'failed', reason: errorMessage(error).slice(0, MAX_REASON_LENGTH)};
 	}
 	const problem = sshProblem(result);
@@ -341,14 +356,14 @@ async function pairWithNewKey(
 ): Promise<SoloCrewPairing> {
 	// The password goes to the peer's own Tailscale IP, so the host key it trusts never comes from a
 	// DNS answer, and only through Tailscale's interface, so it never takes another route there.
-	// Later logins use the address, and a spoofed answer fails on that host key.
-	const via = tailscaleInterface(peer.ownIp);
-	if (via === null) return {outcome: 'failed', problem: 'offline', reason: 'Tailscale isn’t up on this Mac'};
+	// Later logins use the address, and a spoofed answer fails on that host key. Each password login
+	// looks that interface up again; looked up here first, nothing is made without one.
+	if (tailscaleInterface(peer.ownIp) === null) return {outcome: 'failed', problem: 'offline', reason: TAILSCALE_DOWN};
 	const publicKey = await makeDeviceKey(tools, paths, id);
 	// A host key known for an address no device has is from a pairing that didn't finish or a device
 	// removed since: the first login records the device's own.
 	await forgetHostKey(paths, peer.address);
-	const overTailscale = {address: peer.address, user, tailnet: {ip: peer.ip, via}};
+	const overTailscale = {address: peer.address, user, tailnet: {ip: peer.ip, ownIp: peer.ownIp}};
 	const added = await onDevice(tools, paths, overTailscale, {password}, addKeyCommand(publicKey));
 	if (added.problem !== null) return {outcome: 'failed', problem: added.problem, reason: added.reason};
 	const checked = await onDevice(tools, paths, {address: peer.address, user}, {key: deviceKey(paths, id)}, 'true');
@@ -432,7 +447,8 @@ export async function tailscaleClis(searchPath?: string): Promise<Array<string>>
 
 /**
  * A Mac on the tailnet, with the Tailscale IP pairing connects to and `ownIp`, this Mac's own
- * Tailscale address of the same family, whose interface that connection goes through.
+ * Tailscale address of the same family, which that connection goes from, out of the interface that
+ * has it.
  */
 interface TailscalePeer extends SoloCrewPeer {
 	readonly ip: string;
@@ -443,11 +459,11 @@ const ipsIn = (value: unknown): Array<string> =>
 	(Array.isArray(value) ? value : []).filter((ip): ip is string => typeof ip === 'string' && net.isIP(ip) !== 0);
 
 /**
- * The Macs in `tailscale status --json`, or null unless Tailscale is connected. A peer's address is
- * its MagicDNS name while the tailnet has MagicDNS, else its Tailscale IP, IPv4 first; its name is
- * the machine name Tailscale shows, the first part of its DNS name. Another user's Mac that this
- * one is shared with is left out, as `tailscale status` hides it, and so is one whose IP is of a
- * family this Mac has no Tailscale address of.
+ * The Macs in `tailscale status --json`, or null unless Tailscale is connected. Of a peer's Tailscale
+ * IPs, pairing connects to one of a family this Mac has a Tailscale address of, IPv4 first, and a
+ * peer with none is left out. Its address is its MagicDNS name while the tailnet has MagicDNS, else
+ * that IP; its name is the machine name Tailscale shows, the first part of its DNS name. Another
+ * user's Mac that this one is shared with is left out too, as `tailscale status` hides it.
  */
 export function readTailscalePeers(
 	status: unknown,
@@ -460,7 +476,7 @@ export function readTailscalePeers(
 	for (const peer of Object.values(isRecord(status.Peer) ? status.Peer : {})) {
 		if (!isRecord(peer) || peer.OS !== 'macOS' || peer.ShareeNode === true) continue;
 		const dnsName = typeof peer.DNSName === 'string' ? peer.DNSName.replace(/\.$/, '') : '';
-		const ips = ipsIn(peer.TailscaleIPs);
+		const ips = ipsIn(peer.TailscaleIPs).filter((theirs) => own.some((mine) => net.isIP(mine) === net.isIP(theirs)));
 		const ip = ips.find((candidate) => net.isIPv4(candidate)) ?? ips[0];
 		const ownIp = own.find((candidate) => ip !== undefined && net.isIP(candidate) === net.isIP(ip));
 		if (ip === undefined || ownIp === undefined) continue;

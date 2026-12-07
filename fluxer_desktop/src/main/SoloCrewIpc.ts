@@ -687,7 +687,10 @@ function registerDeviceHandlers(): void {
 				const paired = (await readSoloCrewConfig(paths)).devices?.find((device) => device.address === request.address);
 				if (paired !== undefined) return {outcome: 'already-paired', device: paired};
 				// Only a Mac Tailscale lists right now is ever connected to.
-				const {peers} = await discoverDevices(await tailscaleClis(), []);
+				const {tailscale, peers} = await discoverDevices(await tailscaleClis(), []);
+				if (tailscale !== 'connected') {
+					return {outcome: 'failed', problem: 'offline', reason: 'Tailscale isn’t connected on this Mac'};
+				}
 				const peer = peers.find((candidate) => candidate.address === request.address);
 				if (peer === undefined) throw new Error('That Mac isn’t on this Mac’s tailnet');
 				const pairing = await pairDevice(SYSTEM_OPENSSH, paths, peer, request.user, request.password);

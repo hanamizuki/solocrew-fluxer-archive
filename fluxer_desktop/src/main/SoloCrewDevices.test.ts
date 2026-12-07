@@ -370,6 +370,13 @@ describe('discovery', () => {
 		expect(readTailscalePeers(tailscaleStatus({TailscaleIPs: undefined}), [])).toEqual([]);
 	});
 
+	it('offers a Mac with both families at its IPv6 IP when this Mac has an IPv6 Tailscale address only', () => {
+		const status = tailscaleStatus({TailscaleIPs: ['::1'], Peer: {a: peer('studio', '192.0.2.10', 'macOS', true)}});
+		expect(readTailscalePeers(status, [])).toEqual([
+			{name: 'studio', address: STUDIO, ip: '2001:db8::10', ownIp: '::1', online: true, paired: false},
+		]);
+	});
+
 	it('uses the Tailscale IP without MagicDNS, IPv4 first, and the host name without a DNS name', () => {
 		const status = tailscaleStatus({
 			CurrentTailnet: {MagicDNSEnabled: false},
@@ -483,9 +490,10 @@ describe.skipIf(!DEVICE_SCRIPTS)('pairing', () => {
 		expect(option(login, 'PubkeyAuthentication')).toBe('no');
 		expect(option(login, 'NumberOfPasswordPrompts')).toBe('1');
 		// To the peer's own Tailscale IP, so the host key trusted with the password isn't a DNS
-		// answer's, and only out of the interface with this Mac's Tailscale address, run by /bin/sh.
+		// answer's, and only out of the interface with this Mac's Tailscale address and from that
+		// address, run by /bin/sh.
 		expect(login.args.slice(-3, -1)).toEqual(['--', '192.0.2.10']);
-		expect(option(login, 'ProxyCommand')).toBe(`/usr/bin/nc -v -b ${LOOPBACK} -G 10 %h %p`);
+		expect(option(login, 'ProxyCommand')).toBe(`/usr/bin/nc -v -b ${LOOPBACK} -s 127.0.0.1 -G 10 %h %p`);
 		expect(login.shell).toBe('/bin/sh');
 		expect(login.args.at(-1)).toMatch(/^\/bin\/sh -c '[^']+' solocrew '[^']+' '[^']+'$/);
 		// Afterwards: the key alone, the recorded host key required.
@@ -559,7 +567,13 @@ describe.skipIf(!DEVICE_SCRIPTS)('pairing', () => {
 		await expect(pair(MINI)).resolves.toMatchObject({outcome: 'paired'});
 	});
 
-	it('sends nothing unless exactly one interface here has this Mac’s Tailscale address', async () => {
+	it('sends nothing unless Tailscale is connected and one interface here has this Mac’s address', async () => {
+		setTailscale(null);
+		await expect(pair(STUDIO)).resolves.toEqual({
+			outcome: 'failed',
+			problem: 'offline',
+			reason: 'Tailscale isn’t connected on this Mac',
+		});
 		setTailscale(tailscaleStatus({TailscaleIPs: ['192.0.2.1']}));
 		await expect(pair(STUDIO)).resolves.toEqual({
 			outcome: 'failed',
@@ -589,6 +603,15 @@ describe.skipIf(!DEVICE_SCRIPTS)('pairing', () => {
 		expect(calls('ssh')).toEqual([]);
 		expect(calls('ssh-keygen')).toEqual([]);
 		expect(existsSync(path.join(paths.home, 'ssh'))).toBe(false);
+		// Each password login, once pairing has made the ssh folder, looks the interface up again: gone
+		// by then, ssh doesn't run.
+		mkdirSync(path.join(paths.home, 'ssh'), {recursive: true});
+		const target = {address: STUDIO, user: USER, tailnet: {ip: '192.0.2.10', ownIp: '192.0.2.1'}};
+		await expect(onDevice(fake.tools, paths, target, {password: PASSWORD}, 'true')).resolves.toEqual({
+			problem: 'offline',
+			reason: 'Tailscale isn’t up on this Mac',
+		});
+		expect(calls('ssh')).toEqual([]);
 	});
 
 	it('keeps the new key only when config.json names it, if writing the record fails', async () => {
@@ -674,8 +697,6 @@ describe.skipIf(!DEVICE_SCRIPTS)('pairing', () => {
 		for (const address of ['phone.tailnet.example', '127.0.0.1', '-oProxyCommand=x', 'elsewhere.example']) {
 			await expect(pair(address)).rejects.toThrow('isn’t on this Mac’s tailnet');
 		}
-		setTailscale(null);
-		await expect(pair(STUDIO)).rejects.toThrow('isn’t on this Mac’s tailnet');
 		expect(calls('ssh')).toEqual([]);
 		for (const id of ['x', 7, null, randomUUID().toUpperCase()]) {
 			await expect(call(SOLOCREW_CHANNELS.checkDevice, id)).rejects.toThrow('Invalid device');
@@ -954,14 +975,38 @@ describe.skipIf(!DEVICE_SCRIPTS || !existsSync(SSHD) || !existsSync('/usr/bin/nc
 		sshd?.kill();
 	});
 
-	it('goes out of the given interface only, and never tries another key', async () => {
+	it('goes out of the given interface and from the given address only, and never tries another key', async () => {
 		const key = deviceKey(ownPaths, device.id);
-		const through = (via: string) =>
-			onDevice(tools, ownPaths, {...device, tailnet: {ip: '127.0.0.1', via}}, {key}, 'true');
-		// The real ssh through the real nc, bound to the loopback interface.
-		await expect(through('lo0')).resolves.toEqual({problem: null, reason: null});
+		// onDevice looks the interface up right before it runs ssh: here it finds `ownIp` on `via`.
+		const through = async (via: string, ownIp: string) => {
+			const own = {
+				address: ownIp,
+				netmask: '255.0.0.0',
+				family: 'IPv4',
+				mac: '00:00:00:00:00:00',
+				internal: true,
+				cidr: null,
+			} as const;
+			const interfaces = vi.spyOn(os, 'networkInterfaces').mockReturnValue({[via]: [own]});
+			try {
+				return await onDevice(tools, ownPaths, {...device, tailnet: {ip: '127.0.0.1', ownIp}}, {key}, 'true');
+			} finally {
+				interfaces.mockRestore();
+			}
+		};
+		const proxy = () =>
+			readFileSync(path.join(scratch, 'last-args'), 'utf8')
+				.split('\n')
+				.find((arg) => arg.startsWith('ProxyCommand='));
+		// The real ssh through the real nc, bound to the loopback interface and its address.
+		await expect(through('lo0', '127.0.0.1')).resolves.toEqual({problem: null, reason: null});
+		expect(proxy()).toBe('ProxyCommand=/usr/bin/nc -v -b lo0 -s 127.0.0.1 -G 5 %h %p');
 		// An interface that isn't there, as when Tailscale is down: nothing is sent.
-		await expect(through('utun999')).resolves.toMatchObject({problem: 'offline'});
+		await expect(through('utun999', '127.0.0.1')).resolves.toMatchObject({problem: 'offline'});
+		// An address this Mac doesn't have, as when Tailscale is down and another tunnel took its
+		// interface's name: nc can't send from it, so nothing is sent.
+		await expect(through('lo0', '192.0.2.1')).resolves.toMatchObject({problem: 'offline'});
+		expect(proxy()).toBe('ProxyCommand=/usr/bin/nc -v -b lo0 -s 192.0.2.1 -G 5 %h %p');
 		// ssh -G only prints its settings: with the key file missing, it still offers that file alone.
 		const missing = path.join(scratch, 'missing', 'id_ed25519');
 		const settings = execFileSync('/usr/bin/ssh', ['-G', ...sshArgs(ownPaths, device, {key: missing}, 'true')], {
