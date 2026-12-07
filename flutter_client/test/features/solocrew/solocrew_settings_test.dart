@@ -439,11 +439,13 @@ void main() {
   );
 
   testWidgets(
-    'finds a channel everyone sees by an overwrite for the bot itself',
+    'finds a channel everyone sees by an overwrite for the bot itself first',
     (WidgetTester tester) async {
       final FluxerDatabase database = await _seed();
       // The scout's channel as the Mac makes an agent's, since renamed:
-      // everyone sees it, and an overwrite of the scout's own lets it in.
+      // everyone sees it, and an overwrite of the scout's own lets it in. It
+      // comes after the cellar and the den, which the writer's role, also the
+      // scout's here, is let into.
       await database.channelDao.upsertChannel(
         ChannelsCompanion.insert(
           id: '107',
@@ -469,6 +471,9 @@ void main() {
           applications: <ApplicationResponse>[_application(_scout, 'Scout')],
           crewsByBot: <String, List<String>>{
             _scout: <String>[_crew],
+          },
+          rolesByBot: <String, List<String>>{
+            _scout: <String>[_writerRole],
           },
         ),
       );

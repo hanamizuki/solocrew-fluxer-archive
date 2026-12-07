@@ -117,6 +117,15 @@ Future<SoloCrewBot> _locate(
       }
     }
   }
+  // Then, in any of its crews, the channel the Mac made for an agent's bot,
+  // which keeps the bot's own overwrite after a rename: a surer sign than a
+  // private channel one of the bot's roles is let into, which other bots may
+  // share.
+  for (final (db.Server crew, List<db.Channel> channels) in channelsByCrew) {
+    if (_ownChannel(channels, bot.id) case final db.Channel channel) {
+      return (user: bot, name: name, crew: crew, channel: channel);
+    }
+  }
   for (final (db.Server crew, List<db.Channel> channels) in channelsByCrew) {
     final db.Channel? channel = _grantedChannel(
       channels,
@@ -181,13 +190,34 @@ db.Channel? _namedChannel(
       .firstOrNull;
 }
 
-/// A channel made for a bot: a text channel with an overwrite for the bot
-/// itself that lets it see it, which the Mac gives an agent's channel so it is
-/// found whatever it is called, even where everyone sees it; or else a private
-/// one, kept from everyone else, that its permission overwrites let the bot,
-/// or one of its roles, see. They apply as on the server: on [everyone]'s
-/// permissions in the crew, everyone's overwrite first and the bot's own last.
-/// A channel everyone sees is no bot's own through one of its roles alone.
+/// A text channel with an overwrite for the bot itself that lets it see it,
+/// as the Mac gives an agent's channel, even where everyone sees it. That
+/// overwrite applies last on the server, so the bot sees the channel whatever
+/// else applies.
+db.Channel? _ownChannel(Iterable<db.Channel> channels, String botId) {
+  final BigInt view = BigInt.from(Permission.viewChannel.value);
+  return channels
+      .where(_isText)
+      .where(
+        (db.Channel channel) =>
+            parseChannelPermissionOverwritesJson(
+              channel.permissionOverwritesJson,
+            ).any(
+              (ChannelOverwriteEntry overwrite) =>
+                  !overwrite.isRoleType &&
+                  overwrite.id == botId &&
+                  (overwrite.allow & view) != BigInt.zero,
+            ),
+      )
+      .firstOrNull;
+}
+
+/// A private channel made for a bot: a text channel everyone else is kept
+/// out of, which its permission overwrites let the bot, or one of its roles,
+/// see. They apply as on the server: on [everyone]'s permissions in the crew,
+/// everyone's overwrite first and the bot's own last. A channel everyone sees
+/// is no bot's own here, even if it also lets one of the bot's roles in; only
+/// [_ownChannel] takes one, by an overwrite for the bot itself.
 db.Channel? _grantedChannel(
   Iterable<db.Channel> channels, {
   required String botId,
@@ -198,14 +228,6 @@ db.Channel? _grantedChannel(
   return channels.where(_isText).where((db.Channel channel) {
     final List<ChannelOverwriteEntry> overwrites =
         parseChannelPermissionOverwritesJson(channel.permissionOverwritesJson);
-    // Applied last on the server, so the bot sees the channel whatever else
-    // applies.
-    final bool own = overwrites.any(
-      (ChannelOverwriteEntry overwrite) =>
-          !overwrite.isRoleType &&
-          overwrite.id == botId &&
-          (overwrite.allow & view) != BigInt.zero,
-    );
     bool sees(String userId, Set<String> userRoleIds) =>
         (applyChannelOverwriteStage(
               everyone,
@@ -218,7 +240,7 @@ db.Channel? _grantedChannel(
             view) !=
         BigInt.zero;
     // No member is '', so this is anyone without a role of their own.
-    return own || (!sees('', const <String>{}) && sees(botId, roleIds));
+    return !sees('', const <String>{}) && sees(botId, roleIds);
   }).firstOrNull;
 }
 
