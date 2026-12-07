@@ -469,7 +469,9 @@ agent's status is asked for every five seconds, never while a request is pending
   string, and the login shell is asked only for its PATH.
 - Devices: the address to pair is one Tailscale lists for a Mac at that moment, under the
   node ID the request names (letters and digits, 64 at most), so a Mac that took the address
-  since the window listed it never gets the password; the account name is a portable POSIX
+  since the window listed it never gets the password. That is checked against a fresh
+  listing right before the pairing starts, milliseconds before the login; moving an address
+  to another node in between takes a tailnet admin; the account name is a portable POSIX
   name (letters, digits, `.`, `_` and `-`, not starting with `-`), the password at most
   1,023 bytes without a line break or NUL, and device IDs ones the Mac app made. What runs
   on a device is a fixed `/bin/sh` script whose one value, this Mac's public key line for
@@ -614,7 +616,10 @@ devices yet; the window reaches them through the settings API.
   pairing again. Should the host key it knew not come out of `ssh/known_hosts`, that is only
   logged: pairing that address again drops it first.
 - Pairings and removals go one at a time, apart from the Steward's and the agents' queue,
-  in which their records are written.
+  in which their records are written. Like every write to `config.json`, that order holds
+  within one app process: two processes on the same `SOLOCREW_HOME` (a portable launch
+  beside the installed app) pairing the same Mac at the same moment could both add a key
+  line, with one record naming only one of them.
 
 ### Not yet
 

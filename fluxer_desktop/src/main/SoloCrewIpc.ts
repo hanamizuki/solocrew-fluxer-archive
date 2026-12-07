@@ -658,6 +658,10 @@ export function registerSoloCrewHandlers(): void {
 
 // Pairings and removals go one at a time, in an order of their own, since their SSH logins take
 // seconds; the records they write take their turn in the shared queue.
+// ponytail: in this process only, as every config.json writer is. Two app processes on one
+// SOLOCREW_HOME (a portable launch beside the installed app) pairing one Mac at the same moment
+// could both add a key, and one record would name only one; a lock file in SOLOCREW_HOME around
+// all writers would cover it if that ever matters.
 const DEVICES = Symbol('devices');
 
 async function findDevice(paths: SoloCrewPaths, id: unknown): Promise<SoloCrewDeviceRecord> {
