@@ -367,8 +367,9 @@ export function AddDeviceForm({desktop, onBack, onDone}: AddDeviceProps) {
 }
 
 /**
- * A paired device and whether this Mac can reach it now, asked when it shows (without holding up the
- * list) and again on request; what needs the user is said on a line of its own. And Remove.
+ * A paired device, its host key fingerprint and whether this Mac can reach it now, asked when it shows
+ * (without holding up the list) and again on request; what needs the user is said on a line of its own.
+ * And Remove.
  */
 function DeviceRow({
 	desktop,
@@ -412,6 +413,8 @@ function DeviceRow({
 					{label}
 				</p>
 			)}
+			{/* Kept in view, so it can be compared with the Mac's own any time, not only right after adding it. */}
+			<Command value={device.hostKey} data-flx="solocrew.devices.device-row.command" />
 			<div className={styles.actions} data-flx="solocrew.devices.device-row.actions">
 				{reach !== null && reach !== 'reachable' && (
 					<Button

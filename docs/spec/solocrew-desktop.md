@@ -648,8 +648,8 @@ through the settings API, from the Devices tab and Add a Device (see The Devices
 
 ### The Devices tab
 
-The Devices tab lists the paired devices, each with its name, `<account>@<address>` and whether this
-Mac reaches it now: the tab asks the Mac app's status check once for each device it shows, says
+The Devices tab lists the paired devices, each with its name, `<account>@<address>`, its host key
+fingerprint (copyable, to compare with the Mac's own at any time) and whether this Mac reaches it now: the tab asks the Mac app's status check once for each device it shows, says
 Checking… until that answers (a check that fails counts as failed), and keeps a device it can't
 reach listed. Reachable and offline are said beside the address; anything else (Remote Login off,
 this Mac's key refused, another host key) on a line of its own with what to do, and a device that
