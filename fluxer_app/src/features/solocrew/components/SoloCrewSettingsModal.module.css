@@ -130,7 +130,8 @@
 	background-color: var(--accent-success);
 }
 
-.waiting {
+.waiting,
+.starting {
 	background-color: var(--status-warning);
 }
 

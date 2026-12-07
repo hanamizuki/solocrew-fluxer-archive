@@ -67,6 +67,7 @@ const STATE_LABELS: Readonly<Record<SoloCrewSpriteState, MessageDescriptor>> = {
 	running: M.SPRITE_RUNNING_DESCRIPTOR,
 	stopped: M.SPRITE_STOPPED_DESCRIPTOR,
 	waiting: M.SPRITE_WAITING_DESCRIPTOR,
+	starting: M.SPRITE_STARTING_DESCRIPTOR,
 	failed: M.SPRITE_FAILED_DESCRIPTOR,
 };
 
