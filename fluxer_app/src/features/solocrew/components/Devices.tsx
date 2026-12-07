@@ -1,0 +1,564 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// fork: SoloCrew's devices, other Macs this one reaches over SSH (SoloCrewContract): the Devices tab of
+// SoloCrew settings, and Add a Device, which that tab and the add-a-crew dialog both open. The Mac app
+// does the SSH work; the password goes to it for one try and, until then, lives only in this form.
+
+import {ConfirmModal} from '@app/features/app/components/dialogs/ConfirmModal';
+import {ModalFooterContext} from '@app/features/guild/components/modals/add_guild_modal/shared';
+import {
+	BACK_DESCRIPTOR,
+	DONE_DESCRIPTOR,
+	OFFLINE_DESCRIPTOR,
+	ONLINE_DESCRIPTOR,
+	TRY_AGAIN_DESCRIPTOR,
+} from '@app/features/i18n/utils/CommonMessageDescriptors';
+import {Command} from '@app/features/solocrew/components/Command';
+import styles from '@app/features/solocrew/components/SoloCrewSettingsModal.module.css';
+import {
+	accountName,
+	chosenPeer,
+	isDeviceUser,
+	NEW_PAIRING_FORM,
+	offeredPeers,
+	pairingForm,
+	pairingRequest,
+	pairOnce,
+	type Removal,
+	removeOnce,
+} from '@app/features/solocrew/DevicePairing';
+import * as M from '@app/features/solocrew/SoloCrewMessages';
+import {errorReason} from '@app/features/solocrew/SpriteSetup';
+import {Button} from '@app/features/ui/button/Button';
+import * as ModalCommands from '@app/features/ui/commands/ModalCommands';
+import {Input} from '@app/features/ui/components/form/FormInput';
+import {Spinner} from '@app/features/ui/components/Spinner';
+import {RadioGroup} from '@app/features/ui/radio_group/RadioGroup';
+import type {
+	SoloCrewDesktopAPI,
+	SoloCrewDeviceProblem,
+	SoloCrewDeviceReach,
+	SoloCrewDeviceRecord,
+	SoloCrewKeyLeft,
+} from '@fluxer/desktop_ipc/src/SoloCrewContract';
+import type {MessageDescriptor} from '@lingui/core';
+import {useLingui} from '@lingui/react/macro';
+import {clsx} from 'clsx';
+import type React from 'react';
+import {useContext, useEffect, useReducer, useRef, useState} from 'react';
+
+// Prints the Mac's ed25519 host key fingerprint: ssh prefers that key type, which macOS makes, so it is
+// the one pairing recorded.
+const FINGERPRINT_COMMAND = 'ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub';
+
+const PAIRING_PROBLEMS: Readonly<Record<SoloCrewDeviceProblem, MessageDescriptor>> = {
+	'remote-login-off': M.PAIR_REMOTE_LOGIN_OFF_DESCRIPTOR,
+	denied: M.PAIR_DENIED_DESCRIPTOR,
+	offline: M.PAIR_OFFLINE_DESCRIPTOR,
+	'key-refused': M.PAIR_KEY_REFUSED_DESCRIPTOR,
+	'host-key-changed': M.PAIR_HOST_KEY_CHANGED_DESCRIPTOR,
+	failed: M.PAIR_FAILED_DESCRIPTOR,
+};
+
+const REACH_LABELS: Readonly<Record<SoloCrewDeviceReach, MessageDescriptor>> = {
+	reachable: M.DEVICE_REACHABLE_DESCRIPTOR,
+	offline: OFFLINE_DESCRIPTOR,
+	'remote-login-off': M.DEVICE_REMOTE_LOGIN_OFF_DESCRIPTOR,
+	denied: M.DEVICE_DENIED_DESCRIPTOR,
+	'host-key-changed': M.DEVICE_HOST_KEY_CHANGED_DESCRIPTOR,
+	failed: M.DEVICE_CHECK_FAILED_DESCRIPTOR,
+};
+
+/** Green when this Mac can reach the device, yellow while it checks, grey while offline, else red. */
+function reachDot(reach: SoloCrewDeviceReach | null): string | undefined {
+	if (reach === null) return styles.starting;
+	if (reach === 'reachable') return styles.running;
+	return reach === 'offline' ? styles.stopped : styles.failed;
+}
+
+/** That this Mac's key line may still be on a device, why that is harmless, and the Mac app's reason. */
+function KeyLeftNote({name, keyLeft}: {name: string; keyLeft: SoloCrewKeyLeft}) {
+	const {i18n} = useLingui();
+	return (
+		<>
+			<p className={styles.description} data-flx="solocrew.devices.key-left-note.description">
+				{i18n._(keyLeft.problem === 'offline' ? M.KEY_LEFT_OFFLINE_DESCRIPTOR : M.KEY_LEFT_DESCRIPTOR, {name})}
+			</p>
+			{keyLeft.reason !== null && (
+				<p className={styles.description} data-flx="solocrew.devices.key-left-note.reason">
+					{keyLeft.reason}
+				</p>
+			)}
+		</>
+	);
+}
+
+interface AddDeviceProps {
+	readonly desktop: SoloCrewDesktopAPI;
+	/** Leaves the form without adding a Mac. */
+	readonly onBack: () => void;
+	/** After the Mac was added, or found added already. */
+	readonly onDone: () => void;
+}
+
+/**
+ * Add a Device: the Macs Tailscale lists, then the account and password on the chosen one, which the
+ * Mac app uses once to add this Mac's key there. Without Tailscale it says how to get it going. The
+ * password is in this form's state only, never in a store, and goes as soon as a try is sent.
+ */
+export function AddDeviceForm({desktop, onBack, onDone}: AddDeviceProps) {
+	const {i18n} = useLingui();
+	const footer = useContext(ModalFooterContext);
+	const [form, dispatch] = useReducer(pairingForm, NEW_PAIRING_FORM);
+	const passwordField = useRef<HTMLInputElement>(null);
+	useEffect(() => {
+		// Only the latest lookup's answer counts.
+		let latest = true;
+		desktop.discoverDevices().then(
+			(discovery) => latest && dispatch({type: 'found', discovery}),
+			(error: unknown) => latest && dispatch({type: 'look-failed', reason: errorReason(error)}),
+		);
+		return () => {
+			latest = false;
+		};
+	}, [desktop, form.look]);
+	const peer = chosenPeer(form);
+	const request = pairingRequest(form);
+	const pair = async () => {
+		if (request === null) return;
+		dispatch({type: 'pair'});
+		dispatch({type: 'paired', result: await pairOnce(desktop, request)});
+	};
+	const {result} = form;
+	const added = result?.outcome === 'paired' || result?.outcome === 'already-paired' ? result : null;
+	const failure = result?.outcome === 'failed' ? result : null;
+	// Why the last try didn't add the Mac: what failed, or that the call itself did, which can come after
+	// the Mac app recorded the device.
+	let problem: MessageDescriptor | null = null;
+	if (failure !== null) problem = PAIRING_PROBLEMS[failure.problem];
+	else if (result?.outcome === 'unknown') problem = M.PAIR_UNKNOWN_DESCRIPTOR;
+	const reason = failure?.reason ?? (result?.outcome === 'unknown' ? result.reason : null);
+	const done = added !== null;
+	// A try that didn't add the Mac leaves the password field empty: the keyboard goes back there.
+	useEffect(() => {
+		if (result !== null && !done) passwordField.current?.focus();
+	}, [result, done]);
+
+	// The add dialog's footer keeps the buttons it was given; they call the latest handlers.
+	const handlers = useRef({back: onBack, primary: () => {}});
+	handlers.current = {
+		// The dialog keeps the form a moment longer as it slides away, its footer too: no password stays for Add.
+		back: () => {
+			dispatch({type: 'password', value: ''});
+			onBack();
+		},
+		primary: done ? onDone : () => void pair(),
+	};
+	let primaryLabel = i18n._(M.ADD_DESCRIPTOR);
+	if (done) primaryLabel = i18n._(DONE_DESCRIPTOR);
+	else if (result !== null) primaryLabel = i18n._(TRY_AGAIN_DESCRIPTOR);
+	// While a try runs, Add shows it and takes no clicks; disabling it would drop the keyboard's focus.
+	const primaryDisabled = !done && !form.pairing && request === null;
+	const backLabel = i18n._(BACK_DESCRIPTOR);
+	// Settings have no footer: there the buttons go under the form, as small as the page's others.
+	const small = footer === null;
+	const buttons = (
+		<>
+			{!done && (
+				<Button
+					variant="secondary"
+					small={small}
+					disabled={form.pairing}
+					onClick={() => handlers.current.back()}
+					data-flx="solocrew.devices.add-device-form.button.back"
+				>
+					{backLabel}
+				</Button>
+			)}
+			<Button
+				small={small}
+				submitting={form.pairing}
+				disabled={primaryDisabled}
+				onClick={() => handlers.current.primary()}
+				data-flx="solocrew.devices.add-device-form.button.primary"
+			>
+				{primaryLabel}
+			</Button>
+		</>
+	);
+	useEffect(() => {
+		footer?.setFooterContent(buttons);
+		return () => footer?.setFooterContent(null);
+	}, [footer, done, form.pairing, primaryDisabled, primaryLabel, backLabel]);
+	// Return sends, unless it only ends an input method's composition.
+	const submitOnEnter = (event: React.KeyboardEvent<HTMLInputElement>) => {
+		if (event.key === 'Enter' && !event.nativeEvent.isComposing) void pair();
+	};
+
+	const looking = form.discovery === null && form.lookFailed === null;
+	const lookAgain = (
+		<div className={styles.actions} data-flx="solocrew.devices.add-device-form.actions">
+			<Button
+				variant="secondary"
+				small
+				disabled={looking || form.pairing}
+				onClick={() => dispatch({type: 'look'})}
+				data-flx="solocrew.devices.add-device-form.button.dispatch"
+			>
+				{i18n._(M.LOOK_AGAIN_DESCRIPTOR)}
+			</Button>
+		</div>
+	);
+	let content: React.ReactNode;
+	if (added !== null) {
+		const {name, hostKey} = added.device;
+		content =
+			added.outcome === 'paired' ? (
+				<>
+					<p className={styles.description} role="status" data-flx="solocrew.devices.add-device-form.description">
+						{i18n._(M.DEVICE_ADDED_DESCRIPTOR, {name})}
+					</p>
+					<Command value={hostKey} data-flx="solocrew.devices.add-device-form.command" />
+					<p className={styles.description} data-flx="solocrew.devices.add-device-form.description--2">
+						{i18n._(M.COMPARE_FINGERPRINT_DESCRIPTOR, {name})}
+					</p>
+					<Command value={FINGERPRINT_COMMAND} data-flx="solocrew.devices.add-device-form.command--2" />
+				</>
+			) : (
+				<p className={styles.description} role="status" data-flx="solocrew.devices.add-device-form.description--3">
+					{i18n._(M.DEVICE_ALREADY_ADDED_DESCRIPTOR, {name})}
+				</p>
+			);
+	} else if (form.lookFailed !== null) {
+		content = (
+			<>
+				<p className={styles.problem} data-flx="solocrew.devices.add-device-form.problem">
+					{i18n._(M.LOOK_FAILED_DESCRIPTOR, {reason: form.lookFailed})}
+				</p>
+				{lookAgain}
+			</>
+		);
+	} else if (form.discovery === null) {
+		content = (
+			<div className={styles.row} data-flx="solocrew.devices.add-device-form.row">
+				<Spinner data-flx="solocrew.devices.add-device-form.spinner" />
+				<p className={styles.description} data-flx="solocrew.devices.add-device-form.description--4">
+					{i18n._(M.FINDING_MACS_DESCRIPTOR)}
+				</p>
+			</div>
+		);
+	} else if (form.discovery.tailscale !== 'connected' || offeredPeers(form).length === 0) {
+		let why = M.NO_MACS_DESCRIPTOR;
+		if (form.discovery.tailscale === 'missing') why = M.TAILSCALE_MISSING_DESCRIPTOR;
+		else if (form.discovery.tailscale === 'off') why = M.TAILSCALE_OFF_DESCRIPTOR;
+		else if (form.discovery.peers.length > 0) why = M.ALL_MACS_ADDED_DESCRIPTOR;
+		content = (
+			<>
+				<p className={styles.description} data-flx="solocrew.devices.add-device-form.description--5">
+					{i18n._(why)}
+				</p>
+				{lookAgain}
+			</>
+		);
+	} else {
+		const user = accountName(form);
+		const peerState = (paired: boolean, online: boolean) => {
+			if (paired) return M.MAC_ALREADY_ADDED_DESCRIPTOR;
+			return online ? ONLINE_DESCRIPTOR : OFFLINE_DESCRIPTOR;
+		};
+		content = (
+			<>
+				<p className={styles.description} data-flx="solocrew.devices.add-device-form.description--6">
+					{i18n._(M.CHOOSE_MAC_DESCRIPTOR)}
+				</p>
+				<RadioGroup
+					aria-label={i18n._(M.CHOOSE_MAC_DESCRIPTOR)}
+					options={form.discovery.peers.map((candidate) => ({
+						value: candidate.address,
+						name: candidate.name,
+						desc: i18n._(peerState(candidate.paired, candidate.online)),
+						disabled: candidate.paired,
+					}))}
+					value={peer?.address ?? null}
+					disabled={form.pairing}
+					onChange={(address) => dispatch({type: 'choose', address})}
+					data-flx="solocrew.devices.add-device-form.radio-group.dispatch"
+				/>
+				{lookAgain}
+				{peer !== null && (
+					<>
+						<p className={styles.description} data-flx="solocrew.devices.add-device-form.description--7">
+							{i18n._(M.DEVICE_PASSWORD_NOTE_DESCRIPTOR, {name: peer.name})}
+						</p>
+						<Input
+							label={i18n._(M.DEVICE_ACCOUNT_DESCRIPTOR, {name: peer.name})}
+							value={user}
+							maxLength={255}
+							autoComplete="off"
+							spellCheck={false}
+							disabled={form.pairing}
+							error={
+								user.trim() === '' || isDeviceUser(user.trim()) ? null : i18n._(M.DEVICE_ACCOUNT_INVALID_DESCRIPTOR)
+							}
+							onChange={(event: React.ChangeEvent<HTMLInputElement>) =>
+								dispatch({type: 'account', value: event.target.value})
+							}
+							onKeyDown={submitOnEnter}
+							data-flx="solocrew.devices.add-device-form.input.dispatch"
+						/>
+						<Input
+							ref={passwordField}
+							type="password"
+							label={i18n._(M.DEVICE_PASSWORD_DESCRIPTOR, {name: peer.name})}
+							value={form.password}
+							autoComplete="off"
+							// Shown as text, it must not go to the spelling checker.
+							spellCheck={false}
+							disabled={form.pairing}
+							onChange={(event: React.ChangeEvent<HTMLInputElement>) =>
+								dispatch({type: 'password', value: event.target.value})
+							}
+							onKeyDown={submitOnEnter}
+							data-flx="solocrew.devices.add-device-form.input.dispatch.password"
+						/>
+						{form.pairing && (
+							<p
+								className={styles.description}
+								role="status"
+								data-flx="solocrew.devices.add-device-form.description--8"
+							>
+								{i18n._(M.ADDING_DEVICE_DESCRIPTOR, {name: peer.name})}
+							</p>
+						)}
+						{problem !== null && (
+							<div className={styles.choice} role="alert" data-flx="solocrew.devices.add-device-form.choice">
+								<p className={styles.problem} data-flx="solocrew.devices.add-device-form.problem--2">
+									{i18n._(problem, {name: peer.name})}
+								</p>
+								{reason !== null && (
+									<p className={styles.description} data-flx="solocrew.devices.add-device-form.description--9">
+										{reason}
+									</p>
+								)}
+								{failure?.keyLeft !== undefined && (
+									<KeyLeftNote
+										name={peer.name}
+										keyLeft={failure.keyLeft}
+										data-flx="solocrew.devices.add-device-form.key-left-note"
+									/>
+								)}
+							</div>
+						)}
+					</>
+				)}
+			</>
+		);
+	}
+	return (
+		<section className={styles.section} data-flx="solocrew.devices.add-device-form.section">
+			{content}
+			{footer === null && (
+				<div className={styles.actions} data-flx="solocrew.devices.add-device-form.actions--2">
+					{buttons}
+				</div>
+			)}
+		</section>
+	);
+}
+
+/**
+ * A paired device and whether this Mac can reach it now, asked when it shows (without holding up the
+ * list) and again on request; what needs the user is said on a line of its own. And Remove.
+ */
+function DeviceRow({
+	desktop,
+	device,
+	onRemove,
+}: {
+	desktop: SoloCrewDesktopAPI;
+	device: SoloCrewDeviceRecord;
+	onRemove: () => void;
+}) {
+	const {i18n} = useLingui();
+	const [reach, setReach] = useState<SoloCrewDeviceReach | null>(null);
+	const [checks, setChecks] = useState(0);
+	useEffect(() => {
+		let shown = true;
+		setReach(null);
+		desktop.checkDevice(device.id).then(
+			(result) => shown && setReach(result),
+			() => shown && setReach('failed'),
+		);
+		return () => {
+			shown = false;
+		};
+	}, [desktop, device.id, checks]);
+	const quiet = reach === null || reach === 'reachable' || reach === 'offline';
+	const label = i18n._(reach === null ? M.DEVICE_CHECKING_DESCRIPTOR : REACH_LABELS[reach]);
+	return (
+		<div className={styles.choice} data-flx="solocrew.devices.device-row.choice">
+			<div className={styles.row} data-flx="solocrew.devices.device-row.row">
+				<span className={clsx(styles.dot, reachDot(reach))} data-flx="solocrew.devices.device-row.dot" />
+				<h3 className={styles.heading} data-flx="solocrew.devices.device-row.heading">
+					{device.name}
+				</h3>
+			</div>
+			<p className={styles.description} data-flx="solocrew.devices.device-row.description">
+				{device.user}@{device.address}
+				{quiet && ` · ${label}`}
+			</p>
+			{!quiet && (
+				<p className={styles.problem} data-flx="solocrew.devices.device-row.problem">
+					{label}
+				</p>
+			)}
+			<div className={styles.actions} data-flx="solocrew.devices.device-row.actions">
+				{reach !== null && reach !== 'reachable' && (
+					<Button
+						variant="secondary"
+						small
+						onClick={() => setChecks((current) => current + 1)}
+						data-flx="solocrew.devices.device-row.button.set-checks"
+					>
+						{i18n._(M.CHECK_AGAIN_DESCRIPTOR)}
+					</Button>
+				)}
+				<Button
+					variant="secondary"
+					small
+					aria-label={i18n._(M.REMOVE_DEVICE_LABEL_DESCRIPTOR, {name: device.name})}
+					onClick={onRemove}
+					data-flx="solocrew.devices.device-row.button.remove"
+				>
+					{i18n._(M.REMOVE_DEVICE_DESCRIPTOR)}
+				</Button>
+			</div>
+		</div>
+	);
+}
+
+/** The paired devices, the last removal's notice, and Add a Device, also while there are none. */
+function DeviceList({desktop, onAdd}: {desktop: SoloCrewDesktopAPI; onAdd: () => void}) {
+	const {i18n} = useLingui();
+	const [devices, setDevices] = useState<ReadonlyArray<SoloCrewDeviceRecord> | null>(null);
+	const [failed, setFailed] = useState(false);
+	const [notice, setNotice] = useState<Removal | null>(null);
+	// Only the latest read counts, and a removal's answer is newer than any read before it.
+	const reads = useRef(0);
+	const load = () => {
+		const read = ++reads.current;
+		setFailed(false);
+		desktop.devices().then(
+			(devices) => read === reads.current && setDevices(devices),
+			() => read === reads.current && setFailed(true),
+		);
+	};
+	useEffect(load, [desktop]);
+	const remove = (device: SoloCrewDeviceRecord) =>
+		ModalCommands.push(
+			ModalCommands.modal(() => (
+				<ConfirmModal
+					title={i18n._(M.REMOVE_DEVICE_TITLE_DESCRIPTOR, {name: device.name})}
+					description={i18n._(M.REMOVE_DEVICE_BODY_DESCRIPTOR, {name: device.name})}
+					primaryText={i18n._(M.REMOVE_DEVICE_DESCRIPTOR)}
+					primaryVariant="danger"
+					// Never throws, so the confirmation closes and the list says what happened.
+					onPrimary={async () => {
+						const removal = await removeOnce(desktop, device);
+						setNotice(removal);
+						// A refused removal may leave the record, to be removed again: the list shows what is recorded now.
+						if ('error' in removal) {
+							load();
+						} else {
+							reads.current++;
+							setDevices(removal.devices);
+						}
+					}}
+					data-flx="solocrew.devices.remove.confirm-modal"
+				/>
+			)),
+		);
+	let list: React.ReactNode;
+	if (devices === null && failed) {
+		list = (
+			<div className={styles.row} data-flx="solocrew.devices.device-list.row">
+				<p className={styles.problem} data-flx="solocrew.devices.device-list.problem">
+					{i18n._(M.STATE_FAILED_DESCRIPTOR)}
+				</p>
+				<Button variant="secondary" small onClick={load} data-flx="solocrew.devices.device-list.button.load">
+					{i18n._(TRY_AGAIN_DESCRIPTOR)}
+				</Button>
+			</div>
+		);
+	} else if (devices === null) {
+		list = <Spinner data-flx="solocrew.devices.device-list.spinner" />;
+	} else if (devices.length === 0) {
+		list = (
+			<p className={styles.description} data-flx="solocrew.devices.device-list.description">
+				{i18n._(M.NO_DEVICES_DESCRIPTOR)}
+			</p>
+		);
+	} else {
+		list = devices.map((device) => (
+			<DeviceRow
+				key={device.id}
+				desktop={desktop}
+				device={device}
+				onRemove={() => remove(device)}
+				data-flx="solocrew.devices.device-list.device-row"
+			/>
+		));
+	}
+	return (
+		<section className={styles.section} data-flx="solocrew.devices.device-list.section">
+			<p className={styles.description} data-flx="solocrew.devices.device-list.description--2">
+				{i18n._(M.DEVICES_DESCRIPTION_DESCRIPTOR)}
+			</p>
+			{notice !== null && (
+				<div className={styles.choice} role="status" data-flx="solocrew.devices.device-list.choice">
+					{'error' in notice ? (
+						<p className={styles.problem} data-flx="solocrew.devices.device-list.problem--2">
+							{i18n._(M.REMOVE_FAILED_DESCRIPTOR, {name: notice.name, reason: notice.error})}
+						</p>
+					) : (
+						<>
+							<p className={styles.description} data-flx="solocrew.devices.device-list.description--3">
+								{i18n._(M.DEVICE_REMOVED_DESCRIPTOR, {name: notice.name})}
+							</p>
+							{notice.keyLeft !== null && (
+								<KeyLeftNote
+									name={notice.name}
+									keyLeft={notice.keyLeft}
+									data-flx="solocrew.devices.device-list.key-left-note"
+								/>
+							)}
+						</>
+					)}
+				</div>
+			)}
+			{list}
+			<div className={styles.actions} data-flx="solocrew.devices.device-list.actions">
+				<Button small onClick={onAdd} data-flx="solocrew.devices.device-list.button.add">
+					{i18n._(M.ADD_DEVICE_DESCRIPTOR)}
+				</Button>
+			</div>
+		</section>
+	);
+}
+
+/** The Devices tab: the paired Macs, or Add a Device while one is being added. */
+export function DevicesPage({desktop}: {desktop: SoloCrewDesktopAPI}) {
+	const [adding, setAdding] = useState(false);
+	// Back from adding, the list is read and checked afresh.
+	const back = () => setAdding(false);
+	return adding ? (
+		<AddDeviceForm
+			desktop={desktop}
+			onBack={back}
+			onDone={back}
+			data-flx="solocrew.devices.devices-page.add-device-form"
+		/>
+	) : (
+		<DeviceList desktop={desktop} onAdd={() => setAdding(true)} data-flx="solocrew.devices.devices-page.device-list" />
+	);
+}

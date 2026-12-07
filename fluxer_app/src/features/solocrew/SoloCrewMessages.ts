@@ -410,3 +410,211 @@ export const AGENT_ANSWER_IN_WINDOW_DESCRIPTOR = msg({
 	comment:
 		'On the Agents tab, under the note about permission requests by direct message; points to the tmux attach command shown above. {name} is the agent’s name.',
 });
+export const DEVICES_TAB_DESCRIPTOR = msg({
+	message: 'Devices',
+	comment: 'Tab in SoloCrew settings that lists the other Macs this Mac reaches over SSH.',
+});
+export const DEVICES_DESCRIPTION_DESCRIPTOR = msg({
+	message:
+		'Other Macs this Mac reaches over SSH through Tailscale. They install nothing; each only needs Remote Login turned on.',
+	comment:
+		'Explains devices on the Devices tab of SoloCrew settings. Remote Login is the macOS setting that lets other computers sign in over SSH; use the name macOS shows in your language.',
+});
+export const NO_DEVICES_DESCRIPTOR = msg({
+	message: 'No devices yet.',
+	comment: 'Shown on the Devices tab of SoloCrew settings before any Mac is added.',
+});
+export const ADD_DEVICE_DESCRIPTOR = msg({
+	message: 'Add a Device',
+	comment:
+		'Option in the add-a-community dialog on the Mac, the title of its view, and the button on the Devices tab of SoloCrew settings, all of which add another Mac this one reaches over SSH.',
+});
+export const DEVICE_CHECKING_DESCRIPTOR = msg({
+	message: 'Checking…',
+	comment: 'Status of a device on the Devices tab while SoloCrew checks whether this Mac can reach it.',
+});
+export const DEVICE_REACHABLE_DESCRIPTOR = msg({
+	message: 'Reachable',
+	comment: 'Status of a device on the Devices tab: this Mac can sign in to it with its key right now.',
+});
+export const DEVICE_REMOTE_LOGIN_OFF_DESCRIPTOR = msg({
+	message: 'Remote Login is off. Turn it on in System Settings → General → Sharing → Remote Login.',
+	comment:
+		'Status of a device on the Devices tab: the Mac refuses SSH connections. The path names the macOS settings; use the names macOS shows in your language.',
+});
+export const DEVICE_DENIED_DESCRIPTOR = msg({
+	message: 'It no longer takes this Mac’s key. Remove it and add it again.',
+	comment: 'Status of a device on the Devices tab: it refused the key this Mac signs in with.',
+});
+export const DEVICE_HOST_KEY_CHANGED_DESCRIPTOR = msg({
+	message:
+		'It doesn’t show the host key recorded when it was added, so this Mac won’t connect. That happens when macOS was reinstalled on it, or when its Tailscale name now belongs to another Mac. Only if you know why, remove it and add it again.',
+	comment:
+		'Status of a device on the Devices tab: the key that identifies the Mac isn’t the one recorded when it was added, which can mean another computer answers in its place.',
+});
+export const DEVICE_CHECK_FAILED_DESCRIPTOR = msg({
+	message: 'Couldn’t check',
+	comment: 'Status of a device on the Devices tab when checking it failed for another reason.',
+});
+export const REMOVE_DEVICE_DESCRIPTOR = msg({
+	message: 'Remove',
+	comment: 'Button next to a device on the Devices tab of SoloCrew settings, and in its confirmation, that removes it.',
+});
+export const REMOVE_DEVICE_LABEL_DESCRIPTOR = msg({
+	message: 'Remove {name}',
+	comment:
+		'Accessible label of the Remove button next to a device on the Devices tab of SoloCrew settings. {name} is the Mac’s name.',
+});
+export const REMOVE_DEVICE_TITLE_DESCRIPTOR = msg({
+	message: 'Remove {name}?',
+	comment: 'Title of the confirmation before removing a device. {name} is the Mac’s name.',
+});
+export const REMOVE_DEVICE_BODY_DESCRIPTOR = msg({
+	message:
+		'This Mac takes its key off {name} when it can reach it, then forgets it; adding it again takes its password. Any agents on {name} keep running there, and their data stays.',
+	comment: 'Body of the confirmation before removing a device. {name} is the Mac’s name.',
+});
+export const DEVICE_REMOVED_DESCRIPTOR = msg({
+	message: '{name} is removed.',
+	comment: 'Shown on the Devices tab after a device was removed. {name} is the Mac’s name.',
+});
+export const REMOVE_FAILED_DESCRIPTOR = msg({
+	message: 'Couldn’t remove {name}: {reason}',
+	comment:
+		'Shown on the Devices tab when removing a device failed. {name} is the Mac’s name, {reason} the error, in English.',
+});
+export const KEY_LEFT_OFFLINE_DESCRIPTOR = msg({
+	message:
+		'{name} couldn’t be reached to take this Mac’s key off it, so its line stays in ~/.ssh/authorized_keys there. The line opens nothing, since this Mac deleted the private key. While {name} isn’t added here, any line there that ends in solocrew@ and this Mac’s host name (what hostname prints in Terminal) is unused and can be deleted.',
+	comment:
+		'Shown after removing a device, or after adding one failed, when the Mac couldn’t be reached to take this Mac’s public key off it. {name} is the Mac’s name; ~/.ssh/authorized_keys is a file path, and solocrew@ and hostname literal text: keep them as they are.',
+});
+export const KEY_LEFT_DESCRIPTOR = msg({
+	message:
+		'This Mac couldn’t take its key off {name}, so its line may stay in ~/.ssh/authorized_keys there. The line opens nothing, since this Mac deleted the private key. While {name} isn’t added here, any line there that ends in solocrew@ and this Mac’s host name (what hostname prints in Terminal) is unused and can be deleted.',
+	comment:
+		'Shown after removing a device, or after adding one failed, when taking this Mac’s public key off it failed; the reason follows. {name} is the Mac’s name; ~/.ssh/authorized_keys is a file path, and solocrew@ and hostname literal text: keep them as they are.',
+});
+export const FINDING_MACS_DESCRIPTOR = msg({
+	message: 'Looking for Macs on your tailnet…',
+	comment:
+		'Shown in Add a Device while SoloCrew asks Tailscale for the Macs on the user’s tailnet, the user’s Tailscale network.',
+});
+export const LOOK_FAILED_DESCRIPTOR = msg({
+	message: 'Couldn’t look for Macs: {reason}',
+	comment:
+		'Shown in Add a Device when the Mac app couldn’t ask Tailscale for the Macs. {reason} is the error, in English.',
+});
+export const TAILSCALE_MISSING_DESCRIPTOR = msg({
+	message:
+		'SoloCrew finds your other Macs through Tailscale, which isn’t on this Mac. Install it from tailscale.com/download on this Mac and the other one, sign in to the same tailnet on both, then look again. Agents on this Mac work without it.',
+	comment: 'Shown in Add a Device when this Mac has no Tailscale. A tailnet is the user’s Tailscale network.',
+});
+export const TAILSCALE_OFF_DESCRIPTOR = msg({
+	message:
+		'Tailscale isn’t connected on this Mac. Open Tailscale and connect it, then look again. Agents on this Mac work without it.',
+	comment: 'Shown in Add a Device when Tailscale is installed but isn’t running or connected.',
+});
+export const NO_MACS_DESCRIPTOR = msg({
+	message:
+		'No other Mac is on your tailnet. Install Tailscale on the other Mac and sign in to the same tailnet, then look again.',
+	comment: 'Shown in Add a Device when Tailscale lists no other Mac. A tailnet is the user’s Tailscale network.',
+});
+export const LOOK_AGAIN_DESCRIPTOR = msg({
+	message: 'Look again',
+	comment: 'Button in Add a Device that asks Tailscale for the Macs on the tailnet again.',
+});
+export const CHOOSE_MAC_DESCRIPTOR = msg({
+	message: 'Choose the Mac to add.',
+	comment: 'Introduction of the list of Macs in Add a Device, and that list’s accessible label.',
+});
+export const MAC_ALREADY_ADDED_DESCRIPTOR = msg({
+	message: 'Already added',
+	comment: 'Next to a Mac in Add a Device’s list that is a device already, which can’t be chosen.',
+});
+export const DEVICE_ACCOUNT_DESCRIPTOR = msg({
+	message: 'Account name on {name}',
+	comment: 'Label of the account name field in Add a Device. {name} is the Mac’s name.',
+});
+export const DEVICE_ACCOUNT_INVALID_DESCRIPTOR = msg({
+	message: 'Use letters, digits, periods, underscores and hyphens, not starting with a hyphen.',
+	comment: 'Under the account name field in Add a Device when the name has other characters.',
+});
+export const DEVICE_PASSWORD_NOTE_DESCRIPTOR = msg({
+	message:
+		'SoloCrew signs in to {name} once with the account below, to add this Mac’s key there. It forgets the password right after, so each try asks for it again. Remote Login has to be on there: System Settings → General → Sharing → Remote Login.',
+	comment:
+		'Under the account and password fields in Add a Device. {name} is the Mac’s name; the path names the macOS settings where Remote Login is; use the names macOS shows in your language.',
+});
+export const ADD_DESCRIPTOR = msg({
+	message: 'Add',
+	comment: 'Button in Add a Device that signs in to the chosen Mac once and adds this Mac’s key there.',
+});
+export const DEVICE_ADDED_DESCRIPTOR = msg({
+	message: '{name} is added. This Mac connects to it only while it shows this host key:',
+	comment:
+		'Shown when Add a Device succeeded, above the Mac’s SSH host key fingerprint, which every later connection requires. {name} is the Mac’s name.',
+});
+export const COMPARE_FINGERPRINT_DESCRIPTOR = msg({
+	message:
+		'To make sure it’s {name}, run this in Terminal on {name}: the SHA256: part it prints should be the same. If it isn’t, remove {name} here and change that account’s password on {name}.',
+	comment:
+		'Shown under the host key fingerprint when Add a Device succeeded, above the command that prints that Mac’s own fingerprint. {name} is the Mac’s name; SHA256: is literal text.',
+});
+export const DEVICE_ALREADY_ADDED_DESCRIPTOR = msg({
+	message: '{name} is already added.',
+	comment: 'Shown when Add a Device was asked for a Mac that is a device already. {name} is the Mac’s name.',
+});
+export const PAIR_REMOTE_LOGIN_OFF_DESCRIPTOR = msg({
+	message:
+		'Remote Login is off on {name}. Turn it on in System Settings → General → Sharing → Remote Login, then try again.',
+	comment:
+		'Why Add a Device failed: the Mac refused the connection. {name} is the Mac’s name; the path names the macOS settings; use the names macOS shows in your language.',
+});
+export const PAIR_DENIED_DESCRIPTOR = msg({
+	message: '{name} didn’t take that account name and password.',
+	comment: 'Why Add a Device failed: wrong account name or password. {name} is the Mac’s name.',
+});
+export const PAIR_OFFLINE_DESCRIPTOR = msg({
+	message:
+		'Couldn’t reach {name}. Make sure it’s awake and on Tailscale, and that Tailscale is connected on this Mac, then try again.',
+	comment: 'Why Add a Device failed. {name} is the Mac’s name.',
+});
+export const PAIR_KEY_REFUSED_DESCRIPTOR = msg({
+	message:
+		'{name} took the password but not this Mac’s key, so it isn’t added. It does that when others can write to that account’s home folder or its ~/.ssh folder there.',
+	comment:
+		'Why Add a Device failed: the Mac’s SSH server refused the new key. {name} is the Mac’s name; ~/.ssh is a folder name: keep it as it is.',
+});
+export const PAIR_HOST_KEY_CHANGED_DESCRIPTOR = msg({
+	message:
+		'{name} showed another host key while it was being added, so it isn’t added. Try again; if this keeps happening, another computer may be answering in its place.',
+	comment:
+		'Why Add a Device failed: the key that identifies the Mac changed between two connections. {name} is the Mac’s name.',
+});
+export const PAIR_FAILED_DESCRIPTOR = msg({
+	message: 'Couldn’t add {name}.',
+	comment: 'Why Add a Device failed, when no other message fits; the reason follows. {name} is the Mac’s name.',
+});
+export const ADDING_DEVICE_DESCRIPTOR = msg({
+	message: 'Adding {name}… This can take up to a minute.',
+	comment:
+		'Shown in Add a Device while this Mac signs in to the chosen Mac and adds its key there. {name} is the Mac’s name.',
+});
+export const DEVICE_PASSWORD_DESCRIPTOR = msg({
+	message: 'Password on {name}',
+	comment:
+		'Label of the password field in Add a Device: the password of that account on the other Mac. {name} is the Mac’s name.',
+});
+export const ALL_MACS_ADDED_DESCRIPTOR = msg({
+	message:
+		'Every other Mac on your tailnet is already added. To add another, install Tailscale on it and sign in to the same tailnet, then look again.',
+	comment:
+		'Shown in Add a Device when every other Mac Tailscale lists is a device already. A tailnet is the user’s Tailscale network.',
+});
+export const PAIR_UNKNOWN_DESCRIPTOR = msg({
+	message:
+		'Couldn’t tell whether {name} was added. Look again to see: a Mac that was added is listed as Already added.',
+	comment:
+		'Shown in Add a Device when the call to the Mac app itself failed, which can happen after it recorded the Mac; the error follows. {name} is the Mac’s name; Already added is the label next to such a Mac in the list.',
+});

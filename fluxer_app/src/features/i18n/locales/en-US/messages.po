@@ -467,6 +467,206 @@ msgstr "tmux couldn’t open the Steward’s window."
 msgid "tmux or Claude Code is missing on this Mac."
 msgstr "tmux or Claude Code is missing on this Mac."
 
+#. Why Add a Device failed: wrong account name or password. {name} is the Mac’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "{name} didn’t take that account name and password."
+msgstr "{name} didn’t take that account name and password."
+
+#. Shown when Add a Device succeeded, above the Mac’s SSH host key fingerprint, which every later connection requires. {name} is the Mac’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "{name} is added. This Mac connects to it only while it shows this host key:"
+msgstr "{name} is added. This Mac connects to it only while it shows this host key:"
+
+#. Shown when Add a Device was asked for a Mac that is a device already. {name} is the Mac’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "{name} is already added."
+msgstr "{name} is already added."
+
+#. Shown on the Devices tab after a device was removed. {name} is the Mac’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "{name} is removed."
+msgstr "{name} is removed."
+
+#. Why Add a Device failed: the key that identifies the Mac changed between two connections. {name} is the Mac’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "{name} showed another host key while it was being added, so it isn’t added. Try again; if this keeps happening, another computer may be answering in its place."
+msgstr "{name} showed another host key while it was being added, so it isn’t added. Try again; if this keeps happening, another computer may be answering in its place."
+
+#. Why Add a Device failed: the Mac’s SSH server refused the new key. {name} is the Mac’s name; ~/.ssh is a folder name: keep it as it is.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "{name} took the password but not this Mac’s key, so it isn’t added. It does that when others can write to that account’s home folder or its ~/.ssh folder there."
+msgstr "{name} took the password but not this Mac’s key, so it isn’t added. It does that when others can write to that account’s home folder or its ~/.ssh folder there."
+
+#. Label of the account name field in Add a Device. {name} is the Mac’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Account name on {name}"
+msgstr "Account name on {name}"
+
+#. Option in the add-a-community dialog on the Mac, the title of its view, and the button on the Devices tab of SoloCrew settings, all of which add another Mac this one reaches over SSH.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Add a Device"
+msgstr "Add a Device"
+
+#. Next to a Mac in Add a Device’s list that is a device already, which can’t be chosen.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Already added"
+msgstr "Already added"
+
+#. Status of a device on the Devices tab while SoloCrew checks whether this Mac can reach it.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Checking…"
+msgstr "Checking…"
+
+#. Introduction of the list of Macs in Add a Device, and that list’s accessible label.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Choose the Mac to add."
+msgstr "Choose the Mac to add."
+
+#. Why Add a Device failed, when no other message fits; the reason follows. {name} is the Mac’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Couldn’t add {name}."
+msgstr "Couldn’t add {name}."
+
+#. Status of a device on the Devices tab when checking it failed for another reason.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Couldn’t check"
+msgstr "Couldn’t check"
+
+#. Shown in Add a Device when the Mac app couldn’t ask Tailscale for the Macs. {reason} is the error, in English.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Couldn’t look for Macs: {reason}"
+msgstr "Couldn’t look for Macs: {reason}"
+
+#. Why Add a Device failed. {name} is the Mac’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Couldn’t reach {name}. Make sure it’s awake and on Tailscale, and that Tailscale is connected on this Mac, then try again."
+msgstr "Couldn’t reach {name}. Make sure it’s awake and on Tailscale, and that Tailscale is connected on this Mac, then try again."
+
+#. Shown on the Devices tab when removing a device failed. {name} is the Mac’s name, {reason} the error, in English.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Couldn’t remove {name}: {reason}"
+msgstr "Couldn’t remove {name}: {reason}"
+
+#. Status of a device on the Devices tab: it refused the key this Mac signs in with.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "It no longer takes this Mac’s key. Remove it and add it again."
+msgstr "It no longer takes this Mac’s key. Remove it and add it again."
+
+#. Button in Add a Device that asks Tailscale for the Macs on the tailnet again.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Look again"
+msgstr "Look again"
+
+#. Shown in Add a Device while SoloCrew asks Tailscale for the Macs on the user’s tailnet, the user’s Tailscale network.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Looking for Macs on your tailnet…"
+msgstr "Looking for Macs on your tailnet…"
+
+#. Shown on the Devices tab of SoloCrew settings before any Mac is added.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "No devices yet."
+msgstr "No devices yet."
+
+#. Shown in Add a Device when Tailscale lists no other Mac. A tailnet is the user’s Tailscale network.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "No other Mac is on your tailnet. Install Tailscale on the other Mac and sign in to the same tailnet, then look again."
+msgstr "No other Mac is on your tailnet. Install Tailscale on the other Mac and sign in to the same tailnet, then look again."
+
+#. Explains devices on the Devices tab of SoloCrew settings. Remote Login is the macOS setting that lets other computers sign in over SSH; use the name macOS shows in your language.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Other Macs this Mac reaches over SSH through Tailscale. They install nothing; each only needs Remote Login turned on."
+msgstr "Other Macs this Mac reaches over SSH through Tailscale. They install nothing; each only needs Remote Login turned on."
+
+#. Status of a device on the Devices tab: this Mac can sign in to it with its key right now.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Reachable"
+msgstr "Reachable"
+
+#. Why Add a Device failed: the Mac refused the connection. {name} is the Mac’s name; the path names the macOS settings; use the names macOS shows in your language.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Remote Login is off on {name}. Turn it on in System Settings → General → Sharing → Remote Login, then try again."
+msgstr "Remote Login is off on {name}. Turn it on in System Settings → General → Sharing → Remote Login, then try again."
+
+#. Status of a device on the Devices tab: the Mac refuses SSH connections. The path names the macOS settings; use the names macOS shows in your language.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Remote Login is off. Turn it on in System Settings → General → Sharing → Remote Login."
+msgstr "Remote Login is off. Turn it on in System Settings → General → Sharing → Remote Login."
+
+#. Accessible label of the Remove button next to a device on the Devices tab of SoloCrew settings. {name} is the Mac’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Remove {name}"
+msgstr "Remove {name}"
+
+#. Title of the confirmation before removing a device. {name} is the Mac’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Remove {name}?"
+msgstr "Remove {name}?"
+
+#. Shown in Add a Device when this Mac has no Tailscale. A tailnet is the user’s Tailscale network.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "SoloCrew finds your other Macs through Tailscale, which isn’t on this Mac. Install it from tailscale.com/download on this Mac and the other one, sign in to the same tailnet on both, then look again. Agents on this Mac work without it."
+msgstr "SoloCrew finds your other Macs through Tailscale, which isn’t on this Mac. Install it from tailscale.com/download on this Mac and the other one, sign in to the same tailnet on both, then look again. Agents on this Mac work without it."
+
+#. Shown in Add a Device when Tailscale is installed but isn’t running or connected.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Tailscale isn’t connected on this Mac. Open Tailscale and connect it, then look again. Agents on this Mac work without it."
+msgstr "Tailscale isn’t connected on this Mac. Open Tailscale and connect it, then look again. Agents on this Mac work without it."
+
+#. Body of the confirmation before removing a device. {name} is the Mac’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "This Mac takes its key off {name} when it can reach it, then forgets it; adding it again takes its password. Any agents on {name} keep running there, and their data stays."
+msgstr "This Mac takes its key off {name} when it can reach it, then forgets it; adding it again takes its password. Any agents on {name} keep running there, and their data stays."
+
+#. Under the account name field in Add a Device when the name has other characters.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Use letters, digits, periods, underscores and hyphens, not starting with a hyphen."
+msgstr "Use letters, digits, periods, underscores and hyphens, not starting with a hyphen."
+
+#. Shown after removing a device, or after adding one failed, when the Mac couldn’t be reached to take this Mac’s public key off it. {name} is the Mac’s name; ~/.ssh/authorized_keys is a file path, and solocrew@ and hostname literal text: keep them as they are.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "{name} couldn’t be reached to take this Mac’s key off it, so its line stays in ~/.ssh/authorized_keys there. The line opens nothing, since this Mac deleted the private key. While {name} isn’t added here, any line there that ends in solocrew@ and this Mac’s host name (what hostname prints in Terminal) is unused and can be deleted."
+msgstr "{name} couldn’t be reached to take this Mac’s key off it, so its line stays in ~/.ssh/authorized_keys there. The line opens nothing, since this Mac deleted the private key. While {name} isn’t added here, any line there that ends in solocrew@ and this Mac’s host name (what hostname prints in Terminal) is unused and can be deleted."
+
+#. Shown in Add a Device while this Mac signs in to the chosen Mac and adds its key there. {name} is the Mac’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Adding {name}… This can take up to a minute."
+msgstr "Adding {name}… This can take up to a minute."
+
+#. Shown in Add a Device when every other Mac Tailscale lists is a device already. A tailnet is the user’s Tailscale network.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Every other Mac on your tailnet is already added. To add another, install Tailscale on it and sign in to the same tailnet, then look again."
+msgstr "Every other Mac on your tailnet is already added. To add another, install Tailscale on it and sign in to the same tailnet, then look again."
+
+#. Status of a device on the Devices tab: the key that identifies the Mac isn’t the one recorded when it was added, which can mean another computer answers in its place.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "It doesn’t show the host key recorded when it was added, so this Mac won’t connect. That happens when macOS was reinstalled on it, or when its Tailscale name now belongs to another Mac. Only if you know why, remove it and add it again."
+msgstr "It doesn’t show the host key recorded when it was added, so this Mac won’t connect. That happens when macOS was reinstalled on it, or when its Tailscale name now belongs to another Mac. Only if you know why, remove it and add it again."
+
+#. Label of the password field in Add a Device: the password of that account on the other Mac. {name} is the Mac’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Password on {name}"
+msgstr "Password on {name}"
+
+#. Under the account and password fields in Add a Device. {name} is the Mac’s name; the path names the macOS settings where Remote Login is; use the names macOS shows in your language.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "SoloCrew signs in to {name} once with the account below, to add this Mac’s key there. It forgets the password right after, so each try asks for it again. Remote Login has to be on there: System Settings → General → Sharing → Remote Login."
+msgstr "SoloCrew signs in to {name} once with the account below, to add this Mac’s key there. It forgets the password right after, so each try asks for it again. Remote Login has to be on there: System Settings → General → Sharing → Remote Login."
+
+#. Shown after removing a device, or after adding one failed, when taking this Mac’s public key off it failed; the reason follows. {name} is the Mac’s name; ~/.ssh/authorized_keys is a file path, and solocrew@ and hostname literal text: keep them as they are.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "This Mac couldn’t take its key off {name}, so its line may stay in ~/.ssh/authorized_keys there. The line opens nothing, since this Mac deleted the private key. While {name} isn’t added here, any line there that ends in solocrew@ and this Mac’s host name (what hostname prints in Terminal) is unused and can be deleted."
+msgstr "This Mac couldn’t take its key off {name}, so its line may stay in ~/.ssh/authorized_keys there. The line opens nothing, since this Mac deleted the private key. While {name} isn’t added here, any line there that ends in solocrew@ and this Mac’s host name (what hostname prints in Terminal) is unused and can be deleted."
+
+#. Shown under the host key fingerprint when Add a Device succeeded, above the command that prints that Mac’s own fingerprint. {name} is the Mac’s name; SHA256: is literal text.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "To make sure it’s {name}, run this in Terminal on {name}: the SHA256: part it prints should be the same. If it isn’t, remove {name} here and change that account’s password on {name}."
+msgstr "To make sure it’s {name}, run this in Terminal on {name}: the SHA256: part it prints should be the same. If it isn’t, remove {name} here and change that account’s password on {name}."
+
+#. Shown in Add a Device when the call to the Mac app itself failed, which can happen after it recorded the Mac; the error follows. {name} is the Mac’s name; Already added is the label next to such a Mac in the list.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Couldn’t tell whether {name} was added. Look again to see: a Mac that was added is listed as Already added."
+msgstr "Couldn’t tell whether {name} was added. Look again to see: a Mac that was added is listed as Already added."
+
 #. placeholder {0}: guild.member_count
 #: src/features/discovery/discovery/DiscoveryGuildCard.tsx
 msgid "{0, plural, one {# member} other {# members}}"
