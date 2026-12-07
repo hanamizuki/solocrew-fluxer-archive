@@ -1526,15 +1526,21 @@ describe('checking and starting the Steward, with every command answered by the 
 			expect(installsOrEnables()).toEqual([]);
 		});
 
+		/** `worktree` as a linked worktree of `repo`, as git makes one, whose backlink leads to `backlink`. */
+		function linkedWorktree(repo: string, worktree: string, backlink = path.join(worktree, '.git')) {
+			const linked = path.join(repo, '.git', 'worktrees', path.basename(worktree));
+			mkdirSync(linked, {recursive: true});
+			writeFileSync(path.join(linked, 'commondir'), '../..\n');
+			writeFileSync(path.join(linked, 'gitdir'), `${backlink}\n`);
+			mkdirSync(worktree, {recursive: true});
+			writeFileSync(path.join(worktree, '.git'), `gitdir: ${linked}\n`);
+		}
+
 		it('also patches a copy from another worktree of the repository listed first, as claude may load it', async () => {
 			const {paths} = fakeMac({tools: ['tmux', 'claude', 'bun']});
 			const repo = path.join(root, 'SoloCrew', 'workspace', 'acme');
-			const linked = path.join(repo, '.git', 'worktrees', 'feature');
-			mkdirSync(linked, {recursive: true});
-			writeFileSync(path.join(linked, 'commondir'), '../..\n');
 			const worktree = path.join(root, 'SoloCrew', 'workspace', 'acme-feature');
-			mkdirSync(worktree, {recursive: true});
-			writeFileSync(path.join(worktree, '.git'), `gitdir: ${linked}\n`);
+			linkedWorktree(repo, worktree);
 			const otherRepo = path.join(root, 'SoloCrew', 'workspace', 'other');
 			mkdirSync(path.join(otherRepo, '.git'), {recursive: true});
 			const unrelated = copyFor(path.join(otherRepo, 'x'), true);
@@ -1543,6 +1549,19 @@ describe('checking and starting the Steward, with every command answered by the 
 			listing([unrelated, inRepo, own]);
 			await expect(startAlpha(paths, path.join(worktree, 'notes'))).resolves.toMatchObject({problem: null});
 			expect([patched(unrelated), patched(inRepo), patched(own)]).toEqual([false, true, true]);
+		});
+
+		it('counts a worktree moved without repair as a checkout of its own, as claude does', async () => {
+			const {paths} = fakeMac({tools: ['tmux', 'claude', 'bun']});
+			const repo = path.join(root, 'SoloCrew', 'workspace', 'acme');
+			const worktree = path.join(root, 'SoloCrew', 'workspace', 'acme-feature');
+			// Its backlink still names the place it was moved from.
+			linkedWorktree(repo, worktree, path.join(root, 'moved-from', '.git'));
+			const inRepo = copyFor(path.join(repo, 'ledger'), true);
+			const own = copyFor(path.join(worktree, 'notes'), true);
+			listing([inRepo, own]);
+			await expect(startAlpha(paths, path.join(worktree, 'notes'))).resolves.toMatchObject({problem: null});
+			expect([patched(inRepo), patched(own)]).toEqual([false, true]);
 		});
 
 		it('passes over a listed copy that is gone, as claude does', async () => {

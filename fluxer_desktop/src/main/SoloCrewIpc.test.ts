@@ -965,6 +965,9 @@ describe('agents', () => {
 		await expect(call(SOLOCREW_CHANNELS.saveSprite, {...steward, apiUrl: SERVER})).rejects.toThrow(
 			'An agent already has that bot',
 		);
+		// The same server spelled with its default port and a capital.
+		const spelled = {...steward, apiUrl: 'https://Chat.example.com:443/api/v10'};
+		await expect(call(SOLOCREW_CHANNELS.saveSprite, spelled)).rejects.toThrow('An agent already has that bot');
 		// On another server the same IDs are another bot.
 		const elsewhere = {...steward, apiUrl: 'https://other.example.com/api/v10'};
 		await expect(call(SOLOCREW_CHANNELS.saveSprite, elsewhere)).resolves.toMatchObject({

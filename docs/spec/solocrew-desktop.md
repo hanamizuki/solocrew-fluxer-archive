@@ -177,7 +177,8 @@ through Claude's official Discord channel plugin.
   there and is still there: the user's, one installed for that folder (the path compared
   exactly with the folder's real path in NFC, so a name the disk keeps decomposed still
   matches), or one installed for another folder of the same git repository (found by the
-  nearest `.git` above a folder, a linked worktree counting as its main checkout). Another
+  nearest `.git` above a folder, a linked worktree counting as its main checkout while git's
+  link back to it still holds). Another
   folder's copy, which can be another version, it never loads there, and a folder where the
   plugin is only turned on, without a copy that applies, loads none. So the app patches the
   first copy for the folder claude starts in that is the user's or the folder's own, together
@@ -258,7 +259,8 @@ settings API.
   is saved only with its bot, so it is held to them too; a save that records another bot
   needs that bot's token with it. No two agents, nor an agent and the Steward, have the same
   bot on one server, since its direct messages would reach them all; saving the Steward
-  likewise refuses a bot an agent has on its server. The token is written only to the agent's
+  likewise refuses a bot an agent has on its server. Servers are compared by their address
+  in one spelling, so a default port or a capital letter in the host is still the same one. The token is written only to the agent's
   own `.env`, and a new agent's is removed again when its record can't be written, since
   nothing would point to it; one that can't be read still counts as saved, so a setup doesn't
   make another bot over it, and starting the agent says why. Each agent's window is named

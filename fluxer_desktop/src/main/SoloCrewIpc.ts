@@ -278,10 +278,17 @@ async function stop(owner: WindowOwner): Promise<SoloCrewStatus> {
 
 type BotOnServer = Pick<SoloCrewAgentRecord, 'applicationId' | 'botId' | 'apiUrl'>;
 
+/** A server's API address in one spelling: a default port or a capital in the host names the same one. */
+function server(apiUrl: string | null): string | null {
+	if (apiUrl === null) return null;
+	const url = new URL(apiUrl);
+	return `${url.origin}${url.pathname}`;
+}
+
 /** One bot, one agent or Steward: a bot two of them shared on a server would carry each DM to both. */
 function sameBot(one: BotOnServer, other: BotOnServer): boolean {
 	return (
-		other.apiUrl === one.apiUrl &&
+		server(other.apiUrl) === server(one.apiUrl) &&
 		((one.applicationId !== null && other.applicationId === one.applicationId) ||
 			(one.botId !== null && other.botId === one.botId))
 	);

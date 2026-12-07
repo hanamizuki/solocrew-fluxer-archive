@@ -345,8 +345,13 @@ async function mainCheckout(root: string): Promise<string> {
 		const gitdir = /^gitdir:(.*)$/m.exec(await fs.readFile(path.join(root, '.git'), 'utf8'))?.[1]?.trim();
 		if (gitdir) {
 			const worktree = path.resolve(root, gitdir);
-			const common = path.resolve(worktree, (await fs.readFile(path.join(worktree, 'commondir'), 'utf8')).trim());
-			return resolveRealPath(path.basename(common) === '.git' ? path.dirname(common) : common);
+			// Only while it leads back here: a worktree moved without `git worktree repair` is a checkout
+			// of its own to Claude Code.
+			const backlink = path.resolve(worktree, (await fs.readFile(path.join(worktree, 'gitdir'), 'utf8')).trim());
+			if ((await fs.realpath(backlink)) === path.join(await fs.realpath(root), '.git')) {
+				const common = path.resolve(worktree, (await fs.readFile(path.join(worktree, 'commondir'), 'utf8')).trim());
+				return resolveRealPath(path.basename(common) === '.git' ? path.dirname(common) : common);
+			}
 		}
 	} catch {}
 	return resolveRealPath(root);
