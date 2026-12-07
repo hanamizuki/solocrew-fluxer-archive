@@ -476,7 +476,10 @@ agent's status is asked for every five seconds, never while a request is pending
   1,023 bytes without a line break or NUL, and device IDs ones the Mac app made. What runs
   on a device is a fixed `/bin/sh` script whose one value, this Mac's public key line for
   it, is checked (`ssh-ed25519`, base64, `solocrew@` and the host name) and passed as an
-  argument in single quotes, which hold it as it is in any login shell.
+  argument in single quotes, which hold it as it is in any login shell. The script starts
+  through `/usr/bin/env -i HOME="$HOME"`, with nothing from the account's environment but
+  `HOME`: not a function bash exports (macOS `/bin/sh` is bash, which takes such functions
+  in, so a `grep` adding `-n` would number the lines a removal keeps), nor `GREP_OPTIONS`.
 
 ### Devices
 
@@ -549,10 +552,12 @@ devices yet; the window reaches them through the settings API.
   under its address (`HostKeyAlias`, `StrictHostKeyChecking=accept-new`), after dropping any
   key recorded for that address, which only a pairing that didn't finish or a device removed
   since can have left. Every later login requires that key (`StrictHostKeyChecking=yes`),
-  the second password login that takes a refused key's line off again included. When no key
-  was recorded (ssh goes on without recording it when it can't write the file), that login
-  doesn't run: the line stays on the device, where it opens nothing once the key pair is
-  deleted. A changed key is an error, never accepted.
+  the second password login that takes a refused key's line off again included. ssh goes on
+  without recording the key when it can't write the file, so a pairing whose `ssh/known_hosts`
+  can't be written sends nothing (`failed`). Should a key still go unrecorded (a full disk,
+  say), that second login doesn't run: the line stays on the device, where it opens nothing
+  once the key pair is deleted, and `keyLeft` says so. A changed key is an error, never
+  accepted.
 - Every login runs `/usr/bin/ssh` with `-F /dev/null`, so neither the user's nor the
   system's ssh config applies, with `ssh/known_hosts` as the only known hosts file and no
   agent (`IdentityAgent=none`). After pairing it connects to the address and uses the
@@ -569,8 +574,8 @@ devices yet; the window reaches them through the settings API.
   than find the file without its line a moment too early. Other programs
   don't take that lock: one editing `authorized_keys` in the few milliseconds between a
   removal's read of the file and its rename can lose that edit. The scripts use the system's
-  tools (`PATH` set to `/usr/bin:/bin:/usr/sbin:/sbin`, whatever the account's shell files
-  say), without `GREP_OPTIONS` (macOS grep still reads it), and read the file as text
+  tools (`PATH` set to `/usr/bin:/bin:/usr/sbin:/sbin` in the cleared environment), and read
+  the file as text
   (`grep -a`), so every other line, one with a NUL byte in it included, is kept as it is. A
   file grep can't read is an error, never taken for one without the line, and so is a
   link to a file that can't be reached: only no file at all is nothing to take off. Each

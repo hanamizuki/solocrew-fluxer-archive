@@ -95,10 +95,9 @@ interface DeviceScript {
 
 function deviceScript(prepare: ReadonlyArray<string>, steps: ReadonlyArray<string>): DeviceScript {
 	const locked = '/usr/bin/lockf -k -t 10 "$HOME/.ssh/.solocrew-lock" /bin/sh -c "$1" solocrew "$2"';
-	// The system's own tools, whatever the account's shell files put first on PATH (another grep
-	// can read a file with a NUL byte in it differently), and no GREP_OPTIONS, which macOS grep still
-	// reads: a -n there would number the lines a removal keeps.
-	const tools = 'PATH=/usr/bin:/bin:/usr/sbin:/sbin; export PATH; unset GREP_OPTIONS';
+	// The system's own tools (another grep can read a file with a NUL byte in it differently): the
+	// environment deviceCommand starts /bin/sh with has no PATH.
+	const tools = 'PATH=/usr/bin:/bin:/usr/sbin:/sbin; export PATH';
 	// The lock file, and an authorized_keys a step makes, are for the owner only.
 	return {prepare: [tools, ...prepare, 'umask 077', `exec ${locked}`].join('; '), steps: steps.join('; ')};
 }
@@ -155,10 +154,15 @@ const REMOVE_KEY_SCRIPT = deviceScript(
 	],
 );
 
-/** What the device's login shell runs: /bin/sh with the script and our key line, each one quoted word. */
+/**
+ * What the device's login shell runs: /bin/sh with the script and our key line, each one quoted word,
+ * and nothing from the account's environment but HOME. What its shell files export never reaches
+ * the scripts: a function bash exports (macOS /bin/sh is bash, which takes it in, so a grep that adds
+ * -n would number the lines a removal keeps), GREP_OPTIONS, which macOS grep still reads, and the like.
+ */
 function deviceCommand(script: DeviceScript, publicKey: string): string {
 	if (!PUBLIC_KEY.test(publicKey)) throw new Error('Not a SoloCrew public key');
-	return `/bin/sh -c '${script.prepare}' solocrew '${script.steps}' '${publicKey}'`;
+	return `/usr/bin/env -i HOME="$HOME" /bin/sh -c '${script.prepare}' solocrew '${script.steps}' '${publicKey}'`;
 }
 
 /** Adds the key line to the device's authorized_keys unless it is there, making ~/.ssh 0700 and the file 0600 when missing. */
@@ -182,6 +186,14 @@ export function deviceKey(paths: SoloCrewPaths, id: string): string {
 
 function knownHostsFile(paths: SoloCrewPaths): string {
 	return path.join(sshFolder(paths), 'known_hosts');
+}
+
+/** Whether ssh can add a host key to known_hosts; a missing one its folder takes, where key pairs are made. */
+async function canRecordHostKeys(paths: SoloCrewPaths): Promise<boolean> {
+	return fs.access(knownHostsFile(paths), fs.constants.W_OK).then(
+		() => true,
+		(error: NodeJS.ErrnoException) => error.code === 'ENOENT',
+	);
 }
 
 /** A password login records the device's host key, unless it is `pinned`: then it requires the one recorded. */
@@ -318,7 +330,14 @@ export async function onDevice(
 		// Tailscale address on two interfaces.
 		return {problem: 'failed', reason: errorMessage(error).slice(0, MAX_REASON_LENGTH), done: false};
 	} finally {
-		if (once !== null) await fs.rm(once, {force: true});
+		// Its answer took it away already unless no prompt came; failing to, it must not cost ssh's result.
+		if (once !== null) {
+			await fs
+				.rm(once, {force: true})
+				.catch((error: unknown) =>
+					logger.warn('Could not remove an askpass marker', {code: (error as NodeJS.ErrnoException).code}),
+				);
+		}
 	}
 	const problem = sshProblem(result);
 	const said = result.stderr.trim().split('\n').at(-1)?.trim();
@@ -413,6 +432,11 @@ async function pairWithNewKey(
 	// A host key known for an address no device has is from a pairing that didn't finish or a device
 	// removed since: the first login records the device's own.
 	await forgetHostKey(paths, peer.address);
+	// ssh goes on without recording it when it can't write the file, and then nothing could check the
+	// key or take the line off again: nothing is sent.
+	if (!(await canRecordHostKeys(paths))) {
+		return {outcome: 'failed', problem: 'failed', reason: 'This Mac can’t write its known_hosts file'};
+	}
 	const overTailscale = {address: peer.address, user, tailnet: {ip: peer.ip, ownIp: peer.ownIp}};
 	const added = await onDevice(tools, paths, overTailscale, {password}, addKeyCommand(publicKey));
 	if (added.problem !== null || !added.done) {

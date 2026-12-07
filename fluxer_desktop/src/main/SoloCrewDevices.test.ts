@@ -173,7 +173,7 @@ const known = lines.find((line) => line.split(' ')[0] === host);
 if (known === undefined && options.StrictHostKeyChecking === 'accept-new') {
 	// Like ssh, it goes on without recording the key when known_hosts can't be written.
 	try {
-		fs.appendFileSync(knownHosts, host + ' ' + device.hostKey + '\n');
+		if (!device.hostKeyUnrecorded) fs.appendFileSync(knownHosts, host + ' ' + device.hostKey + '\n');
 	} catch {}
 } else if (known !== host + ' ' + device.hostKey) {
 	fail('Host key verification failed.');
@@ -228,6 +228,8 @@ interface FakeDevice {
 	readonly refusesKeys?: boolean;
 	/** Logins run another command (sshd's ForceCommand), which ends well without running ours. */
 	readonly forcedCommand?: boolean;
+	/** ssh can't record its host key though known_hosts could be written (the disk filled up, say). */
+	readonly hostKeyUnrecorded?: boolean;
 	/** The connection drops once the command has run, before ssh gets its exit status. */
 	readonly dropsAfter?: boolean;
 	/** As dropsAfter, and what the command printed is lost too. */
@@ -540,7 +542,9 @@ describe.skipIf(!DEVICE_SCRIPTS)('pairing', () => {
 			`/usr/bin/env -u SOLOCREW_SSH_PASSWORD /usr/bin/nc -v -b ${LOOPBACK} -s 127.0.0.1 -G 10 %h %p`,
 		);
 		expect(login.shell).toBe('/bin/sh');
-		expect(login.args.at(-1)).toMatch(/^\/bin\/sh -c '[^']+' solocrew '[^']+' '[^']+'$/);
+		expect(login.args.at(-1)).toMatch(
+			/^\/usr\/bin\/env -i HOME="\$HOME" \/bin\/sh -c '[^']+' solocrew '[^']+' '[^']+'$/,
+		);
 		// Afterwards: the key alone, the recorded host key required.
 		expect(check).toMatchObject({askpass: null, askpassRequire: null, passwordInEnvironment: false});
 		expect(option(check, 'StrictHostKeyChecking')).toBe('yes');
@@ -737,10 +741,21 @@ describe.skipIf(!DEVICE_SCRIPTS)('pairing', () => {
 		expect(rollback.args.slice(-3, -1)).toEqual(['--', '192.0.2.10']);
 	});
 
-	it('leaves the line rather than send the password again when the first login recorded no host key', async () => {
-		// ssh goes on without recording the key when known_hosts can't be written.
+	it('sends nothing when ssh couldn’t record the host key', async () => {
 		mkdirSync(path.join(paths.home, 'ssh'), {recursive: true});
 		writeFileSync(path.join(paths.home, 'ssh', 'known_hosts'), '', {mode: 0o400});
+		await expect(pair(STUDIO)).resolves.toEqual({
+			outcome: 'failed',
+			problem: 'failed',
+			reason: 'This Mac can’t write its known_hosts file',
+		});
+		expect(calls('ssh')).toEqual([]);
+		expect(readdirSync(path.join(paths.home, 'ssh'))).toEqual(['known_hosts']);
+	});
+
+	it('leaves the line rather than send the password again when the first login recorded no host key', async () => {
+		// ssh goes on without recording the key, here though known_hosts could be written.
+		setDevice(STUDIO, {hostKeyUnrecorded: true});
 		// So the key login fails on the host key, and the line would come off over the password.
 		await expect(pair(STUDIO)).resolves.toMatchObject({
 			outcome: 'failed',
@@ -751,7 +766,7 @@ describe.skipIf(!DEVICE_SCRIPTS)('pairing', () => {
 		expect(fake.logs.join('\n')).toContain('Left the new key line on a device');
 		// The line stays on the device, but no key pair here opens it.
 		expect(readFileSync(authorizedKeysOf(STUDIO), 'utf8')).toMatch(/^ssh-ed25519 \S+ solocrew@\S+\n$/);
-		expect(readdirSync(path.join(paths.home, 'ssh')).sort()).toEqual(['askpass', 'known_hosts']);
+		expect(readdirSync(path.join(paths.home, 'ssh'))).toEqual(['askpass']);
 		expect(await devices()).toEqual([]);
 	});
 
@@ -1029,7 +1044,9 @@ describe.skipIf(!DEVICE_SCRIPTS)('commands run on a device', () => {
 	it('are fixed scripts with the key line as one quoted word', () => {
 		const key = `ssh-ed25519 ${keyBlob()} solocrew@this-mac.local`;
 		for (const command of [addKeyCommand(key), removeKeyCommand(key)]) {
-			const script = /^\/bin\/sh -c '([^']*)' solocrew '([^']*)' '([^']*)'$/.exec(command);
+			const script = /^\/usr\/bin\/env -i HOME="\$HOME" \/bin\/sh -c '([^']*)' solocrew '([^']*)' '([^']*)'$/.exec(
+				command,
+			);
 			expect(script?.[3]).toBe(key);
 			expect(script?.[1]).not.toMatch(/[\\!\n]/);
 			expect(script?.[2]).not.toMatch(/[\\!\n]/);
@@ -1061,15 +1078,17 @@ describe.skipIf(!DEVICE_SCRIPTS)('commands run on a device', () => {
 		}
 	});
 
-	it('keep the other lines whatever GREP_OPTIONS says, and fail on a file grep can’t read', () => {
+	it('keep the other lines whatever the account’s shell files export, and fail on a file grep can’t read', () => {
 		const key = `ssh-ed25519 ${keyBlob()} solocrew@this-mac.local`;
 		const home = mkdtempSync(path.join(root, 'grep-'));
 		const file = path.join(home, '.ssh', 'authorized_keys');
-		// The account's shell files can export it, and macOS grep reads it: -n would number the lines kept.
+		// Its shell files can export either, and macOS grep reads the one, /bin/sh (bash) takes in the
+		// other: -n would number the lines kept.
+		const exported = {GREP_OPTIONS: '-n', 'BASH_FUNC_grep%%': '() { command grep -n "$@"; }'};
 		const run = (command: string) =>
 			execFileSync('/bin/sh', ['-c', command], {
 				cwd: root,
-				env: {HOME: home, PATH: '/usr/bin:/bin:/usr/sbin:/sbin', GREP_OPTIONS: '-n'},
+				env: {HOME: home, PATH: '/usr/bin:/bin:/usr/sbin:/sbin', ...exported},
 			});
 		run(addKeyCommand(key));
 		run(addKeyCommand(key));
