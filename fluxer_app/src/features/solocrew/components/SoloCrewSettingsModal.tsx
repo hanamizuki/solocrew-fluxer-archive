@@ -573,8 +573,9 @@ const BotStatusView = observer((props: BotStatusProps) => {
 						data-flx="solocrew.solo-crew-settings-modal.bot-status-view.skip-permissions-choice.change-permissions"
 					/>
 					{permissionNotes(record.skipPermissions, status.runningWithoutAsking)
-						// An agent that is starting has no window yet, so no command above to open it with.
-						.filter((note) => note !== 'answer-in-window' || status.attachCommand !== '')
+						// Only a window with claude in it has requests to answer; without one, the command above
+						// may open another window (an agent's opens just the session), or none.
+						.filter((note) => note !== 'answer-in-window' || live)
 						.map((note) => (
 							<p
 								key={note}

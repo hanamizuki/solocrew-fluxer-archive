@@ -242,8 +242,9 @@ through Claude's official Discord channel plugin.
   because zsh reads a word that starts with `=` as a command's path), is shown with a copy
   button, next to Start, Stop, Restart and a link to the Steward's channel; the ID keeps it
   working after the user renames the window.
-  While the Steward asks before acting, the page adds that a permission request can also be
-  answered in that window, for when its direct message doesn't arrive. Stop closes the
+  While the Steward is running or waiting for you and asks before acting, the page adds that
+  a permission request can also be answered in that window, for when its direct message
+  doesn't arrive. Stop closes the
   window. Opening a window and closing one never overlap, so a stop can't end the session
   between a start finding it and opening its window there. The page asks for status every
   five seconds, never while a request is pending.
@@ -435,8 +436,8 @@ action" choice, the one Create an Agent asks for. The choice is saved as soon as
 and can't change while a Start, Stop or Restart pressed there is under way. As on the Steward
 page, a restart applies it, and until then the tab says the running agent still uses the
 other mode; while the agent asks before acting, the tab says that its permission requests
-come to its owner by direct message and, once it has a window, that they can also be
-answered there. An agent made by another
+come to its owner by direct message and, while it is running or waiting for you, that they
+can also be answered in its window. An agent made by another
 account or on another server shows whose it is instead of its crew and channel. Each
 agent's status is asked for every five seconds, never while a request is pending.
 
