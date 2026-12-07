@@ -1539,6 +1539,7 @@ describe('checking and starting the Steward, with every command answered by the 
 			rmSync(path.join(sibling.installPath, 'server.ts'));
 			mkdirSync(path.join(sibling.installPath, 'node_modules'));
 			writeFileSync(path.join(sibling.installPath, '.orphaned_at'), '1');
+			writeFileSync(path.join(sibling.installPath, '.claude-directory-proof.json'), '{}');
 			const own = copyFor(path.join(repo, 'notes'), true);
 			listing([sibling, own]);
 			await expect(startAlpha(paths, path.join(repo, 'notes'))).resolves.toMatchObject({problem: null});

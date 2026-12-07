@@ -370,6 +370,7 @@ const CACHE_LEFTOVERS = new Set([
 	'.in_use',
 	'.links_materialized',
 	'.claude-plugin-link',
+	'.claude-directory-proof.json',
 ]);
 
 /**
