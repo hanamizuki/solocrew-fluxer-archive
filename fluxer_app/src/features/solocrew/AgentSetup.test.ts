@@ -47,6 +47,9 @@ const AGENT_UPDATE_KEYS: Readonly<Record<keyof SoloCrewAgentUpdate, true>> = {
 	ownerName: true,
 	apiUrl: true,
 	skipPermissions: true,
+	chatMode: true,
+	model: true,
+	effort: true,
 };
 const API_URL = 'https://chat.example.com/api/v10';
 
@@ -134,6 +137,9 @@ function fakeDesktop(
 				mainFolder: '',
 				extraFolders: [],
 				device: 'local',
+				chatMode: 'direct',
+				model: null,
+				effort: 'max',
 				applicationId: null,
 				botId: null,
 				guildId: null,

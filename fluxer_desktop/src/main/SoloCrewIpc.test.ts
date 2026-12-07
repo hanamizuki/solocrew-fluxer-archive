@@ -15,6 +15,7 @@ import {
 } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import {chatModeInstructions} from '@electron/main/SoloCrewChatModes';
 import {
 	mergeAgent,
 	mergeSprite,
@@ -231,11 +232,13 @@ describe('registerSoloCrewHandlers', () => {
 		vi.mocked(checkSprite).mockResolvedValueOnce({
 			missing: [],
 			loggedIn: true,
+			subscription: 'max',
 			pluginInstalled: true,
 			loginCommand: 'claude auth login',
 		});
 		await expect(handlers.get(SOLOCREW_CHANNELS.check)?.({trusted: true}, recorded)).resolves.toMatchObject({
 			loggedIn: true,
+			subscription: 'max',
 		});
 		await expect(
 			handlers.get(SOLOCREW_CHANNELS.saveSprite)?.({trusted: true}, {claudeConfig: recorded, name: 'Steward'}),
@@ -394,6 +397,10 @@ describe('registerSoloCrewHandlers', () => {
 				extraFolders: [],
 				stateDir: soloCrewPaths().spriteStateDir,
 				claudeConfig: CONFIG,
+				// None of an agent's settings, so it keeps the effort its window inherits.
+				model: null,
+				effort: null,
+				instructions: '',
 			}),
 			STEWARD_WINDOW,
 		);
@@ -589,16 +596,61 @@ describe('agents', () => {
 		expect(spriteStatus).not.toHaveBeenCalled();
 		vi.mocked(startSprite).mockResolvedValueOnce(running);
 		await call(SOLOCREW_CHANNELS.restartAgent, scout.id);
+		// Saved without a chat mode, model or effort: no instructions, the config's model, max effort.
 		expect(startSprite).toHaveBeenLastCalledWith(
 			TARGET,
-			expect.objectContaining({skipPermissions: true}),
+			expect.objectContaining({skipPermissions: true, model: null, effort: 'max', instructions: ''}),
 			windowOf(scout),
 		);
 	});
 
-	it('starts, stops and restarts an agent in its own folders, with its state folder and window', async () => {
+	it('switches a text-channel agent between direct and thread', async () => {
+		const scout = await readyAgent('Scout', MAIN);
+		expect(scout).toMatchObject({channelId: '4', chatMode: 'direct'});
+		await expect(save({id: scout.id, chatMode: 'thread'})).resolves.toMatchObject({chatMode: 'thread'});
+		await expect(save({id: scout.id, chatMode: 'direct'})).resolves.toMatchObject({chatMode: 'direct'});
+		await expect(save({id: scout.id, model: 'opus', effort: 'low'})).resolves.toMatchObject({
+			model: 'opus',
+			effort: 'low',
+		});
+		await expect(save({id: scout.id, model: null})).resolves.toMatchObject({model: null, effort: 'low'});
+	});
+
+	it('refuses Forum on the channel an agent has, and takes it with a new channel in the same save', async () => {
+		const scout = await readyAgent('Scout', MAIN);
+		const refused = 'Switching to or from Forum needs a new channel';
+		await expect(save({id: scout.id, chatMode: 'forum'})).rejects.toThrow(refused);
+		await expect(save({id: scout.id, chatMode: 'forum', channelId: '4'})).rejects.toThrow(refused);
+		expect(((await call(SOLOCREW_CHANNELS.state)) as SoloCrewState).agents).toMatchObject([
+			{chatMode: 'direct', channelId: '4'},
+		]);
+		await expect(save({id: scout.id, chatMode: 'forum', channelId: '40'})).resolves.toMatchObject({
+			chatMode: 'forum',
+			channelId: '40',
+		});
+		// Nor back to a text mode on the forum.
+		await expect(save({id: scout.id, chatMode: 'thread'})).rejects.toThrow(refused);
+		await expect(save({id: scout.id, effort: 'high'})).resolves.toMatchObject({chatMode: 'forum', effort: 'high'});
+	});
+
+	it('lets an agent without a channel change its chat mode freely', async () => {
+		const {id} = await save({name: 'Scout', claudeConfig: OWN, mainFolder: MAIN, chatMode: 'forum'});
+		await expect(save({id, chatMode: 'thread'})).resolves.toMatchObject({chatMode: 'thread', channelId: null});
+		await expect(save({id, chatMode: 'forum'})).resolves.toMatchObject({chatMode: 'forum'});
+		// Its first channel comes with whichever mode it has then.
+		await expect(save({id, channelId: '4'})).resolves.toMatchObject({chatMode: 'forum', channelId: '4'});
+	});
+
+	it('starts, stops and restarts an agent in its own folders, with its state folder, window and settings', async () => {
 		const agent = await save({name: 'Scout', claudeConfig: OWN, mainFolder: MAIN, extraFolders: [NOTES], ownerId: '5'});
-		await save({id: agent.id, apiUrl: SERVER, skipPermissions: true});
+		await save({
+			id: agent.id,
+			apiUrl: SERVER,
+			skipPermissions: true,
+			chatMode: 'thread',
+			model: 'sonnet',
+			effort: 'high',
+		});
 		await save({id: agent.id, applicationId: '1', botId: '2', token: TOKEN, guildId: '3', channelId: '4'});
 		const launched = {
 			claudeConfig: OWN,
@@ -611,6 +663,9 @@ describe('agents', () => {
 			ownerId: '5',
 			channelId: '4',
 			skipPermissions: true,
+			model: 'sonnet',
+			effort: 'high',
+			instructions: chatModeInstructions('thread', '4'),
 		};
 		vi.mocked(startSprite).mockResolvedValueOnce(running);
 		await expect(call(SOLOCREW_CHANNELS.startAgent, agent.id)).resolves.toEqual(running);

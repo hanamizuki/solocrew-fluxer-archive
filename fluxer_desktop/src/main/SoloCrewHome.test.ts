@@ -236,6 +236,7 @@ describe('readSpriteUpdate', () => {
 		['a permission choice that is not a boolean', {skipPermissions: 'true'}],
 		['a created-community flag that is not a boolean', {guildCreated: 1}],
 		['an owner name with a control character', {ownerName: 'someone\u0000'}],
+		['a chat mode, model or effort, which only an agent has', {chatMode: 'direct', model: null, effort: 'max'}],
 		['a list', [CONFIG]],
 		['a string', CONFIG],
 	])('rejects %s', (_label, value) => {
@@ -257,6 +258,9 @@ describe('agents', () => {
 			mainFolder: MAIN,
 			extraFolders: [],
 			device: 'local',
+			chatMode: 'direct',
+			model: null,
+			effort: 'max',
 			applicationId: null,
 			botId: null,
 			guildId: null,
@@ -266,6 +270,47 @@ describe('agents', () => {
 			apiUrl: null,
 			skipPermissions: false,
 		});
+		const settings = {chatMode: 'forum', model: 'fable', effort: 'low'} as const;
+		expect(mergeAgent(null, AGENT, {name: 'Scout', claudeConfig: CONFIG, mainFolder: MAIN, ...settings})).toEqual({
+			...made,
+			...settings,
+		});
+	});
+
+	it('reads an agent saved before chat modes as direct, with the config’s model and max effort', async () => {
+		const paths = soloCrewPaths({SOLOCREW_HOME: root});
+		// As a build before these settings wrote it.
+		const older = {
+			id: AGENT,
+			name: 'Scout',
+			harness: 'claude',
+			claudeConfig: CONFIG,
+			mainFolder: MAIN,
+			extraFolders: [],
+			device: 'local',
+			channelId: '4',
+			skipPermissions: true,
+		};
+		await writeFile(paths.configFile, JSON.stringify({agents: [older]}));
+		const [agent] = (await readSoloCrewConfig(paths)).agents;
+		expect(agent).toMatchObject({
+			chatMode: 'direct',
+			model: null,
+			effort: 'max',
+			channelId: '4',
+			skipPermissions: true,
+		});
+	});
+
+	it('falls back to the defaults for values it doesn’t know', async () => {
+		const paths = soloCrewPaths({SOLOCREW_HOME: root});
+		await writeFile(
+			paths.configFile,
+			JSON.stringify({agents: [{...made, chatMode: 'channel', model: 'gpt-5', effort: 'ultra'}]}),
+		);
+		expect((await readSoloCrewConfig(paths)).agents).toEqual([
+			{...made, chatMode: 'direct', model: null, effort: 'max'},
+		]);
 	});
 
 	it('keeps recorded ids when a retried setup sends more, and replaces the extra folders as a whole', () => {
@@ -353,6 +398,15 @@ describe('readAgentUpdate', () => {
 			skipPermissions: true,
 		};
 		expect(readAgentUpdate(update, offered)).toEqual(update);
+	});
+
+	it('takes chat mode, model and effort in an update, and refuses unknown ones', () => {
+		const settings = {chatMode: 'forum', model: 'sonnet', effort: 'high'};
+		expect(readAgentUpdate(settings, offered)).toEqual(settings);
+		expect(readAgentUpdate({model: null}, offered)).toEqual({model: null});
+		for (const value of [{chatMode: 'Forum'}, {model: 'opus[1m]'}, {effort: 'none'}]) {
+			expect(readAgentUpdate(value, offered)).toBeNull();
+		}
 	});
 
 	it.each([

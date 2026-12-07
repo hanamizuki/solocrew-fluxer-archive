@@ -19,6 +19,8 @@ import {patchDiscordPluginSource} from '@electron/main/SoloCrewPluginPatch';
 import type {
 	SoloCrewAgentRecord,
 	SoloCrewCheck,
+	SoloCrewEffort,
+	SoloCrewModel,
 	SoloCrewProblem,
 	SoloCrewSpriteState,
 	SoloCrewStatus,
@@ -55,6 +57,13 @@ const LAUNCH_SCRIPT = [
 	// An agent's extra folders, one --add-dir each. They come separated by tabs, which the app doesn't
 	// accept in a folder path, with globbing off so a * or [ in a path stays as it is.
 	'set -f; IFS="\t"; for dir in $SOLOCREW_ADD_DIRS; do set -- "$@" --add-dir "$dir"; done; unset IFS; set +f',
+	// An agent's effort, model and chat-mode instructions; the Steward's are empty, so it keeps the
+	// effort it inherits. Effort goes in CLAUDE_CODE_EFFORT_LEVEL, never --effort: the variable
+	// outranks the flag, and the tmux server or a login shell may export one. The flags land after
+	// --channels, where runsWithoutAsking doesn't read, and each value stays one argument as written.
+	'[ -n "$SOLOCREW_EFFORT" ] && export CLAUDE_CODE_EFFORT_LEVEL="$SOLOCREW_EFFORT"',
+	'[ -n "$SOLOCREW_MODEL" ] && set -- "$@" --model "$SOLOCREW_MODEL"',
+	'[ -n "$SOLOCREW_INSTRUCTIONS" ] && set -- "$@" --append-system-prompt "$SOLOCREW_INSTRUCTIONS"',
 	// tmux opens the window in the home folder when its folder is gone, and a startup file may cd
 	// elsewhere: claude runs in its own folder or not at all.
 	'cd "$SOLOCREW_WORKSPACE" || exit 1',
@@ -165,6 +174,12 @@ export interface SpriteLaunch {
 	/** Passed to claude with --add-dir, one each. */
 	readonly extraFolders: ReadonlyArray<string>;
 	readonly skipPermissions: boolean;
+	/** Passed with --model; null: the config's own. */
+	readonly model: SoloCrewModel | null;
+	/** Set as CLAUDE_CODE_EFFORT_LEVEL; null: whatever the window inherits (the Steward). */
+	readonly effort: SoloCrewEffort | null;
+	/** Passed with --append-system-prompt; '': none. */
+	readonly instructions: string;
 }
 
 /**
@@ -190,6 +205,10 @@ export function spriteWindowArgs(
 		// Set even when empty, so nothing inherited adds a folder. tmux takes -e values as they are.
 		SOLOCREW_ADD_DIRS: launch.extraFolders.join('\t'),
 		SOLOCREW_WORKSPACE: launch.workspace,
+		// Likewise set even when empty, so nothing inherited adds a model, an effort or instructions.
+		SOLOCREW_MODEL: launch.model ?? '',
+		SOLOCREW_EFFORT: launch.effort ?? '',
+		SOLOCREW_INSTRUCTIONS: launch.instructions,
 	};
 	return [
 		...placement,
@@ -308,12 +327,22 @@ function toolEnvironment(
 	return {...env, ...claudeEnvironment(claudeConfig, homedir)};
 }
 
-async function claudeLoggedIn(claude: string, env: NodeJS.ProcessEnv): Promise<boolean> {
+// A plan name as Claude Code writes one (max, pro, team…); anything else isn't passed on.
+const SUBSCRIPTION = /^[a-z0-9_]{1,40}$/;
+
+/** Whether the config is signed in, and while it is, the plan it is on, when the answer names one. */
+async function claudeAuth(
+	claude: string,
+	env: NodeJS.ProcessEnv,
+): Promise<{loggedIn: boolean; subscription: string | null}> {
 	const result = await run(claude, ['auth', 'status'], env, 30_000);
 	try {
-		return (JSON.parse(result.stdout) as {loggedIn?: unknown}).loggedIn === true;
+		const {loggedIn, subscriptionType} = JSON.parse(result.stdout) as {loggedIn?: unknown; subscriptionType?: unknown};
+		if (loggedIn !== true) return {loggedIn: false, subscription: null};
+		const named = typeof subscriptionType === 'string' && SUBSCRIPTION.test(subscriptionType);
+		return {loggedIn: true, subscription: named ? subscriptionType : null};
 	} catch {
-		return false;
+		return {loggedIn: false, subscription: null};
 	}
 }
 
@@ -445,15 +474,15 @@ export async function checkSprite(claudeConfig: string, binDir: string): Promise
 	const missing = TOOLS.filter((tool) => toolchain.tools[tool] === null);
 	const claude = toolchain.tools.claude;
 	const login = loginCommand(claudeConfig);
-	if (claude === null) return {missing, loggedIn: null, pluginInstalled: null, loginCommand: login};
+	if (claude === null) return {missing, loggedIn: null, subscription: null, pluginInstalled: null, loginCommand: login};
 	// claude creates a config folder that isn't there yet, so asking would make it. Signing in
 	// from Terminal makes it instead, and the next check finds it.
 	if (!(await isDirectory(claudeConfig))) {
-		return {missing, loggedIn: false, pluginInstalled: false, loginCommand: login};
+		return {missing, loggedIn: false, subscription: null, pluginInstalled: false, loginCommand: login};
 	}
 	const env = toolEnvironment(toolchain, claudeConfig, binDir);
-	const [loggedIn, plugin] = await Promise.all([claudeLoggedIn(claude, env), installedDiscordPlugin(claude, env)]);
-	return {missing, loggedIn, pluginInstalled: plugin !== null, loginCommand: login};
+	const [auth, plugin] = await Promise.all([claudeAuth(claude, env), installedDiscordPlugin(claude, env)]);
+	return {...auth, missing, pluginInstalled: plugin !== null, loginCommand: login};
 }
 
 function lastLines(text: string): string {
@@ -676,10 +705,16 @@ async function ensurePatchedPlugin(
 		if (patch.permissionText === 'unsupported') {
 			logger.warn('This Discord plugin version keeps permission requests in buttons the server drops');
 		}
+		if (patch.threadMetadata === 'unsupported') {
+			logger.warn(
+				'This Discord plugin version doesn’t say which thread a message is from, so a Forum agent can’t see post titles',
+			);
+		}
 		if (patch.status === 'patched') {
 			const mode = (await fs.stat(file)).mode & 0o777;
 			await writeFileAtomically(file, patch.source, mode);
-			logger.info('Patched the Discord plugin for SoloCrew', {permissionText: patch.permissionText});
+			const {permissionText, threadMetadata} = patch;
+			logger.info('Patched the Discord plugin for SoloCrew', {permissionText, threadMetadata});
 		}
 	}
 	return null;
@@ -1042,6 +1077,10 @@ export interface SpriteStart {
 	readonly ownerId: string;
 	readonly channelId: string;
 	readonly skipPermissions: boolean;
+	/** The agent's model, effort and chat-mode instructions: null, null and '' for the Steward. */
+	readonly model: SoloCrewModel | null;
+	readonly effort: SoloCrewEffort | null;
+	readonly instructions: string;
 	readonly homedir?: string;
 }
 
@@ -1057,7 +1096,7 @@ export async function startSprite(target: TmuxTarget, start: SpriteStart, owner:
 	const current = await readStatus(toolchain, target, owner, window);
 	if (current.state === 'running' || current.state === 'waiting') return current;
 	const env = toolEnvironment(toolchain, start.claudeConfig, start.paths.binDir, homedir);
-	if (!(await claudeLoggedIn(claude, env))) {
+	if (!(await claudeAuth(claude, env)).loggedIn) {
 		const notLoggedIn = status(target, owner, 'failed', 'not-logged-in');
 		return {...notLoggedIn, loginCommand: loginCommand(start.claudeConfig, homedir)};
 	}
@@ -1082,6 +1121,9 @@ export async function startSprite(target: TmuxTarget, start: SpriteStart, owner:
 		workspace: start.workspace,
 		extraFolders: start.extraFolders,
 		skipPermissions: start.skipPermissions,
+		model: start.model,
+		effort: start.effort,
+		instructions: start.instructions,
 	};
 	const opened = await changingWindows(async () => {
 		const session = await tmux(toolchain, target, 'has-session', '-t', `=${target.session}`);

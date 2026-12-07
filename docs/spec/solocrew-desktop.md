@@ -32,9 +32,10 @@ local half.
   Claude config folder, bot application and user IDs, community, channel, owner and the
   server's API address, and the agents (under `agents`; see Agents): each with the ID the
   Mac app gave it when it was first saved, its name, harness (`claude`), Claude config
-  folder, main folder, extra folders, device (`local`), bot application and user IDs, crew,
-  channel, owner, the server's API address and whether it asks before each action, and the
-  paired devices (under `devices`; see Devices). It never holds a bot token or a password.
+  folder, main folder, extra folders, device (`local`), chat mode, model, effort, bot
+  application and user IDs, crew, channel, owner, the server's API address and whether it
+  asks before each action, and the paired devices (under `devices`; see Devices). It never
+  holds a bot token or a password.
 - `data/steward/`, the state folder of Claude's Discord channel plugin: `.env` with
   `DISCORD_BOT_TOKEN` and `DISCORD_API_URL`, `access.json`, which lets only the owner
   through: by direct message on an allowlist, and in the Steward's channel without having
@@ -154,6 +155,7 @@ through Claude's official Discord channel plugin.
   a startup file may change folders), so claude never runs anywhere else, and runs
   `claude --allowedTools mcp__plugin_discord_discord --channels plugin:discord@claude-plugins-official`,
   followed by one `--add-dir` for each extra folder an agent has (the Steward has none),
+  then an agent's model and chat-mode instructions (see Agents),
   with `DISCORD_STATE_DIR` set to the state folder and `CLAUDE_CONFIG_DIR` set to the chosen
   config, except for
   `~/.claude`, where it stays unset because Claude Code keeps that config's sign-in under
@@ -200,7 +202,7 @@ through Claude's official Discord channel plugin.
   marketplace (`anthropics/claude-plugins-official`) when the config doesn't have it yet, as
   a new config doesn't. Every `claude` the app runs gets the login shell's PATH with `bin/`
   last.
-- The patch has two parts, each with its own marker, and is applied on every start, so a
+- The patch has three parts, each with its own marker, and is applied on every start, so a
   plugin update gets it on the next start:
   - The address (`/*fluxer-endpoint*/`): the plugin reads `DISCORD_API_URL` only from the
     state folder's `.env`: the server's public API address plus `/v<n>`, where that address
@@ -217,6 +219,13 @@ through Claude's official Discord channel plugin.
     fit), and says to reply `yes <code>` or `no <code>`, which the plugin already reads.
     With Discord it is unchanged. It also applies to a file that has only the address
     part; when its place in the plugin has moved, it is skipped and the rest still applies.
+  - Thread fields (`/*thread-metadata*/`): each message the plugin hands claude also says
+    whether it came from a thread (`is_thread`, `"true"` or `"false"`) and, from one, the
+    thread's name (`thread_name`, a forum post's title) and its parent channel
+    (`parent_channel_id`). It only adds information, with Discord too. A file that already has
+    the marker, as another patch making the same edit leaves it, isn't given the fields again.
+    When the message block has moved, it is skipped with a warning in the log, since a Forum
+    agent then can't see a post's title, and the rest still applies.
 - Before opening the tmux window, the app marks onboarding complete and trusts the SoloCrew
   folder (by its NFC-normalized real path, unless the folder resolves to the user's home
   directory itself) in the chosen config's active state file (an
@@ -304,6 +313,49 @@ through the settings API.
   like the Steward's name) and returns a folder already there untouched; for a link there, the
   folder inside `workspace/` it leads to. Extra folders come from a folder picker that opens
   at `workspace/`.
+- Chat mode, model and effort: each agent also records how it chats in its channel, which
+  model it uses and how hard it thinks. The chat mode is `direct`, `thread` (a thread for
+  each message in its channel) or `forum` (its channel is a forum); the model is one of
+  Claude Code's aliases `opus`, `sonnet`, `haiku` or `fable`, which follow the latest
+  version, or none, for the Claude config's own model; the effort is `low`, `medium`, `high`,
+  `xhigh` or `max`. A save takes only these values. An agent record without these settings,
+  or with a value the app doesn't know, reads as `direct`, no model and `max`, and
+  so does a new agent whose first save names none of them. A channel is a text channel or a
+  forum for good, so a save that keeps an agent's recorded channel but moves it between
+  `forum` and `direct` or `thread` is refused; one that gives it a new channel along with the
+  mode is taken, and an agent without a channel changes its mode freely. Like the permission
+  choice, they can be saved while the agent runs, and its next start uses them. The check of
+  a Claude config also says which plan a signed-in config is on: `subscriptionType` from
+  `claude auth status` (`max`, `pro`, `team`, …), or none when `claude` is missing, the
+  config folder doesn't exist yet, the config isn't signed in, or the answer names no plan in
+  lowercase letters, digits and `_`.
+- Starting with them: the window script sets the agent's effort as
+  `CLAUDE_CODE_EFFORT_LEVEL`, over one the tmux server or a login shell exported, rather than
+  pass `--effort`, which that variable outranks; passes its model with `--model`; and passes
+  its chat mode's instructions with `--append-system-prompt`, so every turn carries them.
+  With `fable`, once Fable would draw on usage credits (the plan's weekly share of it is used
+  up, or the plan doesn't include it), Claude Code asks in the agent's window and waits there,
+  so the agent says nothing in chat until someone answers in that window.
+  They reach the script in variables of their own, as the other values do, set even when
+  empty so nothing inherited adds one, and both flags come after `--channels`, where reading
+  the permission mode off the running claude doesn't look. The instructions are fixed English
+  text on one line, made by the Mac app with the channel's ID: none for `direct`; for
+  `thread`, that a message from its main channel (that ID, `is_thread="false"`) gets a thread
+  of its own, made with `create_thread` from that message with a short title in the user's
+  language, and is answered in that thread, by its ID, in the same turn, that making the
+  thread isn't a reply, that a message that already has a thread is answered in it (a thread
+  started from a message has the message's ID), that when making the thread or replying there
+  fails otherwise it replies in the main channel instead, and that a message from a thread or
+  a DM is answered where it came from, after reading that thread's history with
+  `fetch_messages` when it continues work the agent has no context for, as after a restart;
+  for `forum`, that its channel is a forum where each post is a thread for one
+  long-running piece of work (its messages have that ID as `parent_channel_id`) whose title is
+  a message's `thread_name`, that it replies in the post a message came from, by the
+  message's `chat_id`, and never calls `create_thread`, that when a message continues work it
+  has no context for, as after a restart, it first reads that post's history with
+  `fetch_messages` on that `chat_id`, and that a DM is answered in the DM. The Steward has none
+  of these settings, so its window gets only the flags above, no `--model` or
+  `--append-system-prompt`, and keeps whatever `CLAUDE_CODE_EFFORT_LEVEL` it inherits.
 - Running: start, stop, restart and status work as for the Steward, with the same checks,
   `bun`, plugin installation and patch, first-run preparation and problems, and the
   agent's own values: a window in the `solocrew` session named after the agent and marked
@@ -458,8 +510,9 @@ agent's status is asked for every five seconds, never while a request is pending
 - The macOS app validates every value the window sends: IDs are digits, the API address is
   `https`, or `http` to this Mac, and ends in `/v<n>`, the token has only token characters,
   folders are absolute paths without control characters, names have none either, the
-  permission and created-community choices are booleans, and the Claude config is one it
-  offered. Agent IDs are ones the Mac app made. An agent's main folder is a folder inside
+  permission and created-community choices are booleans, an agent's chat mode, model and
+  effort come from fixed lists, and the Claude config is one it offered. Agent IDs are ones
+  the Mac app made. An agent's main folder is a folder inside
   `workspace/` once symbolic links are resolved, never `workspace/` itself; its extra
   folders are existing folders, together short enough for one tmux command (4 KB); a new
   folder's name has no `/` and doesn't start with `.`. Once a bot is recorded, the owner and

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// fork: points Claude's official Discord channel plugin (server.ts) at a SoloCrew server. Two
+// fork: points Claude's official Discord channel plugin (server.ts) at a SoloCrew server. Three
 // independent edits, each with its own marker:
 //
 // - endpoint: the plugin always talks to Discord; this teaches it DISCORD_API_URL from its state
@@ -12,9 +12,16 @@
 //   drops. When it talks to SoloCrew, the message itself carries the request and the reply that
 //   answers it (`yes <code>` / `no <code>`, which the plugin already reads). It keys off
 //   `fluxerEndpoint`, which both endpoint patches define, so Discord behaves as before.
+// - thread fields: each message the plugin hands claude also says whether it came from a thread
+//   (`is_thread`) and, from one, the thread's name (`thread_name`, a forum post's title) and its
+//   parent channel (`parent_channel_id`), so a Forum agent sees which post it is in and one that
+//   makes a thread for each message tells its main channel from a thread. It only adds information.
+//   The marker and the edit are those of an older private patch, so either side treats the other's
+//   file as already patched.
 
 export const FLUXER_ENDPOINT_MARKER = '/*fluxer-endpoint*/';
 export const PERMISSION_TEXT_MARKER = '/*fluxer-permission-text*/';
+export const THREAD_METADATA_MARKER = '/*thread-metadata*/';
 
 const ENDPOINT_EDITS: ReadonlyArray<readonly [anchor: string, replacement: string]> = [
 	[
@@ -62,15 +69,43 @@ const PERMISSION_TEXT = [
 	'      : `🔐 Permission: ${tool_name}`',
 ].join('\n');
 
-export type PermissionTextResult = 'added' | 'present' | 'unsupported';
+// The inbound message's meta, where chat_id and message_id are next to each other only once.
+const THREAD_METADATA_ANCHOR = '        chat_id,\n        message_id: msg.id,';
+const THREAD_METADATA = [
+	`        chat_id, ${THREAD_METADATA_MARKER}`,
+	'        is_thread: String(msg.channel.isThread()),',
+	"        ...(msg.channel.isThread() ? { thread_name: msg.channel.name ?? '', parent_channel_id: msg.channel.parentId ?? '' } : {}),",
+	'        message_id: msg.id,',
+].join('\n');
+
+/** An edit the plugin works without: added now, there already, or its place in the plugin moved. */
+export type OptionalEditResult = 'added' | 'present' | 'unsupported';
+
+type OptionalEdits = {readonly permissionText: OptionalEditResult; readonly threadMetadata: OptionalEditResult};
 
 export type DiscordPluginPatchResult =
-	| {readonly status: 'patched'; readonly source: string; readonly permissionText: PermissionTextResult}
-	| {readonly status: 'already-patched'; readonly permissionText: PermissionTextResult}
+	| ({readonly status: 'patched'; readonly source: string} & OptionalEdits)
+	| ({readonly status: 'already-patched'} & OptionalEdits)
 	| {readonly status: 'incompatible'};
 
 function countOccurrences(source: string, needle: string): number {
 	return source.split(needle).length - 1;
+}
+
+/**
+ * One optional edit: present when its marker is there, else added when its anchor occurs exactly
+ * once and `usable` holds, else unsupported.
+ */
+function optionalEdit(
+	source: string,
+	marker: string,
+	anchor: string,
+	replacement: string,
+	usable = true,
+): readonly [string, OptionalEditResult] {
+	if (source.includes(marker)) return [source, 'present'];
+	if (countOccurrences(source, anchor) !== 1 || !usable) return [source, 'unsupported'];
+	return [source.replace(anchor, () => replacement), 'added'];
 }
 
 function patchEndpoint(source: string): string | null {
@@ -88,8 +123,9 @@ function patchEndpoint(source: string): string | null {
 
 /**
  * Patches the plugin's source, or reports why not. The endpoint edit applies whole or not at all,
- * and without it the plugin can't reach the server. The permission text is optional: a version
- * whose permission code moved simply keeps its buttons-only message.
+ * and without it the plugin can't reach the server. The permission text and the thread fields are
+ * optional: a version whose permission code moved simply keeps its buttons-only message, and one
+ * whose message block moved hands claude messages without their thread.
  */
 export function patchDiscordPluginSource(source: string): DiscordPluginPatchResult {
 	let patched = source;
@@ -98,12 +134,19 @@ export function patchDiscordPluginSource(source: string): DiscordPluginPatchResu
 		if (withEndpoint === null) return {status: 'incompatible'};
 		patched = withEndpoint;
 	}
-	let permissionText: PermissionTextResult = 'present';
-	if (!patched.includes(PERMISSION_TEXT_MARKER)) {
-		const usable = countOccurrences(patched, PERMISSION_TEXT_ANCHOR) === 1 && /\bconst fluxerEndpoint\b/.test(patched);
-		permissionText = usable ? 'added' : 'unsupported';
-		if (usable) patched = patched.replace(PERMISSION_TEXT_ANCHOR, () => PERMISSION_TEXT);
-	}
-	if (patched === source) return {status: 'already-patched', permissionText};
-	return {status: 'patched', source: patched, permissionText};
+	const [withPermission, permissionText] = optionalEdit(
+		patched,
+		PERMISSION_TEXT_MARKER,
+		PERMISSION_TEXT_ANCHOR,
+		PERMISSION_TEXT,
+		/\bconst fluxerEndpoint\b/.test(patched),
+	);
+	const [withThreads, threadMetadata] = optionalEdit(
+		withPermission,
+		THREAD_METADATA_MARKER,
+		THREAD_METADATA_ANCHOR,
+		THREAD_METADATA,
+	);
+	if (withThreads === source) return {status: 'already-patched', permissionText, threadMetadata};
+	return {status: 'patched', source: withThreads, permissionText, threadMetadata};
 }
