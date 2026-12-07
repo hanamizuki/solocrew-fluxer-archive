@@ -416,9 +416,9 @@ export const DEVICES_TAB_DESCRIPTOR = msg({
 });
 export const DEVICES_DESCRIPTION_DESCRIPTOR = msg({
 	message:
-		'Other Macs this Mac reaches over SSH through Tailscale. They install nothing; each only needs Remote Login turned on.',
+		'Other Macs this Mac reaches over SSH through Tailscale. Each needs Tailscale, signed in to the same tailnet, and Remote Login turned on; SoloCrew installs nothing there.',
 	comment:
-		'Explains devices on the Devices tab of SoloCrew settings. Remote Login is the macOS setting that lets other computers sign in over SSH; use the name macOS shows in your language.',
+		'Explains devices on the Devices tab of SoloCrew settings. A tailnet is the user’s Tailscale network. Remote Login is the macOS setting that lets other computers sign in over SSH; use the name macOS shows in your language.',
 });
 export const NO_DEVICES_DESCRIPTOR = msg({
 	message: 'No devices yet.',
@@ -485,7 +485,7 @@ export const REMOVE_FAILED_DESCRIPTOR = msg({
 });
 export const KEY_LEFT_OFFLINE_DESCRIPTOR = msg({
 	message:
-		'{name} couldn’t be reached to take this Mac’s key off it, so its line stays in ~/.ssh/authorized_keys there, ending in solocrew@ and this Mac’s host name. The line opens nothing, since this Mac deleted the private key.',
+		'{name} couldn’t be reached to take this Mac’s key off it, so its line may stay in ~/.ssh/authorized_keys there, ending in solocrew@ and this Mac’s host name. The line opens nothing, since this Mac deleted the private key.',
 	comment:
 		'Shown after removing a device, or after adding one failed, when the Mac couldn’t be reached to take this Mac’s public key off it. {name} is the Mac’s name; ~/.ssh/authorized_keys is a file path and solocrew@ literal text: keep both as they are.',
 });

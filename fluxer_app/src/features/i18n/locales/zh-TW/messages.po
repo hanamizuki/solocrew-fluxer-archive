@@ -572,11 +572,6 @@ msgstr "還沒有裝置。"
 msgid "No other Mac is on your tailnet. Install Tailscale on the other Mac and sign in to the same tailnet, then look again."
 msgstr "你的 tailnet 上沒有其他 Mac。請在另一台 Mac 安裝 Tailscale 並登入同一個 tailnet，再找一次。"
 
-#. Explains devices on the Devices tab of SoloCrew settings. Remote Login is the macOS setting that lets other computers sign in over SSH; use the name macOS shows in your language.
-#: src/features/solocrew/SoloCrewMessages.ts
-msgid "Other Macs this Mac reaches over SSH through Tailscale. They install nothing; each only needs Remote Login turned on."
-msgstr "這台 Mac 透過 Tailscale 以 SSH 連線的其他 Mac。它們不用安裝任何東西，只要打開「遠端登入」。"
-
 #. Status of a device on the Devices tab: this Mac can sign in to it with its key right now.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "Reachable"
@@ -652,11 +647,6 @@ msgstr "SoloCrew 會用下面的帳號登入 {name} 一次，把這台 Mac 的�
 msgid "Couldn’t tell whether {name} was added. Look again to see: a Mac that was added is listed as Already added."
 msgstr "無法確定 {name} 有沒有新增成功。請再找一次：已經新增的 Mac 會標成「已新增」。"
 
-#. Shown after removing a device, or after adding one failed, when the Mac couldn’t be reached to take this Mac’s public key off it. {name} is the Mac’s name; ~/.ssh/authorized_keys is a file path and solocrew@ literal text: keep both as they are.
-#: src/features/solocrew/SoloCrewMessages.ts
-msgid "{name} couldn’t be reached to take this Mac’s key off it, so its line stays in ~/.ssh/authorized_keys there, ending in solocrew@ and this Mac’s host name. The line opens nothing, since this Mac deleted the private key."
-msgstr "連不上 {name}，沒辦法把這台 Mac 的金鑰從那裡拿掉，所以那一行還留在它的 ~/.ssh/authorized_keys，結尾是 solocrew@ 加上這台 Mac 的主機名稱。這台 Mac 已經刪掉私鑰，那一行打不開任何東西。"
-
 #. Shown after removing a device, or after adding one failed, when taking this Mac’s public key off it failed; the reason follows. {name} is the Mac’s name; ~/.ssh/authorized_keys is a file path and solocrew@ literal text: keep both as they are.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "This Mac couldn’t take its key off {name}, so its line may stay in ~/.ssh/authorized_keys there, ending in solocrew@ and this Mac’s host name. The line opens nothing, since this Mac deleted the private key."
@@ -666,6 +656,16 @@ msgstr "這台 Mac 沒能把自己的金鑰從 {name} 拿掉，所以那一行�
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "To make sure it’s {name}, run this in Terminal on {name}: one of the SHA256: values it prints should be the same. If none is, remove {name} here and change that account’s password on {name}."
 msgstr "要確認真的是 {name}，請在 {name} 的終端機執行這行：它印出的 SHA256: 值裡應該有一個一樣。如果都不一樣，請在這裡移除 {name}，並到 {name} 更改那個帳號的密碼。"
+
+#. Shown after removing a device, or after adding one failed, when the Mac couldn’t be reached to take this Mac’s public key off it. {name} is the Mac’s name; ~/.ssh/authorized_keys is a file path and solocrew@ literal text: keep both as they are.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "{name} couldn’t be reached to take this Mac’s key off it, so its line may stay in ~/.ssh/authorized_keys there, ending in solocrew@ and this Mac’s host name. The line opens nothing, since this Mac deleted the private key."
+msgstr "連不上 {name}，沒辦法把這台 Mac 的金鑰從那裡拿掉，所以那一行可能還留在它的 ~/.ssh/authorized_keys，結尾是 solocrew@ 加上這台 Mac 的主機名稱。這台 Mac 已經刪掉私鑰，那一行打不開任何東西。"
+
+#. Explains devices on the Devices tab of SoloCrew settings. A tailnet is the user’s Tailscale network. Remote Login is the macOS setting that lets other computers sign in over SSH; use the name macOS shows in your language.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Other Macs this Mac reaches over SSH through Tailscale. Each needs Tailscale, signed in to the same tailnet, and Remote Login turned on; SoloCrew installs nothing there."
+msgstr "這台 Mac 透過 Tailscale 以 SSH 連線的其他 Mac。每台都要安裝 Tailscale、登入同一個 tailnet，並打開「遠端登入」；SoloCrew 不會在那裡安裝任何東西。"
 
 #. placeholder {0}: guild.member_count
 #: src/features/discovery/discovery/DiscoveryGuildCard.tsx

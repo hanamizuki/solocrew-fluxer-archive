@@ -449,6 +449,11 @@ function DeviceRow({
 	);
 }
 
+// fork: a removal goes on after the list that started it closes (Add a Device or another tab meanwhile),
+// so a list opened before it ends reads the devices after it, not with the device about to go.
+// ponytail: module-level, as there is one settings window; the result's notice stays with the old list.
+let removalUnderWay: Promise<unknown> = Promise.resolve();
+
 /** The paired devices, the last removal's notice, and Add a Device, also while there are none. */
 function DeviceList({desktop, onAdd}: {desktop: SoloCrewDesktopAPI; onAdd: () => void}) {
 	const {i18n} = useLingui();
@@ -462,16 +467,20 @@ function DeviceList({desktop, onAdd}: {desktop: SoloCrewDesktopAPI; onAdd: () =>
 	const load = () => {
 		const read = ++reads.current;
 		setFailed(false);
-		desktop.devices().then(
-			(devices) => read === reads.current && setDevices(devices),
-			() => read === reads.current && setFailed(true),
-		);
+		removalUnderWay
+			.then(() => desktop.devices())
+			.then(
+				(devices) => read === reads.current && setDevices(devices),
+				() => read === reads.current && setFailed(true),
+			);
 	};
 	useEffect(load, [desktop]);
 	const [removing, setRemoving] = useState<string | null>(null);
 	const removeNow = async (device: SoloCrewDeviceRecord) => {
 		setRemoving(device.id);
-		const removal = await removeOnce(desktop, device);
+		const done = removeOnce(desktop, device);
+		removalUnderWay = done;
+		const removal = await done;
 		setRemoving(null);
 		setNotice(removal);
 		// A refused removal may leave the record, to be removed again: the list shows what is recorded now.
