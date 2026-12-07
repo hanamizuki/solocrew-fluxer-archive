@@ -632,7 +632,9 @@ devices yet; the window reaches them through the settings API.
   logged: pairing that address again drops it first. Should deleting the key pair or writing
   `config.json` fail, the call rejects with that error and the record can stay, to be
   removed again; when the key pair went before the error, that second removal can't name
-  the line, so it reports it as left (`failed`) whatever the first did there.
+  the line, so it reports it as left (`failed`) whatever the first did there. When
+  `config.json` was replaced before its write failed (syncing its folder, say), the record
+  is gone already, and what the first try did on the device isn't reported.
 - Pairings and removals go one at a time, apart from the Steward's and the agents' queue,
   in which their records are written. Like every write to `config.json`, that order holds
   within one app process: two processes on the same `SOLOCREW_HOME` (a portable launch
