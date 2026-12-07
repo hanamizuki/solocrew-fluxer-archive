@@ -438,6 +438,48 @@ void main() {
     },
   );
 
+  testWidgets(
+    'finds a channel everyone sees by an overwrite for the bot itself',
+    (WidgetTester tester) async {
+      final FluxerDatabase database = await _seed();
+      // The scout's channel as the Mac makes an agent's, since renamed:
+      // everyone sees it, and an overwrite of the scout's own lets it in.
+      await database.channelDao.upsertChannel(
+        ChannelsCompanion.insert(
+          id: '107',
+          guildId: _crew,
+          name: 'field-notes',
+          position: const Value<int>(3),
+          permissionOverwritesJson: Value<String?>(
+            jsonEncode(<Map<String, Object>>[
+              <String, Object>{
+                'id': _scout,
+                'type': 1,
+                'allow': '$_viewChannel',
+                'deny': '0',
+              },
+            ]),
+          ),
+        ),
+      );
+      await _pump(
+        tester,
+        database: database,
+        client: _FakeClient(
+          applications: <ApplicationResponse>[_application(_scout, 'Scout')],
+          crewsByBot: <String, List<String>>{
+            _scout: <String>[_crew],
+          },
+        ),
+      );
+
+      expect(
+        find.text('${testL10n.statusOffline} · Garden · #field-notes'),
+        findsOneWidget,
+      );
+    },
+  );
+
   testWidgets('after an account switch it loads for the new account only', (
     WidgetTester tester,
   ) async {

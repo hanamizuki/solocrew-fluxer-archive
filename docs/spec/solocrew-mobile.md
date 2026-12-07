@@ -41,9 +41,11 @@ off: each bot's name and avatar, the crew it is in among the user's crews, its
 channel there and whether it is online. A bot's channel is a text channel
 named after it in any of the crews it shares with the user, like the
 Steward's `#steward` (a name equal but for case before one that also differs
-in spaces or punctuation), or else a text channel kept from everyone that its
-permission overwrites let the bot or one of its roles see; a bot in several
-crews is shown in the one with its channel. The Mac names the Steward's
+in spaces or punctuation), or else a text channel that an overwrite for the
+bot itself lets it see (the Mac gives an agent's channel one, so it is found
+after a rename even where everyone sees it), or one kept from everyone that
+its permission overwrites let the bot or one of its roles see; a bot in
+several crews is shown in the one with its channel. The Mac names the Steward's
 channel `#steward` whatever the Steward is called, so a Steward set up under
 another name is shown in its crew without a channel unless another channel
 matches it one of those ways. Tapping a bot opens its channel. A bot in none of
