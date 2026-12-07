@@ -470,6 +470,8 @@ describe('agents', () => {
 			);
 		}
 		await expect(save({...valid, extraFolders: ['notes']})).rejects.toThrow('Invalid agent update');
+		const tooLong = [1, 2, 3, 4, 5].map((n) => `/${'x'.repeat(900)}${n}`);
+		await expect(save({...valid, extraFolders: tooLong})).rejects.toThrow('The extra folders are too long together');
 		await expect(save({...valid, extraFolders: [path.join(home, 'missing')]})).rejects.toThrow(
 			'An extra folder isn’t there',
 		);
@@ -521,6 +523,9 @@ describe('agents', () => {
 		await expect(save({id: scout.id, name: 'Ledger'})).rejects.toThrow('Stop the agent before renaming it');
 		expect(spriteStatus).toHaveBeenLastCalledWith(TARGET, windowOf(scout));
 		expect(((await call(SOLOCREW_CHANNELS.state)) as SoloCrewState).agents).toMatchObject([{name: 'Scout'}]);
+		// claude has exited, but its window, and the old name, are still there.
+		vi.mocked(spriteStatus).mockResolvedValueOnce({...failedStatus, state: 'failed'});
+		await expect(save({id: scout.id, name: 'Ledger'})).rejects.toThrow('Stop the agent before renaming it');
 		vi.mocked(spriteStatus).mockResolvedValueOnce(failedStatus);
 		await expect(save({id: scout.id, name: 'Ledger'})).resolves.toMatchObject({name: 'Ledger'});
 	});

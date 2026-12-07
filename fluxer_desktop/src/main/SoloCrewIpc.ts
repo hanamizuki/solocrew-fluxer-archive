@@ -155,6 +155,10 @@ function invalidUpdate(value: unknown, what: string): Error {
 	const apiUrl = (value as {apiUrl?: unknown} | null)?.apiUrl;
 	if (apiUrl !== undefined && !isApiUrl(apiUrl))
 		return new Error('The server’s address must use https, or http on this Mac');
+	const extraFolders = (value as {extraFolders?: unknown} | null)?.extraFolders;
+	// Paths each fine but too long together for one tmux command.
+	if (Array.isArray(extraFolders) && extraFolders.every(isAbsolutePathValue) && !isExtraFolders(extraFolders))
+		return new Error('The extra folders are too long together, 4 KB at most');
 	return new Error(`Invalid ${what} update`);
 }
 
