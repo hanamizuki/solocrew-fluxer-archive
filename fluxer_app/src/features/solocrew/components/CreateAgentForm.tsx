@@ -134,6 +134,8 @@ export const CreateAgentForm = observer(({desktop}: {desktop: SoloCrewDesktopAPI
 	const resumedId = kept === null ? continued?.id : undefined;
 	const ownSettings = useRef<AgentSettings | null>(null);
 	useEffect(() => {
+		// Create keeps what it was asked for, so pressing it, and trying again, leave the settings be.
+		if (kept !== null) return;
 		const next = resumedSettings(
 			{claudeConfig: picked, mainFolder, extraFolders, skipPermissions},
 			ownSettings.current,
