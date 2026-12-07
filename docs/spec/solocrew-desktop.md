@@ -339,9 +339,10 @@ through the settings API.
   `thread`, that a message from its main channel (that ID, `is_thread="false"`) gets a thread
   of its own, made with `create_thread` from that message with a short title in the user's
   language, and is answered in that thread, by its ID, in the same turn, that making the
-  thread isn't a reply, that when making the thread or replying there fails it replies in the
-  main channel instead, and that a message from a thread or a DM is answered where it came
-  from; for `forum`, that its channel is a forum where each post is a thread for one
+  thread isn't a reply, that a message that already has a thread is answered in it (a thread
+  started from a message has the message's ID), that when making the thread or replying there
+  fails otherwise it replies in the main channel instead, and that a message from a thread or
+  a DM is answered where it came from; for `forum`, that its channel is a forum where each post is a thread for one
   long-running piece of work (its messages have that ID as `parent_channel_id`) whose title is
   a message's `thread_name`, that it replies in the post a message came from, by the
   message's `chat_id`, and never calls `create_thread`, that when a message continues work it

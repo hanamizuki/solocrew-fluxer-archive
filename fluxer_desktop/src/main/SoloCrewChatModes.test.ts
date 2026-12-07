@@ -14,7 +14,15 @@ describe('chatModeInstructions', () => {
 
 	it('tells a thread agent to make a thread on its main channel’s messages and reply there in the same turn', () => {
 		const text = chatModeInstructions('thread', CHANNEL);
-		for (const part of [CHANNEL, 'create_thread', 'same turn', 'not a reply', 'main channel instead']) {
+		const parts = [
+			CHANNEL,
+			'create_thread',
+			'same turn',
+			'not a reply',
+			'already has a thread',
+			'main channel instead',
+		];
+		for (const part of parts) {
 			expect(text).toContain(part);
 		}
 	});
