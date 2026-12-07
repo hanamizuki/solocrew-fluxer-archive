@@ -105,6 +105,9 @@ export class AgentSetupState {
 		return this.setup.run(
 			async (unsaved) => {
 				const {agents} = await desktop.state();
+				// A result kept for an agent that is gone can never be saved, so it is let go.
+				const kept = unsaved !== undefined && agents.some((agent) => agent.id === unsaved.id) ? unsaved : undefined;
+				if (kept === undefined) this.forgetUnsaved();
 				// The bot is named once, so a try that made it keeps its name, as the form shows.
 				const saved = this.saved(agents, request);
 				if (saved?.applicationId != null && saved.name !== request.name) {
@@ -112,7 +115,8 @@ export class AgentSetupState {
 				}
 				return setUpAgent(post, desktop, request, {
 					id: this.continued(agents, request)?.id,
-					unsaved,
+					unsaved: kept,
+					onReplayed: this.forgetUnsaved,
 					// A result kept from another account's try is saved for that one, not continued.
 					onSaved: (agent) =>
 						runInAction(() => {
@@ -163,6 +167,23 @@ export class AgentSetupState {
 		if (agent === undefined || unsaved?.id !== agent.id) return agent;
 		const {token: _token, ...made} = unsaved;
 		return {...agent, ...made};
+	}
+
+	/**
+	 * Create a different agent: forgets the agent that failed, which its name still finishes. What
+	 * the Mac app couldn't save for it is tried once more and then let go, as quitting the app would,
+	 * so a save the Mac app keeps refusing can't hold up every other agent.
+	 */
+	async startOver(desktop: Pick<SoloCrewDesktopAPI, 'saveAgent'>): Promise<void> {
+		if (this.setup.running) return;
+		const {unsaved} = this.setup;
+		if (unsaved !== undefined) await desktop.saveAgent(unsaved).catch(() => undefined);
+		this.forgetUnsaved();
+		this.reset();
+	}
+
+	private forgetUnsaved(): void {
+		this.setup.unsaved = undefined;
 	}
 
 	/** Forgets the agent made, once the flow has shown it. */

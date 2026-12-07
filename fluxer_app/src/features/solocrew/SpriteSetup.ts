@@ -395,6 +395,8 @@ export async function setUpAgent(
 	options: {
 		readonly id?: string;
 		readonly unsaved?: SoloCrewAgentUpdate;
+		/** Once `unsaved` is saved, so it isn't kept for the next try any more. */
+		readonly onReplayed?: () => void;
 		/** After each save, with the agent as saved. */
 		readonly onSaved?: (agent: SoloCrewAgent) => void;
 	} = {},
@@ -406,7 +408,10 @@ export async function setUpAgent(
 		return agent;
 	};
 	// What an earlier try couldn't save goes to its own agent first, which doesn't make it this try's.
-	if (options.unsaved !== undefined) await save(options.unsaved, true);
+	if (options.unsaved !== undefined) {
+		await save(options.unsaved, true);
+		options.onReplayed?.();
+	}
 	// Nothing is made for a name the Mac app would refuse.
 	if (!isAgentName(request.name)) throw new Error('The Mac app doesn’t take that name for an agent.');
 	let mainFolder = request.mainFolder;

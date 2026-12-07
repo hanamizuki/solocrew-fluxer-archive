@@ -94,6 +94,11 @@ msgstr "Change…"
 msgid "Check these details, then create the agent."
 msgstr "Check these details, then create the agent."
 
+#. On Create an Agent’s confirm step, when the user lost the permissions to add the bot or make its channel in the community a failed try used.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "You no longer have the permissions to add bots and make channels in this community."
+msgstr "You no longer have the permissions to add bots and make channels in this community."
+
 #. On Create an Agent’s confirm step, when the agent being finished has its channel in a community where the user lost the permissions to add bots or make channels. {name} is the agent’s name.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "{name} already has its channel in this community, where you no longer have the permissions to add bots and make channels, so it can’t be finished."
@@ -174,6 +179,11 @@ msgstr "It still runs without asking until you restart it."
 msgid "Its bot, its channel and its window on this Mac are named after it."
 msgstr "Its bot, its channel and its window on this Mac are named after it."
 
+#. Under the agent name field in Create an Agent, when the name is the Steward’s window name or another agent’s, ignoring case.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Another agent, or the Steward, already has this name."
+msgstr "Another agent, or the Steward, already has this name."
+
 #. Under the agent name field in Create an Agent, when the name has a control character, such as a pasted tab, or the server wouldn’t accept it for the agent’s channel, for example because it is too long once lowercased.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "This name can’t be used. Try a shorter or different one."
@@ -228,6 +238,11 @@ msgstr "None of your communities lets you add bots and make channels. Create a c
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "Not every folder is listed. Type more to narrow the list, or choose the folder yourself."
 msgstr "Not every folder is listed. Type more to narrow the list, or choose the folder yourself."
+
+#. Shown in Create an Agent when the Mac app couldn’t give its SoloCrew settings, next to a Try again button.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Couldn’t read SoloCrew’s settings on this Mac."
+msgstr "Couldn’t read SoloCrew’s settings on this Mac."
 
 #. Shown in Create an Agent when the Mac app couldn’t list the folders under workspace/, next to a Try again button.
 #: src/features/solocrew/SoloCrewMessages.ts

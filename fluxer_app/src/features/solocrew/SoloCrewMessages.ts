@@ -235,6 +235,11 @@ export const AGENT_NAME_UNUSABLE_DESCRIPTOR = msg({
 	comment:
 		'Under the agent name field in Create an Agent, when the name has a control character, such as a pasted tab, or the server wouldn’t accept it for the agent’s channel, for example because it is too long once lowercased.',
 });
+export const AGENT_NAME_TAKEN_DESCRIPTOR = msg({
+	message: 'Another agent, or the Steward, already has this name.',
+	comment:
+		'Under the agent name field in Create an Agent, when the name is the Steward’s window name or another agent’s, ignoring case.',
+});
 export const AGENT_NAME_FIXED_DESCRIPTOR = msg({
 	message: 'Its bot was already made with this name, so the name stays.',
 	comment:
@@ -266,6 +271,10 @@ export const SEARCH_FOLDERS_DESCRIPTOR = msg({
 export const FOLDERS_TRUNCATED_DESCRIPTOR = msg({
 	message: 'Not every folder is listed. Type more to narrow the list, or choose the folder yourself.',
 	comment: 'Shown under the folder list in Create an Agent when there are too many folders to list them all.',
+});
+export const STATE_FAILED_DESCRIPTOR = msg({
+	message: 'Couldn’t read SoloCrew’s settings on this Mac.',
+	comment: 'Shown in Create an Agent when the Mac app couldn’t give its SoloCrew settings, next to a Try again button.',
 });
 export const FOLDERS_FAILED_DESCRIPTOR = msg({
 	message: 'Couldn’t list the folders in workspace/.',
@@ -304,6 +313,11 @@ export const NO_EXTRA_FOLDERS_DESCRIPTOR = msg({
 export const CONFIRM_AGENT_DESCRIPTOR = msg({
 	message: 'Check these details, then create the agent.',
 	comment: 'Introduction of the confirm step of Create an Agent.',
+});
+export const COMMUNITY_NOT_ALLOWED_DESCRIPTOR = msg({
+	message: 'You no longer have the permissions to add bots and make channels in this community.',
+	comment:
+		'On Create an Agent’s confirm step, when the user lost the permissions to add the bot or make its channel in the community a failed try used.',
 });
 export const AGENT_COMMUNITY_NOT_ALLOWED_DESCRIPTOR = msg({
 	message:

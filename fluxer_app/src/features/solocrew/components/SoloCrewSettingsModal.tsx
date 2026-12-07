@@ -22,6 +22,7 @@ import * as M from '@app/features/solocrew/SoloCrewMessages';
 import {
 	belongsElsewhere,
 	chosenClaudeConfig,
+	errorReason,
 	isSetUp,
 	postWhile,
 	type SpritePost,
@@ -402,12 +403,17 @@ const BotStatusView = observer(({record, actions, problems, ownedElsewhere, extr
 	const {i18n} = useLingui();
 	const [status, setStatus] = useState<SoloCrewStatus | null>(null);
 	const [busy, setBusy] = useState(false);
+	// Why the last Start, Stop or Restart was refused, such as an agent the Mac app no longer has.
+	const [refused, setRefused] = useState<string | null>(null);
 	const elsewhere = belongsElsewhere(record, Authentication.currentUserId, currentApiUrl());
 	useEffect(() => pollSequentially(actions.status, setStatus, STATUS_POLL_MS), [actions]);
 	const run = async (action: () => Promise<SoloCrewStatus>) => {
 		setBusy(true);
+		setRefused(null);
 		try {
 			setStatus(await action());
+		} catch (error) {
+			setRefused(errorReason(error));
 		} finally {
 			setBusy(false);
 		}
@@ -415,8 +421,10 @@ const BotStatusView = observer(({record, actions, problems, ownedElsewhere, extr
 	if (status === null) return <Spinner data-flx="solocrew.solo-crew-settings-modal.bot-status-view.spinner" />;
 	const live = status.state === 'running' || status.state === 'waiting';
 	const {guildId, channelId} = record;
-	// A setup that stopped part way is said before Start is tried, which would only say the same.
-	const problem = status.problem ?? (isSetUp(record) ? null : 'not-set-up');
+	// A setup that stopped part way is said before Start is tried, which would only say the same;
+	// another account's isn't this one's to finish, nor is one still being created.
+	const creating = 'id' in record && agentSetup.setup.running && agentSetup.agentId === record.id;
+	const problem = status.problem ?? (isSetUp(record) || elsewhere || creating ? null : 'not-set-up');
 	return (
 		<section className={styles.section} data-flx="solocrew.solo-crew-settings-modal.bot-status-view.section">
 			<div className={styles.row} data-flx="solocrew.solo-crew-settings-modal.bot-status-view.row">
@@ -447,6 +455,11 @@ const BotStatusView = observer(({record, actions, problems, ownedElsewhere, extr
 			{problem !== null && (
 				<p className={styles.problem} data-flx="solocrew.solo-crew-settings-modal.bot-status-view.problem">
 					{i18n._(problems[problem], {reason: status.reason ?? '', name: record.name})}
+				</p>
+			)}
+			{refused !== null && (
+				<p className={styles.problem} data-flx="solocrew.solo-crew-settings-modal.bot-status-view.problem">
+					{refused}
 				</p>
 			)}
 			{status.loginCommand !== null && (

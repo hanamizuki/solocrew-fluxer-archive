@@ -296,13 +296,16 @@ The Add a crew dialog's Create an Agent makes an agent on this Mac in these step
    permission the bot gets) on the permissions the app has worked out for the user there.
    Making the bot's channel also takes Manage Channels and Manage Roles, so a crew without
    them isn't offered either. With no such crew, the step says so.
-2. Name: as for the Steward, not empty and at most 80 characters, without the control
-   characters the Mac app refuses, and one the server accepts for a text channel in the
-   chosen crew, by the server's own rules (without the crew's flexible channel names it
-   lowercases the name, which can make it too long). The
-   bot, its channel and its window are named after the agent, so once a try has made the
-   bot, even one whose result the Mac app couldn't save yet, the name can't change, and a
-   try asking for another name is refused before any request.
+2. Name: one the Mac app takes for an agent (trimmed, not empty, at most 80 characters,
+   no control characters and no `#[`, which tmux would read as a style in the window's
+   name), checked before anything is made; not the Steward's window name (`steward`) nor
+   another agent's, ignoring case and Unicode form since such names share a folder on the
+   Mac's disk; and one the server accepts for a text channel in the chosen crew, by the
+   server's own rules (without the crew's flexible channel names it lowercases the name,
+   which can make it too long). The bot, its channel and its window are named after the
+   agent, so once a try has made the bot, even one whose result the Mac app couldn't save
+   yet, the name can't change, and a try asking for another name is refused before any
+   request. If the Mac app can't give its state, the step says so, with Try again.
 3. Claude config: chosen and checked as for the Steward, with the same list, folder picker,
    missing tools and sign-in command; the plugin is turned on for the agent's main folder
    only.
@@ -319,7 +322,8 @@ The Add a crew dialog's Create an Agent makes an agent on this Mac in these step
 6. Confirm: the name, crew, device (This Mac), Claude config, main folder and extra folders
    as they are saved, and "Don't ask before each action", off by default. For an agent
    whose channel already exists the crew is the channel's, whichever the first step picked,
-   and the step says so; Create then needs that crew to still pass the first step's check.
+   and the step says so; Create then needs that crew to still pass the first step's check,
+   and the step says when it doesn't.
 7. Create: the agent is saved before any request, with its name, Claude config, folders,
    owner, server and permission choice. The app then makes a bot application named after
    it, adds the bot to the crew with the Steward's permissions, makes a text channel named
@@ -344,7 +348,10 @@ The Add a crew dialog's Create an Agent makes an agent on this Mac in these step
    its name. Each retry adds the bot to the crew again once the channel exists, a bot
    already there counting as added. After a failure the step also offers Create a different
    agent, which starts the flow afresh: the agent that failed stays unfinished, and asking
-   for its name again finishes it.
+   for its name again finishes it. A server result the Mac app couldn't save is kept until it
+   is saved, its agent is gone, or the user starts over, which tries it once more and then
+   lets it go, as quitting the app would, so a save the Mac app keeps refusing can't hold up
+   another agent.
 8. Done: the agent's status, as on the Agents tab, with the button that opens its channel,
    so a start that failed says why and can be tried again.
 
@@ -362,9 +369,11 @@ hold the bot's token; quitting before a retry saves it makes the next try repeat
 ### The Agents tab
 
 The Agents tab lists the agents in `config.json`. Each shows its name and status, its crew,
-why it didn't start (the Steward's problems, naming the agent; an agent whose setup didn't
-finish says so, and how to finish it, before Start is tried), the sign-in command when its
-config isn't signed in,
+why it didn't start (the Steward's problems, naming the agent; an agent of this account whose
+setup didn't finish, and isn't being created right now, says so, and how to finish it,
+before Start is tried; another account's says whose it is from its first save), why the
+Mac app refused a Start, Stop or Restart, the sign-in command when its config isn't signed
+in,
 Start, or Stop and Restart, the window's last lines when it isn't running, the command that
 opens its window, and a button that opens its channel once it has one. An agent made by
 another account or on another server shows whose it is instead of its crew and channel. Each

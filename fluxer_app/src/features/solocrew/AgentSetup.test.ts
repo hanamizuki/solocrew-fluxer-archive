@@ -526,6 +526,48 @@ describe('AgentSetupState', () => {
 		assert.partialDeepStrictEqual(creation.continued((await desktop.state()).agents, request), {name: 'Writer'});
 	});
 
+	it('keeps a result the Mac app couldn’t save only until it is saved, or its agent is gone', async () => {
+		let failing = true;
+		const creation = new AgentSetupState();
+		const desktop = fakeDesktop({failSave: (update) => failing && update.token !== undefined});
+		const server = fakeServer({failOnce: '/oauth2/authorize/consent'});
+		assert.strictEqual(await creation.create(server.post, desktop, request), false);
+		assert.notStrictEqual(creation.setup.unsaved, undefined);
+		failing = false;
+		// Saved on the retry, it isn't kept any more although the retry then fails on the server.
+		assert.strictEqual(await creation.create(server.post, desktop, request), false);
+		assert.strictEqual(creation.setup.unsaved, undefined);
+		// A result kept for an agent removed since is let go rather than refused on every try.
+		failing = true;
+		const other = new AgentSetupState();
+		assert.strictEqual(await other.create(server.post, desktop, {...request, name: 'Editor'}), false);
+		const editor = [...desktop.agents.values()].find((agent) => agent.name === 'Editor');
+		desktop.agents.delete(editor?.id ?? '');
+		failing = false;
+		assert.strictEqual(await other.create(server.post, desktop, {...request, name: 'Reader'}), true);
+	});
+
+	it('lets a kept result go on starting over once the Mac app still refuses it', async () => {
+		let failing = true;
+		const creation = new AgentSetupState();
+		const desktop = fakeDesktop({
+			failSave: (update) => failing && update.token !== undefined && update.name === undefined,
+		});
+		const server = fakeServer();
+		assert.strictEqual(await creation.create(server.post, desktop, request), false);
+		await creation.startOver(desktop);
+		assert.strictEqual(creation.setup.unsaved, undefined);
+		failing = false;
+		assert.strictEqual(await creation.create(server.post, desktop, {...request, name: 'Reader'}), true);
+		assert.partialDeepStrictEqual(
+			[...desktop.agents.values()].map((agent) => ({name: agent.name, hasToken: agent.hasToken})),
+			[
+				{name: 'Writer', hasToken: false},
+				{name: 'Reader', hasToken: true},
+			],
+		);
+	});
+
 	it('creates one agent at a time', async () => {
 		const creation = new AgentSetupState();
 		const desktop = fakeDesktop();
