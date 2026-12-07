@@ -424,6 +424,9 @@ const BotStatusView = observer((props: BotStatusProps) => {
 	// Why the last Start, Stop, Restart or permission change was refused, such as an agent the Mac
 	// app no longer has.
 	const [refused, setRefused] = useState<string | null>(null);
+	// The choice a save under way makes, shown until the save ends, as the Mac app may hold it behind
+	// another start for a while. Start and Restart wait for it, so they start with what is shown.
+	const [saving, setSaving] = useState<boolean | null>(null);
 	const elsewhere = belongsElsewhere(record, Authentication.currentUserId, currentApiUrl());
 	useEffect(() => pollSequentially(actions.status, setStatus, STATUS_POLL_MS), [actions]);
 	const run = async (action: () => Promise<SoloCrewStatus>, pending = setBusy) => {
@@ -438,15 +441,19 @@ const BotStatusView = observer((props: BotStatusProps) => {
 		}
 	};
 	const changePermissions = async (skipPermissions: boolean) => {
+		setSaving(skipPermissions);
 		setRefused(null);
 		try {
 			await onSkipPermissions?.(skipPermissions);
 		} catch (error) {
 			setRefused(errorReason(error));
+		} finally {
+			setSaving(null);
 		}
 	};
 	if (status === null) return <Spinner data-flx="solocrew.solo-crew-settings-modal.bot-status-view.spinner" />;
 	const live = status.state === 'running' || status.state === 'waiting';
+	const skipPermissions = saving ?? record.skipPermissions;
 	// A start still under way, waiting its turn included, can be stopped; it has no window yet to
 	// restart or attach to.
 	const starting = status.state === 'starting';
@@ -500,7 +507,7 @@ const BotStatusView = observer((props: BotStatusProps) => {
 					<Button
 						small
 						submitting={busy}
-						disabled={stopping}
+						disabled={stopping || saving !== null}
 						onClick={() => run(actions.start)}
 						data-flx="solocrew.solo-crew-settings-modal.bot-status-view.button.run--3"
 					>
@@ -524,7 +531,7 @@ const BotStatusView = observer((props: BotStatusProps) => {
 						variant="secondary"
 						small
 						submitting={busy}
-						disabled={stopping}
+						disabled={stopping || saving !== null}
 						onClick={() => run(actions.restart)}
 						data-flx="solocrew.solo-crew-settings-modal.bot-status-view.button.run--2"
 					>
@@ -567,12 +574,12 @@ const BotStatusView = observer((props: BotStatusProps) => {
 			{onSkipPermissions !== undefined && (
 				<>
 					<SkipPermissionsChoice
-						checked={record.skipPermissions}
-						disabled={busy || stopping}
+						checked={skipPermissions}
+						disabled={busy || stopping || saving !== null}
 						onChange={changePermissions}
 						data-flx="solocrew.solo-crew-settings-modal.bot-status-view.skip-permissions-choice.change-permissions"
 					/>
-					{permissionNotes(record.skipPermissions, status.runningWithoutAsking)
+					{permissionNotes(skipPermissions, status.runningWithoutAsking)
 						// Only a window with claude in it has requests to answer; without one, the command above
 						// may open another window (an agent's opens just the session), or none.
 						.filter((note) => note !== 'answer-in-window' || live)

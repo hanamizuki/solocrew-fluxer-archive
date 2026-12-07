@@ -91,9 +91,10 @@ through Claude's official Discord channel plugin.
 - "Don't ask before each action", off by default: the Steward then starts with
   `--dangerously-skip-permissions`, and Claude does anything it decides to without asking,
   except what the config's own rules say to ask about. It can be changed later on the
-  Steward page, which says why when the Mac app refuses the change; a restart applies it,
-  and until then the page says the running Steward still uses the other mode (read from the
-  running claude's command line, anywhere among its
+  Steward page, which says why when the Mac app refuses the change. While a change is being
+  saved, the page shows it, and the choice, Start and Restart can't be pressed until the save
+  ends. A restart applies it, and until then the page says the running Steward still uses the
+  other mode (read from the running claude's command line, anywhere among its
   arguments before the channel, the last one the launch fixes, since a wrapper named
   `claude` may put its own first, an `--add-dir` included).
 - Create makes a bot application named after the Steward (`Steward` unless the user names it
@@ -434,7 +435,9 @@ under way, and the Mac app runs it after them), the window's last lines when it 
 it has one, a button that opens its channel once it has one, and, once the agent is set up,
 its "Don't ask before each action" choice, the one Create an Agent asks for (an unfinished
 agent's is made when Create an Agent finishes it). The choice is saved as soon as it changes,
-and can't change while a Start, Stop or Restart pressed there is under way. As on the Steward
+and can't change while a Start, Stop or Restart pressed there is under way. While it is being
+saved, the tab shows the new choice, and the choice, Start and Restart can't be pressed until
+the save ends. As on the Steward
 page, a restart applies it, and until then the tab says the running agent still uses the
 other mode; while the agent asks before acting, the tab says that its permission requests
 come to its owner by direct message and, while it is running or waiting for you, that they
