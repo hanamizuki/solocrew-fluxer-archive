@@ -46,7 +46,7 @@ import {Spinner} from '@app/features/ui/components/Spinner';
 import {RadioGroup} from '@app/features/ui/radio_group/RadioGroup';
 import Users from '@app/features/user/state/Users';
 import {GuildFeatures} from '@fluxer/constants/src/GuildConstants';
-import type {SoloCrewDesktopAPI, SoloCrewState} from '@fluxer/desktop_ipc/src/SoloCrewContract';
+import type {SoloCrewAgent, SoloCrewDesktopAPI, SoloCrewState} from '@fluxer/desktop_ipc/src/SoloCrewContract';
 import type {I18n} from '@lingui/core';
 import {useLingui} from '@lingui/react/macro';
 import {observer} from 'mobx-react-lite';
@@ -78,8 +78,8 @@ export const CreateAgentForm = observer(({desktop}: {desktop: SoloCrewDesktopAPI
 	// Starting over after a failure shows a fresh form. The agent that failed stays unfinished, and
 	// asking for its name again finishes it. Another account or server gets a form of its own too.
 	const [round, setRound] = useState(0);
-	const startOver = () => {
-		agentSetup.startOver(desktop);
+	const startOver = (agents: ReadonlyArray<SoloCrewAgent>) => {
+		agentSetup.startOver(desktop, agents);
 		setRound((current) => current + 1);
 	};
 	return (
@@ -92,7 +92,13 @@ export const CreateAgentForm = observer(({desktop}: {desktop: SoloCrewDesktopAPI
 	);
 });
 
-const AgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktopAPI; onStartOver: () => void}) => {
+interface AgentFormProps {
+	readonly desktop: SoloCrewDesktopAPI;
+	/** Create a different agent, with the agents as the form last read them. */
+	readonly onStartOver: (agents: ReadonlyArray<SoloCrewAgent>) => void;
+}
+
+const AgentForm = observer(({desktop, onStartOver}: AgentFormProps) => {
 	const {i18n} = useLingui();
 	const footer = useContext(ModalFooterContext);
 	// What this account's last try asked for, while it runs or after it failed; another account's
@@ -539,7 +545,7 @@ const AgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktopAPI
 								<Button
 									variant="secondary"
 									small
-									onClick={onStartOver}
+									onClick={() => onStartOver(state?.agents ?? [])}
 									data-flx="solocrew.create-agent-form.agent-form.button.start-over"
 								>
 									{i18n._(M.CREATE_ANOTHER_AGENT_DESCRIPTOR)}

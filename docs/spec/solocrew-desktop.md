@@ -391,10 +391,13 @@ instance in single-community mode hides that dialog, so it offers no Create an A
    already there counting as added. After a failure the step also offers Create a different
    agent, which starts the flow afresh: the agent that failed stays unfinished, and asking
    for its name again finishes it. A server result the Mac app couldn't save is kept until it
-   is saved, its agent is gone, or the user starts over, which tries it once more, stopping
-   its agent first when it gives the agent another bot, and then lets it go, as quitting the
-   app would, so a save the Mac app keeps refusing can't hold up another agent. The new form
-   doesn't wait for that try, but the next Create does, so the Mac app gets it first.
+   is saved, its agent is gone, or the user starts over, which tries it once more and then
+   lets it go, as quitting the app would, so a save the Mac app keeps refusing can't hold up
+   another agent; the new form doesn't wait for that try, which the Mac app still handles
+   before the form's own reads. A kept bot that replaces its agent's lost one is let go
+   unsaved, on starting over and when a try for another agent comes first: saved without the
+   setup that adds it to the crew, it would make the agent look set up with its bot outside
+   the crew. The agent stays unfinished, and its name finishes it with another bot.
 8. Done: the agent's status, as on the Agents tab, with the button that opens its channel,
    so a start that failed says why and can be tried again.
 

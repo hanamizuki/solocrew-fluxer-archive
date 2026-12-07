@@ -267,24 +267,10 @@ function isBotAlreadyInGuild(error: unknown): boolean {
 }
 
 /** Whether saving `update` gives `agent` a bot in place of its own, as the Mac app judges it. */
-function givesAnotherBot(agent: SoloCrewAgent | undefined, update: SoloCrewAgentUpdate): boolean {
+export function givesAnotherBot(agent: SoloCrewAgent | undefined, update: SoloCrewAgentUpdate): boolean {
 	const replaced = (own: string | null | undefined, next: string | undefined) =>
 		own != null && next !== undefined && next !== own;
 	return replaced(agent?.applicationId, update.applicationId) || replaced(agent?.botId, update.botId);
-}
-
-/**
- * Saves `update` to its agent, which the Mac app last gave as `current`. The Mac app won't give a
- * running agent another bot, so a save that does stops the agent's window first: the one still
- * open on the bot whose token was lost.
- */
-export async function saveAgentUpdate(
-	desktop: Pick<SoloCrewDesktopAPI, 'saveAgent' | 'stopAgent'>,
-	current: SoloCrewAgent | undefined,
-	update: SoloCrewAgentUpdate,
-): Promise<SoloCrewAgent> {
-	if (update.id !== undefined && givesAnotherBot(current, update)) await desktop.stopAgent(update.id);
-	return desktop.saveAgent(update);
 }
 
 /** `save`, with a failure as a SpriteSaveError; `keep`: the update holds a server result, to send again. */
@@ -440,12 +426,14 @@ export async function setUpAgent(
 		readonly onSaved?: (agent: SoloCrewAgent) => void;
 	} = {},
 ): Promise<SoloCrewAgent> {
-	// An agent is stopped for another bot only in the save that gives it, once the server has made
-	// the bot: a failure before then leaves the agent running, and a stop that fails keeps the new
-	// bot to save on the next try, as a failed save does.
+	// The Mac app won't give a running agent another bot, so the save that does stops the agent's
+	// window first, the one still open on the bot whose token was lost. Only then: a failure before
+	// the server made the new bot leaves the agent running, and a stop that fails keeps the new bot
+	// to save on the next try, as a failed save does.
 	const known = new Map((options.agents ?? []).map((agent) => [agent.id, agent]));
 	const save = recorder(async (update: SoloCrewAgentUpdate) => {
-		const agent = await saveAgentUpdate(desktop, update.id === undefined ? undefined : known.get(update.id), update);
+		if (update.id !== undefined && givesAnotherBot(known.get(update.id), update)) await desktop.stopAgent(update.id);
+		const agent = await desktop.saveAgent(update);
 		known.set(agent.id, agent);
 		return agent;
 	}, 'save the agent');
@@ -455,8 +443,13 @@ export async function setUpAgent(
 		return agent;
 	};
 	// What an earlier try couldn't save goes to its own agent first, which doesn't make it this try's.
-	if (options.unsaved !== undefined) {
-		await save(options.unsaved, true);
+	// Except a bot that replaces another agent's: saved without this try adding it to that agent's
+	// crew, it would make the agent look set up with its bot outside the crew, where nothing adds
+	// it. It is let go, and the agent stays unfinished for its name to finish.
+	const {unsaved} = options;
+	if (unsaved !== undefined) {
+		const other = unsaved.id !== options.id && unsaved.id !== undefined;
+		if (!other || !givesAnotherBot(known.get(unsaved.id ?? ''), unsaved)) await save(unsaved, true);
 		options.onReplayed?.();
 	}
 	// Nothing is made for a name the Mac app would refuse.

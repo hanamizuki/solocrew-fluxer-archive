@@ -630,7 +630,7 @@ describe('AgentSetupState', () => {
 		});
 		const server = fakeServer();
 		assert.strictEqual(await creation.create(server.post, desktop, request), false);
-		creation.startOver(desktop);
+		creation.startOver(desktop, [...desktop.agents.values()]);
 		assert.strictEqual(creation.setup.unsaved, undefined);
 		assert.strictEqual(await creation.create(server.post, desktop, {...request, name: 'Reader'}), true);
 		const writer = [...desktop.agents.values()].find((agent) => agent.name === 'Writer');
@@ -644,7 +644,7 @@ describe('AgentSetupState', () => {
 		);
 	});
 
-	it('starting over saves a kept bot, stopping the agent whose lost bot it replaces', async () => {
+	it('lets go, on starting over, a kept bot that replaces its agent’s lost one', async () => {
 		let stopFails = false;
 		const creation = new AgentSetupState();
 		const desktop = fakeDesktop({failStop: () => stopFails});
@@ -654,13 +654,35 @@ describe('AgentSetupState', () => {
 		desktop.agents.set(made.id, {...made, hasToken: false});
 		stopFails = true;
 		assert.strictEqual(await creation.create(server.post, desktop, request), false);
-		assert.ok(desktop.running.has(made.id));
 		stopFails = false;
-		creation.startOver(desktop);
+		desktop.running.delete(made.id); // Its window has closed since, so nothing would refuse the save.
+		creation.startOver(desktop, [...desktop.agents.values()]);
+		assert.strictEqual(creation.setup.unsaved, undefined);
+		// Saved alone it would look set up with its bot outside the crew; it stays unfinished instead.
+		assert.partialDeepStrictEqual(desktop.agents.get(made.id), {applicationId: '200', hasToken: false});
+		assert.strictEqual(await creation.create(server.post, desktop, request), true);
+		assert.partialDeepStrictEqual(desktop.agents.get(made.id), {applicationId: '202', hasToken: true});
+		assert.ok(server.requests.some(({path, body}) => path === '/oauth2/authorize/consent' && body.client_id === '202'));
+	});
+
+	it('lets go a kept bot that would replace the bot of an agent another try is for', async () => {
+		const desktop = fakeDesktop();
+		const server = fakeServer();
+		const creation = new AgentSetupState();
+		assert.strictEqual(await creation.create(server.post, desktop, request), true);
+		const [made] = desktop.agents.values();
+		creation.setup.unsaved = {
+			id: made.id,
+			applicationId: '299',
+			botId: '299',
+			token: '299.bot-token.for-tests-only',
+			ownerId: request.ownerId,
+			apiUrl: request.apiUrl,
+		};
 		assert.strictEqual(await creation.create(server.post, desktop, {...request, name: 'Editor'}), true);
-		assert.partialDeepStrictEqual(desktop.agents.get(made.id), {applicationId: '201', hasToken: true});
-		assert.ok(!desktop.running.has(made.id));
-		assert.strictEqual(server.bots, 3, 'no other bot for the agent it replaced one for');
+		assert.partialDeepStrictEqual(desktop.agents.get(made.id), {applicationId: '200', hasToken: true});
+		assert.ok(desktop.running.has(made.id));
+		assert.strictEqual(creation.setup.unsaved, undefined);
 	});
 
 	it('creates one agent at a time', async () => {
