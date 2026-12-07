@@ -260,9 +260,10 @@ export async function onDevice(
 		}
 		// Looked up right before each login, so a later one (taking our line off again, say) never goes
 		// out of an interface found earlier.
-		// ponytail: should Tailscale move to another interface and another tunnel take its old name in
-		// the moment between this lookup and nc's connect, the login would go out through that tunnel; a
-		// transport through Tailscale's own daemon would close that if it ever matters.
+		// ponytail: nothing checks which program's tunnel the interface is, so one that has this Mac's
+		// Tailscale address alone after Tailscale drops, or takes Tailscale's interface name between this
+		// lookup and nc's connect, would carry the login; a transport through Tailscale's own daemon
+		// would close that if it ever matters.
 		const via = target.tailnet === undefined ? undefined : tailscaleInterface(target.tailnet.ownIp);
 		if (via === null) return {problem: 'offline', reason: TAILSCALE_DOWN};
 		result = await run(tools.ssh, sshArgs(paths, target, login, command, via), env, limitsOf(login).timeoutMs);

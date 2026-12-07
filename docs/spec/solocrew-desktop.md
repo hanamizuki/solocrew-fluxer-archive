@@ -398,10 +398,10 @@ devices yet; the window reaches them through the settings API.
   off again included. While Tailscale is down, even with another tunnel under its
   interface's name, or while another route claims the device's address, nothing is sent.
   When more than one interface has this Mac's address, there is no telling which is
-  Tailscale's, so pairing fails (`failed`) before it makes a key or sends anything. Should
-  Tailscale move to another interface while another tunnel takes its old name, in the
-  moment between that lookup and nc's connect, the login would still go out through that
-  tunnel.
+  Tailscale's, so pairing fails (`failed`) before it makes a key or sends anything. The app
+  doesn't check which program's tunnel an interface is, so a tunnel that has this Mac's own
+  Tailscale address alone after Tailscale drops, or takes Tailscale's interface name in the
+  moment between that lookup and nc's connect, would still carry the login.
 - The password reaches ssh only through `SSH_ASKPASS` with `SSH_ASKPASS_REQUIRE=force`:
   `ssh/askpass` prints the variable `SOLOCREW_SSH_PASSWORD`, which only the pairing's ssh
   gets in its environment, for a password prompt and no other (not one with "new" before
