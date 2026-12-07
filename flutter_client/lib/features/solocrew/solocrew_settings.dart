@@ -117,6 +117,15 @@ Future<SoloCrewBot> _locate(
       }
     }
   }
+  // Then, in any of its crews, the channel the Mac made for an agent's bot,
+  // which keeps the bot's own overwrite after a rename: a surer sign than a
+  // private channel one of the bot's roles is let into, which other bots may
+  // share.
+  for (final (db.Server crew, List<db.Channel> channels) in channelsByCrew) {
+    if (_ownChannel(channels, bot.id) case final db.Channel channel) {
+      return (user: bot, name: name, crew: crew, channel: channel);
+    }
+  }
   for (final (db.Server crew, List<db.Channel> channels) in channelsByCrew) {
     final db.Channel? channel = _grantedChannel(
       channels,
@@ -181,11 +190,45 @@ db.Channel? _namedChannel(
       .firstOrNull;
 }
 
+/// What the Mac's overwrite for an agent's bot allows on the agent's channel,
+/// as `SPRITE_PERMISSIONS` in the desktop app's setup: seeing it, sending,
+/// reading history, reacting, attaching files and embedding links.
+final BigInt _agentChannelPermissions = BigInt.from(
+  Permission.viewChannel.value |
+      Permission.sendMessages.value |
+      Permission.readMessageHistory.value |
+      Permission.addReactions.value |
+      Permission.attachFiles.value |
+      Permission.embedLinks.value,
+);
+
+/// A text channel with the overwrite the Mac gives an agent's bot there, even
+/// where everyone sees it: one for the bot itself allowing at least
+/// [_agentChannelPermissions], which a grant added by hand, such as letting
+/// the bot see one more channel, doesn't. That overwrite applies last on the
+/// server, so the bot sees the channel whatever else applies.
+db.Channel? _ownChannel(Iterable<db.Channel> channels, String botId) => channels
+    .where(_isText)
+    .where(
+      (db.Channel channel) =>
+          parseChannelPermissionOverwritesJson(
+            channel.permissionOverwritesJson,
+          ).any(
+            (ChannelOverwriteEntry overwrite) =>
+                !overwrite.isRoleType &&
+                overwrite.id == botId &&
+                (overwrite.allow & _agentChannelPermissions) ==
+                    _agentChannelPermissions,
+          ),
+    )
+    .firstOrNull;
+
 /// A private channel made for a bot: a text channel everyone else is kept
 /// out of, which its permission overwrites let the bot, or one of its roles,
 /// see. They apply as on the server: on [everyone]'s permissions in the crew,
 /// everyone's overwrite first and the bot's own last. A channel everyone sees
-/// is no bot's own, even if it also lets one of the bot's roles in.
+/// is no bot's own here, even if it also lets one of the bot's roles in; only
+/// [_ownChannel] takes one, by an overwrite for the bot itself.
 db.Channel? _grantedChannel(
   Iterable<db.Channel> channels, {
   required String botId,

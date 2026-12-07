@@ -96,8 +96,10 @@ through Claude's official Discord channel plugin.
 - "Don't ask before each action", off by default: the Steward then starts with
   `--dangerously-skip-permissions`, and Claude does anything it decides to without asking,
   except what the config's own rules say to ask about. It can be changed later on the
-  Steward page; a restart applies it, and until then the page says the running Steward still
-  uses the other mode (read from the running claude's command line, anywhere among its
+  Steward page, which says why when the Mac app refuses the change. While a change is being
+  saved, the page shows it, and the choice, Start and Restart can't be pressed until the save
+  ends. A restart applies it, and until then the page says the running Steward still uses the
+  other mode (read from the running claude's command line, anywhere among its
   arguments before the channel, the last one the launch fixes, since a wrapper named
   `claude` may put its own first, an `--add-dir` included).
 - Create makes a bot application named after the Steward (`Steward` unless the user names it
@@ -246,8 +248,9 @@ through Claude's official Discord channel plugin.
   because zsh reads a word that starts with `=` as a command's path), is shown with a copy
   button, next to Start, Stop, Restart and a link to the Steward's channel; the ID keeps it
   working after the user renames the window.
-  While the Steward asks before acting, the page adds that a permission request can also be
-  answered in that window, for when its direct message doesn't arrive. Stop closes the
+  While the Steward is running or waiting for you and asks before acting, the page adds that
+  a permission request can also be answered in that window, for when its direct message
+  doesn't arrive. Stop closes the
   window. Opening a window and closing one never overlap, so a stop can't end the session
   between a start finding it and opening its window there. The page asks for status every
   five seconds, never while a request is pending.
@@ -281,7 +284,8 @@ through the settings API.
   it, so no two agents share a name, none is called `steward` and none has `#[` in it (tmux
   keeps a run of `#` before `[` as written, so the window wouldn't keep the name), and an
   agent can't be renamed or given another bot while its window is open, since the window
-  keeps the name and the bot token it opened with.
+  keeps the name and the bot token it opened with. Its permission choice can be saved on its
+  own at any time, and its next start uses it.
 - Folders: the main folder is a folder inside the SoloCrew folder's `workspace/`, and claude
   runs there. One reached through a symbolic link is saved as the folder inside `workspace/`
   it leads to, so it follows the SoloCrew folder when that changes. Extra folders may be
@@ -405,8 +409,8 @@ instance in single-community mode hides that dialog, so it offers no Create an A
    it would make the agent look set up with its bot outside the crew. The agent stays
    unfinished, and its name finishes it with another bot. Without a channel yet, the kept bot
    is saved, and the agent's next setup adds it before making the channel.
-8. Done: the agent's status, as on the Agents tab, with the button that opens its channel,
-   so a start that failed says why and can be tried again.
+8. Done: the agent's status, as on the Agents tab but without its permission choice, with the
+   button that opens its channel, so a start that failed says why and can be tried again.
 
 One agent is created at a time. Its creation is bound to the account and server it started
 with, as the Steward's setup is, and keeps running when the dialog closes; opening Create an
@@ -429,11 +433,20 @@ The Agents tab lists the agents in `config.json`. Each shows its name and status
 why it didn't start (the Steward's problems, naming the agent; an agent of this account whose
 setup didn't finish, and isn't being created right now, says so, and how to finish it,
 before Start is tried; another account's says whose it is from its first save), why the
-Mac app refused a Start, Stop or Restart, the sign-in command when its config isn't signed
+Mac app refused a Start, Stop, Restart or permission change, the sign-in command when its config isn't signed
 in, Start, or Stop and Restart (only Stop while it is Starting…, before it has a window;
 Stop is offered as soon as a Start is pressed and can be pressed while a Start or Restart is
 under way, and the Mac app runs it after them), the window's last lines when it isn't running, the command that opens its window once
-it has one, and a button that opens its channel once it has one. An agent made by another
+it has one, a button that opens its channel once it has one, and, once the agent is set up,
+its "Don't ask before each action" choice, the one Create an Agent asks for (an unfinished
+agent's is made when Create an Agent finishes it). The choice is saved as soon as it changes,
+and can't change while a Start, Stop or Restart pressed there is under way. While it is being
+saved, the tab shows the new choice, and the choice, Start and Restart can't be pressed until
+the save ends. As on the Steward
+page, a restart applies it, and until then the tab says the running agent still uses the
+other mode; while the agent asks before acting, the tab says that its permission requests
+come to its owner by direct message and, while it is running or waiting for you, that they
+can also be answered in its window. An agent made by another
 account or on another server shows whose it is instead of its crew and channel. Each
 agent's status is asked for every five seconds, never while a request is pending.
 
@@ -607,6 +620,6 @@ devices yet; the window reaches them through the settings API.
 
 The Steward doesn't start at login and can't be removed from these settings. The app
 doesn't create a Claude config or install tmux or Claude Code. Agents run only on this Mac
-and only with Claude Code; they don't start at login and can't be removed or edited from
-these settings. Devices have no settings tab yet: the window reaches them only through the
-settings API.
+and only with Claude Code; they don't start at login and can't be removed from these
+settings, where only their permission choice can be changed. Devices have no settings tab
+yet: the window reaches them only through the settings API.

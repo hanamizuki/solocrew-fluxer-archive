@@ -581,6 +581,21 @@ describe('agents', () => {
 		await expect(save({id: scout.id, name: 'Ledger'})).resolves.toMatchObject({name: 'Ledger'});
 	});
 
+	it('changes a running agent’s permission choice alone, which its next start uses', async () => {
+		const scout = await readyAgent('Scout', MAIN);
+		vi.mocked(spriteStatus).mockClear();
+		await expect(save({id: scout.id, skipPermissions: true})).resolves.toEqual({...scout, skipPermissions: true});
+		// Only a new name or bot waits for its window to close.
+		expect(spriteStatus).not.toHaveBeenCalled();
+		vi.mocked(startSprite).mockResolvedValueOnce(running);
+		await call(SOLOCREW_CHANNELS.restartAgent, scout.id);
+		expect(startSprite).toHaveBeenLastCalledWith(
+			TARGET,
+			expect.objectContaining({skipPermissions: true}),
+			windowOf(scout),
+		);
+	});
+
 	it('starts, stops and restarts an agent in its own folders, with its state folder and window', async () => {
 		const agent = await save({name: 'Scout', claudeConfig: OWN, mainFolder: MAIN, extraFolders: [NOTES], ownerId: '5'});
 		await save({id: agent.id, apiUrl: SERVER, skipPermissions: true});
