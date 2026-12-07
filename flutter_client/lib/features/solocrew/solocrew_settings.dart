@@ -107,11 +107,14 @@ Future<SoloCrewBot> _locate(
           (crew, await database.channelDao.getChannels(crew.id)),
       ];
   // A channel named after the bot in any of its crews comes before one only
-  // granted to it, whichever crew this device lists first.
-  for (final (db.Server crew, List<db.Channel> channels) in channelsByCrew) {
-    if (_namedChannel(channels, <String>[name, bot.username])
-        case final db.Channel channel) {
-      return (user: bot, name: name, crew: crew, channel: channel);
+  // granted to it, whichever crew this device lists first; so does a name
+  // equal but for case before one equal by letters and digits only.
+  for (final String Function(String name) key in _nameKeys) {
+    for (final (db.Server crew, List<db.Channel> channels) in channelsByCrew) {
+      if (_namedChannel(channels, <String>[name, bot.username], key)
+          case final db.Channel channel) {
+        return (user: bot, name: name, crew: crew, channel: channel);
+      }
     }
   }
   for (final (db.Server crew, List<db.Channel> channels) in channelsByCrew) {
@@ -153,28 +156,29 @@ Future<Set<String>> _roleIds(
 
 final RegExp _notLetterOrDigit = RegExp(r'[^\p{L}\p{N}]', unicode: true);
 
+/// How a channel's name is compared with a bot's, in order: equal but for
+/// case, then by letters and digits only, so spaces and punctuation don't
+/// matter either.
+final List<String Function(String name)> _nameKeys =
+    <String Function(String name)>[
+      (String name) => name.toLowerCase(),
+      (String name) => name.toLowerCase().replaceAll(_notLetterOrDigit, ''),
+    ];
+
 /// The text channel named after a bot, the way SoloCrew names the Steward's
-/// (`steward`) and an agent's channels. A name equal but for case comes
-/// first; else names compare by their letters and digits only, so spaces and
-/// punctuation don't matter either.
+/// (`steward`) and an agent's channels, with names compared by [key].
 db.Channel? _namedChannel(
   Iterable<db.Channel> channels,
   Iterable<String> names,
+  String Function(String name) key,
 ) {
-  db.Channel? named(String Function(String name) key) {
-    final Set<String> wanted = <String>{
-      for (final String name in names) key(name),
-    }..remove('');
-    return channels
-        .where(_isText)
-        .where((db.Channel channel) => wanted.contains(key(channel.name)))
-        .firstOrNull;
-  }
-
-  return named((String name) => name.toLowerCase()) ??
-      named(
-        (String name) => name.toLowerCase().replaceAll(_notLetterOrDigit, ''),
-      );
+  final Set<String> wanted = <String>{
+    for (final String name in names) key(name),
+  }..remove('');
+  return channels
+      .where(_isText)
+      .where((db.Channel channel) => wanted.contains(key(channel.name)))
+      .firstOrNull;
 }
 
 /// A private channel made for a bot: a text channel everyone else is kept

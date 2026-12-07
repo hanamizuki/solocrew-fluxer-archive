@@ -397,15 +397,16 @@ void main() {
       await database.guildDao.upsertServer(
         ServersCompanion.insert(id: _annex, name: 'Annex'),
       );
-      for (final (String id, String name) in <(String, String)>[
-        ('111', 'writer'),
-        ('112', 'buildbot'),
-        ('113', 'build-bot'),
-      ]) {
+      for (final (String id, String crew, String name)
+          in <(String, String, String)>[
+            ('111', _annex, 'writer'),
+            ('112', _crew, 'buildbot'),
+            ('113', _annex, 'build-bot'),
+          ]) {
         await database.channelDao.upsertChannel(
           ChannelsCompanion.insert(
             id: id,
-            guildId: _annex,
+            guildId: crew,
             name: name,
             position: Value<int>(int.parse(id)),
           ),
@@ -420,9 +421,10 @@ void main() {
             _application(_builder, 'build-bot'),
           ],
           crewsByBot: <String, List<String>>{
-            // Garden, listed first, has the den granted to the writer's role.
+            // Garden, listed first, has the den granted to the writer's role
+            // and #buildbot.
             _writer: <String>[_crew, _annex],
-            _builder: <String>[_annex],
+            _builder: <String>[_crew, _annex],
           },
           rolesByBot: <String, List<String>>{
             _writer: <String>[_writerRole],
