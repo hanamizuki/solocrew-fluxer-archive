@@ -530,8 +530,8 @@ it has one, a button that opens its channel once it has one, and, once the agent
 its "Don't ask before each action" choice, the one Create an Agent asks for (an unfinished
 agent's is made when Create an Agent finishes it). The choice is saved as soon as it changes,
 and can't change while a Start, Stop or Restart pressed there is under way. While it is being
-saved, the tab shows the new choice, and the choice, Start and Restart can't be pressed until
-the save ends. As on the Steward
+saved, the tab shows the new choice, and the choice, Start, Restart and Edit can't be pressed
+until the save ends. As on the Steward
 page, a restart applies it, and until then the tab says the running agent still uses the
 other mode; while the agent asks before acting, the tab says that its permission requests
 come to its owner by direct message and, while it is running or waiting for you, that they
@@ -555,11 +555,13 @@ the agent is made when saving, and taken back if the Mac app then refuses the sa
 creating. Save is one save with the agent's ID and every setting on the page (Claude config,
 main folder, extra folders, permission choice, chat mode, model and effort), never its crew,
 name, bot or channel, and makes no request to the server. While it runs, Save shows progress
-and nothing on the page can change; a refused save says why above Save and keeps the form as
-it was. A save returns to the list, which shows what was saved, the permission choice
-included. When it changed anything the agent starts with while the agent was starting,
+and nothing on the page can change, Back included, since the save may wait behind another
+agent's start and only the form can say it was refused; a refused save says why above Save
+and keeps the form as it was. A save returns to the list, which shows what was saved, the permission choice
+included. When it changed anything else the agent starts with while the agent was starting,
 running or waiting for you, its status says to restart it for this to take effect, once when
-the permission note already says so, until it is started or restarted from the tab or seen
+the permission note already says so (the permission choice has that note alone, which follows
+what the running window was started with), until it is started or restarted from the tab or seen
 stopped or failed. A save during a start may or may not reach that start, so the note shows
 then too, with Restart, which the Mac app runs after that start. The note is kept in the app's memory only: reloading the app forgets it, and a
 restart made outside the app doesn't clear it.

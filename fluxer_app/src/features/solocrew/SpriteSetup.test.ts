@@ -511,7 +511,7 @@ describe('agentEdit', () => {
 });
 
 describe('needsRestart', () => {
-	it('is false for an unchanged save and true for each editable field', () => {
+	it('is false for an unchanged save and true for each editable field but the permission choice', () => {
 		assert.strictEqual(needsRestart(writer, {...writer}), false);
 		assert.strictEqual(
 			needsRestart(writer, {...writer, extraFolders: [...writer.extraFolders]}),
@@ -523,7 +523,6 @@ describe('needsRestart', () => {
 			{mainFolder: '/Users/someone/SoloCrew/workspace/Other'},
 			{extraFolders: []},
 			{extraFolders: ['/Users/someone/Notes', '/Users/someone/Docs']},
-			{skipPermissions: true},
 			{chatMode: 'thread'},
 			{model: 'sonnet'},
 			{effort: 'high'},
@@ -532,6 +531,8 @@ describe('needsRestart', () => {
 			assert.strictEqual(needsRestart(writer, {...writer, ...change}), true, JSON.stringify(change));
 		// What the window doesn't start with, such as the owner's tag, takes no restart.
 		assert.strictEqual(needsRestart(writer, {...writer, ownerName: 'renamed'}), false);
+		// The permission choice has its own note, from what the running window was started with.
+		assert.strictEqual(needsRestart(writer, {...writer, skipPermissions: true}), false);
 	});
 });
 

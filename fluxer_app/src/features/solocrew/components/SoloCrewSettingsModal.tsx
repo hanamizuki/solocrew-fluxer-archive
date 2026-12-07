@@ -10,11 +10,7 @@ import * as Modal from '@app/features/app/components/dialogs/Modal';
 import RuntimeConfig from '@app/features/app/state/RuntimeConfig';
 import Authentication from '@app/features/auth/state/Authentication';
 import Guilds from '@app/features/guild/state/Guilds';
-import {
-	BACK_DESCRIPTOR,
-	CREATE_DESCRIPTOR,
-	TRY_AGAIN_DESCRIPTOR,
-} from '@app/features/i18n/utils/CommonMessageDescriptors';
+import {CREATE_DESCRIPTOR, TRY_AGAIN_DESCRIPTOR} from '@app/features/i18n/utils/CommonMessageDescriptors';
 import * as RouterUtils from '@app/features/navigation/utils/RouterUtils';
 import {AccountScopedWork, type AccountScopedWorkTicket} from '@app/features/platform/state/AccountScopedWork';
 import {http} from '@app/features/platform/transport/RestTransport';
@@ -416,7 +412,8 @@ const BotStatusView = observer((props: BotStatusProps) => {
 	// app no longer has.
 	const [refused, setRefused] = useState<string | null>(null);
 	// The choice a save under way makes, shown until the save ends, as the Mac app may hold it behind
-	// another start for a while. Start and Restart wait for it, so they start with what is shown.
+	// another start for a while. Start and Restart wait for it, so they start with what is shown, and
+	// so does Edit, whose form would start from the choice before it and save that back.
 	const [saving, setSaving] = useState<boolean | null>(null);
 	const elsewhere = belongsElsewhere(record, Authentication.currentUserId, currentApiUrl());
 	useEffect(() => pollSequentially(actions.status, setStatus, STATUS_POLL_MS), [actions]);
@@ -461,7 +458,7 @@ const BotStatusView = observer((props: BotStatusProps) => {
 					// may open another window (an agent's opens just the session), or none.
 					.filter((note) => note !== 'answer-in-window' || live);
 	// An edit saved while its window was open or on its way, which that window may not run with. Said
-	// once: a permission note already says to restart when the choice is what changed.
+	// once: when the permission choice changed too, its own note already says to restart.
 	const restartNote =
 		'id' in record &&
 		agentRestarts.ids.has(record.id) &&
@@ -563,6 +560,7 @@ const BotStatusView = observer((props: BotStatusProps) => {
 					<Button
 						variant="secondary"
 						small
+						disabled={saving !== null}
 						onClick={onEdit}
 						data-flx="solocrew.solo-crew-settings-modal.bot-status-view.button.edit"
 					>
@@ -700,32 +698,22 @@ const AgentsPage = observer(({desktop, state, onAgent}: AgentsPageProps) => {
 	const edited = state.agents.find((agent) => agent.id === editing);
 	if (edited !== undefined && canEdit(edited, account)) {
 		return (
-			<>
-				<div className={styles.actions} data-flx="solocrew.solo-crew-settings-modal.agents-page.actions">
-					<Button
-						variant="secondary"
-						small
-						onClick={() => setEditing(null)}
-						data-flx="solocrew.solo-crew-settings-modal.agents-page.button.set-editing"
-					>
-						{i18n._(BACK_DESCRIPTOR)}
-					</Button>
-				</div>
-				<AgentForm
-					key={edited.id}
-					desktop={desktop}
-					mode={{
-						kind: 'edit',
-						agent: edited,
-						// Into the window's state, so the list shows what was saved, then back to it.
-						onSaved: (saved) => {
-							onAgent(saved);
-							setEditing(null);
-						},
-					}}
-					data-flx="solocrew.solo-crew-settings-modal.agents-page.agent-form"
-				/>
-			</>
+			<AgentForm
+				key={edited.id}
+				desktop={desktop}
+				mode={{
+					kind: 'edit',
+					agent: edited,
+					// Into the window's state, so the list shows what was saved, then back to it, unless
+					// the window left this edit while the save ran.
+					onSaved: (saved) => {
+						onAgent(saved);
+						setEditing((current) => (current === saved.id ? null : current));
+					},
+					onBack: () => setEditing(null),
+				}}
+				data-flx="solocrew.solo-crew-settings-modal.agents-page.agent-form"
+			/>
 		);
 	}
 	if (state.agents.length === 0) {

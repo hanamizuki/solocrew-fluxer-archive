@@ -121,7 +121,13 @@ function isMine(record: {ownerId: string | null; apiUrl: string | null} | null):
  */
 export type AgentFormMode =
 	| {readonly kind: 'create'}
-	| {readonly kind: 'edit'; readonly agent: SoloCrewAgent; readonly onSaved: (agent: SoloCrewAgent) => void};
+	| {
+			readonly kind: 'edit';
+			readonly agent: SoloCrewAgent;
+			readonly onSaved: (agent: SoloCrewAgent) => void;
+			/** Back at the form's top, for a page the form takes the place of. It waits for a save. */
+			readonly onBack?: () => void;
+	  };
 
 export const AgentForm = observer(({desktop, mode}: {desktop: SoloCrewDesktopAPI; mode: AgentFormMode}) =>
 	mode.kind === 'create' ? (
@@ -131,6 +137,7 @@ export const AgentForm = observer(({desktop, mode}: {desktop: SoloCrewDesktopAPI
 			desktop={desktop}
 			agent={mode.agent}
 			onSaved={mode.onSaved}
+			onBack={mode.onBack}
 			data-flx="solocrew.create-agent-form.agent-form.edit-agent-form"
 		/>
 	),
@@ -759,6 +766,7 @@ interface EditAgentFormProps {
 	readonly desktop: SoloCrewDesktopAPI;
 	readonly agent: SoloCrewAgent;
 	readonly onSaved: (agent: SoloCrewAgent) => void;
+	readonly onBack?: () => void;
 }
 
 /**
@@ -766,7 +774,7 @@ interface EditAgentFormProps {
  * the form fits any page. Its crew and name stay, as the bot and channel made with them do, and so
  * does its channel's kind. Saving makes no server call.
  */
-const EditAgentForm = observer(({desktop, agent, onSaved}: EditAgentFormProps) => {
+const EditAgentForm = observer(({desktop, agent, onSaved, onBack}: EditAgentFormProps) => {
 	const {i18n} = useLingui();
 	// The agent as the form opened it: the fields start from it, and a window started before runs with it.
 	const [opened] = useState(agent);
@@ -816,6 +824,20 @@ const EditAgentForm = observer(({desktop, agent, onSaved}: EditAgentFormProps) =
 	const crew = opened.guildId === null ? undefined : Guilds.getGuild(opened.guildId);
 	return (
 		<section className={styles.section} data-flx="solocrew.create-agent-form.edit-agent-form.section">
+			{/* Held while a save runs: it may wait behind a start, and only this form can say it was refused. */}
+			{onBack !== undefined && (
+				<div className={styles.actions} data-flx="solocrew.create-agent-form.edit-agent-form.actions">
+					<Button
+						variant="secondary"
+						small
+						disabled={saving}
+						onClick={onBack}
+						data-flx="solocrew.create-agent-form.edit-agent-form.button.back"
+					>
+						{i18n._(BACK_DESCRIPTOR)}
+					</Button>
+				</div>
+			)}
 			<p className={styles.description} data-flx="solocrew.create-agent-form.edit-agent-form.description">
 				<strong data-flx="solocrew.create-agent-form.edit-agent-form.strong">{i18n._(M.DEVICE_DESCRIPTOR)}</strong>{' '}
 				<span data-flx="solocrew.create-agent-form.edit-agent-form.span">{i18n._(M.THIS_MAC_DESCRIPTOR)}</span>
