@@ -12,14 +12,23 @@ import {HttpError} from '@app/features/platform/types/EndpointError';
 import {APIErrorCodes} from '@fluxer/constants/src/ApiErrorCodes';
 import {canAuthorizeBotInvite} from '@fluxer/constants/src/BotPermissionUtils';
 import {ChannelOverwriteTypes, ChannelTypes, Permissions} from '@fluxer/constants/src/ChannelConstants';
-import {THREAD_AWARE_ALL_PERMISSIONS, withImplicitThreadBits} from '@fluxer/constants/src/ThreadPermissionUtils';
-import type {
-	SoloCrewAgent,
-	SoloCrewAgentUpdate,
-	SoloCrewDesktopAPI,
-	SoloCrewSprite,
-	SoloCrewSpriteUpdate,
-	SoloCrewState,
+import {THREAD_AUTO_ARCHIVE_DURATIONS} from '@fluxer/constants/src/ThreadConstants';
+import {
+	THREAD_AWARE_ALL_PERMISSIONS,
+	ThreadPermissionFlags,
+	withImplicitThreadBits,
+} from '@fluxer/constants/src/ThreadPermissionUtils';
+import {
+	SOLOCREW_CHAT_MODES,
+	type SoloCrewAgent,
+	type SoloCrewAgentUpdate,
+	type SoloCrewChatMode,
+	type SoloCrewDesktopAPI,
+	type SoloCrewEffort,
+	type SoloCrewModel,
+	type SoloCrewSprite,
+	type SoloCrewSpriteUpdate,
+	type SoloCrewState,
 } from '@fluxer/desktop_ipc/src/SoloCrewContract';
 import {ChannelNameType, GeneralChannelNameType} from '@fluxer/schema/src/primitives/ChannelValidators';
 
@@ -35,8 +44,21 @@ export const SPRITE_PERMISSIONS = (
 	Permissions.EMBED_LINKS
 ).toString();
 
-/** Making the agent's channel with the bot's overwrite takes these, besides adding the bot. */
-const AGENT_CHANNEL_PERMISSIONS = Permissions.MANAGE_CHANNELS | Permissions.MANAGE_ROLES;
+/** What a thread agent needs to start a thread on a message, and any agent to reply in a thread or forum post. */
+export const AGENT_THREAD_PERMISSIONS: bigint =
+	ThreadPermissionFlags.CREATE_PUBLIC_THREADS | ThreadPermissionFlags.SEND_MESSAGES_IN_THREADS;
+
+/** The bot's member overwrite on an agent's channel, whatever its chat mode, so switching modes needs none. */
+export const AGENT_CHANNEL_ALLOW: string = (BigInt(SPRITE_PERMISSIONS) | AGENT_THREAD_PERMISSIONS).toString();
+
+/** A Forum agent's posts archive after a week without messages, the longest the server allows. */
+export const FORUM_AUTO_ARCHIVE_MINUTES = Math.max(...THREAD_AUTO_ARCHIVE_DURATIONS);
+
+/**
+ * Making the agent's channel with the bot's overwrite takes these, besides adding the bot: the server
+ * refuses an overwrite that allows what its maker lacks, the thread permissions included.
+ */
+const AGENT_CHANNEL_PERMISSIONS = Permissions.MANAGE_CHANNELS | Permissions.MANAGE_ROLES | AGENT_THREAD_PERMISSIONS;
 
 /**
  * Every permission canAddAgent needs in a crew without Administrator, one by one in the order the
@@ -52,7 +74,49 @@ export const AGENT_PERMISSIONS: ReadonlyArray<bigint> = [
 	Permissions.ADD_REACTIONS,
 	Permissions.ATTACH_FILES,
 	Permissions.EMBED_LINKS,
+	ThreadPermissionFlags.CREATE_PUBLIC_THREADS,
+	ThreadPermissionFlags.SEND_MESSAGES_IN_THREADS,
 ];
+
+/**
+ * The body of the call that makes an agent's channel: a forum for a Forum agent, else a text
+ * channel, with the bot's member overwrite, so clients can tell the channel is the bot's whatever it
+ * is called.
+ */
+export function agentChannelBody(name: string, chatMode: SoloCrewChatMode, botId: string): Record<string, unknown> {
+	return {
+		name,
+		...(chatMode === 'forum'
+			? {type: ChannelTypes.GUILD_FORUM, default_auto_archive_duration: FORUM_AUTO_ARCHIVE_MINUTES}
+			: {type: ChannelTypes.GUILD_TEXT}),
+		permission_overwrites: [{id: botId, type: ChannelOverwriteTypes.MEMBER, allow: AGENT_CHANNEL_ALLOW}],
+	};
+}
+
+/**
+ * Whether a Claude plan counts Fable toward the plan, up to half of its weekly limit: Max and Ultra.
+ * Pro bills it as extra usage from the first message, and a Team or Enterprise seat may be either
+ * (`claude auth status` doesn't tell a standard seat from a premium one), so they don't count.
+ */
+export function fableIncluded(subscription: string | null): boolean {
+	return subscription === 'max' || subscription === 'ultra';
+}
+
+/** Why an agent can't run on this model with a config on this plan, or null. */
+export function modelProblem(model: SoloCrewModel | null, subscription: string | null): 'fable-not-included' | null {
+	return model === 'fable' && !fableIncluded(subscription) ? 'fable-not-included' : null;
+}
+
+/**
+ * The chat modes an agent may take: any while it has no channel. A channel is a text channel or a
+ * forum for good, so once one is recorded only the modes of its kind.
+ */
+export function chatModeChoices(
+	agent: Pick<SoloCrewAgent, 'channelId' | 'chatMode'> | undefined,
+): ReadonlyArray<SoloCrewChatMode> {
+	if (agent?.channelId == null) return SOLOCREW_CHAT_MODES;
+	return agent.chatMode === 'forum' ? ['forum'] : ['direct', 'thread'];
+}
 
 export type SpriteCommunity =
 	| {readonly kind: 'existing'; readonly guildId: string}
@@ -69,18 +133,17 @@ export interface SpriteSetupRequest {
 	readonly skipPermissions: boolean;
 }
 
-/** What Create an Agent asks for. The agent joins an existing community, its crew. */
-export interface AgentSetupRequest {
+/**
+ * What Create an Agent asks for. The agent joins an existing community, its crew. It holds the
+ * settings after the name, so a kept try gives the form back its own.
+ */
+export interface AgentSetupRequest extends AgentSettings {
 	readonly name: string;
 	readonly claudeConfig: string;
-	/** A folder inside workspace/, or null for a new one named after the agent. */
-	readonly mainFolder: string | null;
-	readonly extraFolders: ReadonlyArray<string>;
 	readonly guildId: string;
 	readonly ownerId: string;
 	readonly ownerName: string;
 	readonly apiUrl: string;
-	readonly skipPermissions: boolean;
 }
 
 export type SpritePost = <T>(path: string, body: Record<string, unknown>) => Promise<T>;
@@ -219,15 +282,26 @@ export function canMakeFolder(name: string): boolean {
 
 /** The settings Create an Agent asks for after the name. */
 export interface AgentSettings {
+	readonly chatMode: SoloCrewChatMode;
 	readonly claudeConfig: string | null;
+	/** null: the Claude config's own model. */
+	readonly model: SoloCrewModel | null;
+	readonly effort: SoloCrewEffort;
+	/** A folder inside workspace/, or null for a new one named after the agent. */
 	readonly mainFolder: string | null;
 	readonly extraFolders: ReadonlyArray<string>;
 	readonly skipPermissions: boolean;
 }
 
-/** A new agent's settings: nothing chosen yet, and asking before each action. */
+/**
+ * A new agent's settings: a forum, as most agents work on long-running things, the config's own
+ * model, the most effort, nothing chosen yet, and asking before each action.
+ */
 export const NEW_AGENT_SETTINGS: AgentSettings = {
+	chatMode: 'forum',
 	claudeConfig: null,
+	model: null,
+	effort: 'max',
 	mainFolder: null,
 	extraFolders: [],
 	skipPermissions: false,
@@ -304,10 +378,10 @@ interface BotPlan {
 	readonly community: SpriteCommunity;
 	readonly channelName: string;
 	/**
-	 * Also gives the bot a member overwrite on the channel it makes, so clients can tell the channel
-	 * is the bot's whatever it is called.
+	 * An agent's chat mode, which makes its channel with agentChannelBody: a forum or a text channel,
+	 * with the bot's member overwrite. null for the Steward, whose channel is a plain text channel.
 	 */
-	readonly ownOverwrite: boolean;
+	readonly chatMode: SoloCrewChatMode | null;
 	/**
 	 * Adds the bot to the community again whenever its channel already exists, a bot already there
 	 * counting as added: a bot made because the token was lost is saved before it is added, so a
@@ -359,19 +433,20 @@ async function setUpBot<R extends BotRecord>(
 			if (!isBotAlreadyInGuild(error)) throw error;
 		}
 	};
+	// A recorded channel is kept whatever the chat mode says now: the Mac app refuses a mode of the
+	// other kind for it, and the form doesn't offer one.
 	if (record.channelId === null) {
 		const {applicationId, botId, guildId} = record;
-		if (applicationId === null || guildId === null || (plan.ownOverwrite && botId === null)) {
+		if (applicationId === null || guildId === null || (plan.chatMode !== null && botId === null)) {
 			throw new Error('The setup has no bot or community yet');
 		}
 		await addBot(applicationId, guildId);
-		const channel = await post<{id: string}>(Endpoints.GUILD_CHANNELS(guildId), {
-			name: plan.channelName,
-			type: ChannelTypes.GUILD_TEXT,
-			...(plan.ownOverwrite
-				? {permission_overwrites: [{id: botId, type: ChannelOverwriteTypes.MEMBER, allow: SPRITE_PERMISSIONS}]}
-				: {}),
-		});
+		const channel = await post<{id: string}>(
+			Endpoints.GUILD_CHANNELS(guildId),
+			plan.chatMode === null || botId === null
+				? {name: plan.channelName, type: ChannelTypes.GUILD_TEXT}
+				: agentChannelBody(plan.channelName, plan.chatMode, botId),
+		);
 		record = await save({channelId: channel.id});
 	} else if ((madeBot || plan.addAgain) && record.applicationId !== null && record.guildId !== null) {
 		// A new bot for a recorded channel, made because the token was lost, has to join the community too.
@@ -412,7 +487,7 @@ export async function setUpSprite(
 			name: request.name,
 			community: request.community,
 			channelName: SPRITE_CHANNEL_NAME,
-			ownOverwrite: false,
+			chatMode: null,
 			addAgain: false,
 		},
 	);
@@ -485,6 +560,9 @@ export async function setUpAgent(
 				ownerName: request.ownerName,
 				apiUrl: request.apiUrl,
 				skipPermissions: request.skipPermissions,
+				chatMode: request.chatMode,
+				model: request.model,
+				effort: request.effort,
 			},
 			false,
 		);
@@ -504,7 +582,7 @@ export async function setUpAgent(
 			name: request.name,
 			community: {kind: 'existing', guildId: request.guildId},
 			channelName: request.name,
-			ownOverwrite: true,
+			chatMode: request.chatMode,
 			addAgain: true,
 		},
 	);

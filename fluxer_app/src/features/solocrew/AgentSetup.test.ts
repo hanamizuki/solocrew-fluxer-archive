@@ -5,8 +5,12 @@ import {describe, it} from 'node:test';
 import {HttpError} from '@app/features/platform/types/EndpointError';
 import {soloCrewDesktop} from '@app/features/solocrew/SoloCrewDesktop';
 import {
+	AGENT_CHANNEL_ALLOW,
 	AGENT_PERMISSIONS,
+	AGENT_THREAD_PERMISSIONS,
+	type AgentSettings,
 	type AgentSetupRequest,
+	agentChannelBody,
 	agentMainFolder,
 	canAddAgent,
 	canMakeFolder,
@@ -22,6 +26,7 @@ import {
 } from '@app/features/solocrew/SpriteSetup';
 import {AgentSetupState} from '@app/features/solocrew/SpriteSetupState';
 import {Permissions} from '@fluxer/constants/src/ChannelConstants';
+import {ThreadPermissionFlags} from '@fluxer/constants/src/ThreadPermissionUtils';
 import type {
 	SoloCrewAgent,
 	SoloCrewAgentUpdate,
@@ -63,6 +68,9 @@ const request: AgentSetupRequest = {
 	ownerName: 'someone',
 	apiUrl: API_URL,
 	skipPermissions: true,
+	chatMode: 'direct',
+	model: null,
+	effort: 'max',
 };
 
 /**
@@ -122,6 +130,12 @@ function fakeDesktop(
 			const name = fields.name ?? current?.name;
 			if ([...agents.values()].some((other) => other.id !== id && other.name === name)) {
 				throw new Error('Another agent, or the Steward’s window, already has that name');
+			}
+			// A channel is a text channel or a forum for good, as the Mac app holds it.
+			const forum = (mode: string | undefined) => mode === 'forum';
+			const keepsChannel = current?.channelId != null && (fields.channelId ?? current.channelId) === current.channelId;
+			if (keepsChannel && forum(current?.chatMode) !== forum(fields.chatMode ?? current?.chatMode)) {
+				throw new Error('Switching to or from Forum needs a new channel');
 			}
 			const newBot =
 				current?.applicationId != null &&
@@ -246,7 +260,7 @@ describe('setUpAgent', () => {
 				body: {
 					name: 'Writer',
 					type: 0,
-					permission_overwrites: [{id: '200', type: 1, allow: SPRITE_PERMISSIONS}],
+					permission_overwrites: [{id: '200', type: 1, allow: AGENT_CHANNEL_ALLOW}],
 				},
 			},
 		]);
@@ -267,7 +281,48 @@ describe('setUpAgent', () => {
 		]);
 	});
 
-	it('saves the values the confirm step shows', async () => {
+	it('makes a forum that archives after a week for a Forum agent', async () => {
+		const server = fakeServer();
+		await setUpAgent(server.post, fakeDesktop(), {...request, chatMode: 'forum'});
+		const channel = server.requests.find(({path}) => path === '/guilds/300/channels');
+		assert.deepStrictEqual(channel?.body, agentChannelBody('Writer', 'forum', '200'));
+		assert.partialDeepStrictEqual(channel?.body, {type: 15, default_auto_archive_duration: 10080});
+	});
+
+	it('makes a text channel for a direct or thread agent, with the thread permissions in the bot’s overwrite', async () => {
+		for (const chatMode of ['direct', 'thread'] as const) {
+			const server = fakeServer();
+			await setUpAgent(server.post, fakeDesktop(), {...request, chatMode});
+			const channel = server.requests.find(({path}) => path === '/guilds/300/channels');
+			assert.deepStrictEqual(channel?.body, {
+				name: 'Writer',
+				type: 0,
+				permission_overwrites: [{id: '200', type: 1, allow: AGENT_CHANNEL_ALLOW}],
+			});
+		}
+		const {CREATE_PUBLIC_THREADS, SEND_MESSAGES_IN_THREADS} = ThreadPermissionFlags;
+		assert.strictEqual(
+			BigInt(AGENT_CHANNEL_ALLOW),
+			BigInt(SPRITE_PERMISSIONS) | CREATE_PUBLIC_THREADS | SEND_MESSAGES_IN_THREADS,
+		);
+	});
+
+	it('saves the chat mode, model and effort before any server call', async () => {
+		const desktop = fakeDesktop();
+		const server = fakeServer();
+		let before: ReadonlyArray<SoloCrewAgentUpdate> = [];
+		const post: SpritePost = async <T>(path: string, body: Record<string, unknown>): Promise<T> => {
+			if (server.requests.length === 0) before = [...desktop.saved];
+			return server.post<T>(path, body);
+		};
+		const asked = {...request, chatMode: 'thread', model: 'sonnet', effort: 'high'} as const;
+		const agent = await setUpAgent(post, desktop, asked);
+		assert.strictEqual(before.length, 1);
+		assert.partialDeepStrictEqual(before[0], {chatMode: 'thread', model: 'sonnet', effort: 'high'});
+		assert.partialDeepStrictEqual(agent, {chatMode: 'thread', model: 'sonnet', effort: 'high', channelId: '400'});
+	});
+
+	it('saves the values the form shows', async () => {
 		for (const mainFolder of [null, `${WORKSPACE}/projects/blog`]) {
 			const desktop = fakeDesktop();
 			const asked = {...request, mainFolder};
@@ -281,6 +336,9 @@ describe('setUpAgent', () => {
 				ownerName: asked.ownerName,
 				apiUrl: asked.apiUrl,
 				skipPermissions: asked.skipPermissions,
+				chatMode: asked.chatMode,
+				model: asked.model,
+				effort: asked.effort,
 			});
 			assert.strictEqual(agent.guildId, asked.guildId);
 			assert.deepStrictEqual(desktop.created, mainFolder === null ? ['Writer'] : []);
@@ -328,23 +386,57 @@ describe('setUpAgent', () => {
 });
 
 describe('AgentSetupState', () => {
-	for (const path of ['/oauth2/applications', '/oauth2/authorize/consent', '/guilds/300/channels']) {
-		it(`continues after ${path} failed without a second bot, channel or agent`, async () => {
-			const creation = new AgentSetupState();
-			const desktop = fakeDesktop();
-			const server = fakeServer({failOnce: path});
-			assert.strictEqual(await creation.create(server.post, desktop, request), false);
-			assert.notStrictEqual(creation.setup.error, null);
-			assert.strictEqual(creation.created, null);
-			assert.strictEqual(await creation.create(server.post, desktop, request), true);
-			assert.strictEqual(server.bots, 1);
-			assert.strictEqual(server.channels, 1);
-			assert.strictEqual(desktop.agents.size, 1);
-			const [agent] = desktop.agents.values();
-			assert.deepStrictEqual(desktop.started, [agent.id]);
-			assert.partialDeepStrictEqual(creation.created, {id: agent.id, channelId: '400'});
-		});
+	for (const chatMode of ['direct', 'forum'] as const) {
+		for (const path of ['/oauth2/applications', '/oauth2/authorize/consent', '/guilds/300/channels']) {
+			it(`continues a ${chatMode} agent after ${path} failed without a second bot, channel or agent`, async () => {
+				const creation = new AgentSetupState();
+				const desktop = fakeDesktop();
+				const server = fakeServer({failOnce: path});
+				const asked = {...request, chatMode};
+				assert.strictEqual(await creation.create(server.post, desktop, asked), false);
+				assert.notStrictEqual(creation.setup.error, null);
+				assert.strictEqual(creation.created, null);
+				assert.strictEqual(await creation.create(server.post, desktop, asked), true);
+				assert.strictEqual(server.bots, 1);
+				assert.strictEqual(server.channels, 1);
+				assert.strictEqual(desktop.agents.size, 1);
+				const [agent] = desktop.agents.values();
+				assert.deepStrictEqual(desktop.started, [agent.id]);
+				assert.partialDeepStrictEqual(creation.created, {id: agent.id, channelId: '400', chatMode});
+				const made = server.requests.filter((entry) => entry.path === '/guilds/300/channels').at(-1);
+				assert.deepStrictEqual(made?.body, agentChannelBody('Writer', chatMode, '200'));
+			});
+		}
 	}
+
+	it('a retry keeps the channel already made, forum or not', async () => {
+		for (const chatMode of ['forum', 'direct'] as const) {
+			// The Mac app first can't save the channel, then can't start the agent: each retry finds it made.
+			const failing = {save: true, start: true};
+			const creation = new AgentSetupState();
+			const desktop = fakeDesktop({
+				failSave: (update) => failing.save && update.channelId !== undefined,
+				failStart: () => failing.start,
+			});
+			const server = fakeServer();
+			const asked = {...request, chatMode};
+			assert.strictEqual(await creation.create(server.post, desktop, asked), false);
+			assert.partialDeepStrictEqual(creation.continued((await desktop.state()).agents, asked), {channelId: '400'});
+			failing.save = false;
+			assert.strictEqual(await creation.create(server.post, desktop, asked), false);
+			// The other kind is refused before any request; a mode of the channel's kind is taken.
+			const requests = server.requests.length;
+			const other = {...asked, chatMode: chatMode === 'forum' ? 'direct' : 'forum'} as const;
+			assert.strictEqual(await creation.create(server.post, desktop, other), false);
+			assert.match(creation.setup.error ?? '', /needs a new channel/);
+			assert.strictEqual(server.requests.length, requests);
+			failing.start = false;
+			const same = {...asked, chatMode: chatMode === 'forum' ? 'forum' : 'thread'} as const;
+			assert.strictEqual(await creation.create(server.post, desktop, same), true);
+			assert.strictEqual(server.channels, 1);
+			assert.partialDeepStrictEqual(creation.created, {channelId: '400', chatMode: same.chatMode});
+		}
+	});
 
 	it('starts again what a failed start left set up, only adding its bot again', async () => {
 		let failing = true;
@@ -742,7 +834,7 @@ describe('strandsBot', () => {
 
 describe('canAddAgent', () => {
 	const bot = BigInt(SPRITE_PERMISSIONS);
-	const channel = Permissions.MANAGE_CHANNELS | Permissions.MANAGE_ROLES;
+	const channel = Permissions.MANAGE_CHANNELS | Permissions.MANAGE_ROLES | AGENT_THREAD_PERMISSIONS;
 
 	it('offers a crew where the server lets the user add the bot and make its channel', () => {
 		assert.strictEqual(canAddAgent(Permissions.ADMINISTRATOR), true);
@@ -770,14 +862,12 @@ describe('canAddAgent', () => {
 
 describe('switchSettings', () => {
 	it('keeps the settings after the name with the agent the name picks', () => {
-		const own = {
-			claudeConfig: '/Users/someone/.claude-work',
-			mainFolder: null,
-			extraFolders: [],
-			skipPermissions: false,
-		};
-		const writer = {
+		const own: AgentSettings = {...NEW_AGENT_SETTINGS, claudeConfig: '/Users/someone/.claude-work'};
+		const writer: AgentSettings = {
+			chatMode: 'thread',
 			claudeConfig: '/Users/someone/.claude',
+			model: 'opus',
+			effort: 'high',
 			mainFolder: `${WORKSPACE}/Writer`,
 			extraFolders: ['/Users/someone/Notes'],
 			skipPermissions: true,
@@ -785,7 +875,7 @@ describe('switchSettings', () => {
 		const drafts = new Map();
 		// A new agent's, then an unfinished agent's saved ones, changed, then the new agent's again.
 		assert.deepStrictEqual(switchSettings(drafts, '', own, 'writer', writer), writer);
-		const changed = {...writer, skipPermissions: false};
+		const changed: AgentSettings = {...writer, chatMode: 'direct', model: null, effort: 'low', skipPermissions: false};
 		assert.deepStrictEqual(switchSettings(drafts, 'writer', changed, '', undefined), own);
 		assert.deepStrictEqual(switchSettings(drafts, '', own, 'writer', writer), changed);
 		// A form opened on a kept try for the Writer gives a new name a new agent's settings.

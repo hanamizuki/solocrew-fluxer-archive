@@ -74,7 +74,7 @@ msgstr "Add a config folder…"
 msgid "Add a folder…"
 msgstr "Add a folder…"
 
-#. Label of the name field in Create an Agent, and of the name on its confirm step.
+#. Label of the name field in Create an Agent.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "Agent name"
 msgstr "Agent name"
@@ -89,22 +89,17 @@ msgstr "Agents"
 msgid "Change…"
 msgstr "Change…"
 
-#. Introduction of the confirm step of Create an Agent.
-#: src/features/solocrew/SoloCrewMessages.ts
-msgid "Check these details, then create the agent."
-msgstr "Check these details, then create the agent."
-
-#. On Create an Agent’s confirm step, when the user lost the permissions to add the bot or make its channel in the community a failed try used. {permissions} lists the permissions’ names as the permission settings show them.
+#. Under the community field of Create an Agent, when the user lost the permissions to add the bot or make its channel in the community a failed try used. {permissions} lists the permissions’ names as the permission settings show them.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "You can no longer create an agent in this community, which takes these permissions: {permissions}."
 msgstr "You can no longer create an agent in this community, which takes these permissions: {permissions}."
 
-#. On Create an Agent’s confirm step, when the agent being finished has its channel in a community where the user lost the permissions to add bots or make channels. {name} is the agent’s name; {permissions} lists the permissions’ names as the permission settings show them.
+#. Under the community field of Create an Agent, when the agent being finished has its channel in a community where the user lost the permissions to add bots or make channels. {name} is the agent’s name; {permissions} lists the permissions’ names as the permission settings show them.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "{name} already has its channel in this community, where you can no longer create an agent, so it can’t be finished. That takes these permissions: {permissions}."
 msgstr "{name} already has its channel in this community, where you can no longer create an agent, so it can’t be finished. That takes these permissions: {permissions}."
 
-#. On Create an Agent’s confirm step, when the agent being finished already has its channel in another community than the one picked. {name} is the agent’s name.
+#. Under the community field of Create an Agent, when the agent being finished already has its channel in another community than the one picked. {name} is the agent’s name.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "{name} already has its channel in this community, so it stays there."
 msgstr "{name} already has its channel in this community, so it stays there."
@@ -119,7 +114,7 @@ msgstr "Checking this Mac…"
 msgid "Choose a folder…"
 msgstr "Choose a folder…"
 
-#. Explains the community step of Create an Agent.
+#. Explains the community field of Create an Agent.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "Choose the community the agent joins. Only communities where you can add its bot and make its channel are listed."
 msgstr "Choose the community the agent joins. Only communities where you can add its bot and make its channel are listed."
@@ -159,7 +154,7 @@ msgstr "Create a different agent"
 msgid "Don’t ask before each action"
 msgstr "Don’t ask before each action"
 
-#. Heading of the step in Create an Agent where the user adds more folders the agent may work in.
+#. Heading of the field in Create an Agent where the user adds more folders the agent may work in.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "Extra folders"
 msgstr "Extra folders"
@@ -194,7 +189,7 @@ msgstr "This name can’t be used. Try a shorter or different one."
 msgid "Its bot was already made with this name, so the name stays."
 msgstr "Its bot was already made with this name, so the name stays."
 
-#. Heading of the step in Create an Agent where the user picks the folder the agent works in.
+#. Heading of the field in Create an Agent where the user picks the folder the agent works in.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "Main folder"
 msgstr "Main folder"
@@ -259,7 +254,7 @@ msgstr "Couldn’t list the folders in workspace/."
 msgid "Open its channel"
 msgstr "Open its channel"
 
-#. Explains the extra folders step of Create an Agent.
+#. Explains the extra folders field of Create an Agent.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "Optional: other folders on this Mac the agent can work in too."
 msgstr "Optional: other folders on this Mac the agent can work in too."
@@ -289,7 +284,7 @@ msgstr "Restart {name} for this to take effect."
 msgid "Running"
 msgstr "Running"
 
-#. Label of the field that filters the folders listed in Create an Agent’s main folder step.
+#. Label of the field that filters the folders listed under Create an Agent’s main folder.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "Search folders"
 msgstr "Search folders"
@@ -334,7 +329,7 @@ msgstr "Starts Claude Code with --dangerously-skip-permissions. Claude then does
 msgid "Stopped"
 msgstr "Stopped"
 
-#. Explains the main folder step of Create an Agent. workspace/ is a folder name; keep it as is.
+#. Explains the main folder field of Create an Agent; the folder’s full path follows. workspace/ is a folder name; keep it as is.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "The agent works in this folder, inside workspace/ in your SoloCrew folder. An existing folder keeps what’s in it."
 msgstr "The agent works in this folder, inside workspace/ in your SoloCrew folder. An existing folder keeps what’s in it."
@@ -380,7 +375,7 @@ msgstr "The Steward’s Claude config isn’t signed in. Sign it in from Termina
 msgid "The last lines in its window:"
 msgstr "The last lines in its window:"
 
-#. The device an agent runs on, on Create an Agent’s confirm step.
+#. The device an agent runs on, at the top of Create an Agent.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "This Mac"
 msgstr "This Mac"
@@ -666,6 +661,93 @@ msgstr "{name} couldn’t be reached to take this Mac’s key off it, so its lin
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "Other Macs this Mac reaches over SSH through Tailscale. Each needs Tailscale, signed in to the same tailnet, and Remote Login turned on; SoloCrew installs nothing there."
 msgstr "Other Macs this Mac reaches over SSH through Tailscale. Each needs Tailscale, signed in to the same tailnet, and Remote Login turned on; SoloCrew installs nothing there."
+
+#. Under the effort field in Create an Agent, whose levels are low, medium, high, xhigh and max.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "A model that doesn’t support a level uses its highest one."
+msgstr "A model that doesn’t support a level uses its highest one."
+
+#. Under the main folder field in Create an Agent when the agent’s name has a / or starts with a period, so no folder can be made with it.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "A new folder can’t be named after this agent. Choose a folder for it."
+msgstr "A new folder can’t be named after this agent. Choose a folder for it."
+
+#. Chat mode option in Create an Agent: the agent starts a thread on each message in its channel and answers there.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "A thread for each message"
+msgstr "A thread for each message"
+
+#. Heading of the field in Create an Agent where the user chooses how the agent chats in its channel: directly, with a thread for each message, or in a forum.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Chat mode"
+msgstr "Chat mode"
+
+#. Model option in Create an Agent: no model is set for the agent, so it uses its Claude config’s own model.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgctxt "solocrew-model"
+msgid "Default"
+msgstr "Default"
+
+#. Under the model field in Create an Agent. Default is the first option; the others are the Claude models Opus, Sonnet, Haiku and Fable.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Default uses the Claude config’s own model. The others are always their latest version."
+msgstr "Default uses the Claude config’s own model. The others are always their latest version."
+
+#. Chat mode option in Create an Agent: the agent replies right in its channel.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Direct"
+msgstr "Direct"
+
+#. Label of the field in Create an Agent where the user chooses how hard the agent thinks, Claude Code’s effort level.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Effort"
+msgstr "Effort"
+
+#. Under the model field in Create an Agent when the chosen Claude config’s plan counts the Fable model toward the plan, up to half of its weekly usage limit. Fable is a model name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Fable is included in this plan, up to half of the weekly limit."
+msgstr "Fable is included in this plan, up to half of the weekly limit."
+
+#. Chat mode option in Create an Agent: the agent’s channel is a forum, where each piece of work is a post.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgctxt "solocrew-chat-mode"
+msgid "Forum"
+msgstr "Forum"
+
+#. Under the Forum chat mode option in Create an Agent.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Its channel is a forum: one post per piece of work, easy to find again."
+msgstr "Its channel is a forum: one post per piece of work, easy to find again."
+
+#. Under a chat mode option Create an Agent can’t offer, and under the chat mode field while such a mode is chosen: an earlier try already made the agent’s channel, as a text channel or as a forum.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Its channel is made already, and a channel can’t change between a text channel and a forum."
+msgstr "Its channel is made already, and a channel can’t change between a text channel and a forum."
+
+#. Label of the field in Create an Agent where the user chooses the Claude model the agent runs on.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Model"
+msgstr "Model"
+
+#. Under the Direct chat mode option in Create an Agent.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Replies right in its channel."
+msgstr "Replies right in its channel."
+
+#. Under the model field in Create an Agent while the chosen Claude config’s plan isn’t known, for example before it is signed in; the Fable option is unavailable until then. Fable is a model name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Sign in to check whether this plan includes Fable."
+msgstr "Sign in to check whether this plan includes Fable."
+
+#. Under the A thread for each message chat mode option in Create an Agent.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Starts a thread on each message in its channel and answers there."
+msgstr "Starts a thread on each message in its channel and answers there."
+
+#. Under the model field in Create an Agent when the chosen Claude config’s plan bills the Fable model as extra usage, or may; the Fable option is unavailable. Fable is a model name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "This account’s plan bills Fable as extra usage, so it can’t be chosen."
+msgstr "This account’s plan bills Fable as extra usage, so it can’t be chosen."
 
 #. placeholder {0}: guild.member_count
 #: src/features/discovery/discovery/DiscoveryGuildCard.tsx
