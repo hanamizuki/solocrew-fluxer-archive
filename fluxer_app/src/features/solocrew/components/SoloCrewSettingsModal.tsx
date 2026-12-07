@@ -536,7 +536,8 @@ const BotStatusView = observer((props: BotStatusProps) => {
 						{i18n._(M.STOP_DESCRIPTOR)}
 					</Button>
 				)}
-				{live && (
+				{/* While it starts, only when an edit asks for one: the Mac app runs it after that start. */}
+				{(live || restartNote) && (
 					<Button
 						variant="secondary"
 						small

@@ -213,6 +213,8 @@ export const agentSetup = new AgentSetupState();
 /**
  * The agents an edit saved with settings their window may not run with: it was open or on its way
  * when the save came. Their status says to restart them until they start again or are seen stopped.
+ * The status page clears it on its own Start and Restart; anything else that starts an agent again
+ * calls `done` too.
  */
 class AgentRestarts {
 	readonly ids = new Set<string>();

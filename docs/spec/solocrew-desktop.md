@@ -522,7 +522,8 @@ why it didn't start (the Steward's problems, naming the agent; an agent of this 
 setup didn't finish, and isn't being created right now, says so, and how to finish it,
 before Start is tried; another account's says whose it is from its first save), why the
 Mac app refused a Start, Stop, Restart or permission change, the sign-in command when its config isn't signed
-in, Start, or Stop and Restart (only Stop while it is Starting…, before it has a window;
+in, Start, or Stop and Restart (only Stop while it is Starting…, before it has a window,
+unless an edit asked for a restart, below;
 Stop is offered as soon as a Start is pressed and can be pressed while a Start or Restart is
 under way, and the Mac app runs it after them), the window's last lines when it isn't running, the command that opens its window once
 it has one, a button that opens its channel once it has one, and, once the agent is set up,
@@ -560,7 +561,7 @@ included. When it changed anything the agent starts with while the agent was sta
 running or waiting for you, its status says to restart it for this to take effect, once when
 the permission note already says so, until it is started or restarted from the tab or seen
 stopped or failed. A save during a start may or may not reach that start, so the note shows
-then too. The note is kept in the app's memory only: reloading the app forgets it, and a
+then too, with Restart, which the Mac app runs after that start. The note is kept in the app's memory only: reloading the app forgets it, and a
 restart made outside the app doesn't clear it.
 
 ### Security
