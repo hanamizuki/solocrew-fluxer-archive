@@ -204,13 +204,13 @@ export function spriteWindowArgs(
 	];
 }
 
-interface RunResult {
+export interface RunResult {
 	readonly code: number | null;
 	readonly stdout: string;
 	readonly stderr: string;
 }
 
-function run(
+export function run(
 	file: string,
 	args: ReadonlyArray<string>,
 	env: NodeJS.ProcessEnv,
@@ -243,7 +243,7 @@ export function parseProbedPath(stdout: string): string | null {
 	return value ? value : null;
 }
 
-async function findOnPath(tool: string, searchPath: string): Promise<string | null> {
+export async function findOnPath(tool: string, searchPath: string): Promise<string | null> {
 	for (const directory of searchPath.split(':')) {
 		if (!path.isAbsolute(directory)) continue;
 		const candidate = path.join(directory, tool);
@@ -284,7 +284,7 @@ const STATUS_PROBE_TTL_MS = 60_000;
 let lastToolchain: {readonly at: number; readonly toolchain: Toolchain} | null = null;
 
 /** Status polls reuse a recent probe rather than start a login shell every few seconds. */
-async function recentToolchain(): Promise<Toolchain> {
+export async function recentToolchain(): Promise<Toolchain> {
 	const recent = lastToolchain;
 	if (recent !== null && Date.now() - recent.at < STATUS_PROBE_TTL_MS && recent.toolchain.tools.tmux !== null) {
 		return recent.toolchain;

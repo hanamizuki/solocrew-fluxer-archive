@@ -1,0 +1,783 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// fork: devices. Fake ssh, ssh-keygen and tailscale programs play the other Macs, and a throwaway
+// sshd started here checks the key-only path for real. Nothing reaches a real device or the real
+// ~/.ssh: HOME and SOLOCREW_HOME are scratch folders, and each device's home is one too.
+
+import {type ChildProcess, execFileSync, spawn} from 'node:child_process';
+import {createHash, randomBytes, randomUUID} from 'node:crypto';
+import {
+	chmodSync,
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	rmSync,
+	statSync,
+	writeFileSync,
+} from 'node:fs';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import {
+	addKeyCommand,
+	type DeviceTools,
+	deviceKey,
+	discoverDevices,
+	makeDeviceKey,
+	onDevice,
+	reachDevice,
+	readTailscalePeers,
+	removeKeyCommand,
+	sshArgs,
+	unpairDevice,
+} from '@electron/main/SoloCrewDevices';
+import {readSoloCrewConfig, type SoloCrewPaths, soloCrewPaths, writeSoloCrewConfig} from '@electron/main/SoloCrewHome';
+import {
+	SOLOCREW_CHANNELS,
+	type SoloCrewDeviceRecord,
+	type SoloCrewPairing,
+	type SoloCrewState,
+} from '@fluxer/desktop_ipc/src/SoloCrewContract';
+import {dialog} from 'electron';
+import {afterAll, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
+
+const fake = vi.hoisted(() => ({
+	tools: {ssh: '', sshKeygen: ''},
+	tailscale: [] as Array<string>,
+	logs: [] as Array<string>,
+	handlers: new Map<string, (event: unknown, value?: unknown) => Promise<unknown>>(),
+}));
+
+vi.mock('electron', () => ({
+	BrowserWindow: {fromWebContents: () => null},
+	dialog: {showOpenDialog: vi.fn()},
+	ipcMain: {
+		handle: (channel: string, handler: (event: unknown, value?: unknown) => Promise<unknown>) =>
+			fake.handlers.set(channel, handler),
+	},
+}));
+vi.mock('@electron/main/PrivilegedRendererDocuments', () => ({requirePrivilegedRendererDocumentSender: () => {}}));
+vi.mock('@electron/common/Logger', () => ({
+	createChildLogger: () => {
+		const log = (message: string, meta?: unknown) => fake.logs.push(`${message} ${JSON.stringify(meta ?? null)}`);
+		return {info: log, warn: log, error: log, debug: log};
+	},
+}));
+// The IPC runs the fakes instead of the Mac's OpenSSH and Tailscale.
+vi.mock('@electron/main/SoloCrewDevices', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@electron/main/SoloCrewDevices')>()),
+	SYSTEM_OPENSSH: fake.tools,
+	tailscaleClis: async () => fake.tailscale,
+}));
+
+const root = mkdtempSync(path.join(os.tmpdir(), 'solocrew-devices-'));
+const realHome = process.env.HOME;
+process.env.HOME = path.join(root, 'user');
+process.env.SOLOCREW_HOME = path.join(root, 'solocrew');
+const paths = soloCrewPaths();
+const world = path.join(root, 'world');
+const PASSWORD = 'correct horse ‘battery’ $HOME "staple" \\ ;';
+const USER = 'someone';
+const STUDIO = 'studio.tailnet.example';
+const LAPTOP = 'laptop.tailnet.example';
+const MINI = 'mini.tailnet.example';
+const OTHER_KEY = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBzSXK2u0bWbOSq8Bd5Q0jPZ7G7l0cN4n7t0YJ0rXq3W other@laptop';
+
+// One program for the three fakes, told which it plays. Each call is logged with its arguments and
+// whether the password was in its environment, never the password itself.
+const FAKE_PROGRAM = String.raw`
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const {execFileSync, spawnSync} = require('node:child_process');
+const [world, tool, ...args] = process.argv.slice(2);
+const env = process.env;
+fs.appendFileSync(path.join(world, 'calls.jsonl'), JSON.stringify({
+	tool,
+	args,
+	askpass: env.SSH_ASKPASS ?? null,
+	askpassRequire: env.SSH_ASKPASS_REQUIRE ?? null,
+	passwordInEnvironment: 'SOLOCREW_SSH_PASSWORD' in env,
+}) + '\n');
+const value = (flag) => args[args.indexOf(flag) + 1];
+if (tool === 'tailscale') {
+	const status = path.join(world, 'tailscale.json');
+	if (!fs.existsSync(status)) {
+		process.stderr.write('failed to connect to local Tailscale service; is Tailscale running?\n');
+		process.exit(1);
+	}
+	process.stdout.write(fs.readFileSync(status, 'utf8'));
+	process.exit(0);
+}
+if (tool === 'ssh-keygen') {
+	const file = value('-f');
+	if (fs.existsSync(file)) process.exit(1);
+	const blob = Buffer.concat([Buffer.from([0, 0, 0, 11]), Buffer.from('ssh-ed25519'), Buffer.from([0, 0, 0, 32]), crypto.randomBytes(32)]);
+	fs.writeFileSync(file, 'fake private key\n', {mode: 0o600});
+	fs.writeFileSync(file + '.pub', 'ssh-ed25519 ' + blob.toString('base64') + ' ' + value('-C') + '\n', {mode: 0o644});
+	process.exit(0);
+}
+const options = {};
+let identity = null;
+let user = null;
+let index = 0;
+for (; index < args.length; index += 1) {
+	const arg = args[index];
+	if (arg === '--') {
+		index += 1;
+		break;
+	}
+	if (arg === '-o') {
+		const [key, ...rest] = args[++index].split('=');
+		options[key] = rest.join('=');
+	} else if (arg === '-i') identity = args[++index];
+	else if (arg === '-l') user = args[++index];
+	else if (arg === '-F') index += 1;
+	else break;
+}
+const host = args[index];
+const command = args.slice(index + 1).join(' ');
+const fail = (message) => {
+	process.stderr.write(message + '\n');
+	process.exit(255);
+};
+const deviceFile = path.join(world, 'devices', host + '.json');
+if (!fs.existsSync(deviceFile)) fail('ssh: Could not resolve hostname ' + host + ': nodename nor servname provided, or not known');
+const device = JSON.parse(fs.readFileSync(deviceFile, 'utf8'));
+if (device.offline) fail('ssh: connect to host ' + host + ' port 22: Operation timed out');
+if (device.remoteLoginOff) fail('ssh: connect to host ' + host + ' port 22: Connection refused');
+const knownHosts = options.UserKnownHostsFile;
+const lines = fs.existsSync(knownHosts) ? fs.readFileSync(knownHosts, 'utf8').split('\n') : [];
+const known = lines.find((line) => line.split(' ')[0] === host);
+if (known === undefined && options.StrictHostKeyChecking === 'accept-new') {
+	fs.appendFileSync(knownHosts, host + ' ' + device.hostKey + '\n');
+} else if (known !== host + ' ' + device.hostKey) {
+	fail('Host key verification failed.');
+}
+const denied = () => fail(user + '@' + host + ': Permission denied (publickey,password,keyboard-interactive).');
+if (user !== device.user) denied();
+const home = path.join(world, 'devices', host);
+if (options.BatchMode === 'yes') {
+	const pub = identity === null ? null : identity + '.pub';
+	const key = pub !== null && fs.existsSync(pub) ? fs.readFileSync(pub, 'utf8').split(' ').slice(0, 2).join(' ') : null;
+	const authorized = path.join(home, '.ssh', 'authorized_keys');
+	const keys = fs.existsSync(authorized) ? fs.readFileSync(authorized, 'utf8').split('\n') : [];
+	if (device.refusesKeys || key === null || options.IdentitiesOnly !== 'yes') denied();
+	if (!keys.some((line) => line.includes(key))) denied();
+} else {
+	if (env.SSH_ASKPASS_REQUIRE !== 'force' || !env.SSH_ASKPASS) denied();
+	const answer = execFileSync(env.SSH_ASKPASS, ['(' + user + '@' + host + ') Password:'], {encoding: 'utf8'});
+	if (answer !== device.password + '\n') denied();
+}
+fs.mkdirSync(home, {recursive: true});
+const ran = spawnSync('/bin/sh', ['-c', command], {cwd: home, env: {HOME: home, PATH: '/usr/bin:/bin:/usr/sbin:/sbin'}, stdio: 'inherit'});
+process.exit(ran.status ?? 255);
+`;
+
+function fakeProgram(tool: string): string {
+	const file = path.join(world, 'bin', tool);
+	const node = process.execPath;
+	writeFileSync(file, `#!/bin/sh\nexec '${node}' '${path.join(world, 'fake.cjs')}' '${world}' '${tool}' "$@"\n`);
+	chmodSync(file, 0o755);
+	return file;
+}
+
+/** An ed25519 public key's blob, random. */
+function keyBlob(): string {
+	const header = Buffer.concat([Buffer.from([0, 0, 0, 11]), Buffer.from('ssh-ed25519'), Buffer.from([0, 0, 0, 32])]);
+	return Buffer.concat([header, randomBytes(32)]).toString('base64');
+}
+
+const fingerprint = (blob: string) =>
+	`SHA256:${createHash('sha256').update(Buffer.from(blob, 'base64')).digest('base64').replace(/=+$/, '')}`;
+
+interface FakeDevice {
+	readonly user: string;
+	readonly password: string;
+	readonly hostKey: string;
+	readonly offline?: boolean;
+	readonly remoteLoginOff?: boolean;
+	readonly refusesKeys?: boolean;
+}
+
+const hostBlobs = new Map<string, string>();
+
+/** A Mac at `address`, its home folder empty or with `authorizedKeys`. */
+function setDevice(address: string, changes: Partial<FakeDevice> = {}, authorizedKeys?: string): FakeDevice {
+	const file = path.join(world, 'devices', `${address}.json`);
+	if (!hostBlobs.has(address)) hostBlobs.set(address, keyBlob());
+	const current: FakeDevice = existsSync(file)
+		? JSON.parse(readFileSync(file, 'utf8'))
+		: {user: USER, password: PASSWORD, hostKey: `ssh-ed25519 ${hostBlobs.get(address)}`};
+	const device = {...current, ...changes};
+	writeFileSync(file, JSON.stringify(device));
+	if (authorizedKeys !== undefined) {
+		mkdirSync(path.join(world, 'devices', address, '.ssh'), {recursive: true});
+		writeFileSync(authorizedKeysOf(address), authorizedKeys);
+	}
+	return device;
+}
+
+const authorizedKeysOf = (address: string) => path.join(world, 'devices', address, '.ssh', 'authorized_keys');
+
+const peer = (name: string, ip: string, system: string, online: boolean) => ({
+	HostName: `${name}-host`,
+	DNSName: `${name}.tailnet.example.`,
+	OS: system,
+	TailscaleIPs: [ip, `2001:db8::${ip.split('.').at(-1)}`],
+	Online: online,
+});
+
+function tailscaleStatus(changes: Record<string, unknown> = {}): Record<string, unknown> {
+	return {
+		BackendState: 'Running',
+		CurrentTailnet: {Name: 'example', MagicDNSSuffix: 'tailnet.example', MagicDNSEnabled: true},
+		Self: peer('this-mac', '192.0.2.1', 'macOS', true),
+		Peer: {
+			'nodekey:01': peer('studio', '192.0.2.10', 'macOS', true),
+			'nodekey:02': peer('laptop', '192.0.2.11', 'macOS', false),
+			'nodekey:03': peer('mini', '192.0.2.12', 'macOS', true),
+			'nodekey:04': peer('phone', '192.0.2.13', 'iOS', true),
+			'nodekey:05': peer('server', '192.0.2.14', 'linux', true),
+		},
+		...changes,
+	};
+}
+
+function setTailscale(status: Record<string, unknown> | null): void {
+	const file = path.join(world, 'tailscale.json');
+	if (status === null) rmSync(file, {force: true});
+	else writeFileSync(file, JSON.stringify(status));
+}
+
+interface Call {
+	readonly tool: string;
+	readonly args: ReadonlyArray<string>;
+	readonly askpass: string | null;
+	readonly askpassRequire: string | null;
+	readonly passwordInEnvironment: boolean;
+}
+
+function calls(tool: string): Array<Call> {
+	const log = path.join(world, 'calls.jsonl');
+	if (!existsSync(log)) return [];
+	return readFileSync(log, 'utf8')
+		.trim()
+		.split('\n')
+		.map((line) => JSON.parse(line) as Call)
+		.filter((call) => call.tool === tool);
+}
+
+const option = (call: Call, name: string) =>
+	call.args.find((arg, index) => call.args[index - 1] === '-o' && arg.startsWith(`${name}=`))?.slice(name.length + 1);
+
+const call = (channel: string, value?: unknown) => {
+	const handler = fake.handlers.get(channel);
+	if (handler === undefined) throw new Error(`No handler for ${channel}`);
+	return handler({}, value);
+};
+
+const pair = (address: string, password = PASSWORD, user = USER) =>
+	call(SOLOCREW_CHANNELS.pairDevice, {address, user, password}) as Promise<SoloCrewPairing>;
+
+const devices = async () => (await readSoloCrewConfig(paths)).devices ?? [];
+
+const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+
+beforeAll(async () => {
+	mkdirSync(path.join(world, 'bin'), {recursive: true});
+	mkdirSync(path.join(world, 'devices'), {recursive: true});
+	writeFileSync(path.join(world, 'fake.cjs'), FAKE_PROGRAM);
+	fake.tools.ssh = fakeProgram('ssh');
+	fake.tools.sshKeygen = fakeProgram('ssh-keygen');
+	fake.tailscale = [fakeProgram('tailscale')];
+	Object.defineProperty(process, 'platform', {value: 'darwin'});
+	const {registerSoloCrewHandlers} = await import('@electron/main/SoloCrewIpc');
+	registerSoloCrewHandlers();
+});
+
+afterAll(() => {
+	if (platform) Object.defineProperty(process, 'platform', platform);
+	process.env.HOME = realHome;
+	delete process.env.SOLOCREW_HOME;
+	rmSync(root, {recursive: true, force: true});
+});
+
+beforeEach(async () => {
+	rmSync(paths.home, {recursive: true, force: true});
+	rmSync(path.join(world, 'devices'), {recursive: true, force: true});
+	mkdirSync(path.join(world, 'devices'));
+	rmSync(path.join(world, 'calls.jsonl'), {force: true});
+	hostBlobs.clear();
+	fake.logs.length = 0;
+	setTailscale(tailscaleStatus());
+	for (const address of [STUDIO, LAPTOP, MINI]) setDevice(address);
+	setDevice(LAPTOP, {offline: true});
+	setDevice(MINI, {remoteLoginOff: true});
+});
+
+describe('discovery', () => {
+	it('offers the Macs on the tailnet, online or not, and says which are paired', () => {
+		const paired: SoloCrewDeviceRecord = {
+			id: randomUUID(),
+			name: 'mini',
+			address: MINI,
+			user: USER,
+			hostKey: fingerprint(keyBlob()),
+			pairedAt: new Date().toISOString(),
+		};
+		expect(readTailscalePeers(tailscaleStatus(), [paired])).toEqual([
+			{name: 'laptop', address: LAPTOP, online: false, paired: false},
+			{name: 'mini', address: MINI, online: true, paired: true},
+			{name: 'studio', address: STUDIO, online: true, paired: false},
+		]);
+	});
+
+	it('uses the Tailscale IP without MagicDNS, IPv4 first, and the host name without a DNS name', () => {
+		const status = tailscaleStatus({
+			CurrentTailnet: {MagicDNSEnabled: false},
+			Peer: {
+				a: peer('studio', '192.0.2.10', 'macOS', true),
+				b: {...peer('nameless', '192.0.2.20', 'macOS', true), DNSName: '', HostName: 'Old iMac'},
+				c: {...peer('v6', '192.0.2.30', 'macOS', true), TailscaleIPs: ['2001:db8::30']},
+				d: {...peer('odd', '192.0.2.40', 'macOS', true), DNSName: '-x.example.', TailscaleIPs: ['not an ip']},
+			},
+		});
+		expect(readTailscalePeers(status, [])).toEqual([
+			{name: 'Old iMac', address: '192.0.2.20', online: true, paired: false},
+			{name: 'studio', address: '192.0.2.10', online: true, paired: false},
+			{name: 'v6', address: '2001:db8::30', online: true, paired: false},
+		]);
+	});
+
+	it('says when Tailscale is missing or not connected, and tries the next CLI', async () => {
+		const user = os.userInfo().username;
+		await expect(discoverDevices([], [])).resolves.toMatchObject({tailscale: 'missing', peers: []});
+		setTailscale(null);
+		await expect(discoverDevices(fake.tailscale, [])).resolves.toMatchObject({tailscale: 'off', peers: []});
+		for (const BackendState of ['Stopped', 'NeedsLogin', 'Starting']) {
+			setTailscale(tailscaleStatus({BackendState}));
+			await expect(discoverDevices(fake.tailscale, [])).resolves.toMatchObject({tailscale: 'off'});
+		}
+		setTailscale(tailscaleStatus());
+		const broken = path.join(world, 'bin', 'broken-tailscale');
+		writeFileSync(broken, '#!/bin/sh\nexit 1\n');
+		chmodSync(broken, 0o755);
+		const found = await discoverDevices([broken, ...fake.tailscale], []);
+		expect(found).toMatchObject({
+			tailscale: 'connected',
+			user: /^[A-Za-z0-9._][A-Za-z0-9._-]*$/.test(user) ? user : '',
+		});
+		expect(found.peers.map((candidate) => candidate.name)).toEqual(['laptop', 'mini', 'studio']);
+	});
+
+	it('finds the CLI on the login shell’s PATH first', async () => {
+		const actual = await vi.importActual<typeof import('@electron/main/SoloCrewDevices')>(
+			'@electron/main/SoloCrewDevices',
+		);
+		const clis = await actual.tailscaleClis(`/nowhere:${path.join(world, 'bin')}`);
+		expect(clis[0]).toBe(fake.tailscale[0]);
+	});
+
+	it('lists them through the IPC, with the paired ones marked', async () => {
+		expect((await pair(STUDIO)).outcome).toBe('paired');
+		const found = (await call(SOLOCREW_CHANNELS.discoverDevices)) as {peers: Array<{name: string; paired: boolean}>};
+		expect(found.peers.map(({name, paired}) => [name, paired])).toEqual([
+			['laptop', false],
+			['mini', false],
+			['studio', true],
+		]);
+	});
+});
+
+describe('pairing', () => {
+	it('adds a new key with one password login, then uses only that key and the host key it recorded', async () => {
+		const pairing = await pair(STUDIO);
+		expect(pairing).toMatchObject({
+			outcome: 'paired',
+			device: {name: 'studio', address: STUDIO, user: USER, hostKey: fingerprint(hostBlobs.get(STUDIO) ?? '')},
+		});
+		if (pairing.outcome === 'failed') return;
+		const {device} = pairing;
+		expect(Date.parse(device.pairedAt)).not.toBeNaN();
+		expect(await devices()).toEqual([device]);
+		// The key pair: the folder for the owner only, the private key 0600.
+		const key = deviceKey(paths, device.id);
+		expect(statSync(path.dirname(key)).mode & 0o777).toBe(0o700);
+		expect(statSync(key).mode & 0o777).toBe(0o600);
+		const publicKey = readFileSync(`${key}.pub`, 'utf8').trim();
+		expect(publicKey).toMatch(/^ssh-ed25519 \S+ solocrew@[A-Za-z0-9.-]+$/);
+		expect(calls('ssh-keygen')[0]?.args).toEqual([
+			'-q',
+			'-t',
+			'ed25519',
+			'-N',
+			'',
+			'-C',
+			publicKey.split(' ')[2],
+			'-f',
+			key,
+		]);
+		// On the device: one line, in a ~/.ssh and file made for the owner only.
+		expect(readFileSync(authorizedKeysOf(STUDIO), 'utf8')).toBe(`${publicKey}\n`);
+		expect(statSync(path.dirname(authorizedKeysOf(STUDIO))).mode & 0o777).toBe(0o700);
+		expect(statSync(authorizedKeysOf(STUDIO)).mode & 0o777).toBe(0o600);
+		expect(readFileSync(path.join(paths.home, 'ssh', 'known_hosts'), 'utf8')).toBe(
+			`${STUDIO} ssh-ed25519 ${hostBlobs.get(STUDIO)}\n`,
+		);
+		const [login, check, ...rest] = calls('ssh');
+		expect(rest).toEqual([]);
+		for (const ran of [login, check]) {
+			expect(ran.args.slice(0, 2)).toEqual(['-F', '/dev/null']);
+			expect(option(ran, 'UserKnownHostsFile')).toBe(path.join(paths.home, 'ssh', 'known_hosts'));
+			expect(option(ran, 'GlobalKnownHostsFile')).toBe('/dev/null');
+			expect(option(ran, 'IdentityAgent')).toBe('none');
+			expect(ran.args.slice(-5, -1)).toEqual(['-l', USER, '--', STUDIO]);
+		}
+		// The password login: askpass only, the host key recorded, no key tried.
+		expect(login).toMatchObject({
+			askpass: path.join(paths.home, 'ssh', 'askpass'),
+			askpassRequire: 'force',
+			passwordInEnvironment: true,
+		});
+		expect(option(login, 'StrictHostKeyChecking')).toBe('accept-new');
+		expect(option(login, 'PubkeyAuthentication')).toBe('no');
+		expect(option(login, 'NumberOfPasswordPrompts')).toBe('1');
+		expect(login.args.at(-1)).toMatch(/^\/bin\/sh -c '[^']+' solocrew '[^']+'$/);
+		// Afterwards: the key alone, the recorded host key required.
+		expect(check).toMatchObject({askpass: null, askpassRequire: null, passwordInEnvironment: false});
+		expect(option(check, 'StrictHostKeyChecking')).toBe('yes');
+		expect(option(check, 'BatchMode')).toBe('yes');
+		expect(option(check, 'IdentitiesOnly')).toBe('yes');
+		expect(check.args[check.args.indexOf('-i') + 1]).toBe(key);
+		expect(check.args.at(-1)).toBe('true');
+	});
+
+	it('never puts the password in an argument, config.json, a file or a log', async () => {
+		expect((await pair(STUDIO)).outcome).toBe('paired');
+		expect((await pair(MINI)).outcome).toBe('failed');
+		setDevice(LAPTOP, {offline: false});
+		expect((await pair(LAPTOP, 'wrong')).outcome).toBe('failed');
+		const written = (folder: string): Array<string> =>
+			readdirSync(folder, {withFileTypes: true}).flatMap((entry) =>
+				entry.isDirectory()
+					? written(path.join(folder, entry.name))
+					: [readFileSync(path.join(folder, entry.name), 'utf8')],
+			);
+		for (const text of [...written(paths.home), readFileSync(path.join(world, 'calls.jsonl'), 'utf8'), ...fake.logs]) {
+			expect(text).not.toContain(PASSWORD);
+		}
+		expect(readFileSync(path.join(paths.home, 'ssh', 'askpass'), 'utf8')).toBe(
+			'#!/bin/sh\nprintf \'%s\\n\' "$SOLOCREW_SSH_PASSWORD"\n',
+		);
+	});
+
+	it('gives a paired address its device back, with no second login, so there is one record', async () => {
+		const first = await pair(STUDIO);
+		const logins = calls('ssh').length;
+		await expect(pair(STUDIO, 'not even the password')).resolves.toEqual({...first, outcome: 'already-paired'});
+		expect(calls('ssh')).toHaveLength(logins);
+		expect(await devices()).toHaveLength(1);
+		expect(readFileSync(authorizedKeysOf(STUDIO), 'utf8').trim().split('\n')).toHaveLength(1);
+	});
+
+	it('says why it failed and leaves no key or record behind', async () => {
+		await expect(pair(MINI)).resolves.toMatchObject({outcome: 'failed', problem: 'remote-login-off'});
+		await expect(pair(LAPTOP)).resolves.toMatchObject({outcome: 'failed', problem: 'offline'});
+		await expect(pair(STUDIO, 'wrong')).resolves.toMatchObject({outcome: 'failed', problem: 'denied'});
+		await expect(pair(STUDIO, PASSWORD, 'nobody')).resolves.toMatchObject({outcome: 'failed', problem: 'denied'});
+		// The script failing on the device is its own error, even one that says permission denied.
+		mkdirSync(path.join(world, 'devices', STUDIO), {recursive: true});
+		mkdirSync(path.join(world, 'devices', STUDIO, '.ssh'), {mode: 0o500});
+		const blocked = await pair(STUDIO);
+		expect(blocked).toMatchObject({outcome: 'failed', problem: 'failed'});
+		expect(blocked.outcome === 'failed' && blocked.reason).toMatch(/authorized_keys: Permission denied$/);
+		chmodSync(path.join(world, 'devices', STUDIO, '.ssh'), 0o700);
+		expect(readdirSync(path.join(paths.home, 'ssh')).sort()).toEqual(['askpass', 'known_hosts']);
+		expect(await devices()).toEqual([]);
+		expect(fake.logs.join('\n')).toContain('"problem":"remote-login-off"');
+		// Remote Login turned on: trying again works.
+		setDevice(MINI, {remoteLoginOff: false});
+		await expect(pair(MINI)).resolves.toMatchObject({outcome: 'paired'});
+	});
+
+	it('takes the line off again when the device takes the password but not the key', async () => {
+		setDevice(STUDIO, {refusesKeys: true}, `${OTHER_KEY}\n`);
+		await expect(pair(STUDIO)).resolves.toMatchObject({outcome: 'failed', problem: 'key-refused'});
+		expect(readFileSync(authorizedKeysOf(STUDIO), 'utf8')).toBe(`${OTHER_KEY}\n`);
+		expect(readdirSync(path.join(paths.home, 'ssh')).sort()).toEqual(['askpass', 'known_hosts']);
+	});
+
+	it('records the host key afresh for an address no device has', async () => {
+		mkdirSync(path.join(paths.home, 'ssh'), {recursive: true});
+		const stale = `${STUDIO} ssh-ed25519 ${keyBlob()}`;
+		writeFileSync(path.join(paths.home, 'ssh', 'known_hosts'), `${LAPTOP} ssh-ed25519 ${keyBlob()}\n${stale}\n`);
+		await expect(pair(STUDIO)).resolves.toMatchObject({outcome: 'paired'});
+		const known = readFileSync(path.join(paths.home, 'ssh', 'known_hosts'), 'utf8');
+		expect(known).not.toContain(stale);
+		expect(known).toContain(`${STUDIO} ssh-ed25519 ${hostBlobs.get(STUDIO)}`);
+		expect(known).toContain(`${LAPTOP} ssh-ed25519`);
+	});
+
+	it('adds its line once, after a last line without its newline', async () => {
+		setDevice(STUDIO, {}, `${OTHER_KEY}\nno newline at the end`);
+		const key = await makeDeviceKey(fake.tools, paths, randomUUID());
+		for (let time = 0; time < 2; time += 1) {
+			const ran = await onDevice(
+				fake.tools,
+				paths,
+				{address: STUDIO, user: USER},
+				{password: PASSWORD},
+				addKeyCommand(key),
+			);
+			expect(ran).toEqual({problem: null, reason: null});
+		}
+		expect(readFileSync(authorizedKeysOf(STUDIO), 'utf8')).toBe(`${OTHER_KEY}\nno newline at the end\n${key}\n`);
+	});
+
+	it('refuses what doesn’t validate', async () => {
+		const rejected = [
+			null,
+			'x',
+			{address: STUDIO, user: USER},
+			{address: STUDIO, user: USER, password: PASSWORD, extra: 1},
+			{address: STUDIO, user: '-oProxyCommand=touch /tmp/x', password: PASSWORD},
+			{address: STUDIO, user: 'some one', password: PASSWORD},
+			{address: STUDIO, user: '', password: PASSWORD},
+			{address: STUDIO, user: USER, password: ''},
+			{address: STUDIO, user: USER, password: 'two\nlines'},
+			{address: STUDIO, user: USER, password: 7},
+			{address: 7, user: USER, password: PASSWORD},
+		];
+		for (const value of rejected) {
+			await expect(call(SOLOCREW_CHANNELS.pairDevice, value)).rejects.toThrow('Invalid pairing request');
+		}
+		// Only a Mac Tailscale lists now: not an iPhone, not an address the window made up.
+		for (const address of ['phone.tailnet.example', '127.0.0.1', '-oProxyCommand=x', 'elsewhere.example']) {
+			await expect(pair(address)).rejects.toThrow('isn’t on this Mac’s tailnet');
+		}
+		setTailscale(null);
+		await expect(pair(STUDIO)).rejects.toThrow('isn’t on this Mac’s tailnet');
+		expect(calls('ssh')).toEqual([]);
+		for (const id of ['x', 7, null, randomUUID().toUpperCase()]) {
+			await expect(call(SOLOCREW_CHANNELS.checkDevice, id)).rejects.toThrow('Invalid device');
+			await expect(call(SOLOCREW_CHANNELS.removeDevice, id)).rejects.toThrow('Invalid device');
+		}
+		await expect(call(SOLOCREW_CHANNELS.checkDevice, randomUUID())).rejects.toThrow('Unknown device');
+		await expect(call(SOLOCREW_CHANNELS.removeDevice, randomUUID())).rejects.toThrow('Unknown device');
+	});
+});
+
+describe('paired devices', () => {
+	async function paired(address = STUDIO): Promise<SoloCrewDeviceRecord> {
+		const pairing = await pair(address);
+		if (pairing.outcome === 'failed') throw new Error(`Pairing failed: ${pairing.problem}`);
+		return pairing.device;
+	}
+
+	it('checks each with its key alone, and refuses a host key that changed', async () => {
+		const {id} = await paired();
+		const check = () => call(SOLOCREW_CHANNELS.checkDevice, id);
+		await expect(check()).resolves.toBe('reachable');
+		expect(option(calls('ssh').at(-1) as Call, 'ConnectTimeout')).toBe('5');
+		setDevice(STUDIO, {hostKey: `ssh-ed25519 ${keyBlob()}`});
+		await expect(check()).resolves.toBe('host-key-changed');
+		setDevice(STUDIO, {hostKey: `ssh-ed25519 ${hostBlobs.get(STUDIO)}`, offline: true});
+		await expect(check()).resolves.toBe('offline');
+		setDevice(STUDIO, {offline: false, remoteLoginOff: true});
+		await expect(check()).resolves.toBe('remote-login-off');
+		setDevice(STUDIO, {remoteLoginOff: false}, `${OTHER_KEY}\n`);
+		await expect(check()).resolves.toBe('denied');
+		await expect(call(SOLOCREW_CHANNELS.devices)).resolves.toHaveLength(1);
+	});
+
+	it('removes exactly its own line from the device, then its key, host key and record', async () => {
+		const device = await paired();
+		const ours = readFileSync(authorizedKeysOf(STUDIO), 'utf8').trim();
+		const others = [
+			OTHER_KEY,
+			`from="192.0.2.1" ${ours}`,
+			`${ours} and more`,
+			`# ${ours}`,
+			ours.replace('solocrew@', 'someone@'),
+		];
+		writeFileSync(authorizedKeysOf(STUDIO), `${others[0]}\n${ours}\n${others.slice(1).join('\n')}`);
+		await expect(call(SOLOCREW_CHANNELS.removeDevice, device.id)).resolves.toEqual([]);
+		expect(readFileSync(authorizedKeysOf(STUDIO), 'utf8')).toBe(`${others.join('\n')}\n`);
+		expect(existsSync(path.dirname(deviceKey(paths, device.id)))).toBe(false);
+		expect(readFileSync(path.join(paths.home, 'ssh', 'known_hosts'), 'utf8')).not.toContain(STUDIO);
+		expect(await devices()).toEqual([]);
+		// Pairing it again works, with a new key.
+		expect((await paired()).id).not.toBe(device.id);
+	});
+
+	it('removing a device it can’t reach still deletes its key and record', async () => {
+		const device = await paired();
+		const line = readFileSync(authorizedKeysOf(STUDIO), 'utf8');
+		setDevice(STUDIO, {offline: true});
+		await expect(call(SOLOCREW_CHANNELS.removeDevice, device.id)).resolves.toEqual([]);
+		expect(existsSync(path.dirname(deviceKey(paths, device.id)))).toBe(false);
+		expect(await devices()).toEqual([]);
+		// The device still lists it, but nothing on this Mac can sign in with it any more.
+		expect(readFileSync(authorizedKeysOf(STUDIO), 'utf8')).toBe(line);
+		expect(fake.logs.join('\n')).toContain('"problem":"offline"');
+	});
+
+	it('keeps one record per address in config.json, and keeps the devices when settings save', async () => {
+		const device = await paired();
+		const copy = {...device, id: randomUUID()};
+		const config = await readSoloCrewConfig(paths);
+		await writeSoloCrewConfig(paths, {...config, devices: [device, copy, {...device, address: 'bad address'}]});
+		expect(await devices()).toEqual([device]);
+		const added = path.join(root, 'another-config');
+		mkdirSync(added, {recursive: true});
+		vi.mocked(dialog.showOpenDialog).mockResolvedValueOnce({canceled: false, filePaths: [added]});
+		const state = (await call(SOLOCREW_CHANNELS.addClaudeConfig)) as SoloCrewState;
+		expect(state.claudeConfigs).toContain(added);
+		expect(await devices()).toEqual([device]);
+	});
+});
+
+describe('commands run on a device', () => {
+	it('are fixed scripts with the key line as one quoted word', () => {
+		const key = `ssh-ed25519 ${keyBlob()} solocrew@this-mac.local`;
+		for (const command of [addKeyCommand(key), removeKeyCommand(key)]) {
+			const script = /^\/bin\/sh -c '([^']*)' solocrew '([^']*)'$/.exec(command);
+			expect(script?.[2]).toBe(key);
+			expect(script?.[1]).not.toMatch(/[\\!\n]/);
+		}
+		for (const bad of [`${key}'; rm -rf ~; '`, `${key} $(id)`, `ssh-rsa ${keyBlob()} solocrew@x`, `${key}\n`]) {
+			expect(() => addKeyCommand(bad)).toThrow('Not a SoloCrew public key');
+		}
+	});
+
+	it('refuses an ssh folder whose path ssh would split or expand', () => {
+		const target = {address: STUDIO, user: USER};
+		expect(() =>
+			sshArgs(soloCrewPaths({SOLOCREW_HOME: '/Users/some one/.solocrew'}), target, {key: '/k'}, 'true'),
+		).toThrow('SOLOCREW_HOME');
+		expect(() => sshArgs(soloCrewPaths({SOLOCREW_HOME: '/tmp/100%'}), target, {key: '/k'}, 'true')).toThrow(
+			'SOLOCREW_HOME',
+		);
+	});
+});
+
+/** A free port on 127.0.0.1, for a moment. */
+function freePort(): Promise<number> {
+	return new Promise((resolve, reject) => {
+		const server = net.createServer();
+		server.once('error', reject);
+		server.listen(0, '127.0.0.1', () => {
+			const {port} = server.address() as net.AddressInfo;
+			server.close(() => resolve(port));
+		});
+	});
+}
+
+const SSHD = '/usr/sbin/sshd';
+
+// The key-only path for real: OpenSSH's ssh against an sshd this test starts as the current user on
+// 127.0.0.1, with its own host key, authorized_keys and HOME, so the scripts never see the real ~/.ssh.
+describe.skipIf(process.platform !== 'darwin' || !existsSync(SSHD))('against a throwaway sshd', () => {
+	const scratch = path.join(root, 'sshd');
+	const home = path.join(scratch, 'home');
+	const authorized = path.join(home, '.ssh', 'authorized_keys');
+	let sshd: ChildProcess | null = null;
+	let tools: DeviceTools;
+	let device: SoloCrewDeviceRecord;
+	let ownPaths: SoloCrewPaths;
+
+	beforeAll(async () => {
+		mkdirSync(path.join(home, '.ssh'), {recursive: true, mode: 0o700});
+		const hostKey = path.join(scratch, 'host_key');
+		execFileSync('/usr/bin/ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-C', 'throwaway', '-f', hostKey]);
+		const port = await freePort();
+		const config = path.join(scratch, 'sshd_config');
+		writeFileSync(
+			config,
+			[
+				`Port ${port}`,
+				'ListenAddress 127.0.0.1',
+				`HostKey ${hostKey}`,
+				`AuthorizedKeysFile ${authorized}`,
+				// Sessions get the scratch home, where the scripts work, whatever the account's real one is.
+				`SetEnv HOME=${home}`,
+				'PidFile none',
+				'UsePAM no',
+				'StrictModes no',
+				'PasswordAuthentication no',
+				'KbdInteractiveAuthentication no',
+				'PubkeyAuthentication yes',
+			].join('\n'),
+		);
+		const server = spawn(SSHD, ['-D', '-e', '-f', config], {stdio: ['ignore', 'ignore', 'pipe']});
+		sshd = server;
+		await new Promise<void>((resolve, reject) => {
+			let said = '';
+			const timer = setTimeout(() => reject(new Error(`sshd didn’t start: ${said}`)), 10_000);
+			server.stderr?.on('data', (chunk: Buffer) => {
+				said += chunk.toString();
+				if (said.includes('Server listening on')) {
+					clearTimeout(timer);
+					resolve();
+				}
+			});
+			server.once('exit', (code) => {
+				clearTimeout(timer);
+				reject(new Error(`sshd exited with ${code}: ${said}`));
+			});
+		});
+		// ssh with the port this sshd listens on; the arguments of the last run are kept to check.
+		const ssh = path.join(scratch, 'ssh');
+		writeFileSync(ssh, `#!/bin/sh\nprintf '%s\\n' "$@" > '${scratch}/last-args'\nexec /usr/bin/ssh -p ${port} "$@"\n`);
+		chmodSync(ssh, 0o755);
+		tools = {ssh, sshKeygen: '/usr/bin/ssh-keygen'};
+		ownPaths = soloCrewPaths({SOLOCREW_HOME: path.join(scratch, 'solocrew')});
+		const id = randomUUID();
+		const publicKey = await makeDeviceKey(tools, ownPaths, id);
+		// What pairing's password login would have left: our line on the device, its host key here.
+		writeFileSync(authorized, `${OTHER_KEY}\n${publicKey}\n`);
+		const hostBlob = readFileSync(`${hostKey}.pub`, 'utf8').split(' ')[1];
+		writeFileSync(path.join(ownPaths.home, 'ssh', 'known_hosts'), `[127.0.0.1]:${port} ssh-ed25519 ${hostBlob}\n`);
+		const user = os.userInfo().username;
+		device = {id, name: 'throwaway', address: '127.0.0.1', user, hostKey: fingerprint(hostBlob), pairedAt: ''};
+		// Before any script runs: sessions really get the scratch home.
+		const args = sshArgs(ownPaths, device, {key: deviceKey(ownPaths, id)}, 'printf %s "$HOME"');
+		expect(execFileSync(ssh, args, {encoding: 'utf8'})).toBe(home);
+	}, 30_000);
+
+	afterAll(() => {
+		sshd?.kill();
+	});
+
+	it('reaches it with the key alone, adds its line once and removes only that line', async () => {
+		const key = deviceKey(ownPaths, device.id);
+		expect(statSync(path.dirname(key)).mode & 0o777).toBe(0o700);
+		expect(statSync(key).mode & 0o777).toBe(0o600);
+		await expect(reachDevice(tools, ownPaths, device)).resolves.toBe('reachable');
+		const lastArgs = readFileSync(path.join(scratch, 'last-args'), 'utf8').split('\n');
+		for (const expected of ['BatchMode=yes', 'IdentitiesOnly=yes', 'StrictHostKeyChecking=yes']) {
+			expect(lastArgs).toContain(expected);
+		}
+		expect(lastArgs).toContain(`UserKnownHostsFile=${path.join(ownPaths.home, 'ssh', 'known_hosts')}`);
+		const publicKey = readFileSync(`${key}.pub`, 'utf8').trim();
+		for (let time = 0; time < 2; time += 1) {
+			await expect(onDevice(tools, ownPaths, device, {key}, addKeyCommand(publicKey))).resolves.toEqual({
+				problem: null,
+				reason: null,
+			});
+		}
+		expect(readFileSync(authorized, 'utf8')).toBe(`${OTHER_KEY}\n${publicKey}\n`);
+		// A host key that changed is refused.
+		const knownHosts = path.join(ownPaths.home, 'ssh', 'known_hosts');
+		const known = readFileSync(knownHosts, 'utf8');
+		writeFileSync(knownHosts, known.replace(/ssh-ed25519 \S+/, `ssh-ed25519 ${keyBlob()}`));
+		await expect(reachDevice(tools, ownPaths, device)).resolves.toBe('host-key-changed');
+		writeFileSync(knownHosts, known);
+		await unpairDevice(tools, ownPaths, device);
+		expect(readFileSync(authorized, 'utf8')).toBe(`${OTHER_KEY}\n`);
+		expect(existsSync(path.dirname(key))).toBe(false);
+	});
+});

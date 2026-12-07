@@ -9,7 +9,12 @@ import {
 	type SoloCrewAgentUpdate,
 	type SoloCrewCheck,
 	type SoloCrewDesktopAPI,
+	type SoloCrewDeviceReach,
+	type SoloCrewDeviceRecord,
+	type SoloCrewDiscovery,
 	type SoloCrewFolders,
+	type SoloCrewPairing,
+	type SoloCrewPairRequest,
 	type SoloCrewSpriteUpdate,
 	type SoloCrewState,
 	type SoloCrewStatus,
@@ -49,6 +54,13 @@ export function createSoloCrewPreloadAPI(
 				renderer.invoke(SOLOCREW_CHANNELS.listFolders, filter) as Promise<SoloCrewFolders>,
 			createFolder: (name: string) => renderer.invoke(SOLOCREW_CHANNELS.createFolder, name) as Promise<string>,
 			chooseExtraFolder: () => renderer.invoke(SOLOCREW_CHANNELS.chooseExtraFolder) as Promise<string | null>,
+			devices: () => renderer.invoke(SOLOCREW_CHANNELS.devices) as Promise<ReadonlyArray<SoloCrewDeviceRecord>>,
+			discoverDevices: () => renderer.invoke(SOLOCREW_CHANNELS.discoverDevices) as Promise<SoloCrewDiscovery>,
+			pairDevice: (request: SoloCrewPairRequest) =>
+				renderer.invoke(SOLOCREW_CHANNELS.pairDevice, request) as Promise<SoloCrewPairing>,
+			checkDevice: (id: string) => renderer.invoke(SOLOCREW_CHANNELS.checkDevice, id) as Promise<SoloCrewDeviceReach>,
+			removeDevice: (id: string) =>
+				renderer.invoke(SOLOCREW_CHANNELS.removeDevice, id) as Promise<ReadonlyArray<SoloCrewDeviceRecord>>,
 		}),
 	});
 }

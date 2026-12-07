@@ -13,7 +13,7 @@ describe('createSoloCrewPreloadAPI', () => {
 		expect(createSoloCrewPreloadAPI({invoke: async () => null}, 'win32')).toEqual({});
 	});
 
-	it('sends each agent and folder call through its own channel', async () => {
+	it('sends each agent, folder and device call through its own channel', async () => {
 		const calls: Array<Array<unknown>> = [];
 		const invoke = async (...args: Array<unknown>) => {
 			calls.push(args);
@@ -30,6 +30,12 @@ describe('createSoloCrewPreloadAPI', () => {
 		await api?.listFolders();
 		await api?.createFolder('Scout');
 		await api?.chooseExtraFolder();
+		const pairing = {address: 'studio.tailnet.example', user: 'someone', password: 'secret'};
+		await api?.devices();
+		await api?.discoverDevices();
+		await api?.pairDevice(pairing);
+		await api?.checkDevice(id);
+		await api?.removeDevice(id);
 		expect(calls).toEqual([
 			[SOLOCREW_CHANNELS.saveAgent, {name: 'Scout'}],
 			[SOLOCREW_CHANNELS.agentStatus, id],
@@ -40,6 +46,11 @@ describe('createSoloCrewPreloadAPI', () => {
 			[SOLOCREW_CHANNELS.listFolders, undefined],
 			[SOLOCREW_CHANNELS.createFolder, 'Scout'],
 			[SOLOCREW_CHANNELS.chooseExtraFolder],
+			[SOLOCREW_CHANNELS.devices],
+			[SOLOCREW_CHANNELS.discoverDevices],
+			[SOLOCREW_CHANNELS.pairDevice, pairing],
+			[SOLOCREW_CHANNELS.checkDevice, id],
+			[SOLOCREW_CHANNELS.removeDevice, id],
 		]);
 	});
 });

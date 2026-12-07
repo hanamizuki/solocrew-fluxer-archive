@@ -11,6 +11,16 @@ import path from 'node:path';
 import {createChildLogger} from '@electron/common/Logger';
 import {requirePrivilegedRendererDocumentSender} from '@electron/main/PrivilegedRendererDocuments';
 import {
+	deleteDeviceKey,
+	discoverDevices,
+	pairDevice,
+	reachDevice,
+	readPairRequest,
+	SYSTEM_OPENSSH,
+	tailscaleClis,
+	unpairDevice,
+} from '@electron/main/SoloCrewDevices';
+import {
 	agentStateDir,
 	agentsWorkspace,
 	changesSpriteOwner,
@@ -53,6 +63,8 @@ import {
 	SOLOCREW_CHANNELS,
 	type SoloCrewAgent,
 	type SoloCrewAgentRecord,
+	type SoloCrewDeviceRecord,
+	type SoloCrewPairing,
 	type SoloCrewProblem,
 	type SoloCrewSpriteRecord,
 	type SoloCrewState,
@@ -527,6 +539,87 @@ export function registerSoloCrewHandlers(): void {
 			};
 			return chooseFolder(event, options);
 		},
+		false,
+	);
+	registerDeviceHandlers();
+}
+
+// Pairings and removals go one at a time, in an order of their own, since their SSH logins take
+// seconds; the records they write take their turn in the shared queue.
+const DEVICES = Symbol('devices');
+
+async function findDevice(paths: SoloCrewPaths, id: unknown): Promise<SoloCrewDeviceRecord> {
+	// Made like an agent's, with crypto.randomUUID.
+	if (!isAgentId(id)) throw new Error('Invalid device');
+	const device = (await readSoloCrewConfig(paths)).devices?.find((candidate) => candidate.id === id);
+	if (device === undefined) throw new Error('Unknown device');
+	return device;
+}
+
+function writeDevices(
+	paths: SoloCrewPaths,
+	change: (devices: ReadonlyArray<SoloCrewDeviceRecord>) => ReadonlyArray<SoloCrewDeviceRecord>,
+): Promise<ReadonlyArray<SoloCrewDeviceRecord>> {
+	return serialized(async () => {
+		const config = await readSoloCrewConfig(paths);
+		const devices = change(config.devices ?? []);
+		await writeSoloCrewConfig(paths, {...config, devices});
+		return devices;
+	});
+}
+
+function registerDeviceHandlers(): void {
+	handle(SOLOCREW_CHANNELS.devices, async () => (await readSoloCrewConfig(soloCrewPaths())).devices ?? [], false);
+	handle(
+		SOLOCREW_CHANNELS.discoverDevices,
+		async () => discoverDevices(await tailscaleClis(), (await readSoloCrewConfig(soloCrewPaths())).devices ?? []),
+		false,
+	);
+	handle(
+		SOLOCREW_CHANNELS.pairDevice,
+		(_event, value) =>
+			inAgentOrder(DEVICES, async (): Promise<SoloCrewPairing> => {
+				const request = readPairRequest(value);
+				if (request === null) throw new Error('Invalid pairing request');
+				const paths = soloCrewPaths();
+				// One record per address: one that is paired gives its device back, from any entry point.
+				const paired = (await readSoloCrewConfig(paths)).devices?.find((device) => device.address === request.address);
+				if (paired !== undefined) return {outcome: 'already-paired', device: paired};
+				// Only a Mac Tailscale lists right now is ever connected to.
+				const {peers} = await discoverDevices(await tailscaleClis(), []);
+				const peer = peers.find((candidate) => candidate.address === request.address);
+				if (peer === undefined) throw new Error('That Mac isn’t on this Mac’s tailnet');
+				const pairing = await pairDevice(SYSTEM_OPENSSH, paths, peer, request.user, request.password);
+				if (pairing.outcome !== 'paired') return pairing;
+				const {device} = pairing;
+				await writeDevices(paths, (devices) => [...devices, device]).catch(async (error: unknown) => {
+					// Nothing would point to the new key: without it, the line on the device opens nothing.
+					await deleteDeviceKey(paths, device.id);
+					throw error;
+				});
+				return pairing;
+			}),
+		false,
+	);
+	handle(
+		SOLOCREW_CHANNELS.checkDevice,
+		async (_event, value) => {
+			const paths = soloCrewPaths();
+			return reachDevice(SYSTEM_OPENSSH, paths, await findDevice(paths, value));
+		},
+		false,
+	);
+	handle(
+		SOLOCREW_CHANNELS.removeDevice,
+		(_event, value) =>
+			inAgentOrder(DEVICES, async () => {
+				const paths = soloCrewPaths();
+				const device = await findDevice(paths, value);
+				// The key goes first: a record left without its key can be removed again, while a key left
+				// without its record would still open the device.
+				await unpairDevice(SYSTEM_OPENSSH, paths, device);
+				return writeDevices(paths, (devices) => devices.filter((other) => other.id !== device.id));
+			}),
 		false,
 	);
 }
