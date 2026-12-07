@@ -244,7 +244,10 @@ export type SoloCrewPairing =
 			readonly outcome: 'failed';
 			readonly problem: SoloCrewDeviceProblem;
 			readonly reason: string | null;
-			/** The device took the new key's line but not the key, and the line couldn't be taken off again. */
+			/**
+			 * The new key's line may still be on the device (it took the line but not the key, or ssh ended
+			 * badly around adding it), and taking it off again wasn't confirmed.
+			 */
 			readonly keyLeft?: SoloCrewKeyLeft;
 	  };
 

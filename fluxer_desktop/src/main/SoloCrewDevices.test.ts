@@ -195,8 +195,9 @@ if (options.BatchMode === 'yes') {
 }
 fs.mkdirSync(home, {recursive: true});
 if (device.forcedCommand) process.exit(0);
-const ran = spawnSync('/bin/sh', ['-c', command], {cwd: home, env: {HOME: home, PATH: '/usr/bin:/bin:/usr/sbin:/sbin'}, stdio: 'inherit'});
-if (device.dropsAfter) fail('Connection to ' + host + ' closed by remote host.');
+const stdio = device.losesOutput ? ['inherit', 'ignore', 'inherit'] : 'inherit';
+const ran = spawnSync('/bin/sh', ['-c', command], {cwd: home, env: {HOME: home, PATH: '/usr/bin:/bin:/usr/sbin:/sbin'}, stdio});
+if (device.dropsAfter || device.losesOutput) fail('Connection to ' + host + ' closed by remote host.');
 process.exit(ran.status ?? 255);
 `;
 
@@ -228,6 +229,8 @@ interface FakeDevice {
 	readonly forcedCommand?: boolean;
 	/** The connection drops once the command has run, before ssh gets its exit status. */
 	readonly dropsAfter?: boolean;
+	/** As dropsAfter, and what the command printed is lost too. */
+	readonly losesOutput?: boolean;
 }
 
 const hostBlobs = new Map<string, string>();
@@ -560,8 +563,17 @@ describe.skipIf(!DEVICE_SCRIPTS)('pairing', () => {
 		}
 		// The password reaches ssh only for a password prompt, never for a new password.
 		const askpass = path.join(paths.home, 'ssh', 'askpass');
-		const answer = (prompt: string) =>
-			execFileSync(askpass, [prompt], {encoding: 'utf8', env: {SOLOCREW_SSH_PASSWORD: PASSWORD}});
+		const once = path.join(world, 'once');
+		const again = (prompt: string) =>
+			execFileSync(askpass, [prompt], {
+				encoding: 'utf8',
+				env: {SOLOCREW_SSH_PASSWORD: PASSWORD, SOLOCREW_ASKPASS_ONCE: once},
+			});
+		// Each answer here stands for a login of its own.
+		const answer = (prompt: string) => {
+			writeFileSync(once, '');
+			return again(prompt);
+		};
 		expect(answer('(someone@studio) Password:')).toBe(`${PASSWORD}\n`);
 		expect(answer("someone@studio's password: ")).toBe(`${PASSWORD}\n`);
 		expect(answer('(newton@192.0.2.10) Password:')).toBe(`${PASSWORD}\n`);
@@ -574,6 +586,10 @@ describe.skipIf(!DEVICE_SCRIPTS)('pairing', () => {
 		// A second check in the same exchange doesn't get the account's password.
 		expect(() => answer('(someone@studio) One-time password:')).toThrow();
 		expect(() => answer('Password:')).toThrow();
+		// One answer per login: the next prompt gets none, whatever it says.
+		expect(answer('(someone@studio) Password:')).toBe(`${PASSWORD}\n`);
+		expect(() => again('(someone@studio) Password:')).toThrow();
+		expect(() => again("someone@studio's password: ")).toThrow();
 		expect(readFileSync(askpass, 'utf8')).not.toContain(PASSWORD);
 	});
 
@@ -761,6 +777,26 @@ describe.skipIf(!DEVICE_SCRIPTS)('pairing', () => {
 		expect(option(login, 'StrictHostKeyChecking')).toBe('accept-new');
 		expect(option(rollback, 'StrictHostKeyChecking')).toBe('yes');
 		expect(await devices()).toEqual([]);
+	});
+
+	it('takes the line off again when the add’s word may have been lost, and says so when that isn’t confirmed', async () => {
+		// Each command runs, but the connection drops before what it printed comes back.
+		setDevice(STUDIO, {losesOutput: true}, `${OTHER_KEY}\n`);
+		await expect(pair(STUDIO)).resolves.toMatchObject({
+			outcome: 'failed',
+			problem: 'failed',
+			keyLeft: {problem: 'failed', reason: expect.stringContaining('closed by remote host')},
+		});
+		// The take-off did run: only its word was lost.
+		expect(readFileSync(authorizedKeysOf(STUDIO), 'utf8')).toBe(`${OTHER_KEY}\n`);
+		expect(calls('ssh').map((ran) => option(ran, 'StrictHostKeyChecking'))).toEqual(['accept-new', 'yes']);
+		expect(await devices()).toEqual([]);
+	});
+
+	it('tries a refused password once, though the host key is recorded', async () => {
+		await expect(pair(STUDIO, 'wrong')).resolves.toMatchObject({outcome: 'failed', problem: 'denied'});
+		expect(readFileSync(path.join(paths.home, 'ssh', 'known_hosts'), 'utf8')).toContain(STUDIO);
+		expect(calls('ssh')).toHaveLength(1);
 	});
 
 	it('records the host key afresh for an address no device has', async () => {

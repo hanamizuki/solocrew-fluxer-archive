@@ -47,7 +47,8 @@ app show neither, because only the macOS app has the local half.
 - `bin/`: the `bun` SoloCrew downloads when the Mac has none (see Running the Steward).
 - `ssh/`: each device's key pair in `<device ID>/` (`id_ed25519` and `id_ed25519.pub`), the
   devices' host keys in `known_hosts`, and `askpass`, the script that hands ssh the password
-  while a device is paired (see Devices).
+  while a device is paired (see Devices), with an empty `askpass-<random>` file while each
+  password login runs.
 
 Folders are readable by the owner only (0700) and so are the files (0600), except
 `bin/bun`, which is executable (0755), `ssh/askpass` (0700), and the public keys and
@@ -523,10 +524,12 @@ devices yet; the window reaches them through the settings API.
   and no other: only the account's password prompt as OpenSSH words it (`(user@host)
   Password:` for keyboard-interactive, `user@host's password: ` for password), never one
   with "new" before "password:", which asks for a new password, nor anything else a second
-  check asks in the same exchange, such as a one-time password. The password is never in
-  an argument, a file, a log or `config.json`, and nothing keeps it once the pairing ends.
-  The login asks for it once per method (keyboard-interactive, then password) and offers no
-  key.
+  check asks in the same exchange, such as a one-time password. It answers once per login:
+  the answer removes the empty file named in `SOLOCREW_ASKPASS_ONCE`, which the app makes for
+  that login alone, and without the file there is no answer, whatever the prompt says. The
+  password is never in an argument, a file, a log or `config.json`, and nothing keeps it
+  once the pairing ends. The login tries keyboard-interactive, then password, one prompt
+  each, and offers no key.
 - Host keys: the pairing's first login records the device's host key in `ssh/known_hosts`
   under its address (`HostKeyAlias`, `StrictHostKeyChecking=accept-new`), after dropping any
   key recorded for that address, which only a pairing that didn't finish or a device removed
@@ -555,8 +558,10 @@ devices yet; the window reaches them through the settings API.
   `solocrew-done` on a line of its own once it has done its part; a login that ends well
   without it (the account's logins run another command, sshd's `ForceCommand`, say) counts
   as `failed`, for pairing and for removal alike, while one that said it is taken at its word
-  however ssh ends (the connection can drop after it): a pairing whose add said so takes the
-  line off again even then.
+  however ssh ends (the connection can drop after it). A pairing whose add login ended badly
+  takes the line off again when the add said it was done, and also when its word may have
+  been lost: ssh failed or timed out after recording the host key. When that isn't
+  confirmed, the failed outcome's `keyLeft` says why.
 - Records: `config.json` keeps each device under `devices`: the ID the Mac app gave it, its
   name, its address (its MagicDNS name while the tailnet has MagicDNS, else the Tailscale IP
   pairing uses), the account, the host key fingerprint and when it was paired. There is one

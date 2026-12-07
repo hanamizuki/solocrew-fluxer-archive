@@ -43,18 +43,21 @@ export const SYSTEM_OPENSSH: DeviceTools = {ssh: '/usr/bin/ssh', sshKeygen: '/us
 const TAILSCALE_APP_CLI = '/Applications/Tailscale.app/Contents/MacOS/Tailscale';
 const KEY_FILE = 'id_ed25519';
 const PASSWORD_VARIABLE = 'SOLOCREW_SSH_PASSWORD';
+// A file only each password login has: askpass takes it away with its one answer.
+const ONCE_VARIABLE = 'SOLOCREW_ASKPASS_ONCE';
 // ssh runs it with its prompt and reads the answer from its output. Only the account's password
 // prompt, as OpenSSH words it for keyboard-interactive ("(user@host) Password:") and for password
 // ("user@host's password: "), gets the password, which only the pairing's ssh has in its
 // environment. One asking for a new password ("Enter …'s new password:", PAM's "New password:" or
 // "Retype new UNIX password:"), or anything else a second check asks in the same exchange
-// ("One-time password:", say), gets none.
+// ("One-time password:", say), gets none, and so does any prompt after the login's first answer,
+// whatever it says: the answer takes the login's ONCE_VARIABLE file away, and without it there is none.
 const ASKPASS_SCRIPT = [
 	'#!/bin/sh',
 	'case "$1" in',
 	'*[Nn]ew[[:space:]]*[Pp]assword:*) exit 1 ;;',
 	`"("*"@"*") Password:" | "("*"@"*") Password: " | *"@"*"'s password:" | *"@"*"'s password: ")`,
-	`\tprintf '%s\\n' "$${PASSWORD_VARIABLE}" ;;`,
+	`\t/bin/rm "$${ONCE_VARIABLE}" 2>/dev/null || exit 1; printf '%s\\n' "$${PASSWORD_VARIABLE}" ;;`,
 	'*) exit 1 ;;',
 	'esac',
 	'',
@@ -282,15 +285,19 @@ export async function onDevice(
 	command: string,
 ): Promise<DeviceRun> {
 	const env: NodeJS.ProcessEnv = {...process.env};
-	for (const name of ['SSH_ASKPASS', 'SSH_ASKPASS_REQUIRE', PASSWORD_VARIABLE]) delete env[name];
+	for (const name of ['SSH_ASKPASS', 'SSH_ASKPASS_REQUIRE', PASSWORD_VARIABLE, ONCE_VARIABLE]) delete env[name];
 	// The user's shell could read the ProxyCommand line differently.
 	if (target.tailnet !== undefined) env.SHELL = '/bin/sh';
 	let result: RunResult;
+	let once: string | null = null;
 	try {
 		if ('password' in login) {
 			const askpass = path.join(sshFolder(paths), 'askpass');
 			await writeFileAtomically(askpass, ASKPASS_SCRIPT, 0o700);
-			Object.assign(env, {SSH_ASKPASS: askpass, SSH_ASKPASS_REQUIRE: 'force', [PASSWORD_VARIABLE]: login.password});
+			once = path.join(sshFolder(paths), `askpass-${randomUUID()}`);
+			await fs.writeFile(once, '', {mode: 0o600, flag: 'wx'});
+			const password = {[PASSWORD_VARIABLE]: login.password, [ONCE_VARIABLE]: once};
+			Object.assign(env, {SSH_ASKPASS: askpass, SSH_ASKPASS_REQUIRE: 'force', ...password});
 		}
 		// Looked up right before each login, so a later one (taking our line off again, say) never goes
 		// out of an interface found earlier.
@@ -305,6 +312,8 @@ export async function onDevice(
 		// ssh couldn't be run: a SOLOCREW_HOME it would misread, say, no askpass written, or this Mac's
 		// Tailscale address on two interfaces.
 		return {problem: 'failed', reason: errorMessage(error).slice(0, MAX_REASON_LENGTH), done: false};
+	} finally {
+		if (once !== null) await fs.rm(once, {force: true});
 	}
 	const problem = sshProblem(result);
 	const said = result.stderr.trim().split('\n').at(-1)?.trim();
@@ -402,8 +411,14 @@ async function pairWithNewKey(
 	const overTailscale = {address: peer.address, user, tailnet: {ip: peer.ip, ownIp: peer.ownIp}};
 	const added = await onDevice(tools, paths, overTailscale, {password}, addKeyCommand(publicKey));
 	if (added.problem !== null) {
-		// The script said it added the line before ssh ended badly (the connection dropped, say).
-		const keyLeft = added.done ? await takeOffAgain(tools, paths, overTailscale, password, publicKey) : null;
+		// The line can be there although ssh ended badly: the script said so, or its word got lost when
+		// the connection dropped after the login (a host key recorded) and before the end. Unless the
+		// login failed outright, it is taken off again to be sure.
+		const ranMaybe =
+			added.done ||
+			((added.problem === 'failed' || added.problem === 'offline') &&
+				(await hostKeyFingerprint(paths, peer.address)) !== null);
+		const keyLeft = ranMaybe ? await takeOffAgain(tools, paths, overTailscale, password, publicKey) : null;
 		return {outcome: 'failed', problem: added.problem, reason: added.reason, ...(keyLeft !== null && {keyLeft})};
 	}
 	if (!added.done) return {outcome: 'failed', problem: 'failed', reason: NOT_RUN};
