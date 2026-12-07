@@ -3,6 +3,7 @@
 // fork: SoloCrew settings on the phone
 // (lib/features/solocrew/solocrew_settings.dart).
 
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:dio/dio.dart';
@@ -31,10 +32,12 @@ import '../../helpers/test_l10n.dart';
 const String _crew = '100';
 const String _stewardChannel = '101';
 const String _denChannel = '102';
+const String _annex = '110';
 const String _steward = '201';
 const String _writer = '202';
 const String _loner = '203';
 const String _scout = '204';
+const String _builder = '205';
 const String _writerRole = '301';
 const int _viewChannel = 1 << 10;
 
@@ -73,8 +76,15 @@ class _FakeOAuth2 implements OAuth2Api {
   // How many calls fail before one succeeds.
   int failures;
 
+  int calls = 0;
+
+  // Holds the calls back while set.
+  Completer<void>? gate;
+
   @override
   Future<List<ApplicationResponse>> listUserApplications() async {
+    calls++;
+    await gate?.future;
     if (failures > 0) {
       failures--;
       throw DioException(requestOptions: RequestOptions());
@@ -91,28 +101,34 @@ class _FakeUsers implements UsersApi {
 
   final Map<String, List<String>> crewsByBot;
 
+  int calls = 0;
+
   @override
   Future<UserProfileFullResponse> getUserProfile({
     required String targetId,
     String? withMutualFriends = 'false',
     String? withMutualGuilds = 'false',
     String? guildId,
-  }) async => UserProfileFullResponse(
-    user: _user(targetId),
-    userProfile: const UserProfileFullResponseUserProfile(
-      bio: null,
-      pronouns: null,
-      banner: null,
-      accentColor: null,
-    ),
-    timezoneOffset: null,
-    mutualGuilds: withMutualGuilds != 'true'
-        ? null
-        : <UserProfileFullResponseMutualGuilds>[
-            for (final String crew in crewsByBot[targetId] ?? const <String>[])
-              UserProfileFullResponseMutualGuilds(id: crew, nick: null),
-          ],
-  );
+  }) async {
+    calls++;
+    return UserProfileFullResponse(
+      user: _user(targetId),
+      userProfile: const UserProfileFullResponseUserProfile(
+        bio: null,
+        pronouns: null,
+        banner: null,
+        accentColor: null,
+      ),
+      timezoneOffset: null,
+      mutualGuilds: withMutualGuilds != 'true'
+          ? null
+          : <UserProfileFullResponseMutualGuilds>[
+              for (final String crew
+                  in crewsByBot[targetId] ?? const <String>[])
+                UserProfileFullResponseMutualGuilds(id: crew, nick: null),
+            ],
+    );
+  }
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -217,13 +233,21 @@ Future<FluxerDatabase> _seed() async {
     'allow': allow ? '$_viewChannel' : '0',
     'deny': allow ? '0' : '$_viewChannel',
   };
-  await channel('103', 'general');
-  // Open to everyone by an overwrite, so it is no bot's own.
+  // Everyone sees these two, so they are no bot's own though the writer's
+  // role is let in too: by default, and by an overwrite.
+  await channel(
+    '103',
+    'general',
+    overwrites: jsonEncode(<Map<String, Object>>[
+      overwrite(_writerRole, allow: true),
+    ]),
+  );
   await channel(
     '106',
     'lobby',
     overwrites: jsonEncode(<Map<String, Object>>[
       overwrite(_crew, allow: true),
+      overwrite(_writerRole, allow: true),
     ]),
   );
   await channel(_stewardChannel, 'steward');
@@ -364,6 +388,81 @@ void main() {
     await tester.tap(find.text(testL10n.retry));
     await _settle(tester);
     expect(find.text(testL10n.soloCrewSettingsNoBots), findsOneWidget);
+  });
+
+  testWidgets(
+    'a channel named after a bot wins in any of its crews, its exact name first',
+    (WidgetTester tester) async {
+      final FluxerDatabase database = await _seed();
+      await database.guildDao.upsertServer(
+        ServersCompanion.insert(id: _annex, name: 'Annex'),
+      );
+      for (final (String id, String name) in <(String, String)>[
+        ('111', 'writer'),
+        ('112', 'buildbot'),
+        ('113', 'build-bot'),
+      ]) {
+        await database.channelDao.upsertChannel(
+          ChannelsCompanion.insert(
+            id: id,
+            guildId: _annex,
+            name: name,
+            position: Value<int>(int.parse(id)),
+          ),
+        );
+      }
+      await _pump(
+        tester,
+        database: database,
+        client: _FakeClient(
+          applications: <ApplicationResponse>[
+            _application(_writer, 'Writer'),
+            _application(_builder, 'build-bot'),
+          ],
+          crewsByBot: <String, List<String>>{
+            // Garden, listed first, has the den granted to the writer's role.
+            _writer: <String>[_crew, _annex],
+            _builder: <String>[_annex],
+          },
+          rolesByBot: <String, List<String>>{
+            _writer: <String>[_writerRole],
+          },
+        ),
+      );
+
+      final String offline = testL10n.statusOffline;
+      expect(find.text('$offline · Annex · #writer'), findsOneWidget);
+      expect(find.text('$offline · Annex · #build-bot'), findsOneWidget);
+    },
+  );
+
+  testWidgets('after an account switch it loads for the new account only', (
+    WidgetTester tester,
+  ) async {
+    final _FakeClient client = _stewardOnly();
+    final _FakeOAuth2 applications = client.oAuth2 as _FakeOAuth2;
+    final _FakeUsers users = client.users as _FakeUsers;
+    applications.gate = Completer<void>();
+    await _pump(
+      tester,
+      database: await _seed(),
+      client: client,
+      overrides: <Override>[
+        currentUserIdProvider.overrideWith(CurrentUserId.new),
+      ],
+    );
+
+    // The first account's list is still on its way when the account changes.
+    ProviderScope.containerOf(
+      tester.element(find.byType(SoloCrewSettingsList)),
+    ).read(currentUserIdProvider.notifier).set('2');
+    await tester.pump();
+    applications.gate!.complete();
+    await _settle(tester);
+
+    expect(applications.calls, 2);
+    expect(users.calls, 1);
+    expect(find.text('Steward'), findsOneWidget);
   });
 
   testWidgets('says it in Traditional Chinese', (WidgetTester tester) async {
