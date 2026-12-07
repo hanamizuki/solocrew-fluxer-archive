@@ -34,6 +34,7 @@ const String _denChannel = '102';
 const String _steward = '201';
 const String _writer = '202';
 const String _loner = '203';
+const String _scout = '204';
 const String _writerRole = '301';
 const int _viewChannel = 1 << 10;
 
@@ -105,10 +106,12 @@ class _FakeUsers implements UsersApi {
       accentColor: null,
     ),
     timezoneOffset: null,
-    mutualGuilds: <UserProfileFullResponseMutualGuilds>[
-      for (final String crew in crewsByBot[targetId] ?? const <String>[])
-        UserProfileFullResponseMutualGuilds(id: crew, nick: null),
-    ],
+    mutualGuilds: withMutualGuilds != 'true'
+        ? null
+        : <UserProfileFullResponseMutualGuilds>[
+            for (final String crew in crewsByBot[targetId] ?? const <String>[])
+              UserProfileFullResponseMutualGuilds(id: crew, nick: null),
+          ],
   );
 
   @override
@@ -120,13 +123,16 @@ class _FakeGuilds implements GuildsApi {
 
   final Map<String, List<String>> rolesByBot;
 
+  // A bot without roles here stands for a crew that can't be asked.
   @override
   Future<GuildMemberResponse> getGuildMember({
     required String guildId,
     required String userId,
   }) async => GuildMemberResponse(
     user: _user(userId),
-    roles: rolesByBot[userId] ?? const <String>[],
+    roles:
+        rolesByBot[userId] ??
+        (throw DioException(requestOptions: RequestOptions())),
     joinedAt: DateTime.utc(2026),
     mute: false,
     deaf: false,
@@ -189,6 +195,7 @@ Future<FluxerDatabase> _seed() async {
     String id,
     String name, {
     int type = 0,
+    int position = 0,
     String? overwrites,
   }) => database.channelDao.upsertChannel(
     ChannelsCompanion.insert(
@@ -196,30 +203,43 @@ Future<FluxerDatabase> _seed() async {
       guildId: _crew,
       name: name,
       type: Value<int>(type),
+      position: Value<int>(position),
       permissionOverwritesJson: Value<String?>(overwrites),
     ),
   );
+  Map<String, Object> overwrite(
+    String id, {
+    required bool allow,
+    int type = 0,
+  }) => <String, Object>{
+    'id': id,
+    'type': type,
+    'allow': allow ? '$_viewChannel' : '0',
+    'deny': allow ? '0' : '$_viewChannel',
+  };
   await channel('103', 'general');
   await channel(_stewardChannel, 'steward');
   // A voice channel named after the writer isn't its channel.
   await channel('104', 'writer', type: 2);
+  // Its role is let in, but the writer itself is shut out.
+  await channel(
+    '105',
+    'cellar',
+    position: 1,
+    overwrites: jsonEncode(<Map<String, Object>>[
+      overwrite(_crew, allow: false),
+      overwrite(_writerRole, allow: true),
+      overwrite(_writer, allow: false, type: 1),
+    ]),
+  );
   // The writer's private channel: everyone is shut out, its role let in.
   await channel(
     _denChannel,
     'den',
+    position: 2,
     overwrites: jsonEncode(<Map<String, Object>>[
-      <String, Object>{
-        'id': _crew,
-        'type': 0,
-        'allow': '0',
-        'deny': '$_viewChannel',
-      },
-      <String, Object>{
-        'id': _writerRole,
-        'type': 0,
-        'allow': '$_viewChannel',
-        'deny': '0',
-      },
+      overwrite(_crew, allow: false),
+      overwrite(_writerRole, allow: true),
     ]),
   );
   return database;
@@ -282,12 +302,15 @@ void main() {
           _application(_steward, 'Steward'),
           _application(_writer, 'Writer'),
           _application(_loner, 'Loner'),
+          _application(_scout, 'Scout'),
         ],
         crewsByBot: <String, List<String>>{
           _steward: <String>[_crew],
           _writer: <String>[_crew],
           // A crew this device doesn't know.
           _loner: <String>['999'],
+          // No channel is named after it, and its roles can't be fetched.
+          _scout: <String>[_crew],
         },
         rolesByBot: <String, List<String>>{
           _writer: <String>[_writerRole],
@@ -305,6 +328,8 @@ void main() {
     );
     expect(find.text('Loner'), findsOneWidget);
     expect(find.text(testL10n.soloCrewBotNotInCrew), findsOneWidget);
+    expect(find.text('Scout'), findsOneWidget);
+    expect(find.text('${testL10n.statusOffline} · Garden'), findsOneWidget);
 
     presenceStoreFor(database).set(_writer, status: 'online');
     await tester.pump();

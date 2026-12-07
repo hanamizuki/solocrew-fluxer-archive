@@ -6,6 +6,7 @@
 // is in, and whether it is online. Nothing here changes the Mac or the bots.
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:fluxer_app/core/api/dio_error_message.dart';
 import 'package:fluxer_app/core/api/fluxer_client_provider.dart';
 import 'package:fluxer_app/core/database/fluxer_database.dart' as db;
 import 'package:fluxer_app/core/media/fluxer_media_url.dart';
@@ -53,8 +54,8 @@ final FutureProvider<List<SoloCrewBot>> soloCrewBotsProvider =
       final db.FluxerDatabase database = ref.watch(fluxerDatabaseProvider);
       final List<SoloCrewBot> bots;
       try {
-        // What GET /oauth2/applications/@me lists for a user session; the SDK
-        // decodes that list from this route.
+        // GET /users/@me/applications: for a user session the same list as
+        // GET /oauth2/applications/@me, which the SDK can't decode from there.
         final List<ApplicationResponse> applications = await client.oAuth2
             .listUserApplications();
         bots = await Future.wait(<Future<SoloCrewBot>>[
@@ -100,16 +101,32 @@ Future<SoloCrewBot> _locate(
         _grantedChannel(
           channels,
           botId: bot.id,
-          roleIds: (await client.guilds.getGuildMember(
-            guildId: crew.id,
-            userId: bot.id,
-          )).roles.toSet(),
+          roleIds: await _roleIds(client, crew.id, bot.id),
         );
     if (channel != null) {
       return (user: bot, name: name, crew: crew, channel: channel);
     }
   }
   return (user: bot, name: name, crew: crews.firstOrNull, channel: null);
+}
+
+// A bot's roles in a crew. A crew that can't say, as while it is unavailable,
+// gives none, so there only the bot's own overwrites count.
+Future<Set<String>> _roleIds(
+  FluxerClient client,
+  String crewId,
+  String botId,
+) async {
+  try {
+    final GuildMemberResponse member = await client.guilds.getGuildMember(
+      guildId: crewId,
+      userId: botId,
+    );
+    return member.roles.toSet();
+  } on Object catch (e) {
+    talker.warning('[SoloCrew] Roles of bot $botId in $crewId failed: $e');
+    return const <String>{};
+  }
 }
 
 final RegExp _notLetterOrDigit = RegExp(r'[^\p{L}\p{N}]', unicode: true);
@@ -133,7 +150,8 @@ db.Channel? _namedChannel(
 }
 
 /// The text channel whose permission overwrites let a bot, or one of its
-/// roles, see it: a private channel made for the bot.
+/// roles, see it: a private channel made for the bot. They apply as on the
+/// server, the bot's own last, leaving out everyone's.
 db.Channel? _grantedChannel(
   Iterable<db.Channel> channels, {
   required String botId,
@@ -141,15 +159,21 @@ db.Channel? _grantedChannel(
 }) {
   final BigInt view = BigInt.from(Permission.viewChannel.value);
   return channels.where(_isText).where((db.Channel channel) {
-    return parseChannelPermissionOverwritesJson(
-      channel.permissionOverwritesJson,
-    ).any(
-      (ChannelOverwriteEntry overwrite) =>
-          (overwrite.allow & view) != BigInt.zero &&
-          (overwrite.isRoleType
-              ? roleIds.contains(overwrite.id)
-              : overwrite.id == botId),
+    final BigInt granted = applyChannelOverwriteStage(
+      BigInt.zero,
+      <ChannelOverwriteEntry>[
+        for (final ChannelOverwriteEntry overwrite
+            in parseChannelPermissionOverwritesJson(
+              channel.permissionOverwritesJson,
+            ))
+          if (overwrite.id != channel.guildId) overwrite,
+      ],
+      guildId: channel.guildId,
+      userId: botId,
+      memberRoleIds: roleIds,
+      memberRecordPresent: true,
     );
+    return (granted & view) != BigInt.zero;
   }).firstOrNull;
 }
 
@@ -171,19 +195,24 @@ void _watchPresence(Ref ref, List<SoloCrewBot> bots) {
       botIdsByCrew.putIfAbsent(crew.id, () => <String>[]).add(bot.user.id);
     }
   }
-  if (botIdsByCrew.isEmpty || !ref.read(gatewayHasAuthTokenProvider)) {
+  if (botIdsByCrew.isEmpty) {
     return;
   }
-  final GatewayConnection gateway = ref.read(gatewayConnectionProvider);
   void subscribe() {
+    if (!ref.read(gatewayHasAuthTokenProvider)) {
+      return;
+    }
     try {
-      gateway.sendLazyRequest(
-        subscriptions: <String, LazyRequestSubscription>{
-          for (final MapEntry<String, List<String>> crew
-              in botIdsByCrew.entries)
-            crew.key: LazyRequestSubscription(members: crew.value),
-        },
-      );
+      // Read each time: a new session may come with a new connection.
+      ref
+          .read(gatewayConnectionProvider)
+          .sendLazyRequest(
+            subscriptions: <String, LazyRequestSubscription>{
+              for (final MapEntry<String, List<String>> crew
+                  in botIdsByCrew.entries)
+                crew.key: LazyRequestSubscription(members: crew.value),
+            },
+          );
     } on Object catch (e) {
       talker.warning('[SoloCrew] Bot presence request failed: $e');
     }
@@ -222,8 +251,8 @@ class SoloCrewSettingsList extends ConsumerWidget {
                     for (final SoloCrewBot bot in bots) _BotRow(bot: bot),
                   ],
                 ),
-          error: (Object _, StackTrace _) => _Notice(
-            text: l10n.networkErrorMessage,
+          error: (Object error, StackTrace _) => _Notice(
+            text: userFacingErrorMessage(error, l10n.networkErrorMessage),
             action: FluxerButton.primary(
               label: l10n.retry,
               onPressed: () => ref.invalidate(soloCrewBotsProvider),
