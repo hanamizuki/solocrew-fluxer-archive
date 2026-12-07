@@ -133,7 +133,7 @@ final RegExp _notLetterOrDigit = RegExp(r'[^\p{L}\p{N}]', unicode: true);
 
 /// The text channel named after a bot, the way SoloCrew names the Steward's
 /// (`steward`) and an agent's channels. Names compare by their letters and
-/// digits, since the server lowercases channel names and drops punctuation.
+/// digits only, so case, spaces and punctuation don't matter.
 db.Channel? _namedChannel(
   Iterable<db.Channel> channels,
   Iterable<String> names,
