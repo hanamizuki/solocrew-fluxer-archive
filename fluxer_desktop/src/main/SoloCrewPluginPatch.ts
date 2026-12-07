@@ -81,22 +81,31 @@ const THREAD_METADATA = [
 /** An edit the plugin works without: added now, there already, or its place in the plugin moved. */
 export type OptionalEditResult = 'added' | 'present' | 'unsupported';
 
+type OptionalEdits = {readonly permissionText: OptionalEditResult; readonly threadMetadata: OptionalEditResult};
+
 export type DiscordPluginPatchResult =
-	| {
-			readonly status: 'patched';
-			readonly source: string;
-			readonly permissionText: OptionalEditResult;
-			readonly threadMetadata: OptionalEditResult;
-	  }
-	| {
-			readonly status: 'already-patched';
-			readonly permissionText: OptionalEditResult;
-			readonly threadMetadata: OptionalEditResult;
-	  }
+	| ({readonly status: 'patched'; readonly source: string} & OptionalEdits)
+	| ({readonly status: 'already-patched'} & OptionalEdits)
 	| {readonly status: 'incompatible'};
 
 function countOccurrences(source: string, needle: string): number {
 	return source.split(needle).length - 1;
+}
+
+/**
+ * One optional edit: present when its marker is there, else added when its anchor occurs exactly
+ * once and `usable` holds, else unsupported.
+ */
+function optionalEdit(
+	source: string,
+	marker: string,
+	anchor: string,
+	replacement: string,
+	usable = true,
+): readonly [string, OptionalEditResult] {
+	if (source.includes(marker)) return [source, 'present'];
+	if (countOccurrences(source, anchor) !== 1 || !usable) return [source, 'unsupported'];
+	return [source.replace(anchor, () => replacement), 'added'];
 }
 
 function patchEndpoint(source: string): string | null {
@@ -125,18 +134,19 @@ export function patchDiscordPluginSource(source: string): DiscordPluginPatchResu
 		if (withEndpoint === null) return {status: 'incompatible'};
 		patched = withEndpoint;
 	}
-	let permissionText: OptionalEditResult = 'present';
-	if (!patched.includes(PERMISSION_TEXT_MARKER)) {
-		const usable = countOccurrences(patched, PERMISSION_TEXT_ANCHOR) === 1 && /\bconst fluxerEndpoint\b/.test(patched);
-		permissionText = usable ? 'added' : 'unsupported';
-		if (usable) patched = patched.replace(PERMISSION_TEXT_ANCHOR, () => PERMISSION_TEXT);
-	}
-	let threadMetadata: OptionalEditResult = 'present';
-	if (!patched.includes(THREAD_METADATA_MARKER)) {
-		const usable = countOccurrences(patched, THREAD_METADATA_ANCHOR) === 1;
-		threadMetadata = usable ? 'added' : 'unsupported';
-		if (usable) patched = patched.replace(THREAD_METADATA_ANCHOR, () => THREAD_METADATA);
-	}
-	if (patched === source) return {status: 'already-patched', permissionText, threadMetadata};
-	return {status: 'patched', source: patched, permissionText, threadMetadata};
+	const [withPermission, permissionText] = optionalEdit(
+		patched,
+		PERMISSION_TEXT_MARKER,
+		PERMISSION_TEXT_ANCHOR,
+		PERMISSION_TEXT,
+		/\bconst fluxerEndpoint\b/.test(patched),
+	);
+	const [withThreads, threadMetadata] = optionalEdit(
+		withPermission,
+		THREAD_METADATA_MARKER,
+		THREAD_METADATA_ANCHOR,
+		THREAD_METADATA,
+	);
+	if (withThreads === source) return {status: 'already-patched', permissionText, threadMetadata};
+	return {status: 'patched', source: withThreads, permissionText, threadMetadata};
 }

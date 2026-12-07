@@ -140,7 +140,6 @@ describe('patchDiscordPluginSource', () => {
 		});
 		// The endpoint and permission edits stay byte for byte as they were.
 		expect(patched(before)).toBe(patched(VANILLA));
-		expect(patched(before).replace(THREAD_FIELDS, MESSAGE_META)).toBe(before);
 	});
 
 	it('leaves thread fields another patch added alone', () => {

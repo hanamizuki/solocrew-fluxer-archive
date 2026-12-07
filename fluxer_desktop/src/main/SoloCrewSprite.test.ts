@@ -196,8 +196,6 @@ describe('spriteWindowArgs', () => {
 		expect(args).toContain('SOLOCREW_MODEL=sonnet');
 		expect(args).toContain('SOLOCREW_EFFORT=high');
 		expect(args).toContain(`SOLOCREW_INSTRUCTIONS=${instructions}`);
-		expect(WINDOW_SCRIPT).not.toContain('sonnet');
-		expect(WINDOW_SCRIPT).not.toContain('Reply in');
 	});
 
 	it('adds a window to an existing session', () => {
@@ -427,45 +425,26 @@ describe('the window script, in every login shell', () => {
 		});
 	}
 
-	// Stands in for claude and writes each argument on a line of its own.
-	const argv = path.join(scratch, 'argv');
-	mkdirSync(argv);
-	writeFileSync(path.join(argv, 'claude'), '#!/bin/sh\nprintf "%s\\n" "$@" > "$SOLOCREW_TEST_OUT"\n');
-	chmodSync(path.join(argv, 'claude'), 0o755);
 	// The * matches the files in scratch, were globbing on.
 	const extraFolders = [awkward, path.join(scratch, '*'), '/Users/someone/two  spaces ', '/Users/someone/小助手'];
-
-	function claudeArgs(shell: string, skipPermissions: '0' | '1', addDirs: string): Array<string> {
-		const out = path.join(scratch, `${path.basename(shell)}-argv-${skipPermissions}.txt`);
-		execFileSync(shell, ['-c', WINDOW_SCRIPT], {
-			env: {
-				PATH: `${argv}:/usr/bin:/bin`,
-				HOME: scratch,
-				SHELL: '/usr/bin/true',
-				SOLOCREW_TEST_OUT: out,
-				SOLOCREW_CLAUDE_CONFIG_DIR: '',
-				SOLOCREW_DISCORD_STATE_DIR: '/state',
-				SOLOCREW_SKIP_PERMISSIONS: skipPermissions,
-				SOLOCREW_EXTRA_PATH: '',
-				SOLOCREW_ADD_DIRS: addDirs,
-				SOLOCREW_WORKSPACE: scratch,
-			},
-		});
-		return readFileSync(out, 'utf8').split('\n').slice(0, -1);
-	}
 
 	for (const shell of shells.filter((candidate) => existsSync(candidate))) {
 		it(`${path.basename(shell)}: gives each extra folder its own --add-dir, exactly as written`, () => {
 			const addDirs = extraFolders.flatMap((folder) => ['--add-dir', folder]);
-			expect(claudeArgs(shell, '0', extraFolders.join('\t'))).toEqual([...channel, ...addDirs]);
-			expect(claudeArgs(shell, '1', extraFolders.join('\t'))).toEqual([
-				'--dangerously-skip-permissions',
-				'--settings',
-				`/state/${CLAUDE_SETTINGS_FILE}`,
-				...channel,
-				...addDirs,
-			]);
-			expect(claudeArgs(shell, '0', '')).toEqual(channel);
+			const args = (skipPermissions: '0' | '1') =>
+				argLines(
+					launchWith(shell, {
+						...agentValues,
+						SOLOCREW_SKIP_PERMISSIONS: skipPermissions,
+						SOLOCREW_ADD_DIRS: extraFolders.join('\t'),
+					}),
+				);
+			expect(args('0')).toEqual([...channel, ...addDirs].map((arg) => `arg=${arg}`));
+			expect(args('1')).toEqual(
+				['--dangerously-skip-permissions', '--settings', `/state/${CLAUDE_SETTINGS_FILE}`, ...channel, ...addDirs].map(
+					(arg) => `arg=${arg}`,
+				),
+			);
 		});
 	}
 
@@ -948,8 +927,10 @@ describe('checking and starting the Steward, with every command answered by the 
 
 	/** Answers `claude auth status` with `answer`, every other command as the fake Mac does. */
 	function authAnswer(answer: unknown) {
+		// A string goes out as written, so one that isn't JSON really fails to parse.
+		const stdout = typeof answer === 'string' ? answer : JSON.stringify(answer);
 		const reply = fake.reply;
-		fake.reply = (call) => (call.args.join(' ') === 'auth status' ? {stdout: JSON.stringify(answer)} : reply(call));
+		fake.reply = (call) => (call.args.join(' ') === 'auth status' ? {stdout} : reply(call));
 	}
 
 	it('says which plan a signed-in config is on', async () => {

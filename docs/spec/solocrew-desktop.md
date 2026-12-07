@@ -317,8 +317,8 @@ through the settings API.
   each message in its channel) or `forum` (its channel is a forum); the model is one of
   Claude Code's aliases `opus`, `sonnet`, `haiku` or `fable`, which follow the latest
   version, or none, for the Claude config's own model; the effort is `low`, `medium`, `high`,
-  `xhigh` or `max`. A save takes only these values. An agent saved before these settings
-  existed, or with a value the app doesn't know, reads as `direct`, no model and `max`, and
+  `xhigh` or `max`. A save takes only these values. An agent record without these settings,
+  or with a value the app doesn't know, reads as `direct`, no model and `max`, and
   so does a new agent whose first save names none of them. A channel is a text channel or a
   forum for good, so a save that keeps an agent's recorded channel but moves it between
   `forum` and `direct` or `thread` is refused; one that gives it a new channel along with the
@@ -347,8 +347,8 @@ through the settings API.
   message's `chat_id`, and never calls `create_thread`, that when a message continues work it
   has no context for, as after a restart, it first reads that post's history with
   `fetch_messages` on that `chat_id`, and that a DM is answered in the DM. The Steward has none
-  of these settings: its window starts with the same flags as ever and keeps an inherited
-  `CLAUDE_CODE_EFFORT_LEVEL`.
+  of these settings, so its window gets only the flags above, no `--model` or
+  `--append-system-prompt`, and keeps whatever `CLAUDE_CODE_EFFORT_LEVEL` it inherits.
 - Running: start, stop, restart and status work as for the Steward, with the same checks,
   `bun`, plugin installation and patch, first-run preparation and problems, and the
   agent's own values: a window in the `solocrew` session named after the agent and marked

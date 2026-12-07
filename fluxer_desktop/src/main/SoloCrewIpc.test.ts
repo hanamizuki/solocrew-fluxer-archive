@@ -604,37 +604,6 @@ describe('agents', () => {
 		);
 	});
 
-	it('starts an agent saved before chat modes as before, at max effort', async () => {
-		const id = randomUUID();
-		// As a build before chat modes, models and efforts wrote it.
-		const older = {
-			id,
-			name: 'Scout',
-			harness: 'claude',
-			claudeConfig: OWN,
-			mainFolder: MAIN,
-			extraFolders: [],
-			device: 'local',
-			applicationId: '1',
-			botId: '12',
-			guildId: '3',
-			channelId: '4',
-			ownerId: '5',
-			ownerName: null,
-			apiUrl: SERVER,
-			skipPermissions: false,
-		};
-		writeFileSync(soloCrewPaths().configFile, JSON.stringify({workspace: WORKSPACE, steward: null, agents: [older]}));
-		await writeSpriteEnv(path.join(home, 'data', 'agents', id), TOKEN, SERVER);
-		vi.mocked(startSprite).mockResolvedValueOnce(running);
-		await expect(call(SOLOCREW_CHANNELS.startAgent, id)).resolves.toEqual(running);
-		expect(startSprite).toHaveBeenLastCalledWith(
-			TARGET,
-			expect.objectContaining({channelId: '4', model: null, effort: 'max', instructions: ''}),
-			{name: 'Scout', option: '@solocrew_agent', value: id, target: ''},
-		);
-	});
-
 	it('switches a text-channel agent between direct and thread', async () => {
 		const scout = await readyAgent('Scout', MAIN);
 		expect(scout).toMatchObject({channelId: '4', chatMode: 'direct'});

@@ -272,9 +272,9 @@ function readAgentRecord(record: unknown): SoloCrewAgentRecord | null {
 		// An agent saved before these settings, or with a value this build doesn't know, keeps no
 		// instructions and the config's own model, and gets max effort rather than whatever the
 		// environment it starts in would give it.
-		chatMode: isChatMode(record.chatMode) ? record.chatMode : 'direct',
+		chatMode: optional(record.chatMode, isChatMode) ?? 'direct',
 		model: optional(record.model, isModel),
-		effort: isEffort(record.effort) ? record.effort : 'max',
+		effort: optional(record.effort, isEffort) ?? 'max',
 		...botFields(record),
 	};
 }
