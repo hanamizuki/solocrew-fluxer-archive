@@ -194,6 +194,7 @@ if (options.BatchMode === 'yes') {
 	if (answer !== device.password + '\n') denied();
 }
 fs.mkdirSync(home, {recursive: true});
+if (device.forcedCommand) process.exit(0);
 const ran = spawnSync('/bin/sh', ['-c', command], {cwd: home, env: {HOME: home, PATH: '/usr/bin:/bin:/usr/sbin:/sbin'}, stdio: 'inherit'});
 process.exit(ran.status ?? 255);
 `;
@@ -222,6 +223,8 @@ interface FakeDevice {
 	readonly offline?: boolean;
 	readonly remoteLoginOff?: boolean;
 	readonly refusesKeys?: boolean;
+	/** Logins run another command (sshd's ForceCommand), which ends well without running ours. */
+	readonly forcedCommand?: boolean;
 }
 
 const hostBlobs = new Map<string, string>();
@@ -644,6 +647,7 @@ describe.skipIf(!DEVICE_SCRIPTS)('pairing', () => {
 		await expect(onDevice(fake.tools, paths, target, {password: PASSWORD}, 'true')).resolves.toEqual({
 			problem: 'offline',
 			reason: 'Tailscale isn’t up on this Mac',
+			done: false,
 		});
 		expect(calls('ssh')).toEqual([]);
 	});
@@ -739,7 +743,8 @@ describe.skipIf(!DEVICE_SCRIPTS)('pairing', () => {
 				{password: PASSWORD},
 				addKeyCommand(key),
 			);
-			expect(ran).toEqual({problem: null, reason: null});
+			// The script says it ran to its end.
+			expect(ran).toEqual({problem: null, reason: null, done: true});
 		}
 		expect(readFileSync(authorizedKeysOf(STUDIO), 'utf8')).toBe(`${OTHER_KEY}\nno newline at the end\n${key}\n`);
 		// A last byte that is a NUL still needs its newline.
@@ -833,6 +838,22 @@ describe.skipIf(!DEVICE_SCRIPTS)('paired devices', () => {
 		expect(await devices()).toEqual([]);
 		// Pairing it again works, with a new key.
 		expect((await paired()).id).not.toBe(device.id);
+	});
+
+	it('doesn’t take an ssh that ended well for a script that ran', async () => {
+		const device = await paired();
+		const line = readFileSync(authorizedKeysOf(STUDIO), 'utf8');
+		// The account's logins now run another command, which ends with 0 and never runs ours.
+		setDevice(STUDIO, {forcedCommand: true});
+		await expect(call(SOLOCREW_CHANNELS.removeDevice, device.id)).resolves.toMatchObject({
+			devices: [],
+			keyLeft: {problem: 'failed', reason: expect.stringContaining('another command')},
+		});
+		expect(readFileSync(authorizedKeysOf(STUDIO), 'utf8')).toBe(line);
+		expect(existsSync(path.dirname(deviceKey(paths, device.id)))).toBe(false);
+		// Pairing there says so too, and keeps nothing.
+		await expect(pair(STUDIO)).resolves.toMatchObject({outcome: 'failed', problem: 'failed'});
+		expect(await devices()).toEqual([]);
 	});
 
 	it('removing a device it can’t reach still deletes its key and record', async () => {
@@ -1154,7 +1175,8 @@ describe.skipIf(!DEVICE_SCRIPTS || !existsSync(SSHD) || !existsSync('/usr/bin/nc
 				.split('\n')
 				.find((arg) => arg.startsWith('ProxyCommand='));
 		// The real ssh through the real nc, bound to the loopback interface and its address.
-		await expect(through('lo0', '127.0.0.1')).resolves.toEqual({problem: null, reason: null});
+		// `true` prints nothing, so it isn't `done`, which only the scripts say.
+		await expect(through('lo0', '127.0.0.1')).resolves.toEqual({problem: null, reason: null, done: false});
 		expect(proxy()).toBe(
 			'ProxyCommand=/usr/bin/env -u SOLOCREW_SSH_PASSWORD /usr/bin/nc -v -b lo0 -s 127.0.0.1 -G 5 %h %p',
 		);
@@ -1196,6 +1218,7 @@ describe.skipIf(!DEVICE_SCRIPTS || !existsSync(SSHD) || !existsSync('/usr/bin/nc
 			await expect(onDevice(tools, ownPaths, device, {key}, addKeyCommand(publicKey))).resolves.toEqual({
 				problem: null,
 				reason: null,
+				done: true,
 			});
 		}
 		expect(readFileSync(authorized, 'utf8')).toBe(`${OTHER_KEY}\n${publicKey}\n`);

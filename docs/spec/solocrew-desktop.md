@@ -550,7 +550,10 @@ devices yet; the window reaches them through the settings API.
   tools (`PATH` set to `/usr/bin:/bin:/usr/sbin:/sbin`, whatever the account's shell files
   say), without `GREP_OPTIONS` (macOS grep still reads it), and read the file as text
   (`grep -a`), so every other line, one with a NUL byte in it included, is kept as it is. A
-  file grep can't read is an error, never taken for one without the line.
+  file grep can't read is an error, never taken for one without the line. Each script prints
+  `solocrew-done` on a line of its own once it has done its part; a login that ends well
+  without it (the account's logins run another command, sshd's `ForceCommand`, say) counts
+  as `failed`, for pairing and for removal alike.
 - Records: `config.json` keeps each device under `devices`: the ID the Mac app gave it, its
   name, its address (its MagicDNS name while the tailnet has MagicDNS, else the Tailscale IP
   pairing uses), the account, the host key fingerprint and when it was paired. There is one

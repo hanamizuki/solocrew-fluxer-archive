@@ -99,6 +99,10 @@ function deviceScript(prepare: ReadonlyArray<string>, steps: ReadonlyArray<strin
 	return {prepare: [tools, ...prepare, 'umask 077', `exec ${locked}`].join('; '), steps: steps.join('; ')};
 }
 
+// What each script prints, on a line of its own, once it has done its part: an account whose logins
+// run another command (sshd's ForceCommand, say) can end ssh with 0 without running it.
+const DONE = 'solocrew-done';
+
 const ADD_KEY_SCRIPT = deviceScript(
 	// -p: another Mac making the same folder at the same moment isn't an error, so both reach the lock.
 	['mkdir -p -m 700 "$HOME/.ssh" || exit 1'],
@@ -108,11 +112,11 @@ const ADD_KEY_SCRIPT = deviceScript(
 		'[ -e "$f" ] || : >> "$f" || exit 1',
 		// -a: a NUL byte anywhere makes grep take the file for binary and stop printing its lines.
 		// In it already: nothing to add. A file grep can't read is an error, never "not in it".
-		'grep -a -qxF -e "$1" "$f"; r=$?; [ $r -eq 0 ] && exit 0; [ $r -eq 1 ] || exit 1',
+		`grep -a -qxF -e "$1" "$f"; r=$?; [ $r -eq 0 ] && { echo ${DONE}; exit 0; }; [ $r -eq 1 ] || exit 1`,
 		// A last line without its newline would run into ours.
 		// Read as a number: $(…) would drop a last byte that is a NUL.
 		'if [ -s "$f" ]; then [ "$(tail -c 1 "$f" | od -An -tu1 | tr -d " ")" = 10 ] || echo >> "$f" || exit 1; fi',
-		'echo "$1" >> "$f"',
+		`echo "$1" >> "$f" && echo ${DONE}`,
 	],
 );
 // The file without our line is written beside it and moved over it, so a failure halfway never
@@ -123,9 +127,9 @@ const ADD_KEY_SCRIPT = deviceScript(
 // before the rename would only move that window.
 const REMOVE_KEY_SCRIPT = deviceScript(
 	[
-		'[ -f "$HOME/.ssh/authorized_keys" ] || exit 0',
+		`[ -f "$HOME/.ssh/authorized_keys" ] || { echo ${DONE}; exit 0; }`,
 		// Not in it: nothing to take off. A file grep can't read is an error, never "not in it".
-		'grep -a -qxF -e "$2" "$HOME/.ssh/authorized_keys"; r=$?; [ $r -eq 1 ] && exit 0; [ $r -eq 0 ] || exit 1',
+		`grep -a -qxF -e "$2" "$HOME/.ssh/authorized_keys"; r=$?; [ $r -eq 1 ] && { echo ${DONE}; exit 0; }; [ $r -eq 0 ] || exit 1`,
 	],
 	[
 		'f="$HOME/.ssh/authorized_keys"',
@@ -138,6 +142,7 @@ const REMOVE_KEY_SCRIPT = deviceScript(
 		'{ grep -a -vxF -e "$1" "$f"; r=$?; } > "$t" || { rm -f "$t"; exit 1; }',
 		'[ $r -le 1 ] || { rm -f "$t"; exit 1; }',
 		'mv -f "$t" "$f" || { rm -f "$t"; exit 1; }',
+		`echo ${DONE}`,
 	],
 );
 
@@ -260,7 +265,12 @@ interface DeviceRun {
 	readonly problem: SshProblem | null;
 	/** ssh's or the script's last line on stderr, when it failed. */
 	readonly reason: string | null;
+	/** The command printed DONE on a line of its own: a script ran to its end. */
+	readonly done: boolean;
 }
+
+// A script that ended well without saying so never ran: something else answered the login.
+const NOT_RUN = 'The Mac ran another command instead of SoloCrew’s (a forced command, say)';
 
 /** Runs `command` on the device; with a password, ssh gets it from our askpass and nowhere else. */
 export async function onDevice(
@@ -288,16 +298,17 @@ export async function onDevice(
 		// lookup and nc's connect, would carry the login; a transport through Tailscale's own daemon
 		// would close that if it ever matters.
 		const via = target.tailnet === undefined ? undefined : tailscaleInterface(target.tailnet.ownIp);
-		if (via === null) return {problem: 'offline', reason: TAILSCALE_DOWN};
+		if (via === null) return {problem: 'offline', reason: TAILSCALE_DOWN, done: false};
 		result = await run(tools.ssh, sshArgs(paths, target, login, command, via), env, limitsOf(login).timeoutMs);
 	} catch (error) {
 		// ssh couldn't be run: a SOLOCREW_HOME it would misread, say, no askpass written, or this Mac's
 		// Tailscale address on two interfaces.
-		return {problem: 'failed', reason: errorMessage(error).slice(0, MAX_REASON_LENGTH)};
+		return {problem: 'failed', reason: errorMessage(error).slice(0, MAX_REASON_LENGTH), done: false};
 	}
 	const problem = sshProblem(result);
 	const said = result.stderr.trim().split('\n').at(-1)?.trim();
-	return {problem, reason: problem === null || !said ? null : said.slice(0, MAX_REASON_LENGTH)};
+	const done = result.stdout.split('\n').some((line) => line.trim() === DONE);
+	return {problem, reason: problem === null || !said ? null : said.slice(0, MAX_REASON_LENGTH), done};
 }
 
 // Names SoloCrew and this Mac in the device's authorized_keys.
@@ -390,6 +401,7 @@ async function pairWithNewKey(
 	const overTailscale = {address: peer.address, user, tailnet: {ip: peer.ip, ownIp: peer.ownIp}};
 	const added = await onDevice(tools, paths, overTailscale, {password}, addKeyCommand(publicKey));
 	if (added.problem !== null) return {outcome: 'failed', problem: added.problem, reason: added.reason};
+	if (!added.done) return {outcome: 'failed', problem: 'failed', reason: NOT_RUN};
 	const checked = await onDevice(tools, paths, {address: peer.address, user}, {key: deviceKey(paths, id)}, 'true');
 	if (checked.problem !== null) {
 		// It took the password but not the key (its home folder writable by others, say): the line
@@ -461,9 +473,10 @@ export async function unpairDevice(
 		() => '',
 	);
 	// Without the public half, the line can't be named, so it stays and nothing is sent.
-	const {problem, reason}: DeviceRun = PUBLIC_KEY.test(publicKey)
+	const ran: DeviceRun = PUBLIC_KEY.test(publicKey)
 		? await onDevice(tools, paths, device, {key}, removeKeyCommand(publicKey))
-		: {problem: 'failed', reason: 'This Mac no longer has the key’s public half'};
+		: {problem: 'failed', reason: 'This Mac no longer has the key’s public half', done: false};
+	const {problem, reason} = ran.problem === null && !ran.done ? {problem: 'failed' as const, reason: NOT_RUN} : ran;
 	if (problem !== null) logger.info('Removed a device without taking its key off it', {problem});
 	await deleteDeviceKey(paths, device.id);
 	// The key is gone, so the record goes too: a host key left for an address no device has is dropped
