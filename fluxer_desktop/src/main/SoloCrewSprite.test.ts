@@ -114,6 +114,9 @@ const launch = {
 	workspace: '/Users/someone/SoloCrew',
 	extraFolders: [],
 	skipPermissions: false,
+	model: null,
+	effort: null,
+	instructions: '',
 };
 
 describe('tmux target', () => {
@@ -167,6 +170,13 @@ describe('spriteWindowArgs', () => {
 			'SOLOCREW_ADD_DIRS=',
 			'-e',
 			'SOLOCREW_WORKSPACE=/Users/someone/SoloCrew',
+			// The Steward's launch has no model, effort or instructions.
+			'-e',
+			'SOLOCREW_MODEL=',
+			'-e',
+			'SOLOCREW_EFFORT=',
+			'-e',
+			'SOLOCREW_INSTRUCTIONS=',
 			'--',
 			'/bin/zsh',
 			'-l',
@@ -174,6 +184,20 @@ describe('spriteWindowArgs', () => {
 			'-c',
 			WINDOW_SCRIPT,
 		]);
+	});
+
+	it('hands the model, effort and instructions to the window in variables of their own', () => {
+		const instructions = 'Reply in a "thread" $(touch x) `x` #1';
+		const args = spriteWindowArgs(
+			{socket: null, session: 'solocrew'},
+			{...launch, model: 'sonnet', effort: 'high', instructions},
+			false,
+		);
+		expect(args).toContain('SOLOCREW_MODEL=sonnet');
+		expect(args).toContain('SOLOCREW_EFFORT=high');
+		expect(args).toContain(`SOLOCREW_INSTRUCTIONS=${instructions}`);
+		expect(WINDOW_SCRIPT).not.toContain('sonnet');
+		expect(WINDOW_SCRIPT).not.toContain('Reply in');
 	});
 
 	it('adds a window to an existing session', () => {
@@ -246,15 +270,15 @@ describe('spriteWindowArgs', () => {
 describe('the window script, in every login shell', () => {
 	const scratch = mkdtempSync(path.join(os.tmpdir(), 'solocrew-window-'));
 	afterAll(() => rmSync(scratch, {recursive: true, force: true}));
-	// Stands in for claude and writes down what it was started with.
+	// Stands in for claude and writes down what it was started with, each argument on a line of its own.
 	writeFileSync(
 		path.join(scratch, 'claude'),
 		[
 			'#!/bin/sh',
 			'{',
-			'printf "args=%s\\n" "$*"',
+			'for a; do printf "arg=%s\\n" "$a"; done',
 			'printf "bun=%s\\n" "$(command -v bun)"',
-			'for name in CLAUDE_CONFIG_DIR DISCORD_BOT_TOKEN DISCORD_ACCESS_MODE DISCORD_STATE_DIR; do',
+			'for name in CLAUDE_CONFIG_DIR DISCORD_BOT_TOKEN DISCORD_ACCESS_MODE DISCORD_STATE_DIR CLAUDE_CODE_EFFORT_LEVEL; do',
 			// biome-ignore lint/suspicious/noTemplateCurlyInString: a shell script, not a template
 			'  eval "set=\\${$name+x}"; eval "value=\\${$name}"',
 			'  if [ -n "$set" ]; then printf "%s=%s\\n" "$name" "$value"; else printf "%s unset\\n" "$name"; fi',
@@ -273,12 +297,15 @@ describe('the window script, in every login shell', () => {
 		chmodSync(path.join(folder, 'bun'), 0o755);
 	}
 	const shells = ['/bin/sh', '/bin/bash', '/bin/zsh', '/opt/homebrew/bin/fish', '/usr/local/bin/fish', '/usr/bin/fish'];
-	// A tmux server or a startup file left these behind; the Sprite must not run with them.
+	// A tmux server or a startup file left these behind; the Sprite must not run with them. The effort
+	// is the exception: without an effort of its own (the Steward), claude keeps the one it inherits.
 	const inherited = {
 		CLAUDE_CONFIG_DIR: '/somewhere/else',
 		DISCORD_BOT_TOKEN: 'inherited-token',
 		DISCORD_ACCESS_MODE: 'static',
+		CLAUDE_CODE_EFFORT_LEVEL: 'max',
 	};
+	const channel = ['--allowedTools', 'mcp__plugin_discord_discord', '--channels', `plugin:${DISCORD_PLUGIN}`];
 	const awkward = '/Users/someone/it\'s "mine" $HOME `x` #1';
 
 	function launchWith(shell: string, values: Record<string, string>): string {
@@ -308,12 +335,13 @@ describe('the window script, in every login shell', () => {
 				}),
 			).toBe(
 				[
-					'args=--allowedTools mcp__plugin_discord_discord --channels plugin:discord@claude-plugins-official',
+					...channel.map((arg) => `arg=${arg}`),
 					`bun=${extra}/bun`,
 					`CLAUDE_CONFIG_DIR=${awkward}`,
 					'DISCORD_BOT_TOKEN unset',
 					'DISCORD_ACCESS_MODE unset',
 					`DISCORD_STATE_DIR=${awkward}/state`,
+					'CLAUDE_CODE_EFFORT_LEVEL=max',
 					'',
 				].join('\n'),
 			);
@@ -327,15 +355,75 @@ describe('the window script, in every login shell', () => {
 				}),
 			).toBe(
 				[
-					`args=--dangerously-skip-permissions --settings /state/${CLAUDE_SETTINGS_FILE} --allowedTools mcp__plugin_discord_discord --channels plugin:discord@claude-plugins-official`,
+					...['--dangerously-skip-permissions', '--settings', `/state/${CLAUDE_SETTINGS_FILE}`, ...channel].map(
+						(arg) => `arg=${arg}`,
+					),
 					`bun=${system}/bun`,
 					'CLAUDE_CONFIG_DIR unset',
 					'DISCORD_BOT_TOKEN unset',
 					'DISCORD_ACCESS_MODE unset',
 					'DISCORD_STATE_DIR=/state',
+					'CLAUDE_CODE_EFFORT_LEVEL=max',
 					'',
 				].join('\n'),
 			);
+		});
+	}
+
+	// What an agent's window gets besides the Steward's values; each test sets what it is about.
+	const agentValues = {
+		SOLOCREW_CLAUDE_CONFIG_DIR: '',
+		SOLOCREW_DISCORD_STATE_DIR: '/state',
+		SOLOCREW_SKIP_PERMISSIONS: '0',
+		SOLOCREW_EXTRA_PATH: extra,
+		SOLOCREW_ADD_DIRS: '',
+		SOLOCREW_MODEL: '',
+		SOLOCREW_EFFORT: '',
+		SOLOCREW_INSTRUCTIONS: '',
+	};
+	const lines = (output: string) => output.split('\n');
+	const argLines = (output: string) => lines(output).filter((line) => line.startsWith('arg='));
+	// Made only if something ran the instructions as a command.
+	const touched = path.join(scratch, 'touched');
+
+	for (const shell of shells.filter((candidate) => existsSync(candidate))) {
+		const name = path.basename(shell);
+
+		it(`${name}: sets the agent’s effort over one the login shell exported`, () => {
+			const output = launchWith(shell, {...agentValues, SOLOCREW_EFFORT: 'high'});
+			expect(lines(output)).toContain('CLAUDE_CODE_EFFORT_LEVEL=high');
+		});
+
+		it(`${name}: leaves the inherited effort alone when none is given`, () => {
+			expect(lines(launchWith(shell, agentValues))).toContain('CLAUDE_CODE_EFFORT_LEVEL=max');
+		});
+
+		it(`${name}: passes the model and the instructions after the channel flags, each as one argument`, () => {
+			const instructions = `${awkward} $(touch ${touched})`;
+			const output = launchWith(shell, {
+				...agentValues,
+				SOLOCREW_ADD_DIRS: [awkward, '/Users/someone/notes'].join('\t'),
+				SOLOCREW_MODEL: 'sonnet',
+				SOLOCREW_INSTRUCTIONS: instructions,
+			});
+			expect(argLines(output)).toEqual(
+				[
+					...channel,
+					'--add-dir',
+					awkward,
+					'--add-dir',
+					'/Users/someone/notes',
+					'--model',
+					'sonnet',
+					'--append-system-prompt',
+					instructions,
+				].map((arg) => `arg=${arg}`),
+			);
+			expect(existsSync(touched)).toBe(false);
+		});
+
+		it(`${name}: adds neither when they are empty`, () => {
+			expect(argLines(launchWith(shell, agentValues))).toEqual(channel.map((arg) => `arg=${arg}`));
 		});
 	}
 
@@ -368,7 +456,6 @@ describe('the window script, in every login shell', () => {
 
 	for (const shell of shells.filter((candidate) => existsSync(candidate))) {
 		it(`${path.basename(shell)}: gives each extra folder its own --add-dir, exactly as written`, () => {
-			const channel = ['--allowedTools', 'mcp__plugin_discord_discord', '--channels', `plugin:${DISCORD_PLUGIN}`];
 			const addDirs = extraFolders.flatMap((folder) => ['--add-dir', folder]);
 			expect(claudeArgs(shell, '0', extraFolders.join('\t'))).toEqual([...channel, ...addDirs]);
 			expect(claudeArgs(shell, '1', extraFolders.join('\t'))).toEqual([
@@ -684,6 +771,11 @@ describe('runsWithoutAsking', () => {
 		expect(runsWithoutAsking(100, ownAddDir)).toBe(true);
 		const folderSaysIt = table(`100 1 -zsh\n200 100 claude ${launch} --add-dir /x --dangerously-skip-permissions`);
 		expect(runsWithoutAsking(100, folderSaysIt)).toBe(false);
+		// So do an agent's model and instructions, whatever they say.
+		const instructed = table(
+			`100 1 -zsh\n200 100 claude ${launch} --model sonnet --append-system-prompt Never pass --dangerously-skip-permissions`,
+		);
+		expect(runsWithoutAsking(100, instructed)).toBe(false);
 	});
 
 	it('knows nothing while no claude runs in the window', () => {
@@ -815,6 +907,9 @@ describe('checking and starting the Steward, with every command answered by the 
 				ownerId: '5',
 				channelId: '4',
 				skipPermissions: false,
+				model: null,
+				effort: null,
+				instructions: '',
 				homedir: userHome(),
 				...overrides,
 			},
@@ -827,6 +922,7 @@ describe('checking and starting the Steward, with every command answered by the 
 		await expect(checkSprite(config(), paths.binDir)).resolves.toEqual({
 			missing: [],
 			loggedIn: false,
+			subscription: null,
 			pluginInstalled: false,
 			loginCommand: `CLAUDE_CONFIG_DIR='${config()}' claude auth login`,
 		});
@@ -843,7 +939,41 @@ describe('checking and starting the Steward, with every command answered by the 
 
 	it('asks the user for tmux and claude only, never bun', async () => {
 		const {paths} = fakeMac({tools: ['tmux']});
-		await expect(checkSprite(config(), paths.binDir)).resolves.toMatchObject({missing: ['claude'], loggedIn: null});
+		await expect(checkSprite(config(), paths.binDir)).resolves.toMatchObject({
+			missing: ['claude'],
+			loggedIn: null,
+			subscription: null,
+		});
+	});
+
+	/** Answers `claude auth status` with `answer`, every other command as the fake Mac does. */
+	function authAnswer(answer: unknown) {
+		const reply = fake.reply;
+		fake.reply = (call) => (call.args.join(' ') === 'auth status' ? {stdout: JSON.stringify(answer)} : reply(call));
+	}
+
+	it('says which plan a signed-in config is on', async () => {
+		const {paths} = fakeMac();
+		mkdirSync(config(), {recursive: true});
+		authAnswer({loggedIn: true, subscriptionType: 'max'});
+		await expect(checkSprite(config(), paths.binDir)).resolves.toMatchObject({loggedIn: true, subscription: 'max'});
+	});
+
+	it('has no plan when signed out or the answer names none', async () => {
+		const {paths} = fakeMac();
+		mkdirSync(config(), {recursive: true});
+		const reply = fake.reply;
+		for (const [answer, loggedIn] of [
+			[{loggedIn: false, subscriptionType: 'max'}, false],
+			[{loggedIn: true}, true],
+			[{loggedIn: true, subscriptionType: null}, true],
+			[{loggedIn: true, subscriptionType: 'Max plan; rm -rf ~'}, true],
+			['not JSON', false],
+		] as const) {
+			fake.reply = reply;
+			authAnswer(answer);
+			await expect(checkSprite(config(), paths.binDir)).resolves.toMatchObject({loggedIn, subscription: null});
+		}
 	});
 
 	it('uses the bun on the login shell’s PATH, or SoloCrew’s own one that runs, and downloads nothing', async () => {
@@ -1274,9 +1404,17 @@ describe('checking and starting the Steward, with every command answered by the 
 		const {paths} = fakeMac({tools: ['tmux', 'claude', 'bun']});
 		const notes = [path.join(root, 'notes'), path.join(root, 'more notes')];
 		const agents = [
-			{id: AGENT, name: 'Alpha', channelId: '41', extraFolders: notes},
-			{id: OTHER, name: 'Beta;', channelId: '42', extraFolders: []},
-		];
+			{
+				id: AGENT,
+				name: 'Alpha',
+				channelId: '41',
+				extraFolders: notes,
+				model: 'sonnet',
+				effort: 'high',
+				instructions: 'Reply in a thread.',
+			},
+			{id: OTHER, name: 'Beta;', channelId: '42', extraFolders: [], model: null, effort: 'max', instructions: ''},
+		] as const;
 		const mainFolder = (id: string) => path.join(root, 'SoloCrew', 'workspace', id === AGENT ? 'alpha' : 'beta');
 		const token = (id: string) => `MTIzNDU2Nzg5MDEyMzQ1Njc4.GabcDE.fake_token-for-${id}`;
 		for (const agent of agents) {
@@ -1287,6 +1425,9 @@ describe('checking and starting the Steward, with every command answered by the 
 				stateDir: agentStateDir(paths, agent.id),
 				token: token(agent.id),
 				channelId: agent.channelId,
+				model: agent.model,
+				effort: agent.effort,
+				instructions: agent.instructions,
 			};
 			await expect(start(paths, overrides, agentWindow(agent))).resolves.toMatchObject({problem: null});
 		}
@@ -1307,6 +1448,14 @@ describe('checking and starting the Steward, with every command answered by the 
 		expect(opened.map((call) => variable(call, 'SOLOCREW_ADD_DIRS'))).toEqual([
 			`SOLOCREW_ADD_DIRS=${notes.join('\t')}`,
 			'SOLOCREW_ADD_DIRS=',
+		]);
+		expect(
+			opened.map((call) =>
+				['SOLOCREW_MODEL', 'SOLOCREW_EFFORT', 'SOLOCREW_INSTRUCTIONS'].map((name) => variable(call, name)),
+			),
+		).toEqual([
+			['SOLOCREW_MODEL=sonnet', 'SOLOCREW_EFFORT=high', 'SOLOCREW_INSTRUCTIONS=Reply in a thread.'],
+			['SOLOCREW_MODEL=', 'SOLOCREW_EFFORT=max', 'SOLOCREW_INSTRUCTIONS='],
 		]);
 		const marked = ran('tmux').filter(
 			(call) => call.args.includes('set-option') && call.args.includes('@solocrew_agent'),

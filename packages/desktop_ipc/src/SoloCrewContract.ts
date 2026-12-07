@@ -64,6 +64,15 @@ export type SoloCrewHarness = 'claude';
 /** Where an agent runs; this Mac is the only choice so far. */
 export type SoloCrewDevice = 'local';
 
+/** direct: no instructions. thread: a thread for each message in the main channel. forum: the channel is a forum. */
+export type SoloCrewChatMode = 'direct' | 'thread' | 'forum';
+export const SOLOCREW_CHAT_MODES: ReadonlyArray<SoloCrewChatMode> = ['direct', 'thread', 'forum'];
+/** Claude Code's aliases, which follow the latest version. null on a record: the config's own model. */
+export type SoloCrewModel = 'opus' | 'sonnet' | 'haiku' | 'fable';
+export const SOLOCREW_MODELS: ReadonlyArray<SoloCrewModel> = ['opus', 'sonnet', 'haiku', 'fable'];
+export type SoloCrewEffort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+export const SOLOCREW_EFFORTS: ReadonlyArray<SoloCrewEffort> = ['low', 'medium', 'high', 'xhigh', 'max'];
+
 /**
  * An agent as config.json records it, its guildId being the crew its bot was added to. Like the
  * Sprite's, its bot token is kept only in its state folder.
@@ -77,6 +86,9 @@ export interface SoloCrewAgentRecord extends Omit<SoloCrewSpriteRecord, 'guildCr
 	/** Folders anywhere on the Mac, each passed to claude with --add-dir. */
 	readonly extraFolders: ReadonlyArray<string>;
 	readonly device: SoloCrewDevice;
+	readonly chatMode: SoloCrewChatMode;
+	readonly model: SoloCrewModel | null;
+	readonly effort: SoloCrewEffort;
 }
 
 export interface SoloCrewAgent extends SoloCrewAgentRecord {
@@ -115,6 +127,10 @@ export interface SoloCrewAgentUpdate extends Omit<SoloCrewSpriteUpdate, 'guildCr
 	readonly mainFolder?: string;
 	/** Replaces the whole list. */
 	readonly extraFolders?: ReadonlyArray<string>;
+	readonly chatMode?: SoloCrewChatMode;
+	/** null clears it. */
+	readonly model?: SoloCrewModel | null;
+	readonly effort?: SoloCrewEffort;
 }
 
 /** Folders under the SoloCrew folder's workspace/, for choosing an agent's main folder. */
@@ -131,6 +147,8 @@ export interface SoloCrewCheck {
 	readonly missing: ReadonlyArray<SoloCrewTool>;
 	/** null when claude itself is missing. */
 	readonly loggedIn: boolean | null;
+	/** `subscriptionType` from `claude auth status` while signed in (max, pro, team…), else null. */
+	readonly subscription: string | null;
 	readonly pluginInstalled: boolean | null;
 	/** What to run in Terminal to sign this config in. */
 	readonly loginCommand: string;

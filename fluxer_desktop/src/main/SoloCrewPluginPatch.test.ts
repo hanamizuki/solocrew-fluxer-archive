@@ -6,6 +6,7 @@ import {
 	FLUXER_ENDPOINT_MARKER,
 	PERMISSION_TEXT_MARKER,
 	patchDiscordPluginSource,
+	THREAD_METADATA_MARKER,
 } from '@electron/main/SoloCrewPluginPatch';
 import {transformSync} from 'esbuild';
 import {describe, expect, it} from 'vitest';
@@ -14,6 +15,16 @@ const VANILLA = readFileSync(path.join(__dirname, '__fixtures__', 'discord-plugi
 const ENV_LOOP = '    if (m && process.env[m[1]] === undefined) process.env[m[1]] = m[2]';
 // biome-ignore lint/suspicious/noTemplateCurlyInString: plugin source, not a template
 const PERMISSION_LINE = '    const text = `🔐 Permission: ${tool_name}`';
+// The inbound message's meta as the plugin has it, and with the thread fields.
+const MESSAGE_META = '        chat_id,\n        message_id: msg.id,';
+const THREAD_FIELDS = `        chat_id, /*thread-metadata*/
+        is_thread: String(msg.channel.isThread()),
+        ...(msg.channel.isThread() ? { thread_name: msg.channel.name ?? '', parent_channel_id: msg.channel.parentId ?? '' } : {}),
+        message_id: msg.id,`;
+
+function count(source: string, needle: string): number {
+	return source.split(needle).length - 1;
+}
 
 function patched(source: string): string {
 	const result = patchDiscordPluginSource(source);
@@ -98,7 +109,63 @@ describe('patchDiscordPluginSource', () => {
 	});
 
 	it('leaves a fully patched file alone', () => {
-		expect(patchDiscordPluginSource(patched(VANILLA))).toEqual({status: 'already-patched', permissionText: 'present'});
+		const full = patched(VANILLA);
+		expect([FLUXER_ENDPOINT_MARKER, PERMISSION_TEXT_MARKER, THREAD_METADATA_MARKER].map((m) => count(full, m))).toEqual(
+			[1, 1, 1],
+		);
+		expect(patchDiscordPluginSource(full)).toEqual({
+			status: 'already-patched',
+			permissionText: 'present',
+			threadMetadata: 'present',
+		});
+	});
+
+	it('adds the thread fields to each message, and still compiles', () => {
+		expect(patchDiscordPluginSource(VANILLA)).toMatchObject({status: 'patched', threadMetadata: 'added'});
+		const source = patched(VANILLA);
+		expect(count(source, THREAD_FIELDS)).toBe(1);
+		expect(count(source, MESSAGE_META)).toBe(0);
+		expect(() => transformSync(source, {loader: 'ts'})).not.toThrow();
+	});
+
+	it('adds only the thread fields to a file patched before them', () => {
+		const before = patched(VANILLA).replace(THREAD_FIELDS, MESSAGE_META);
+		expect(before).toContain(FLUXER_ENDPOINT_MARKER);
+		expect(before).toContain(PERMISSION_TEXT_MARKER);
+		expect(before).not.toContain(THREAD_METADATA_MARKER);
+		expect(patchDiscordPluginSource(before)).toMatchObject({
+			status: 'patched',
+			permissionText: 'present',
+			threadMetadata: 'added',
+		});
+		// The endpoint and permission edits stay byte for byte as they were.
+		expect(patched(before)).toBe(patched(VANILLA));
+		expect(patched(before).replace(THREAD_FIELDS, MESSAGE_META)).toBe(before);
+	});
+
+	it('leaves thread fields another patch added alone', () => {
+		// An older form of the same edit, under the same marker.
+		const other = VANILLA.replace(
+			MESSAGE_META,
+			'        chat_id, /*thread-metadata*/\n        is_thread: String(msg.channel.isThread()),\n        message_id: msg.id,',
+		);
+		expect(patchDiscordPluginSource(other)).toMatchObject({status: 'patched', threadMetadata: 'present'});
+		const source = patched(other);
+		expect(count(source, THREAD_METADATA_MARKER)).toBe(1);
+		expect(count(source, 'is_thread:')).toBe(1);
+		expect(source).not.toContain('thread_name');
+	});
+
+	it('skips the thread fields when the message block moved, and still points the plugin at the server', () => {
+		const moved = VANILLA.replace(MESSAGE_META, '        chat_id: msg.channelId,\n        message_id: msg.id,');
+		expect(patchDiscordPluginSource(moved)).toMatchObject({
+			status: 'patched',
+			permissionText: 'added',
+			threadMetadata: 'unsupported',
+		});
+		const source = patched(moved);
+		expect(source).toContain(FLUXER_ENDPOINT_MARKER);
+		expect(source).not.toContain(THREAD_METADATA_MARKER);
 	});
 
 	it('adds only the permission text to a file the older script patched', () => {
@@ -119,7 +186,19 @@ describe('patchDiscordPluginSource', () => {
 			"const ENV_FILE = join(STATE_DIR, '.env')",
 			`const ENV_FILE = join(STATE_DIR, '.env') ${FLUXER_ENDPOINT_MARKER}`,
 		);
-		expect(patchDiscordPluginSource(markerOnly)).toEqual({status: 'already-patched', permissionText: 'unsupported'});
+		expect(patchDiscordPluginSource(markerOnly)).toMatchObject({
+			status: 'patched',
+			permissionText: 'unsupported',
+			threadMetadata: 'added',
+		});
+		// Only the thread fields, which work without the endpoint edit, go in.
+		expect(patched(markerOnly).replace(THREAD_FIELDS, MESSAGE_META)).toBe(markerOnly);
+		const withThreads = markerOnly.replace(MESSAGE_META, THREAD_FIELDS);
+		expect(patchDiscordPluginSource(withThreads)).toEqual({
+			status: 'already-patched',
+			permissionText: 'unsupported',
+			threadMetadata: 'present',
+		});
 	});
 
 	it('changes nothing when an endpoint anchor is gone', () => {

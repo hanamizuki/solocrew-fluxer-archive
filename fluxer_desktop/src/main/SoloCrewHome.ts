@@ -12,13 +12,16 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import {writeFileAtomically} from '@electron/main/AtomicFile';
-import type {
-	SoloCrewAgentRecord,
-	SoloCrewAgentUpdate,
-	SoloCrewDeviceRecord,
-	SoloCrewFolders,
-	SoloCrewSpriteRecord,
-	SoloCrewSpriteUpdate,
+import {
+	SOLOCREW_CHAT_MODES,
+	SOLOCREW_EFFORTS,
+	SOLOCREW_MODELS,
+	type SoloCrewAgentRecord,
+	type SoloCrewAgentUpdate,
+	type SoloCrewDeviceRecord,
+	type SoloCrewFolders,
+	type SoloCrewSpriteRecord,
+	type SoloCrewSpriteUpdate,
 } from '@fluxer/desktop_ipc/src/SoloCrewContract';
 import {isRecord} from '@fluxer/record_utils/src/RecordGuards';
 
@@ -128,6 +131,15 @@ function isBoolean(value: unknown): value is boolean {
 	return typeof value === 'boolean';
 }
 
+/** A value from a fixed list, so no string the renderer makes up ever reaches claude's command line. */
+function isOneOf<T>(list: ReadonlyArray<T>): (value: unknown) => value is T {
+	return (value): value is T => (list as ReadonlyArray<unknown>).includes(value);
+}
+
+const isChatMode = isOneOf(SOLOCREW_CHAT_MODES);
+const isModel = isOneOf(SOLOCREW_MODELS);
+const isEffort = isOneOf(SOLOCREW_EFFORTS);
+
 export function isExtraFolders(value: unknown): boolean {
 	return (
 		Array.isArray(value) &&
@@ -163,6 +175,9 @@ const AGENT_UPDATE_CHECKS: Readonly<Record<keyof SoloCrewAgentUpdate, Check>> = 
 	id: isAgentId,
 	mainFolder: isAbsolutePathValue,
 	extraFolders: isExtraFolders,
+	chatMode: isChatMode,
+	model: (value) => value === null || isModel(value),
+	effort: isEffort,
 };
 
 /** The update, or null when any key is unknown or any value is malformed, or the config isn't offered. */
@@ -246,7 +261,22 @@ function readAgentRecord(record: unknown): SoloCrewAgentRecord | null {
 		return null;
 	}
 	const extraFolders = Array.isArray(record.extraFolders) ? record.extraFolders.filter(isAbsolutePathValue) : [];
-	return {id, name, harness: 'claude', claudeConfig, mainFolder, extraFolders, device: 'local', ...botFields(record)};
+	return {
+		id,
+		name,
+		harness: 'claude',
+		claudeConfig,
+		mainFolder,
+		extraFolders,
+		device: 'local',
+		// An agent saved before these settings, or with a value this build doesn't know, keeps no
+		// instructions and the config's own model, and gets max effort rather than whatever the
+		// environment it starts in would give it.
+		chatMode: isChatMode(record.chatMode) ? record.chatMode : 'direct',
+		model: optional(record.model, isModel),
+		effort: isEffort(record.effort) ? record.effort : 'max',
+		...botFields(record),
+	};
 }
 
 function readDeviceRecord(record: unknown): SoloCrewDeviceRecord | null {

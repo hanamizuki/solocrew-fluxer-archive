@@ -10,6 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {createChildLogger} from '@electron/common/Logger';
 import {requirePrivilegedRendererDocumentSender} from '@electron/main/PrivilegedRendererDocuments';
+import {chatModeInstructions} from '@electron/main/SoloCrewChatModes';
 import {
 	discoverDevices,
 	pairDevice,
@@ -197,14 +198,15 @@ function failed(owner: WindowOwner, problem: SoloCrewProblem, reason: string | n
 
 /**
  * Starts the Steward or an agent with what `load` reads: its record, the folder claude starts in,
- * the folders it may reach and the plugin's state folder. Not set up while there is no record, bot
- * token, owner, channel or server yet. Why it failed is kept under the owner's value.
+ * the folders it may reach, the plugin's state folder, and an agent's model, effort and chat-mode
+ * instructions. Not set up while there is no record, bot token, owner, channel or server yet. Why it
+ * failed is kept under the owner's value.
  */
 async function start(
 	owner: WindowOwner,
 	paths: SoloCrewPaths,
 	load: () => Promise<
-		Pick<SpriteStart, 'workspace' | 'extraFolders' | 'stateDir'> & {
+		Pick<SpriteStart, 'workspace' | 'extraFolders' | 'stateDir' | 'model' | 'effort' | 'instructions'> & {
 			readonly record: Omit<SoloCrewSpriteRecord, 'guildCreated'> | null;
 		}
 	>,
@@ -236,7 +238,16 @@ async function start(
 function startSteward(paths: SoloCrewPaths): Promise<SoloCrewStatus> {
 	return start(STEWARD_WINDOW, paths, async () => {
 		const config = await readSoloCrewConfig(paths);
-		return {record: config.sprite, workspace: config.workspace, extraFolders: [], stateDir: paths.spriteStateDir};
+		return {
+			record: config.sprite,
+			workspace: config.workspace,
+			extraFolders: [],
+			stateDir: paths.spriteStateDir,
+			// None of an agent's settings: it starts as it always has, with the effort it inherits.
+			model: null,
+			effort: null,
+			instructions: '',
+		};
 	});
 }
 
@@ -263,6 +274,10 @@ function startAgent(paths: SoloCrewPaths, agent: SoloCrewAgentRecord): Promise<S
 			workspace: agent.mainFolder,
 			extraFolders: agent.extraFolders,
 			stateDir: agentStateDir(paths, agent.id),
+			model: agent.model,
+			effort: agent.effort,
+			// Without a channel it isn't set up and doesn't start.
+			instructions: agent.channelId === null ? '' : chatModeInstructions(agent.chatMode, agent.channelId),
 		};
 	});
 }
@@ -524,6 +539,12 @@ export function registerSoloCrewHandlers(): void {
 		}
 		const agent = mergeAgent(current, id, fields);
 		if (agent === null) throw new Error('A new agent needs a name, a Claude config and a main folder');
+		// A channel is a text channel or a forum for good: an agent moves between Forum and the text
+		// modes only together with a new channel. Until it has a channel, its mode may change freely.
+		const forum = (record: SoloCrewAgentRecord) => record.chatMode === 'forum';
+		if (current?.channelId != null && agent.channelId === current.channelId && forum(current) !== forum(agent)) {
+			throw new Error('Switching to or from Forum needs a new channel');
+		}
 		// The owner lock above only holds a bot to an owner and server recorded with it, and a token
 		// only through its bot: one saved alone could be sent to any server a later save names.
 		const hasBot = agent.applicationId !== null || agent.botId !== null;
