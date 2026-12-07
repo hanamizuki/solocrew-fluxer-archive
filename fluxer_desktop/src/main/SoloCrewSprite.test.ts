@@ -14,6 +14,7 @@ import {
 	symlinkSync,
 	writeFileSync,
 } from 'node:fs';
+import fsPromises from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {agentStateDir, type SoloCrewPaths, soloCrewPaths} from '@electron/main/SoloCrewHome';
@@ -675,6 +676,14 @@ describe('runsWithoutAsking', () => {
 		expect(runsWithoutAsking(100, folder)).toBe(true);
 		const asking = table('100 1 -zsh\n200 100 /opt/claude/bin/claude --model opus --allowedTools x --channels y');
 		expect(runsWithoutAsking(100, asking)).toBe(false);
+		// A wrapper's own --add-dir first, then the launch up to its channel, then an agent's folders.
+		const launch = `--allowedTools mcp__plugin_discord_discord --channels plugin:${DISCORD_PLUGIN}`;
+		const ownAddDir = table(
+			`100 1 -zsh\n200 100 /opt/claude/bin/claude --add-dir /shared --dangerously-skip-permissions --settings /s/claude-settings.json ${launch} --add-dir /notes`,
+		);
+		expect(runsWithoutAsking(100, ownAddDir)).toBe(true);
+		const folderSaysIt = table(`100 1 -zsh\n200 100 claude ${launch} --add-dir /x --dangerously-skip-permissions`);
+		expect(runsWithoutAsking(100, folderSaysIt)).toBe(false);
 	});
 
 	it('knows nothing while no claude runs in the window', () => {
@@ -1509,7 +1518,14 @@ describe('checking and starting the Steward, with every command answered by the 
 			const own = copyFor(path.join(repo, 'notes'), true);
 			const later = copyFor(path.join(repo, 'docs'), true);
 			listing([sibling, own, later]);
-			await expect(startAlpha(paths, path.join(repo, 'notes'))).resolves.toMatchObject({problem: null});
+			const reads = vi.spyOn(fsPromises, 'readFile');
+			try {
+				await expect(startAlpha(paths, path.join(repo, 'notes'))).resolves.toMatchObject({problem: null});
+				// Its .git folder is only looked at: reading in another project could ask for folder access.
+				expect(reads.mock.calls.filter(([file]) => String(file).endsWith(`${path.sep}.git`))).toEqual([]);
+			} finally {
+				reads.mockRestore();
+			}
 			expect([patched(sibling), patched(own), patched(later)]).toEqual([true, true, false]);
 			expect(installsOrEnables()).toEqual([]);
 		});

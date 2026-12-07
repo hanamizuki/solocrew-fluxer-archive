@@ -163,7 +163,8 @@ function invalidUpdate(value: unknown, what: string): Error {
 }
 
 // Why the last start failed, under its owner's value (the Steward's 1, an agent's ID), kept until a
-// start succeeds or the user stops it: without a window, status alone would only say it's stopped.
+// start succeeds, the user stops it or saves it again, or the SoloCrew folder changes, any of which
+// may have fixed it: without a window, status alone would only say it's stopped.
 const lastStartFailures = new Map<string, SoloCrewStatus>();
 
 const MAX_REASON_LENGTH = 300;
@@ -251,18 +252,27 @@ function startAgent(paths: SoloCrewPaths, agent: SoloCrewAgentRecord): Promise<S
 	});
 }
 
-// How many starts of each agent were asked for and aren't over, by the ID asked with, from the
-// request on: one may still wait its turn behind another agent's start.
-const startsAsked = new Map<unknown, number>();
+// How many starts of each agent were asked for and aren't over, by its ID, from the request on: one
+// may still wait its turn behind another agent's start.
+const startsAsked = new Map<string, number>();
 
 async function status(owner: WindowOwner): Promise<SoloCrewStatus> {
 	const current = await spriteStatus(tmuxTarget(), owner);
 	const down = current.state === 'stopped' || current.state === 'failed';
 	// A start under way is what counts, not why an earlier one failed nor an old window's last lines,
-	// and its new window has the owner's name before it is marked as the owner's: it isn't taken. The
-	// Steward's status waits for its start in the shared queue.
+	// and its new window has the owner's name before it is marked as the owner's: it isn't taken. No
+	// command either, as an agent's without a window of its own would open another's. The Steward's
+	// status waits for its start in the shared queue.
 	if (startsAsked.has(owner.value) && down) {
-		return {...current, state: 'waiting', problem: null, reason: null, loginCommand: null, lastLines: null};
+		return {
+			...current,
+			state: 'starting',
+			problem: null,
+			reason: null,
+			loginCommand: null,
+			lastLines: null,
+			attachCommand: '',
+		};
 	}
 	const last = lastStartFailures.get(owner.value);
 	// Also over an earlier window that failed: the latest start's reason is the one to act on.
@@ -278,11 +288,15 @@ async function stop(owner: WindowOwner): Promise<SoloCrewStatus> {
 
 type BotOnServer = Pick<SoloCrewAgentRecord, 'applicationId' | 'botId' | 'apiUrl'>;
 
-/** A server's API address in one spelling: a default port or a capital in the host names the same one. */
+/**
+ * A server's API address in one spelling: a default port, a capital in the host, localhost for
+ * 127.0.0.1 or another /v<n> still name the same server. One URL can't read stays as written.
+ */
 function server(apiUrl: string | null): string | null {
-	if (apiUrl === null) return null;
+	if (apiUrl === null || !URL.canParse(apiUrl)) return apiUrl;
 	const url = new URL(apiUrl);
-	return `${url.origin}${url.pathname}`;
+	if (url.hostname === 'localhost') url.hostname = '127.0.0.1';
+	return `${url.origin}${url.pathname.replace(/\/v[0-9]+$/, '')}`;
 }
 
 /** One bot, one agent or Steward: a bot two of them shared on a server would carry each DM to both. */
@@ -330,6 +344,8 @@ function agentStart(
 	id: unknown,
 	task: (paths: SoloCrewPaths, agent: SoloCrewAgentRecord) => Promise<SoloCrewStatus>,
 ): Promise<SoloCrewStatus> {
+	// Counted under an agent's ID only: any other value could stand for the Steward's.
+	if (!isAgentId(id)) return Promise.reject(new Error('Invalid agent'));
 	startsAsked.set(id, (startsAsked.get(id) ?? 0) + 1);
 	const started = inAgentOrder(id, () =>
 		serialized(async () => {

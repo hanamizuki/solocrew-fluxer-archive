@@ -324,21 +324,25 @@ interface InstalledPlugin {
 }
 
 /**
- * The repository `folder` is in: its checkout, the nearest folder at or above it with a .git in it,
- * as Claude Code finds one, seen through mainCheckout. Null outside one.
+ * The repository `folder` is in, as a real NFC path: its checkout, the nearest folder at or above it
+ * with a .git in it, as Claude Code finds one, or for a linked worktree its main checkout. Null
+ * outside one.
  */
 async function repositoryOf(folder: string): Promise<string | null> {
 	for (let current = folder; ; current = path.dirname(current)) {
 		const git = await fs.stat(path.join(current, '.git')).catch(() => null);
-		if (git?.isDirectory() || git?.isFile()) return mainCheckout(current);
+		// A .git folder is never read, only looked at: reading another project's files from the app
+		// can ask the user for access to the folder it is in.
+		if (git?.isDirectory()) return resolveRealPath(current);
+		if (git?.isFile()) return mainCheckout(current);
 		if (path.dirname(current) === current) return null;
 	}
 }
 
 /**
- * The repository a checkout belongs to: for a linked worktree, whose .git file names a folder in
- * the repository's own, the main checkout (or a bare repository); for any other, itself. As a real
- * NFC path, so two spellings of one folder compare equal.
+ * The repository of a checkout whose .git is a file: for a linked worktree, whose .git names a folder
+ * in the repository's own, the main checkout (or a bare repository); for any other (a submodule),
+ * itself. As a real NFC path, so two spellings of one folder compare equal.
  */
 async function mainCheckout(root: string): Promise<string> {
 	try {
@@ -521,9 +525,12 @@ function claudeProcess(panePid: number, processes: ReadonlyArray<ProcessEntry>):
 export function runsWithoutAsking(panePid: number, processes: ReadonlyArray<ProcessEntry>): boolean | null {
 	const claude = claudeProcess(panePid, processes);
 	if (claude === undefined) return null;
-	// Anywhere before the first --add-dir, since a wrapper named claude may put its own arguments
-	// first (`--model opus`, say): an agent's folders come after it and may say anything.
-	return /\s--dangerously-skip-permissions(\s|$)/.test(claude.args.split(/\s--add-dir\s/)[0]);
+	// Anywhere before the channel, the launch's last fixed argument: a wrapper named claude may put its
+	// own arguments first (`--model opus`, an `--add-dir` of its own), and an agent's folders come after
+	// it and may say anything. A claude without it, not started by the app, is read up to its first --add-dir.
+	const channel = claude.args.indexOf(` --channels plugin:${DISCORD_PLUGIN}`);
+	const flags = channel === -1 ? claude.args.split(/\s--add-dir\s/)[0] : claude.args.slice(0, channel);
+	return /\s--dangerously-skip-permissions(\s|$)/.test(flags);
 }
 
 /**

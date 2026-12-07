@@ -894,24 +894,29 @@ describe('agents', () => {
 			const ledgerStarting = call(SOLOCREW_CHANNELS.startAgent, ledger.id);
 			await vi.waitFor(() => expect(finish).toHaveLength(1));
 			const scoutStarting = call(SOLOCREW_CHANNELS.startAgent, scout.id);
-			const waiting = {state: 'waiting', problem: null, loginCommand: null, lastLines: null};
+			// A value that isn't an agent's ID is refused before it is counted, so it can't stand for the Steward's.
+			await expect(call(SOLOCREW_CHANNELS.startAgent, '1')).rejects.toThrow('Invalid agent');
+			// Not waiting for an answer, and no command, which would open another window.
+			const starting = {state: 'starting', problem: null, loginCommand: null, lastLines: null, attachCommand: ''};
 			// With the last lines of an earlier window that failed, which are old news too.
 			vi.mocked(spriteStatus).mockResolvedValueOnce({...failedStatus, state: 'failed', lastLines: 'claude exited'});
-			await expect(call(SOLOCREW_CHANNELS.agentStatus, scout.id)).resolves.toMatchObject(waiting);
+			await expect(call(SOLOCREW_CHANNELS.agentStatus, scout.id)).resolves.toMatchObject(starting);
 			finish[0](running);
 			await expect(ledgerStarting).resolves.toEqual(running);
 			await vi.waitFor(() => expect(finish).toHaveLength(2));
 			// Scout's new window has its name before it is marked as Scout's.
 			vi.mocked(spriteStatus).mockResolvedValueOnce({...failedStatus, problem: 'window-taken'});
-			await expect(call(SOLOCREW_CHANNELS.agentStatus, scout.id)).resolves.toMatchObject(waiting);
+			await expect(call(SOLOCREW_CHANNELS.agentStatus, scout.id)).resolves.toMatchObject(starting);
 			finish[1](running);
 			await expect(scoutStarting).resolves.toEqual(running);
 			vi.mocked(spriteStatus).mockResolvedValueOnce(running);
 			await expect(call(SOLOCREW_CHANNELS.agentStatus, scout.id)).resolves.toEqual(running);
 		} finally {
-			// A failed check must not leave a start holding the shared queue for the tests after it.
+			// A failed check must not leave a start holding the shared queue, or a held one queued, for
+			// the tests after it.
 			released = true;
 			for (const resolve of finish) resolve(running);
+			vi.mocked(startSprite).mockReset();
 		}
 	});
 
@@ -959,15 +964,28 @@ describe('agents', () => {
 		await expect(call(SOLOCREW_CHANNELS.agentStatus, id)).resolves.toEqual(failedStatus);
 	});
 
+	it('compares an address URL can’t read as written, and never fails a save over it', async () => {
+		// Accepted as an address, but its port is too large for a URL.
+		const unreadable = 'https://chat.example.com:99999/api/v10';
+		const bot = {applicationId: '8', botId: '82', ownerId: '5', apiUrl: unreadable};
+		const steward = mergeSprite(null, {claudeConfig: OWN, ...bot});
+		await writeSoloCrewConfig(soloCrewPaths(), {workspace: WORKSPACE, claudeConfigs: [], sprite: steward, agents: []});
+		await expect(save({name: 'Scout', claudeConfig: OWN, mainFolder: MAIN})).resolves.toMatchObject({name: 'Scout'});
+		await expect(readyAgent('Ledger', path.join(ROOT, 'ledger'), '8')).resolves.toMatchObject({applicationId: '8'});
+	});
+
 	it('refuses the Steward a bot an agent has on the same server', async () => {
 		const scout = await readyAgent('Scout', MAIN);
 		const steward = {claudeConfig: OWN, applicationId: scout.applicationId, botId: scout.botId, ownerId: '5'};
 		await expect(call(SOLOCREW_CHANNELS.saveSprite, {...steward, apiUrl: SERVER})).rejects.toThrow(
 			'An agent already has that bot',
 		);
-		// The same server spelled with its default port and a capital.
-		const spelled = {...steward, apiUrl: 'https://Chat.example.com:443/api/v10'};
-		await expect(call(SOLOCREW_CHANNELS.saveSprite, spelled)).rejects.toThrow('An agent already has that bot');
+		// The same server spelled with its default port and a capital, or with another API version.
+		for (const apiUrl of ['https://Chat.example.com:443/api/v10', 'https://chat.example.com/api/v9']) {
+			await expect(call(SOLOCREW_CHANNELS.saveSprite, {...steward, apiUrl})).rejects.toThrow(
+				'An agent already has that bot',
+			);
+		}
 		// On another server the same IDs are another bot.
 		const elsewhere = {...steward, apiUrl: 'https://other.example.com/api/v10'};
 		await expect(call(SOLOCREW_CHANNELS.saveSprite, elsewhere)).resolves.toMatchObject({

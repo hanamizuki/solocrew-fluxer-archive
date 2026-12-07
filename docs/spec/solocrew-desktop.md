@@ -92,8 +92,8 @@ through Claude's official Discord channel plugin.
   except what the config's own rules say to ask about. It can be changed later on the
   Steward page; a restart applies it, and until then the page says the running Steward still
   uses the other mode (read from the running claude's command line, anywhere among its
-  arguments before the first `--add-dir`, since a wrapper named `claude` may put its own
-  first).
+  arguments before the channel, the last one the launch fixes, since a wrapper named
+  `claude` may put its own first, an `--add-dir` included).
 - Create makes a bot application named after the Steward (`Steward` unless the user names it
   otherwise), creates the crew if it is new, adds the bot to it with permission to view,
   send, read history, react, attach files and embed links, makes a text channel `steward`,
@@ -259,8 +259,10 @@ settings API.
   is saved only with its bot, so it is held to them too; a save that records another bot
   needs that bot's token with it. No two agents, nor an agent and the Steward, have the same
   bot on one server, since its direct messages would reach them all; saving the Steward
-  likewise refuses a bot an agent has on its server. Servers are compared by their address
-  in one spelling, so a default port or a capital letter in the host is still the same one. The token is written only to the agent's
+  likewise refuses a bot an agent has on its server. For this check servers are compared by
+  their address in one spelling, so a default port, a capital letter in the host, `localhost`
+  for `127.0.0.1` or another `/v<n>` is still the same one; an address that can't be read as
+  a URL is compared as written. The token is written only to the agent's
   own `.env`, and a new agent's is removed again when its record can't be written, since
   nothing would point to it; one that can't be read still counts as saved, so a setup doesn't
   make another bot over it, and starting the agent says why. Each agent's window is named
@@ -282,7 +284,7 @@ settings API.
   that opens at `workspace/` can choose the main folder, which is saved if it's inside
   `workspace/`. It
   creates `workspace/<name>/` for a name without `/` that doesn't start with `.` (otherwise
-  like an agent's name) and returns a folder already there untouched; for a link there, the
+  like the Steward's name) and returns a folder already there untouched; for a link there, the
   folder inside `workspace/` it leads to. Extra folders come from a folder picker that opens
   at `workspace/`.
 - Running: start, stop, restart and status work as for the Steward, with the same checks,
@@ -309,10 +311,13 @@ settings API.
   go one at a time, the Steward's and every agent's. An agent's starts, restarts and stops
   run in the order they were asked for, so the latest wins, and another agent's or the
   Steward's start holds up neither its stop nor its status. From the moment a start or
-  restart of an agent is asked for until it is over, waiting its turn included, its status
-  says it is waiting unless its window runs (a restart before its stop closes it), with no
-  problem and no last lines: not why an earlier start failed, nor an earlier window's last
-  lines, nor that its name is taken by its own new window before the app marks it.
+  restart of an agent is asked for until it is over, waiting its turn included, its status is
+  Starting unless its window runs (a restart before its stop closes it): a state of its own,
+  since there is nothing to answer yet, with no problem, no last lines and no command to open
+  a window, since before the agent has one of its own that command would open another. It
+  says neither why an earlier start failed, nor an earlier window's last lines, nor that its
+  name is taken by its own new window before the app marks it. A start asked for with a value
+  that isn't an agent's ID is refused at once.
 
 ### Security
 
