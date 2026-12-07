@@ -615,8 +615,7 @@ const SpriteStatusView = observer(
 
 /**
  * An agent's status page, on the Agents tab and when Create an Agent has made it. Given `onSaved`, it
- * also offers the agent's permission choice, and calls `onSaved` once a change is saved, to read the
- * agent again.
+ * also offers the agent's permission choice, and hands `onSaved` the agent as the Mac app saved it.
  */
 export function AgentStatusView({
 	desktop,
@@ -625,7 +624,7 @@ export function AgentStatusView({
 }: {
 	desktop: SoloCrewDesktopAPI;
 	agent: SoloCrewAgent;
-	onSaved?: () => Promise<void>;
+	onSaved?: (agent: SoloCrewAgent) => void;
 }) {
 	const actions = useMemo<BotActions>(
 		() => ({
@@ -636,10 +635,6 @@ export function AgentStatusView({
 		}),
 		[desktop, agent.id],
 	);
-	const saveSkipPermissions = async (skipPermissions: boolean) => {
-		await desktop.saveAgent({id: agent.id, skipPermissions});
-		await onSaved?.();
-	};
 	return (
 		<BotStatusView
 			record={agent}
@@ -647,13 +642,20 @@ export function AgentStatusView({
 			problems={AGENT_PROBLEMS}
 			ownedElsewhere={M.AGENT_OWNED_ELSEWHERE_DESCRIPTOR}
 			permissionTexts={AGENT_PERMISSION_NOTES}
-			onSkipPermissions={onSaved && saveSkipPermissions}
+			onSkipPermissions={
+				onSaved && (async (skipPermissions) => onSaved(await desktop.saveAgent({id: agent.id, skipPermissions})))
+			}
 			data-flx="solocrew.solo-crew-settings-modal.agent-status-view.bot-status-view"
 		/>
 	);
 }
 
-const AgentsPage = observer(({desktop, state, onState}: PageProps) => {
+interface AgentsPageProps extends Omit<PageProps, 'onState'> {
+	/** Puts an agent as the Mac app saved it into the window's state. */
+	readonly onAgent: (agent: SoloCrewAgent) => void;
+}
+
+const AgentsPage = observer(({desktop, state, onAgent}: AgentsPageProps) => {
 	const {i18n} = useLingui();
 	if (state.agents.length === 0) {
 		return (
@@ -670,9 +672,7 @@ const AgentsPage = observer(({desktop, state, onState}: PageProps) => {
 					key={agent.id}
 					desktop={desktop}
 					agent={agent}
-					// The state read again rather than the saved agent put in: the Mac app answers one call at a
-					// time, so the last read has every agent's latest choice.
-					onSaved={async () => onState(await desktop.state())}
+					onSaved={onAgent}
 					data-flx="solocrew.solo-crew-settings-modal.agents-page.agent-status-view"
 				/>
 			))}
@@ -829,6 +829,12 @@ export const SoloCrewSettingsModal = observer(({desktop}: {desktop: SoloCrewDesk
 	const {i18n} = useLingui();
 	const [tab, setTab] = useState<SettingsTab>('folder');
 	const [state, setState] = useState<SoloCrewState | null>(null);
+	// Into the latest state, not the one a save started from, so two saves that overlap both stay.
+	const putAgent = (saved: SoloCrewAgent) =>
+		setState(
+			(current) =>
+				current && {...current, agents: current.agents.map((agent) => (agent.id === saved.id ? saved : agent))},
+		);
 	const [pickedConfig, setPickedConfig] = useState<string | null>(null);
 	const settingUp = spriteSetup.running;
 	const creatingAgent = agentSetup.setup.running;
@@ -851,7 +857,7 @@ export const SoloCrewSettingsModal = observer(({desktop}: {desktop: SoloCrewDesk
 			<AgentsPage
 				desktop={desktop}
 				state={state}
-				onState={setState}
+				onAgent={putAgent}
 				data-flx="solocrew.solo-crew-settings-modal.agents-page"
 			/>
 		);
