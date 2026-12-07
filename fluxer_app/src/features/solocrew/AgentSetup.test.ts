@@ -65,7 +65,13 @@ const request: AgentSetupRequest = {
  * Records agents the way the Mac app merges them: a token only flips hasToken, and an unknown key, an
  * unknown ID, another agent's name, or another owner or server for a recorded bot is refused.
  */
-function fakeDesktop(options: {failSave?: (update: SoloCrewAgentUpdate) => boolean; failStart?: () => boolean} = {}) {
+function fakeDesktop(
+	options: {
+		failSave?: (update: SoloCrewAgentUpdate) => boolean;
+		failStart?: () => boolean;
+		failStop?: () => boolean;
+	} = {},
+) {
 	const agents = new Map<string, SoloCrewAgent>();
 	const saved: Array<SoloCrewAgentUpdate> = [];
 	const started: Array<string> = [];
@@ -156,6 +162,7 @@ function fakeDesktop(options: {failSave?: (update: SoloCrewAgentUpdate) => boole
 			};
 		},
 		stopAgent: async (id: string): Promise<SoloCrewStatus> => {
+			if (options.failStop?.()) throw new Error('tmux failed');
 			running.delete(id);
 			return {
 				state: 'stopped',
@@ -423,6 +430,11 @@ describe('AgentSetupState', () => {
 		const server = fakeServer();
 		assert.strictEqual(await creation.create(server.post, desktop, request), false);
 		assert.match(creation.setup.error ?? '', /^Could not save the agent on this Mac: disk full\.$/);
+		// Nothing more was asked of the server once its answer couldn't be saved.
+		assert.deepStrictEqual(
+			server.requests.map(({path}) => path),
+			['/oauth2/applications'],
+		);
 		failing = false;
 		assert.strictEqual(await creation.create(server.post, desktop, request), true);
 		assert.strictEqual(server.bots, 1);
@@ -610,17 +622,19 @@ describe('AgentSetupState', () => {
 	});
 
 	it('lets a kept result go on starting over once the Mac app still refuses it', async () => {
-		let failing = true;
+		// Writer's bot is the first one the server makes; the Mac app keeps refusing to save it.
+		const refused: Array<string | undefined> = [];
 		const creation = new AgentSetupState();
 		const desktop = fakeDesktop({
-			failSave: (update) => failing && update.token !== undefined && update.name === undefined,
+			failSave: (update) => update.applicationId === '200' && refused.push(update.id) > 0,
 		});
 		const server = fakeServer();
 		assert.strictEqual(await creation.create(server.post, desktop, request), false);
 		creation.startOver(desktop);
 		assert.strictEqual(creation.setup.unsaved, undefined);
-		failing = false;
 		assert.strictEqual(await creation.create(server.post, desktop, {...request, name: 'Reader'}), true);
+		const writer = [...desktop.agents.values()].find((agent) => agent.name === 'Writer');
+		assert.deepStrictEqual(refused, [writer?.id, writer?.id], 'tried by the failed try, then by starting over');
 		assert.partialDeepStrictEqual(
 			[...desktop.agents.values()].map((agent) => ({name: agent.name, hasToken: agent.hasToken})),
 			[
@@ -628,6 +642,25 @@ describe('AgentSetupState', () => {
 				{name: 'Reader', hasToken: true},
 			],
 		);
+	});
+
+	it('starting over saves a kept bot, stopping the agent whose lost bot it replaces', async () => {
+		let stopFails = false;
+		const creation = new AgentSetupState();
+		const desktop = fakeDesktop({failStop: () => stopFails});
+		const server = fakeServer();
+		assert.strictEqual(await creation.create(server.post, desktop, request), true);
+		const [made] = desktop.agents.values();
+		desktop.agents.set(made.id, {...made, hasToken: false});
+		stopFails = true;
+		assert.strictEqual(await creation.create(server.post, desktop, request), false);
+		assert.ok(desktop.running.has(made.id));
+		stopFails = false;
+		creation.startOver(desktop);
+		assert.strictEqual(await creation.create(server.post, desktop, {...request, name: 'Editor'}), true);
+		assert.partialDeepStrictEqual(desktop.agents.get(made.id), {applicationId: '201', hasToken: true});
+		assert.ok(!desktop.running.has(made.id));
+		assert.strictEqual(server.bots, 3, 'no other bot for the agent it replaced one for');
 	});
 
 	it('creates one agent at a time', async () => {

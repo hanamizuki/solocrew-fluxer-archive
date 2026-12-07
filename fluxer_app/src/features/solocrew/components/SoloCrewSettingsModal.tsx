@@ -472,31 +472,7 @@ const BotStatusView = observer(({record, actions, problems, ownedElsewhere, extr
 				<Command value={status.loginCommand} data-flx="solocrew.solo-crew-settings-modal.bot-status-view.command" />
 			)}
 			<div className={styles.actions} data-flx="solocrew.solo-crew-settings-modal.bot-status-view.actions">
-				{live || starting ? (
-					<>
-						<Button
-							variant="secondary"
-							small
-							submitting={stopping}
-							onClick={() => run(actions.stop, setStopping)}
-							data-flx="solocrew.solo-crew-settings-modal.bot-status-view.button.run"
-						>
-							{i18n._(M.STOP_DESCRIPTOR)}
-						</Button>
-						{live && (
-							<Button
-								variant="secondary"
-								small
-								submitting={busy}
-								disabled={stopping}
-								onClick={() => run(actions.restart)}
-								data-flx="solocrew.solo-crew-settings-modal.bot-status-view.button.run--2"
-							>
-								{i18n._(M.RESTART_DESCRIPTOR)}
-							</Button>
-						)}
-					</>
-				) : (
+				{!live && !starting && (
 					<Button
 						small
 						submitting={busy}
@@ -505,6 +481,30 @@ const BotStatusView = observer(({record, actions, problems, ownedElsewhere, extr
 						data-flx="solocrew.solo-crew-settings-modal.bot-status-view.button.run--3"
 					>
 						{i18n._(M.START_DESCRIPTOR)}
+					</Button>
+				)}
+				{/* Also while a Start pressed here is under way, before a status says it is starting. */}
+				{(live || starting || busy) && (
+					<Button
+						variant="secondary"
+						small
+						submitting={stopping}
+						onClick={() => run(actions.stop, setStopping)}
+						data-flx="solocrew.solo-crew-settings-modal.bot-status-view.button.run"
+					>
+						{i18n._(M.STOP_DESCRIPTOR)}
+					</Button>
+				)}
+				{live && (
+					<Button
+						variant="secondary"
+						small
+						submitting={busy}
+						disabled={stopping}
+						onClick={() => run(actions.restart)}
+						data-flx="solocrew.solo-crew-settings-modal.bot-status-view.button.run--2"
+					>
+						{i18n._(M.RESTART_DESCRIPTOR)}
 					</Button>
 				)}
 				{!elsewhere && guildId !== null && channelId !== null && (

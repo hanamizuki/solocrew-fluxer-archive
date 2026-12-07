@@ -329,7 +329,8 @@ through the settings API.
 
 ### Creating an agent
 
-The Add a crew dialog's Create an Agent makes an agent on this Mac in these steps:
+The Add a crew dialog's Create an Agent makes an agent on this Mac in these steps. An
+instance in single-community mode hides that dialog, so it offers no Create an Agent yet.
 
 1. Crew: the crews where the server lets the user add the agent's bot with the Steward's
    permissions, checked with the server's own rule (Manage Crew or Administrator, and every
@@ -390,9 +391,10 @@ The Add a crew dialog's Create an Agent makes an agent on this Mac in these step
    already there counting as added. After a failure the step also offers Create a different
    agent, which starts the flow afresh: the agent that failed stays unfinished, and asking
    for its name again finishes it. A server result the Mac app couldn't save is kept until it
-   is saved, its agent is gone, or the user starts over, which tries it once more and then
-   lets it go, as quitting the app would, so a save the Mac app keeps refusing can't hold up
-   another agent.
+   is saved, its agent is gone, or the user starts over, which tries it once more, stopping
+   its agent first when it gives the agent another bot, and then lets it go, as quitting the
+   app would, so a save the Mac app keeps refusing can't hold up another agent. The new form
+   doesn't wait for that try, but the next Create does, so the Mac app gets it first.
 8. Done: the agent's status, as on the Agents tab, with the button that opens its channel,
    so a start that failed says why and can be tried again.
 
@@ -419,8 +421,8 @@ setup didn't finish, and isn't being created right now, says so, and how to fini
 before Start is tried; another account's says whose it is from its first save), why the
 Mac app refused a Start, Stop or Restart, the sign-in command when its config isn't signed
 in, Start, or Stop and Restart (only Stop while it is Starting…, before it has a window;
-Stop can be pressed while a Start or Restart is under way, and the Mac app runs it after
-them), the window's last lines when it isn't running, the command that opens its window once
+Stop is offered as soon as a Start is pressed and can be pressed while a Start or Restart is
+under way, and the Mac app runs it after them), the window's last lines when it isn't running, the command that opens its window once
 it has one, and a button that opens its channel once it has one. An agent made by another
 account or on another server shows whose it is instead of its crew and channel. Each
 agent's status is asked for every five seconds, never while a request is pending.

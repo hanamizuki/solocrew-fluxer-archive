@@ -12,6 +12,7 @@ import {
 	isSetUp,
 	type SpritePost,
 	SpriteSaveError,
+	saveAgentUpdate,
 	setUpAgent,
 } from '@app/features/solocrew/SpriteSetup';
 import type {
@@ -89,6 +90,8 @@ export class AgentSetupState {
 	agentId: string | null = null;
 	/** The agent once it is set up and started, until the flow's last step is left. */
 	created: SoloCrewAgent | null = null;
+	/** Create a different agent's last save of a kept result, which the next try waits for. */
+	private settling: Promise<void> = Promise.resolve();
 
 	constructor() {
 		makeAutoObservable(this, {}, {autoBind: true, deep: false});
@@ -107,6 +110,8 @@ export class AgentSetupState {
 		this.created = null;
 		return this.setup.run(
 			async (unsaved) => {
+				// After Create a different agent, its last save of a kept result comes first.
+				await this.settling;
 				const {agents} = await desktop.state();
 				// A result kept for an agent that is gone can never be saved, so it is let go.
 				const kept = unsaved !== undefined && agents.some((agent) => agent.id === unsaved.id) ? unsaved : undefined;
@@ -175,14 +180,29 @@ export class AgentSetupState {
 
 	/**
 	 * Create a different agent: forgets the agent that failed, which its name still finishes. What
-	 * the Mac app couldn't save for it is tried once more and let go, as quitting the app would, so
-	 * a save the Mac app keeps refusing can't hold up every other agent. That try isn't waited for:
-	 * the Mac app saves one thing at a time, so the next setup's saves come after it anyway.
+	 * the Mac app couldn't save for it is tried once more, stopping its agent first as a setup would,
+	 * and let go, as quitting the app would, so a save the Mac app keeps refusing can't hold up every
+	 * other agent. The form doesn't wait for that try; the next try does, so the Mac app still gets
+	 * the kept result first.
 	 */
-	startOver(desktop: Pick<SoloCrewDesktopAPI, 'saveAgent'>): void {
+	startOver(desktop: Pick<SoloCrewDesktopAPI, 'state' | 'saveAgent' | 'stopAgent'>): void {
 		if (this.setup.running) return;
 		const {unsaved} = this.setup;
-		if (unsaved !== undefined) void desktop.saveAgent(unsaved).catch(() => undefined);
+		if (unsaved !== undefined) {
+			this.settling = desktop
+				.state()
+				.then(({agents}) =>
+					saveAgentUpdate(
+						desktop,
+						agents.find((agent) => agent.id === unsaved.id),
+						unsaved,
+					),
+				)
+				.then(
+					() => undefined,
+					() => undefined,
+				);
+		}
 		this.forgetUnsaved();
 		this.reset();
 	}
