@@ -33,7 +33,7 @@ import {
 	canMakeFolder,
 	chosenClaudeConfig,
 	isChannelName,
-	resumedSettings,
+	switchSettings,
 } from '@app/features/solocrew/SpriteSetup';
 import {agentSetup} from '@app/features/solocrew/SpriteSetupState';
 import {Button} from '@app/features/ui/button/Button';
@@ -60,18 +60,23 @@ function isMine(record: {ownerId: string | null; apiUrl: string | null} | null):
 	return record !== null && ownerId !== null && record.ownerId === ownerId && record.apiUrl === currentApiUrl();
 }
 
-export const CreateAgentForm = ({desktop}: {desktop: SoloCrewDesktopAPI}) => {
+export const CreateAgentForm = observer(({desktop}: {desktop: SoloCrewDesktopAPI}) => {
 	// Starting over after a failure shows a fresh form. The agent that failed stays unfinished, and
-	// asking for its name again finishes it.
+	// asking for its name again finishes it. Another account or server gets a form of its own too.
 	const [round, setRound] = useState(0);
 	const startOver = () => {
 		agentSetup.reset();
 		setRound((current) => current + 1);
 	};
 	return (
-		<AgentForm key={round} desktop={desktop} onStartOver={startOver} data-flx="solocrew.create-agent-form.agent-form" />
+		<AgentForm
+			key={`${round}:${Authentication.currentUserId}:${currentApiUrl()}`}
+			desktop={desktop}
+			onStartOver={startOver}
+			data-flx="solocrew.create-agent-form.agent-form"
+		/>
 	);
-};
+});
 
 const AgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktopAPI; onStartOver: () => void}) => {
 	const {i18n} = useLingui();
@@ -127,13 +132,15 @@ const AgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktopAPI
 	const crew = crewId === null ? undefined : Guilds.getGuild(crewId);
 	// The crew the setup uses, the channel's when it has one, must still let the user add the bot.
 	const crewAllowed = crews.some((guild) => guild.id === crewId);
-	// The server has to accept the name for the channel, by the crew's rules, unless it is made already.
-	const channelName =
-		continued?.channelId != null ||
-		isChannelName(trimmed, crew?.features.has(GuildFeatures.TEXT_CHANNEL_FLEXIBLE_NAMES) ?? false);
+	// The Mac app refuses a control character in a name, and the server has to accept the name for
+	// the channel, by the crew's rules, unless the channel is made already.
+	const usableName =
+		!/\p{Cc}/u.test(trimmed) &&
+		(continued?.channelId != null ||
+			isChannelName(trimmed, crew?.features.has(GuildFeatures.TEXT_CHANNEL_FLEXIBLE_NAMES) ?? false));
 	const valid: Readonly<Record<Step, boolean>> = {
 		crew: guildId !== null && crews.some((guild) => guild.id === guildId),
-		name: trimmed !== '' && channelName,
+		name: trimmed !== '' && usableName,
 		config: claudeConfig !== null && check.passed,
 		folder: mainFolder !== null || canMakeFolder(trimmed),
 		extras: true,
@@ -141,24 +148,27 @@ const AgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktopAPI
 	};
 	const ready = STEPS.every((each) => valid[each]);
 
-	// Asking for the name of an unfinished agent continues it, so the later steps start from what it
-	// has instead of overwriting it, and another name puts back the form's own. Only the name picks
-	// it, so pressing Create, or a try saving the agent, leaves the settings as they are.
+	// The settings after the name belong to the agent the name picks, an unfinished one or a new one,
+	// so asking for an unfinished agent's name starts from its settings instead of overwriting them.
+	// Only a change of name switches them: what the form opens with, a kept try's included, stays
+	// with what the name picks once the Mac app's state is read, and pressing Create or a try saving
+	// the agent leaves them be.
 	const resumed = account === null ? undefined : agentSetup.named(agents, {...account, name: trimmed});
-	const resumedId = resumed?.id;
-	const ownSettings = useRef<AgentSettings | null>(null);
+	const target = state === null ? null : (resumed?.id ?? '');
+	const drafts = useRef(new Map<string, AgentSettings>());
+	const shownFor = useRef<string | null>(null);
 	useEffect(() => {
-		const next = resumedSettings(
-			{claudeConfig: picked, mainFolder, extraFolders, skipPermissions},
-			ownSettings.current,
-			resumed,
-		);
-		ownSettings.current = next.aside;
-		setPicked(next.shown.claudeConfig);
-		setMainFolder(next.shown.mainFolder);
-		setExtraFolders(next.shown.extraFolders);
-		setSkipPermissions(next.shown.skipPermissions);
-	}, [resumedId]);
+		if (target === null) return;
+		const from = shownFor.current;
+		shownFor.current = target;
+		if (from === null) return;
+		const shown = {claudeConfig: picked, mainFolder, extraFolders, skipPermissions};
+		const next = switchSettings(drafts.current, from, shown, target, resumed);
+		setPicked(next.claudeConfig);
+		setMainFolder(next.mainFolder);
+		setExtraFolders(next.extraFolders);
+		setSkipPermissions(next.skipPermissions);
+	}, [target]);
 	const index = STEPS.indexOf(step);
 
 	const create = async () => {
@@ -283,9 +293,9 @@ const AgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktopAPI
 					<p className={styles.description} data-flx="solocrew.create-agent-form.description--3">
 						{i18n._(fixedName === null ? M.AGENT_NAME_DESCRIPTION_DESCRIPTOR : M.AGENT_NAME_FIXED_DESCRIPTOR)}
 					</p>
-					{trimmed !== '' && !channelName && (
+					{trimmed !== '' && !usableName && (
 						<p className={styles.problem} data-flx="solocrew.create-agent-form.problem--2">
-							{i18n._(M.AGENT_NAME_NOT_CHANNEL_NAME_DESCRIPTOR)}
+							{i18n._(M.AGENT_NAME_UNUSABLE_DESCRIPTOR)}
 						</p>
 					)}
 				</>

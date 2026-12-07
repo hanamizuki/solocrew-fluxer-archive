@@ -195,18 +195,29 @@ export interface AgentSettings {
 	readonly skipPermissions: boolean;
 }
 
+/** A new agent's settings: nothing chosen yet, and asking before each action. */
+export const NEW_AGENT_SETTINGS: AgentSettings = {
+	claudeConfig: null,
+	mainFolder: null,
+	extraFolders: [],
+	skipPermissions: false,
+};
+
 /**
- * What Create an Agent shows after the name: an unfinished agent's settings while its name is asked
- * for, the form's own otherwise. `aside` holds the form's own while another agent's are shown, so a
- * new agent never keeps an old one's folders or its choice not to ask before acting.
+ * Create an Agent's settings after the name belong to the agent the name picks: `''` for a new one,
+ * else the unfinished agent's ID. Going from `from` to `to` keeps what `from` showed in `drafts` and
+ * gives what `to` showed before, else its saved settings, else a new agent's, so a new agent never
+ * gets an old one's folders or its choice not to ask before acting.
  */
-export function resumedSettings(
+export function switchSettings(
+	drafts: Map<string, AgentSettings>,
+	from: string,
 	shown: AgentSettings,
-	aside: AgentSettings | null,
-	resumed: AgentSettings | undefined,
-): {readonly shown: AgentSettings; readonly aside: AgentSettings | null} {
-	const own = aside ?? shown;
-	return resumed === undefined ? {shown: own, aside: null} : {shown: resumed, aside: own};
+	to: string,
+	saved: AgentSettings | undefined,
+): AgentSettings {
+	drafts.set(from, shown);
+	return drafts.get(to) ?? saved ?? NEW_AGENT_SETTINGS;
 }
 
 /** The main folder Create an Agent shows and saves: the chosen one, or the new one named after it. */

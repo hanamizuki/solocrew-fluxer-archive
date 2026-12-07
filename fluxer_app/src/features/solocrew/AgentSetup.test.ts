@@ -10,11 +10,12 @@ import {
 	canAddAgent,
 	canMakeFolder,
 	isChannelName,
+	NEW_AGENT_SETTINGS,
 	postWhile,
-	resumedSettings,
 	SPRITE_PERMISSIONS,
 	type SpritePost,
 	setUpAgent,
+	switchSettings,
 } from '@app/features/solocrew/SpriteSetup';
 import {AgentSetupState} from '@app/features/solocrew/SpriteSetupState';
 import {Permissions} from '@fluxer/constants/src/ChannelConstants';
@@ -550,24 +551,28 @@ describe('canAddAgent', () => {
 	});
 });
 
-describe('resumedSettings', () => {
-	it('shows an unfinished agent’s settings only while its name is asked for', () => {
-		const own = {claudeConfig: null, mainFolder: null, extraFolders: [], skipPermissions: false};
+describe('switchSettings', () => {
+	it('keeps the settings after the name with the agent the name picks', () => {
+		const own = {
+			claudeConfig: '/Users/someone/.claude-work',
+			mainFolder: null,
+			extraFolders: [],
+			skipPermissions: false,
+		};
 		const writer = {
 			claudeConfig: '/Users/someone/.claude',
 			mainFolder: `${WORKSPACE}/Writer`,
 			extraFolders: ['/Users/someone/Notes'],
 			skipPermissions: true,
 		};
-		const editor = {...writer, mainFolder: `${WORKSPACE}/Editor`, skipPermissions: false};
-		let next = resumedSettings(own, null, writer);
-		assert.deepStrictEqual(next, {shown: writer, aside: own});
-		// Straight on to another unfinished agent, then to a new name: the form's own come back.
-		next = resumedSettings(next.shown, next.aside, editor);
-		assert.deepStrictEqual(next, {shown: editor, aside: own});
-		next = resumedSettings(next.shown, next.aside, undefined);
-		assert.deepStrictEqual(next, {shown: own, aside: null});
-		assert.deepStrictEqual(resumedSettings(own, null, undefined), {shown: own, aside: null});
+		const drafts = new Map();
+		// A new agent's, then an unfinished agent's saved ones, changed, then the new agent's again.
+		assert.deepStrictEqual(switchSettings(drafts, '', own, 'writer', writer), writer);
+		const changed = {...writer, skipPermissions: false};
+		assert.deepStrictEqual(switchSettings(drafts, 'writer', changed, '', undefined), own);
+		assert.deepStrictEqual(switchSettings(drafts, '', own, 'writer', writer), changed);
+		// A form opened on a kept try for the Writer gives a new name a new agent's settings.
+		assert.deepStrictEqual(switchSettings(new Map(), 'writer', writer, '', undefined), NEW_AGENT_SETTINGS);
 	});
 });
 

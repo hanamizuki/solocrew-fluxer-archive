@@ -174,10 +174,10 @@ msgstr "It still runs without asking until you restart it."
 msgid "Its bot, its channel and its window on this Mac are named after it."
 msgstr "Its bot, its channel and its window on this Mac are named after it."
 
-#. Under the agent name field in Create an Agent, when the server wouldn’t accept the name for the agent’s channel, for example because it is too long once lowercased.
+#. Under the agent name field in Create an Agent, when the name has a control character, such as a pasted tab, or the server wouldn’t accept it for the agent’s channel, for example because it is too long once lowercased.
 #: src/features/solocrew/SoloCrewMessages.ts
-msgid "A channel can’t have this name. Try a shorter or different one."
-msgstr "A channel can’t have this name. Try a shorter or different one."
+msgid "This name can’t be used. Try a shorter or different one."
+msgstr "This name can’t be used. Try a shorter or different one."
 
 #. Under the agent name field in Create an Agent, which can’t be changed because an earlier try that failed already made the agent’s bot under this name.
 #: src/features/solocrew/SoloCrewMessages.ts
