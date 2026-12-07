@@ -310,6 +310,17 @@ function sameBot(one: BotOnServer, other: BotOnServer): boolean {
 	return server(other.apiUrl) === server(one.apiUrl) && ids(one).some((value) => ids(other).includes(value));
 }
 
+/**
+ * Whether saving `next` in place of `current` gives it a bot one of `others` has. A bot it already
+ * shared isn't counted: an older build compared servers as written and could save two records with
+ * one bot, whose other settings should still be editable.
+ */
+function takesBot(current: BotOnServer | null, next: BotOnServer, others: ReadonlyArray<BotOnServer | null>): boolean {
+	return others.some(
+		(other) => other !== null && sameBot(next, other) && (current === null || !sameBot(current, other)),
+	);
+}
+
 /** Whether a save gives a bot in place of the recorded one (a first bot replaces none). */
 function replacesBot(current: BotOnServer | null, next: BotOnServer): boolean {
 	return (
@@ -457,11 +468,9 @@ export function registerSoloCrewHandlers(): void {
 		const {token, ...fields} = update;
 		const sprite = mergeSprite(config.sprite, fields);
 		if (sprite === null) throw new Error('Choose a Claude config first');
-		if (config.agents.some((agent) => sameBot(sprite, agent))) throw new Error('An agent already has that bot');
-		// As for an agent: a running window keeps the bot token it started with.
-		if (replacesBot(config.sprite, sprite) && (await spriteStatus(tmuxTarget(), STEWARD_WINDOW)).state !== 'stopped') {
-			throw new Error('Stop the Steward before giving it another bot');
-		}
+		if (takesBot(config.sprite, sprite, config.agents)) throw new Error('An agent already has that bot');
+		// ponytail: unlike an agent, a running Steward isn't refused another bot. Its setup gives it one
+		// only when its token is gone, from a page with no Stop.
 		// The token first: a recorded bot without its token would make a retried setup create another.
 		if (token !== undefined) await writeSpriteEnv(paths.spriteStateDir, token, sprite.apiUrl);
 		await writeSoloCrewConfig(paths, {...config, sprite});
@@ -510,7 +519,7 @@ export function registerSoloCrewHandlers(): void {
 		const newBot = replacesBot(current, agent);
 		if (newBot && token === undefined) throw new Error('An agent’s new bot needs its token saved with it');
 		const others = [config.sprite, ...config.agents.filter((other) => other.id !== id)];
-		if (others.some((other) => other !== null && sameBot(agent, other))) {
+		if (takesBot(current, agent, others)) {
 			throw new Error('Another agent, or the Steward, already has that bot');
 		}
 		// Its window is named after it, and a window with its name that isn't its own counts as taken.
@@ -530,10 +539,14 @@ export function registerSoloCrewHandlers(): void {
 		const stateDir = agentStateDir(paths, id);
 		const previousToken =
 			token === undefined || current === null ? null : await readSpriteToken(stateDir).catch(() => null);
-		if (token !== undefined) await writeSpriteEnv(stateDir, token, agent.apiUrl);
 		const agents =
 			current === null ? [...config.agents, agent] : config.agents.map((other) => (other.id === id ? agent : other));
-		await writeSoloCrewConfig(paths, {...config, agents}).catch(async (error: unknown) => {
+		// Both writes share the undo: either can fail after replacing its file (syncing its folder, say).
+		const write = async () => {
+			if (token !== undefined) await writeSpriteEnv(stateDir, token, agent.apiUrl);
+			await writeSoloCrewConfig(paths, {...config, agents});
+		};
+		await write().catch(async (error: unknown) => {
 			// Unless config.json was replaced before the error (syncing its folder failed, say), the token
 			// goes back to what the record names: none for a new agent, whose ID reaches the window only
 			// when this works, nor for one that had none, else the token of the bot it keeps.

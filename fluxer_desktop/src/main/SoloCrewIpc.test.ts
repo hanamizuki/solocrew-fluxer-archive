@@ -14,7 +14,15 @@ import {
 } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {mergeAgent, mergeSprite, soloCrewPaths, writeSoloCrewConfig, writeSpriteEnv} from '@electron/main/SoloCrewHome';
+import {
+	mergeAgent,
+	mergeSprite,
+	readSoloCrewConfig,
+	type SoloCrewConfig,
+	soloCrewPaths,
+	writeSoloCrewConfig,
+	writeSpriteEnv,
+} from '@electron/main/SoloCrewHome';
 import {
 	attachCommand,
 	checkSprite,
@@ -58,13 +66,18 @@ vi.mock('@electron/main/PrivilegedRendererDocuments', () => ({
 }));
 vi.mock('@electron/common/Logger', () => ({createChildLogger: () => ({info() {}, warn() {}})}));
 // While `failConfig` is set, writing config.json fails, other files are written: a full disk before
-// anything is written, or syncing the folder failing after config.json was replaced.
-const atomic = vi.hoisted(() => ({failConfig: null as 'before-writing' | 'after-writing' | null}));
+// anything is written, or syncing the folder failing after config.json was replaced. While `failEnv`
+// is set, writing a .env fails after replacing it.
+const atomic = vi.hoisted(() => ({failConfig: null as 'before-writing' | 'after-writing' | null, failEnv: false}));
 vi.mock('@electron/main/AtomicFile', async (importOriginal) => {
 	const actual = await importOriginal<typeof import('@electron/main/AtomicFile')>();
 	return {
 		...actual,
 		writeFileAtomically: async (target: string, contents: Uint8Array | string, mode: number) => {
+			if (atomic.failEnv && target.endsWith('.env')) {
+				await actual.writeFileAtomically(target, contents, mode);
+				throw Object.assign(new Error('EIO: i/o error, fsync'), {code: 'EIO'});
+			}
 			if (atomic.failConfig === null || !target.endsWith('config.json')) {
 				return actual.writeFileAtomically(target, contents, mode);
 			}
@@ -1045,15 +1058,52 @@ describe('agents', () => {
 		});
 	});
 
-	it('gives a running Steward another bot only once it is stopped', async () => {
-		await call(SOLOCREW_CHANNELS.saveSprite, {claudeConfig: OWN, applicationId: '1', botId: '12', token: TOKEN});
+	it('gives the Steward the bot its setup makes without asking whether it runs', async () => {
+		await call(SOLOCREW_CHANNELS.saveSprite, {claudeConfig: OWN, applicationId: '1', botId: '12'});
+		vi.mocked(spriteStatus).mockClear();
 		const other = {applicationId: '6', botId: '62', token: 'NjY2NjY2NjY2NjY2NjY2NjY2.GabcDE.another_token-for-tests'};
-		vi.mocked(spriteStatus).mockResolvedValueOnce({...failedStatus, state: 'running'});
-		await expect(call(SOLOCREW_CHANNELS.saveSprite, other)).rejects.toThrow(
-			'Stop the Steward before giving it another bot',
-		);
-		vi.mocked(spriteStatus).mockResolvedValueOnce(failedStatus);
 		await expect(call(SOLOCREW_CHANNELS.saveSprite, other)).resolves.toMatchObject({sprite: {applicationId: '6'}});
+		// Its setup gives it another bot only when its token is gone, from a page with no Stop.
+		expect(spriteStatus).not.toHaveBeenCalled();
+	});
+
+	it('keeps records an older build saved with one bot editable, but lets no other record take it', async () => {
+		const scout = await readyAgent('Scout', MAIN);
+		const ledger = await readyAgent('Ledger', MAIN, '7');
+		// An older build compared servers as written, so another spelling of the server let these share bot 1.
+		const config = await readSoloCrewConfig(soloCrewPaths());
+		const legacy = {applicationId: '1', botId: '12', apiUrl: 'https://CHAT.example.com:443/api/v9'};
+		await writeSoloCrewConfig(soloCrewPaths(), {
+			...config,
+			sprite: {...mergeSprite(null, {claudeConfig: OWN}), ...legacy, ownerId: '5'},
+			agents: config.agents.map((agent) => (agent.id === ledger.id ? {...agent, ...legacy} : agent)),
+		} as SoloCrewConfig);
+		await expect(save({id: ledger.id, skipPermissions: true})).resolves.toMatchObject({skipPermissions: true});
+		await expect(save({id: scout.id, skipPermissions: true})).resolves.toMatchObject({skipPermissions: true});
+		await expect(call(SOLOCREW_CHANNELS.saveSprite, {skipPermissions: true})).resolves.toMatchObject({
+			sprite: {skipPermissions: true},
+		});
+		const {id} = await save({name: 'Solo', claudeConfig: OWN, mainFolder: MAIN, ownerId: '5', apiUrl: SERVER});
+		await expect(save({id, applicationId: '1', botId: '12', token: TOKEN})).rejects.toThrow(
+			'Another agent, or the Steward, already has that bot',
+		);
+	});
+
+	it('puts an agent’s token back when writing the new one fails after replacing it', async () => {
+		const scout = await readyAgent('Scout', MAIN);
+		const env = path.join(home, 'data', 'agents', scout.id, '.env');
+		const other = 'NjY2NjY2NjY2NjY2NjY2NjY2.GabcDE.another_token-for-tests';
+		try {
+			atomic.failEnv = true;
+			await expect(save({id: scout.id, applicationId: '6', botId: '62', token: other})).rejects.toThrow('EIO');
+			// A new agent's token goes with its folder.
+			const {id} = await save({name: 'Solo', claudeConfig: OWN, mainFolder: MAIN, ownerId: '5', apiUrl: SERVER});
+			await expect(save({id, applicationId: '8', botId: '8', token: other})).rejects.toThrow('EIO');
+			expect(existsSync(path.join(home, 'data', 'agents', id, '.env'))).toBe(false);
+		} finally {
+			atomic.failEnv = false;
+		}
+		expect(readFileSync(env, 'utf8')).toContain(`DISCORD_BOT_TOKEN=${TOKEN}\n`);
 	});
 
 	it('refuses the Steward a bot an agent has on the same server', async () => {
