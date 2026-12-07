@@ -174,22 +174,22 @@ through Claude's official Discord channel plugin.
   runs (under the config's `plugins/cache/`), and writes `.env` and `access.json`. Claude Code
   lists every folder's copy of the plugin, each under the real path of the folder it was
   installed for, NFC-normalized, and in a folder loads the first one listed that applies
-  there and is still there: the user's, one installed for that folder (the path compared
-  exactly with the folder's real path in NFC, so a name the disk keeps decomposed still
-  matches), or one installed for another folder of the same git repository (found by the
-  nearest `.git` above a folder, a linked worktree counting as its main checkout while git's
-  link back to it still holds). Another
-  folder's copy, which can be another version, it never loads there, and a folder where the
-  plugin is only turned on, without a copy that applies, loads none. So the app patches the
-  first copy for the folder claude starts in that is the user's or the folder's own, together
-  with every copy of its git repository listed before it, or every copy of its repository
-  when there is no such copy, without following Claude Code's checks of a repository exactly:
-  the copy Claude Code loads is among them. A folder with none of these gets one installed for
-  it. When any of them can't be patched, the start fails, so claude never starts with a copy
-  that would still send the bot token to Discord. Before installing, it adds the
-  `claude-plugins-official` marketplace (`anthropics/claude-plugins-official`) when the
-  config doesn't have it yet, as a new config doesn't. Every `claude` the app runs gets
-  the login shell's PATH with `bin/` last.
+  there and whose folder is still there and not empty: the user's, one installed for that
+  folder (the path compared exactly with the folder's real path in NFC, so a name the disk
+  keeps decomposed still matches), or one installed for another folder of the same git
+  repository (found by the nearest `.git` above a folder, a linked worktree counting as its
+  main checkout while git's link back to it still holds). Another folder's copy, which can be
+  another version, it never loads there, and a folder where the plugin is only turned on,
+  without a copy that applies, loads none. So the app patches the first copy for the folder
+  claude starts in that is the user's or the folder's own, together with every copy of its
+  git repository listed before it, or every copy of its repository when there is no such
+  copy, without following Claude Code's checks of a repository exactly: the copy Claude Code
+  loads is among them. A folder with none of these gets one installed for it. When any of
+  them can't be patched, the start fails, so claude never starts with a copy that would still
+  send the bot token to Discord. Before installing, it adds the `claude-plugins-official`
+  marketplace (`anthropics/claude-plugins-official`) when the config doesn't have it yet, as
+  a new config doesn't. Every `claude` the app runs gets the login shell's PATH with `bin/`
+  last.
 - The patch has two parts, each with its own marker, and is applied on every start, so a
   plugin update gets it on the next start:
   - The address (`/*fluxer-endpoint*/`): the plugin reads `DISCORD_API_URL` only from the
@@ -265,7 +265,8 @@ settings API.
   still be edited. For this check servers are compared by their address in one spelling, so a
   default port, a capital letter in the host, `localhost` for `127.0.0.1` or another `/v<n>`
   is still the same one; an address that can't be read as a URL is compared as written. The
-  token is written only to the agent's own `.env`. When the token or the record can't be
+  token is written only to the agent's own `.env`, and a save that would replace one it can't
+  read is refused, since it couldn't be put back. When the token or the record can't be
   written, a new agent's token is removed again, since nothing would point to it, an agent
   that had no token is left without one, and an agent given another bot gets back the token
   of the bot it keeps; one that can't be read still counts as saved, so a setup doesn't make

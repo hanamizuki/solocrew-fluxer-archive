@@ -392,13 +392,13 @@ async function installedDiscordPlugin(
 		}
 		// claude lists every folder's install in the order it keeps them, each under the real path of
 		// the folder it was made in, NFC-normalized, and `enabled` as it is in cwd. In cwd it loads the
-		// first copy listed that is still there and is the user's, cwd's own (that path exactly, as
-		// claude compares it with cwd's real path in NFC) or another folder's in cwd's git repository,
-		// a linked worktree counting as its main checkout. Rather than follow claude's checks of a
-		// checkout exactly, every copy of the repository listed before the first of the other two is
-		// patched too, or every one when neither is there: whichever claude loads is among them. Any
-		// other folder's copy, maybe another version, claude never loads here, and turning the plugin
-		// on without a copy that applies loads nothing.
+		// first copy listed whose folder is still there and not empty, and is the user's, cwd's own
+		// (that path exactly, as claude compares it with cwd's real path in NFC) or another folder's in
+		// cwd's git repository, a linked worktree counting as its main checkout. Rather than follow
+		// claude's checks of a checkout exactly, every copy of the repository listed before the first
+		// of the other two is patched too, or every one when neither is there: whichever claude loads
+		// is among them. Any other folder's copy, maybe another version, claude never loads here, and
+		// turning the plugin on without a copy that applies loads nothing.
 		const here = await resolveRealPath(cwd);
 		const repository = await repositoryOf(here);
 		const installPaths: Array<string> = [];
@@ -406,7 +406,7 @@ async function installedDiscordPlugin(
 		for (const candidate of entries) {
 			const installPath = candidate.installPath as string;
 			const folder = candidate.projectPath;
-			if (!(await isDirectory(installPath))) continue;
+			if ((await fs.readdir(installPath).catch(() => [])).length === 0) continue;
 			if (typeof folder !== 'string' || folder === here) {
 				return {installPaths: [...installPaths, installPath], enabled: candidate.enabled !== false};
 			}

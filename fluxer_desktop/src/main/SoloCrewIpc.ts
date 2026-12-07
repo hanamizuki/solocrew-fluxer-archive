@@ -537,8 +537,8 @@ export function registerSoloCrewHandlers(): void {
 		}
 		// The token first: a recorded bot without its token would make a retried setup create another.
 		const stateDir = agentStateDir(paths, id);
-		const previousToken =
-			token === undefined || current === null ? null : await readSpriteToken(stateDir).catch(() => null);
+		// A token that can't be read couldn't be put back, so the save stops here; a missing one reads as none.
+		const previousToken = token === undefined || current === null ? null : await readSpriteToken(stateDir);
 		const agents =
 			current === null ? [...config.agents, agent] : config.agents.map((other) => (other.id === id ? agent : other));
 		// Both writes share the undo: either can fail after replacing its file (syncing its folder, say).

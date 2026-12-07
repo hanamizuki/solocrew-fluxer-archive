@@ -2,6 +2,7 @@
 
 import {randomUUID} from 'node:crypto';
 import {
+	chmodSync,
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
@@ -1087,6 +1088,21 @@ describe('agents', () => {
 		await expect(save({id, applicationId: '1', botId: '12', token: TOKEN})).rejects.toThrow(
 			'Another agent, or the Steward, already has that bot',
 		);
+	});
+
+	it('keeps a token it can’t read rather than replace it with one it couldn’t take back', async () => {
+		const scout = await readyAgent('Scout', MAIN);
+		const env = path.join(home, 'data', 'agents', scout.id, '.env');
+		const other = 'NjY2NjY2NjY2NjY2NjY2NjY2.GabcDE.another_token-for-tests';
+		chmodSync(env, 0o000);
+		try {
+			atomic.failConfig = 'before-writing';
+			await expect(save({id: scout.id, applicationId: '6', botId: '62', token: other})).rejects.toThrow();
+		} finally {
+			atomic.failConfig = null;
+			chmodSync(env, 0o600);
+		}
+		expect(readFileSync(env, 'utf8')).toContain(`DISCORD_BOT_TOKEN=${TOKEN}\n`);
 	});
 
 	it('puts an agent’s token back when writing the new one fails after replacing it', async () => {

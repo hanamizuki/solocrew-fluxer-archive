@@ -1530,6 +1530,19 @@ describe('checking and starting the Steward, with every command answered by the 
 			expect(installsOrEnables()).toEqual([]);
 		});
 
+		it('passes over a copy listed first whose folder is empty, as claude does', async () => {
+			const {paths} = fakeMac({tools: ['tmux', 'claude', 'bun']});
+			const repo = path.join(root, 'SoloCrew', 'workspace', 'acme');
+			mkdirSync(path.join(repo, '.git'), {recursive: true});
+			const sibling = copyFor(path.join(repo, 'ledger'), true);
+			rmSync(path.join(sibling.installPath, 'server.ts'));
+			const own = copyFor(path.join(repo, 'notes'), true);
+			listing([sibling, own]);
+			await expect(startAlpha(paths, path.join(repo, 'notes'))).resolves.toMatchObject({problem: null});
+			expect(patched(own)).toBe(true);
+			expect(installsOrEnables()).toEqual([]);
+		});
+
 		it('takes a copy of its git checkout for a main folder without one of its own, rather than install one', async () => {
 			const {paths} = fakeMac({tools: ['tmux', 'claude', 'bun']});
 			const repo = path.join(root, 'SoloCrew', 'workspace', 'acme');
