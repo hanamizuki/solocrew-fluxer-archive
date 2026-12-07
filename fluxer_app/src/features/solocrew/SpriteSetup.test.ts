@@ -303,6 +303,12 @@ describe('belongsElsewhere', () => {
 		assert.strictEqual(belongsElsewhere({...sprite, applicationId: null, botId: null}, '101', 'x'), false);
 		assert.strictEqual(belongsElsewhere(null, '101', 'x'), false);
 	});
+
+	it('tells another account’s agent apart from its first save', () => {
+		const agent = {...sprite, id: 'agent-1', applicationId: null, botId: null};
+		assert.strictEqual(belongsElsewhere(agent, '101', 'https://chat.example.com/api/v10'), true);
+		assert.strictEqual(belongsElsewhere(agent, '100', 'https://chat.example.com/api/v10'), false);
+	});
 });
 
 describe('chosenClaudeConfig', () => {

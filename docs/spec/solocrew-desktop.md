@@ -311,7 +311,9 @@ The Add a crew dialog's Create an Agent makes an agent on this Mac in these step
    `.`. Otherwise a folder under `workspace/` from the Mac app's list, narrowed by typing
    part of its path (a list cut short says so), or one chosen with the folder picker that
    opens at `workspace/`, which saving refuses when it is elsewhere. An existing folder,
-   the new one included, keeps what is in it.
+   the new one included, keeps what is in it. When the Mac app then refuses the agent's
+   first save, the new folder goes again if that try made it, rather than found it, no agent
+   has it and it is still empty.
 5. Extra folders: optional, added with the folder picker and removable until the agent is
    created.
 6. Confirm: the name, crew, device (This Mac), Claude config, main folder and extra folders
@@ -351,8 +353,11 @@ with, as the Steward's setup is, and keeps running when the dialog closes; openi
 Agent again shows it while it runs or after it failed, with Try again, and the done step
 once. Another account or server doesn't see it, and its own creation starts afresh; a result
 the Mac app couldn't save for the first account is still saved for that account first. A bot
-made because an agent's token was lost joins its crew, on a retry too if adding it failed,
-but doesn't get the member overwrite on the agent's channel.
+made because an agent's token was lost joins its crew, on a retry too if adding it failed.
+If the agent's channel isn't made yet, the channel is made with that bot's member overwrite;
+a channel already made keeps the lost bot's overwrite and doesn't get one for the new bot. A
+server result the Mac app couldn't save stays in the window's memory, not on disk, since it may
+hold the bot's token; quitting before a retry saves it makes the next try repeat that request.
 
 ### The Agents tab
 

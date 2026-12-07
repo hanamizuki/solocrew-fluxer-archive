@@ -208,17 +208,18 @@ interface FolderCheck {
 export function useClaudeConfigCheck(desktop: SoloCrewDesktopAPI, claudeConfig: string | null) {
 	const [check, setCheck] = useState<FolderCheck | null>(null);
 	const [checkingFolder, setCheckingFolder] = useState<string | null>(null);
-	// Only the latest check counts: an earlier one that answers last mustn't replace its result.
-	const latest = useRef<string | null>(null);
+	// Only the latest check counts, even of the same folder: an earlier one that answers last mustn't
+	// replace its result.
+	const latest = useRef(0);
 	const runCheck = useCallback(
 		async (folder: string) => {
-			latest.current = folder;
+			const run = ++latest.current;
 			setCheckingFolder(folder);
 			let result: FolderCheck | null = null;
 			try {
 				result = {folder, result: await desktop.check(folder)};
 			} catch {}
-			if (latest.current === folder) {
+			if (latest.current === run) {
 				setCheck(result);
 				setCheckingFolder(null);
 			}
@@ -585,7 +586,8 @@ const AgentsPage = observer(({desktop, state}: Omit<PageProps, 'onState'>) => {
 	if (state.agents.length === 0) {
 		return (
 			<p className={styles.description} data-flx="solocrew.solo-crew-settings-modal.agents-page.description">
-				{i18n._(M.NO_AGENTS_DESCRIPTOR)}
+				{/* A server with one community hides the menu Create an Agent is in. */}
+				{i18n._(RuntimeConfig.singleCommunityEnabled ? M.NO_AGENTS_YET_DESCRIPTOR : M.NO_AGENTS_DESCRIPTOR)}
 			</p>
 		);
 	}

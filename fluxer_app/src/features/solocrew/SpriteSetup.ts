@@ -139,14 +139,20 @@ export function chosenClaudeConfig(
 	return state.sprite?.claudeConfig ?? state.claudeConfigs[0] ?? null;
 }
 
-/** Whether the Steward or an agent with a bot was made by another account, or on another server. */
+/**
+ * Whether the Steward or an agent was made by another account, or on another server: the Steward
+ * once it has a bot, as another account may take over its setup before that, and an agent from its
+ * first save (it has an `id`), as only the account that made it continues it by name.
+ */
 export function belongsElsewhere(
-	record: Pick<SoloCrewSprite, 'applicationId' | 'botId' | 'ownerId' | 'apiUrl'> | null,
+	record: (Pick<SoloCrewSprite, 'applicationId' | 'botId' | 'ownerId' | 'apiUrl'> & {readonly id?: string}) | null,
 	ownerId: string | null,
 	apiUrl: string,
 ): boolean {
-	if (record === null || (record.applicationId === null && record.botId === null)) return false;
-	return record.ownerId !== ownerId || record.apiUrl !== apiUrl;
+	if (record === null) return false;
+	const bound =
+		record.id === undefined ? record.applicationId !== null || record.botId !== null : record.ownerId !== null;
+	return bound && (record.ownerId !== ownerId || record.apiUrl !== apiUrl);
 }
 
 /** Whether the Steward or an agent has its bot token, community and channel. */
@@ -180,6 +186,14 @@ export function canAddAgent(guildPermissions: bigint): boolean {
 export function isChannelName(name: string, flexible: boolean): boolean {
 	const general = GeneralChannelNameType.safeParse(name);
 	return general.success && (flexible || ChannelNameType.safeParse(general.data).success);
+}
+
+/**
+ * Whether the Mac app takes this as an agent's name: trimmed, 1 to 80 characters, no control
+ * character, and no `#[`, which tmux would read as a style in the window's name.
+ */
+export function isAgentName(name: string): boolean {
+	return name === name.trim() && name.length > 0 && name.length <= 80 && !/\p{Cc}/u.test(name) && !name.includes('#[');
 }
 
 /** Whether the Mac app can make workspace/<name>/ for an agent called this: no '/', not hidden. */
@@ -376,7 +390,7 @@ export async function setUpSprite(
  */
 export async function setUpAgent(
 	post: SpritePost,
-	desktop: Pick<SoloCrewDesktopAPI, 'saveAgent' | 'createFolder'>,
+	desktop: Pick<SoloCrewDesktopAPI, 'saveAgent' | 'createFolder' | 'removeFolder'>,
 	request: AgentSetupRequest,
 	options: {
 		readonly id?: string;
@@ -393,6 +407,8 @@ export async function setUpAgent(
 	};
 	// What an earlier try couldn't save goes to its own agent first, which doesn't make it this try's.
 	if (options.unsaved !== undefined) await save(options.unsaved, true);
+	// Nothing is made for a name the Mac app would refuse.
+	if (!isAgentName(request.name)) throw new Error('The Mac app doesn’t take that name for an agent.');
 	let mainFolder = request.mainFolder;
 	if (mainFolder === null) {
 		try {
@@ -401,20 +417,28 @@ export async function setUpAgent(
 			throw new SpriteSaveError(undefined, error, 'make the agent’s folder');
 		}
 	}
-	const agent = await record(
-		{
-			...(options.id === undefined ? {} : {id: options.id}),
-			name: request.name,
-			claudeConfig: request.claudeConfig,
-			mainFolder,
-			extraFolders: request.extraFolders,
-			ownerId: request.ownerId,
-			ownerName: request.ownerName,
-			apiUrl: request.apiUrl,
-			skipPermissions: request.skipPermissions,
-		},
-		false,
-	);
+	let agent: SoloCrewAgent;
+	try {
+		agent = await record(
+			{
+				...(options.id === undefined ? {} : {id: options.id}),
+				name: request.name,
+				claudeConfig: request.claudeConfig,
+				mainFolder,
+				extraFolders: request.extraFolders,
+				ownerId: request.ownerId,
+				ownerName: request.ownerName,
+				apiUrl: request.apiUrl,
+				skipPermissions: request.skipPermissions,
+			},
+			false,
+		);
+	} catch (error) {
+		// The Mac app takes back the folder made for an agent it then refused, if it just made it
+		// and it is still empty.
+		if (request.mainFolder === null) await desktop.removeFolder(request.name).catch(() => undefined);
+		throw error;
+	}
 	return setUpBot(
 		post,
 		agent,

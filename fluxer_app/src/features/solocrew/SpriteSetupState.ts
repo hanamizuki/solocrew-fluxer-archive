@@ -96,7 +96,7 @@ export class AgentSetupState {
 
 	async create(
 		post: SpritePost,
-		desktop: Pick<SoloCrewDesktopAPI, 'state' | 'saveAgent' | 'createFolder' | 'startAgent'>,
+		desktop: Pick<SoloCrewDesktopAPI, 'state' | 'saveAgent' | 'createFolder' | 'removeFolder' | 'startAgent'>,
 		request: AgentSetupRequest,
 	): Promise<boolean> {
 		if (this.setup.running) return false;

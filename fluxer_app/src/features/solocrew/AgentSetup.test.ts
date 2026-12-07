@@ -9,6 +9,7 @@ import {
 	agentMainFolder,
 	canAddAgent,
 	canMakeFolder,
+	isAgentName,
 	isChannelName,
 	NEW_AGENT_SETTINGS,
 	postWhile,
@@ -68,12 +69,14 @@ function fakeDesktop(options: {failSave?: (update: SoloCrewAgentUpdate) => boole
 	const saved: Array<SoloCrewAgentUpdate> = [];
 	const started: Array<string> = [];
 	const created: Array<string> = [];
+	const removed: Array<string> = [];
 	let ids = 0;
 	const desktop = {
 		agents,
 		saved,
 		started,
 		created,
+		removed,
 		state: async (): Promise<SoloCrewState> => ({
 			workspace: '/Users/someone/SoloCrew',
 			claudeConfigs: [],
@@ -83,6 +86,9 @@ function fakeDesktop(options: {failSave?: (update: SoloCrewAgentUpdate) => boole
 		createFolder: async (name: string): Promise<string> => {
 			created.push(name);
 			return `${WORKSPACE}/${name}`;
+		},
+		removeFolder: async (name: string): Promise<void> => {
+			removed.push(name);
 		},
 		saveAgent: async (update: SoloCrewAgentUpdate): Promise<SoloCrewAgent> => {
 			// The Mac app gets a copy, as IPC makes one; a MobX proxy can't be copied.
@@ -243,6 +249,19 @@ describe('setUpAgent', () => {
 			assert.strictEqual(agent.guildId, asked.guildId);
 			assert.deepStrictEqual(desktop.created, mainFolder === null ? ['Writer'] : []);
 		}
+	});
+
+	it('takes back the folder it made when the Mac app refuses the agent, and makes nothing for a bad name', async () => {
+		const desktop = fakeDesktop({failSave: (update) => update.name !== undefined && update.id === undefined});
+		const server = fakeServer();
+		await assert.rejects(setUpAgent(server.post, desktop, request), /disk full/);
+		assert.deepStrictEqual([desktop.created, desktop.removed], [['Writer'], ['Writer']]);
+		// A folder the user chose is theirs.
+		await assert.rejects(setUpAgent(server.post, desktop, {...request, mainFolder: `${WORKSPACE}/notes`}), /disk full/);
+		assert.deepStrictEqual(desktop.removed, ['Writer']);
+		await assert.rejects(setUpAgent(server.post, desktop, {...request, name: '#[x]a'}), /doesn’t take that name/);
+		assert.deepStrictEqual(desktop.created, ['Writer']);
+		assert.strictEqual(server.requests.length, 0);
 	});
 
 	it('stops before the next request once the account changes, keeping the bot for the first owner', async () => {
@@ -573,6 +592,16 @@ describe('switchSettings', () => {
 		assert.deepStrictEqual(switchSettings(drafts, '', own, 'writer', writer), changed);
 		// A form opened on a kept try for the Writer gives a new name a new agent's settings.
 		assert.deepStrictEqual(switchSettings(new Map(), 'writer', writer, '', undefined), NEW_AGENT_SETTINGS);
+	});
+});
+
+describe('isAgentName', () => {
+	it('takes what the Mac app takes as an agent’s name', () => {
+		assert.strictEqual(isAgentName('Writer'), true);
+		assert.strictEqual(isAgentName('x'.repeat(80)), true);
+		for (const name of ['', ' Writer', 'x'.repeat(81), 'Wri\tter', '#[x]a']) {
+			assert.strictEqual(isAgentName(name), false, name);
+		}
 	});
 });
 

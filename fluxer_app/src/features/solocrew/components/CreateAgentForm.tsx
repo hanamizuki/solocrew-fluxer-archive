@@ -32,6 +32,7 @@ import {
 	canAddAgent,
 	canMakeFolder,
 	chosenClaudeConfig,
+	isAgentName,
 	isChannelName,
 	switchSettings,
 } from '@app/features/solocrew/SpriteSetup';
@@ -94,12 +95,15 @@ const AgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktopAPI
 	const [skipPermissions, setSkipPermissions] = useState(kept?.skipPermissions ?? false);
 	const [state, setState] = useState<SoloCrewState | null>(null);
 	const [filter, setFilter] = useState('');
-	// The Mac app walks the folders for each filter, so it is asked once typing pauses.
+	const [folderTry, setFolderTry] = useState(0);
+	// The Mac app walks the folders for each filter, so it is asked once typing pauses, and again on
+	// Try again after it couldn't.
 	const folderRequest = useMemo(
 		() => ({input: filter, load: (input: string) => desktop.listFolders(input)}),
-		[desktop, filter],
+		[desktop, filter, folderTry],
 	);
-	const folders = useDebouncedAsyncResource(folderRequest, FILTER_DELAY_MS, () => undefined)?.value ?? null;
+	const folderList = useDebouncedAsyncResource(folderRequest, FILTER_DELAY_MS, () => undefined);
+	const folders = folderList?.value ?? null;
 	const creating = agentSetup.setup.running;
 	const error = kept === null ? null : agentSetup.setup.error;
 
@@ -132,10 +136,10 @@ const AgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktopAPI
 	const crew = crewId === null ? undefined : Guilds.getGuild(crewId);
 	// The crew the setup uses, the channel's when it has one, must still let the user add the bot.
 	const crewAllowed = crews.some((guild) => guild.id === crewId);
-	// The Mac app refuses a control character in a name, and the server has to accept the name for
-	// the channel, by the crew's rules, unless the channel is made already.
+	// The Mac app has to take the name, and the server has to accept it for the channel, by the
+	// crew's rules, unless the channel is made already.
 	const usableName =
-		!/\p{Cc}/u.test(trimmed) &&
+		isAgentName(trimmed) &&
 		(continued?.channelId != null ||
 			isChannelName(trimmed, crew?.features.has(GuildFeatures.TEXT_CHANNEL_FLEXIBLE_NAMES) ?? false));
 	const valid: Readonly<Record<Step, boolean>> = {
@@ -151,8 +155,8 @@ const AgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktopAPI
 	// The settings after the name belong to the agent the name picks, an unfinished one or a new one,
 	// so asking for an unfinished agent's name starts from its settings instead of overwriting them.
 	// Only a change of name switches them: what the form opens with, a kept try's included, stays
-	// with what the name picks once the Mac app's state is read, and pressing Create or a try saving
-	// the agent leaves them be.
+	// with what the name picks once the Mac app's state is read, which the name field waits for, and
+	// pressing Create or a try saving the agent leaves them be.
 	const resumed = account === null ? undefined : agentSetup.named(agents, {...account, name: trimmed});
 	const target = state === null ? null : (resumed?.id ?? '');
 	const drafts = useRef(new Map<string, AgentSettings>());
@@ -249,6 +253,23 @@ const AgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktopAPI
 	}
 
 	const root = folders?.root ?? null;
+	// Create waits for the list, whose root gives the new folder's path, so a list the Mac app
+	// couldn't give says so, on both steps that need it, with a way to ask again.
+	const foldersFailed = folderList?.status === 'failed' && (
+		<div className={styles.row} data-flx="solocrew.create-agent-form.agent-form.row">
+			<p className={styles.problem} data-flx="solocrew.create-agent-form.agent-form.problem">
+				{i18n._(M.FOLDERS_FAILED_DESCRIPTOR)}
+			</p>
+			<Button
+				variant="secondary"
+				small
+				onClick={() => setFolderTry((current) => current + 1)}
+				data-flx="solocrew.create-agent-form.agent-form.button.set-folder-try"
+			>
+				{i18n._(TRY_AGAIN_DESCRIPTOR)}
+			</Button>
+		</div>
+	);
 	const relative = (folder: string) =>
 		root !== null && folder.startsWith(`${root}/`) ? folder.slice(root.length + 1) : folder;
 	let content: React.ReactNode = null;
@@ -286,7 +307,7 @@ const AgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktopAPI
 						value={fixedName ?? name}
 						maxLength={80}
 						autoFocus
-						disabled={fixedName !== null}
+						disabled={fixedName !== null || state === null}
 						onChange={(event: React.ChangeEvent<HTMLInputElement>) => setName(event.target.value)}
 						data-flx="solocrew.create-agent-form.input.set-name"
 					/>
@@ -357,6 +378,7 @@ const AgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktopAPI
 							{i18n._(M.FOLDERS_TRUNCATED_DESCRIPTOR)}
 						</p>
 					)}
+					{foldersFailed}
 					<div className={styles.actions} data-flx="solocrew.create-agent-form.actions">
 						<Button
 							variant="secondary"
@@ -431,7 +453,7 @@ const AgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktopAPI
 						<dt data-flx="solocrew.create-agent-form.dt--5">{i18n._(M.MAIN_FOLDER_DESCRIPTOR)}</dt>
 						<dd data-flx="solocrew.create-agent-form.dd--5">
 							{root === null ? (
-								<Spinner data-flx="solocrew.create-agent-form.spinner--2" />
+								foldersFailed || <Spinner data-flx="solocrew.create-agent-form.spinner--2" />
 							) : (
 								<code className={styles.path} data-flx="solocrew.create-agent-form.path--3">
 									{agentMainFolder({mainFolder, name: trimmed}, root)}

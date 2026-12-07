@@ -218,8 +218,9 @@ export const AGENT_COMMUNITY_DESCRIPTION_DESCRIPTOR = msg({
 });
 export const NO_AGENT_COMMUNITIES_DESCRIPTOR = msg({
 	message:
-		'None of your communities lets you add bots. Create a community of your own, or ask a community’s owner for permission.',
-	comment: 'Shown in Create an Agent when the user can’t add a bot to any community they are in.',
+		'None of your communities lets you add bots and make channels. Create a community of your own, or ask a community’s owner for permission.',
+	comment:
+		'Shown in Create an Agent when no community the user is in lets them add a bot, or make the bot’s channel (Manage Channels and Manage Roles).',
 });
 export const AGENT_NAME_DESCRIPTOR = msg({
 	message: 'Agent name',
@@ -266,6 +267,11 @@ export const FOLDERS_TRUNCATED_DESCRIPTOR = msg({
 	message: 'Not every folder is listed. Type more to narrow the list, or choose the folder yourself.',
 	comment: 'Shown under the folder list in Create an Agent when there are too many folders to list them all.',
 });
+export const FOLDERS_FAILED_DESCRIPTOR = msg({
+	message: 'Couldn’t list the folders in workspace/.',
+	comment:
+		'Shown in Create an Agent when the Mac app couldn’t list the folders under workspace/, next to a Try again button.',
+});
 export const CHOOSE_FOLDER_DESCRIPTOR = msg({
 	message: 'Choose a folder…',
 	comment: 'Button in Create an Agent that opens a folder picker for the agent’s main folder.',
@@ -301,7 +307,7 @@ export const CONFIRM_AGENT_DESCRIPTOR = msg({
 });
 export const AGENT_COMMUNITY_NOT_ALLOWED_DESCRIPTOR = msg({
 	message:
-		'{name} already has its channel in this community, where you can no longer add bots, so it can’t be finished.',
+		'{name} already has its channel in this community, where you no longer have the permissions to add bots and make channels, so it can’t be finished.',
 	comment:
 		'On Create an Agent’s confirm step, when the agent being finished has its channel in a community where the user lost the permissions to add bots or make channels. {name} is the agent’s name.',
 });
@@ -339,6 +345,11 @@ export const AGENTS_TAB_DESCRIPTOR = msg({
 export const NO_AGENTS_DESCRIPTOR = msg({
 	message: 'No agents yet. Make one with Create an Agent in the add-a-community menu.',
 	comment: 'Shown on the Agents tab of SoloCrew settings before any agent is made.',
+});
+export const NO_AGENTS_YET_DESCRIPTOR = msg({
+	message: 'No agents yet.',
+	comment:
+		'Shown on the Agents tab of SoloCrew settings before any agent is made, on a server that hides the add-a-community menu where Create an Agent is.',
 });
 export const AGENT_PROBLEM_NOT_SET_UP_DESCRIPTOR = msg({
 	message: '{name} isn’t fully set up. Create an Agent with the same name to finish it.',

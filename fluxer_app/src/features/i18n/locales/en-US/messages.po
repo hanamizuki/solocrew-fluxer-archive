@@ -96,8 +96,8 @@ msgstr "Check these details, then create the agent."
 
 #. On Create an Agent’s confirm step, when the agent being finished has its channel in a community where the user lost the permissions to add bots or make channels. {name} is the agent’s name.
 #: src/features/solocrew/SoloCrewMessages.ts
-msgid "{name} already has its channel in this community, where you can no longer add bots, so it can’t be finished."
-msgstr "{name} already has its channel in this community, where you can no longer add bots, so it can’t be finished."
+msgid "{name} already has its channel in this community, where you no longer have the permissions to add bots and make channels, so it can’t be finished."
+msgstr "{name} already has its channel in this community, where you no longer have the permissions to add bots and make channels, so it can’t be finished."
 
 #. On Create an Agent’s confirm step, when the agent being finished already has its channel in another community than the one picked. {name} is the agent’s name.
 #: src/features/solocrew/SoloCrewMessages.ts
@@ -204,6 +204,11 @@ msgstr "New folder: {folder}"
 msgid "No agents yet. Make one with Create an Agent in the add-a-community menu."
 msgstr "No agents yet. Make one with Create an Agent in the add-a-community menu."
 
+#. Shown on the Agents tab of SoloCrew settings before any agent is made, on a server that hides the add-a-community menu where Create an Agent is.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "No agents yet."
+msgstr "No agents yet."
+
 #. Shown when this Mac has no Claude Code config folder to offer.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "No Claude config yet. Add the folder of one you use."
@@ -214,15 +219,20 @@ msgstr "No Claude config yet. Add the folder of one you use."
 msgid "No direct message? Answer in the Steward’s window instead: the command above opens it."
 msgstr "No direct message? Answer in the Steward’s window instead: the command above opens it."
 
-#. Shown in Create an Agent when the user can’t add a bot to any community they are in.
+#. Shown in Create an Agent when no community the user is in lets them add a bot, or make the bot’s channel (Manage Channels and Manage Roles).
 #: src/features/solocrew/SoloCrewMessages.ts
-msgid "None of your communities lets you add bots. Create a community of your own, or ask a community’s owner for permission."
-msgstr "None of your communities lets you add bots. Create a community of your own, or ask a community’s owner for permission."
+msgid "None of your communities lets you add bots and make channels. Create a community of your own, or ask a community’s owner for permission."
+msgstr "None of your communities lets you add bots and make channels. Create a community of your own, or ask a community’s owner for permission."
 
 #. Shown under the folder list in Create an Agent when there are too many folders to list them all.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "Not every folder is listed. Type more to narrow the list, or choose the folder yourself."
 msgstr "Not every folder is listed. Type more to narrow the list, or choose the folder yourself."
+
+#. Shown in Create an Agent when the Mac app couldn’t list the folders under workspace/, next to a Try again button.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Couldn’t list the folders in workspace/."
+msgstr "Couldn’t list the folders in workspace/."
 
 #. Button that goes to the Steward’s channel.
 #: src/features/solocrew/SoloCrewMessages.ts

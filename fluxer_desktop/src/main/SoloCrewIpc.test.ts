@@ -813,6 +813,25 @@ describe('agents', () => {
 		expect(state.agents).toMatchObject([{mainFolder}]);
 	});
 
+	it('takes back a folder createFolder made only while no agent has it and it is empty', async () => {
+		mkdirSync(path.join(ROOT, 'Found'), {recursive: true});
+		await call(SOLOCREW_CHANNELS.createFolder, 'Found');
+		await call(SOLOCREW_CHANNELS.removeFolder, 'Found');
+		expect(existsSync(path.join(ROOT, 'Found'))).toBe(true);
+		const made = (await call(SOLOCREW_CHANNELS.createFolder, 'Made')) as string;
+		await call(SOLOCREW_CHANNELS.removeFolder, 'Made');
+		expect(existsSync(made)).toBe(false);
+		const filled = (await call(SOLOCREW_CHANNELS.createFolder, 'Filled')) as string;
+		writeFileSync(path.join(filled, 'notes.md'), 'kept');
+		await call(SOLOCREW_CHANNELS.removeFolder, 'Filled');
+		expect(existsSync(path.join(filled, 'notes.md'))).toBe(true);
+		const used = (await call(SOLOCREW_CHANNELS.createFolder, 'Used')) as string;
+		await save({name: 'Used', claudeConfig: OWN, mainFolder: used});
+		await call(SOLOCREW_CHANNELS.removeFolder, 'Used');
+		expect(existsSync(used)).toBe(true);
+		await expect(call(SOLOCREW_CHANNELS.removeFolder, '../escape')).rejects.toThrow('Invalid folder name');
+	});
+
 	it('lists and makes folders under workspace/, and picks an extra folder anywhere', async () => {
 		rmSync(ROOT, {recursive: true, force: true});
 		await expect(call(SOLOCREW_CHANNELS.listFolders)).resolves.toEqual({root: ROOT, folders: [], truncated: false});
