@@ -737,6 +737,10 @@ describe.skipIf(!DEVICE_SCRIPTS)('pairing', () => {
 			expect(ran).toEqual({problem: null, reason: null});
 		}
 		expect(readFileSync(authorizedKeysOf(STUDIO), 'utf8')).toBe(`${OTHER_KEY}\nno newline at the end\n${key}\n`);
+		// A last byte that is a NUL still needs its newline.
+		setDevice(STUDIO, {}, `${OTHER_KEY}\nends in a NUL\0`);
+		await onDevice(fake.tools, paths, {address: STUDIO, user: USER}, {password: PASSWORD}, addKeyCommand(key));
+		expect(readFileSync(authorizedKeysOf(STUDIO), 'utf8')).toBe(`${OTHER_KEY}\nends in a NUL\0\n${key}\n`);
 	});
 
 	it('refuses what doesn’t validate', async () => {

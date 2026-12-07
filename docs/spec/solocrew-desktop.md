@@ -549,9 +549,12 @@ devices yet; the window reaches them through the settings API.
   name, its address (its MagicDNS name while the tailnet has MagicDNS, else the Tailscale IP
   pairing uses), the account, the host key fingerprint and when it was paired. There is one
   record per address: pairing an address already paired gives that device back without
-  signing in. A Mac renamed in Tailscale has a new address, so it is offered as a new one,
-  and a Mac that doesn't use Tailscale's DNS (`--accept-dns=false`) can't reach devices by
-  their MagicDNS names. When writing a new record fails, its key pair is deleted unless
+  signing in. Records go by address, not Tailscale's node ID, which changes when the same
+  Mac signs in to Tailscale again; another Mac given a paired Mac's name gets that record
+  back, and its first check fails on the pinned host key (`host-key-changed`), so it is
+  removed and paired again. A Mac renamed in Tailscale has a new address, so it is offered
+  as a new one, and a Mac that doesn't use Tailscale's DNS (`--accept-dns=false`) can't
+  reach devices by their MagicDNS names. When writing a new record fails, its key pair is deleted unless
   `config.json` was written with the record before the error, or can't be read to tell.
   Quitting the app during a pairing can leave that pairing's key pair in `ssh/` with no
   record naming it, and its line on the device.

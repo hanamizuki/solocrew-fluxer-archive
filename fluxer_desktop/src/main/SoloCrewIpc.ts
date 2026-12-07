@@ -701,6 +701,9 @@ function registerDeviceHandlers(): void {
 				if (request === null) throw new Error('Invalid pairing request');
 				const paths = soloCrewPaths();
 				// One record per address: one that is paired gives its device back, from any entry point.
+				// ponytail: by address, not Tailscale's node ID, which changes when the same Mac signs in to
+				// Tailscale again. Another Mac given a paired one's name gets that record back, and its first
+				// check fails on the host key pinned at pairing (host-key-changed: remove it, pair again).
 				const paired = (await readSoloCrewConfig(paths)).devices?.find((device) => device.address === request.address);
 				if (paired !== undefined) return {outcome: 'already-paired', device: paired};
 				// Only a Mac Tailscale lists right now is ever connected to.
