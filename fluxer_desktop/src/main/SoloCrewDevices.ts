@@ -415,18 +415,20 @@ async function pairWithNewKey(
 	await forgetHostKey(paths, peer.address);
 	const overTailscale = {address: peer.address, user, tailnet: {ip: peer.ip, ownIp: peer.ownIp}};
 	const added = await onDevice(tools, paths, overTailscale, {password}, addKeyCommand(publicKey));
-	if (added.problem !== null) {
-		// The line can be there although ssh ended badly: the script said so, or its word got lost when
-		// the connection dropped after the login (a host key recorded) and before the end. Unless the
-		// login failed outright, it is taken off again to be sure.
+	if (added.problem !== null || !added.done) {
+		// The line can be there although the add didn't end well: it said so before ssh ended badly, or
+		// its word got lost, in a login that ended well (the account's shell files swallowing what it
+		// printed, say) or when the connection dropped after the login (a host key recorded). Unless
+		// the login failed outright, it is taken off again to be sure.
 		const ranMaybe =
 			added.done ||
+			added.problem === null ||
 			((added.problem === 'failed' || added.problem === 'offline') &&
 				(await hostKeyFingerprint(paths, peer.address)) !== null);
 		const keyLeft = ranMaybe ? await takeOffAgain(tools, paths, overTailscale, password, publicKey) : null;
-		return {outcome: 'failed', problem: added.problem, reason: added.reason, ...(keyLeft !== null && {keyLeft})};
+		const reason = added.problem === null ? NOT_RUN : added.reason;
+		return {outcome: 'failed', problem: added.problem ?? 'failed', reason, ...(keyLeft !== null && {keyLeft})};
 	}
-	if (!added.done) return {outcome: 'failed', problem: 'failed', reason: NOT_RUN};
 	const checked = await onDevice(tools, paths, {address: peer.address, user}, {key: deviceKey(paths, id)}, 'true');
 	if (checked.problem !== null) {
 		// It took the password but not the key (its home folder writable by others, say): the line

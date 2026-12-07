@@ -579,9 +579,11 @@ devices yet; the window reaches them through the settings API.
   part; a login that ends well
   without it (the account's logins run another command, sshd's `ForceCommand`, say) counts
   as `failed`, for pairing and for removal alike, while one that said it is taken at its word
-  however ssh ends (the connection can drop after it). A pairing whose add login ended badly
-  takes the line off again when the add said it was done, and also when its word may have
-  been lost: ssh failed or timed out after recording the host key. When that isn't
+  however ssh ends (the connection can drop after it). A pairing whose add didn't end well
+  takes the line off again when the add said it was done before ssh ended badly, and also
+  when its word may have been lost: in a login that ended well without it (the account's
+  shell files can send what it prints nowhere, as a forced command would run something
+  else), or when ssh failed or timed out after recording the host key. When that isn't
   confirmed, the failed outcome's `keyLeft` says why.
 - Records: `config.json` keeps each device under `devices`: the ID the Mac app gave it, its
   name, its address (its MagicDNS name while the tailnet has MagicDNS, else the Tailscale IP

@@ -196,7 +196,7 @@ if (options.BatchMode === 'yes') {
 fs.mkdirSync(home, {recursive: true});
 if (device.greeting) fs.writeSync(1, device.greeting);
 if (device.forcedCommand) process.exit(0);
-const stdio = device.losesOutput ? ['inherit', 'ignore', 'inherit'] : 'inherit';
+const stdio = device.losesOutput || device.swallowsOutput ? ['inherit', 'ignore', 'inherit'] : 'inherit';
 const ran = spawnSync('/bin/sh', ['-c', command], {cwd: home, env: {HOME: home, PATH: '/usr/bin:/bin:/usr/sbin:/sbin'}, stdio});
 if (device.dropsAfter || device.losesOutput) fail('Connection to ' + host + ' closed by remote host.');
 process.exit(ran.status ?? 255);
@@ -234,6 +234,8 @@ interface FakeDevice {
 	readonly losesOutput?: boolean;
 	/** What the account's shell files print before the command, a newline or not. */
 	readonly greeting?: string;
+	/** The account's shell files send what commands print nowhere. */
+	readonly swallowsOutput?: boolean;
 }
 
 const hostBlobs = new Map<string, string>();
@@ -799,6 +801,19 @@ describe.skipIf(!DEVICE_SCRIPTS)('pairing', () => {
 		expect(await devices()).toEqual([]);
 	});
 
+	it('takes the line off again when a login that ended well lost the add’s word', async () => {
+		setDevice(STUDIO, {swallowsOutput: true}, `${OTHER_KEY}\n`);
+		await expect(pair(STUDIO)).resolves.toMatchObject({
+			outcome: 'failed',
+			problem: 'failed',
+			keyLeft: {problem: 'failed', reason: expect.stringContaining('another command')},
+		});
+		// The take-off ran over the recorded host key; only its word was lost too.
+		expect(readFileSync(authorizedKeysOf(STUDIO), 'utf8')).toBe(`${OTHER_KEY}\n`);
+		expect(calls('ssh').map((ran) => option(ran, 'StrictHostKeyChecking'))).toEqual(['accept-new', 'yes']);
+		expect(readdirSync(path.join(paths.home, 'ssh')).sort()).toEqual(['askpass', 'known_hosts']);
+	});
+
 	it('finds a script’s word after what the account’s shell files print without a newline', async () => {
 		setDevice(STUDIO, {greeting: 'Welcome back'});
 		await expect(pair(STUDIO)).resolves.toMatchObject({outcome: 'paired'});
@@ -940,8 +955,12 @@ describe.skipIf(!DEVICE_SCRIPTS)('paired devices', () => {
 		});
 		expect(readFileSync(authorizedKeysOf(STUDIO), 'utf8')).toBe(line);
 		expect(existsSync(path.dirname(deviceKey(paths, device.id)))).toBe(false);
-		// Pairing there says so too, and keeps nothing.
-		await expect(pair(STUDIO)).resolves.toMatchObject({outcome: 'failed', problem: 'failed'});
+		// Pairing there says so too, keeps nothing, and can't say the line didn't go on.
+		await expect(pair(STUDIO)).resolves.toMatchObject({
+			outcome: 'failed',
+			problem: 'failed',
+			keyLeft: {problem: 'failed', reason: expect.stringContaining('another command')},
+		});
 		expect(await devices()).toEqual([]);
 	});
 
