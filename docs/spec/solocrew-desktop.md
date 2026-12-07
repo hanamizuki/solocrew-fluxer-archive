@@ -318,12 +318,13 @@ settings API.
   run in the order they were asked for, so the latest wins, and another agent's or the
   Steward's start holds up neither its stop nor its status. From the moment a start or
   restart of an agent is asked for until it is over, waiting its turn included, its status is
-  Starting unless its window runs (a restart before its stop closes it): a state of its own,
-  since there is nothing to answer yet, with no problem, no last lines and no command to open
-  a window, since before the agent has one of its own that command would open another. It
-  says neither why an earlier start failed, nor an earlier window's last lines, nor that its
-  name is taken by its own new window before the app marks it. A start asked for with a value
-  that isn't an agent's ID is refused at once.
+  Starting unless its window is open, running or waiting for you: a start leaves such a
+  window as it is, and a restart shows it until its stop closes it. Starting is a state of
+  its own, since there is nothing to answer yet, with no problem, no last lines and no
+  command to open a window, since before the agent has one of its own that command would open
+  another. It says neither why an earlier start failed, nor an earlier window's last lines,
+  nor that its name is taken by its own new window before the app marks it. A start asked for
+  with a value that isn't an agent's ID is refused at once.
 
 ### Security
 
