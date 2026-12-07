@@ -678,12 +678,11 @@ there only the tab offers it); both open the same form.
   screen readers, and the keyboard back in the password field. A call that fails outright says the
   form couldn't tell whether the Mac was added, with the error, since the Mac app can fail after it
   recorded the device: looking again shows such a Mac as Already added. When a failure has
-  `keyLeft`, the form says the new
-  key's line may stay in the Mac's `~/.ssh/authorized_keys`, that it opens nothing since this Mac
-  deleted the private key, and that while the Mac isn't added here, any line there ending in
-  `solocrew@` and this Mac's host name is unused. Try again sends a new request. Closing the form
-  or leaving the tab while a try runs doesn't stop it, and its outcome isn't shown; the Devices tab
-  lists the Mac if it was added.
+  `keyLeft`, the form says the new key's line may stay in the Mac's `~/.ssh/authorized_keys`, how
+  to recognize it (it ends in `solocrew@` and this Mac's host name), and that it opens nothing since
+  this Mac deleted the private key. Try again sends a new request. Closing the form or leaving the
+  tab while a try runs doesn't stop it, and its outcome isn't shown; a Mac it added shows on the
+  Devices tab the next time the tab reads the list.
 - The password: the form keeps it in its own state in the window only, never in a store, a log,
   `config.json` or a message, and clears it as soon as it sends a try, whatever comes back, so each
   try asks for it again. It also clears it when another Mac is chosen or the Macs are looked up
@@ -692,9 +691,9 @@ there only the tab offers it); both open the same form.
 - Removing: Remove asks first, naming the device and saying that any agents on it keep running there
   and their data stays. The tab then shows the devices the Mac app has left and says the device is
   removed; with `keyLeft`, it says this Mac's key line stays on the device (it couldn't be reached,
-  or the Mac app's reason), that the line opens nothing since this Mac deleted the private key, and
-  which lines are unused, as above. A removal the Mac app refuses says why, and the tab reads the
-  devices again.
+  or the Mac app's reason), how to recognize the line, and that it opens nothing since this Mac
+  deleted the private key. A removal the Mac app refuses says why, and the tab reads the devices
+  again.
 
 ### Not yet
 

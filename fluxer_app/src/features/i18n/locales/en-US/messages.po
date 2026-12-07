@@ -622,11 +622,6 @@ msgstr "This Mac takes its key off {name} when it can reach it, then forgets it;
 msgid "Use letters, digits, periods, underscores and hyphens, not starting with a hyphen."
 msgstr "Use letters, digits, periods, underscores and hyphens, not starting with a hyphen."
 
-#. Shown after removing a device, or after adding one failed, when the Mac couldn’t be reached to take this Mac’s public key off it. {name} is the Mac’s name; ~/.ssh/authorized_keys is a file path, and solocrew@ and hostname literal text: keep them as they are.
-#: src/features/solocrew/SoloCrewMessages.ts
-msgid "{name} couldn’t be reached to take this Mac’s key off it, so its line stays in ~/.ssh/authorized_keys there. The line opens nothing, since this Mac deleted the private key. While {name} isn’t added here, any line there that ends in solocrew@ and this Mac’s host name (what hostname prints in Terminal) is unused and can be deleted."
-msgstr "{name} couldn’t be reached to take this Mac’s key off it, so its line stays in ~/.ssh/authorized_keys there. The line opens nothing, since this Mac deleted the private key. While {name} isn’t added here, any line there that ends in solocrew@ and this Mac’s host name (what hostname prints in Terminal) is unused and can be deleted."
-
 #. Shown in Add a Device while this Mac signs in to the chosen Mac and adds its key there. {name} is the Mac’s name.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "Adding {name}… This can take up to a minute."
@@ -652,11 +647,6 @@ msgstr "Password on {name}"
 msgid "SoloCrew signs in to {name} once with the account below, to add this Mac’s key there. It forgets the password right after, so each try asks for it again. Remote Login has to be on there: System Settings → General → Sharing → Remote Login."
 msgstr "SoloCrew signs in to {name} once with the account below, to add this Mac’s key there. It forgets the password right after, so each try asks for it again. Remote Login has to be on there: System Settings → General → Sharing → Remote Login."
 
-#. Shown after removing a device, or after adding one failed, when taking this Mac’s public key off it failed; the reason follows. {name} is the Mac’s name; ~/.ssh/authorized_keys is a file path, and solocrew@ and hostname literal text: keep them as they are.
-#: src/features/solocrew/SoloCrewMessages.ts
-msgid "This Mac couldn’t take its key off {name}, so its line may stay in ~/.ssh/authorized_keys there. The line opens nothing, since this Mac deleted the private key. While {name} isn’t added here, any line there that ends in solocrew@ and this Mac’s host name (what hostname prints in Terminal) is unused and can be deleted."
-msgstr "This Mac couldn’t take its key off {name}, so its line may stay in ~/.ssh/authorized_keys there. The line opens nothing, since this Mac deleted the private key. While {name} isn’t added here, any line there that ends in solocrew@ and this Mac’s host name (what hostname prints in Terminal) is unused and can be deleted."
-
 #. Shown under the host key fingerprint when Add a Device succeeded, above the command that prints that Mac’s own fingerprint. {name} is the Mac’s name; SHA256: is literal text.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "To make sure it’s {name}, run this in Terminal on {name}: the SHA256: part it prints should be the same. If it isn’t, remove {name} here and change that account’s password on {name}."
@@ -666,6 +656,16 @@ msgstr "To make sure it’s {name}, run this in Terminal on {name}: the SHA256: 
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "Couldn’t tell whether {name} was added. Look again to see: a Mac that was added is listed as Already added."
 msgstr "Couldn’t tell whether {name} was added. Look again to see: a Mac that was added is listed as Already added."
+
+#. Shown after removing a device, or after adding one failed, when the Mac couldn’t be reached to take this Mac’s public key off it. {name} is the Mac’s name; ~/.ssh/authorized_keys is a file path and solocrew@ literal text: keep both as they are.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "{name} couldn’t be reached to take this Mac’s key off it, so its line stays in ~/.ssh/authorized_keys there, ending in solocrew@ and this Mac’s host name. The line opens nothing, since this Mac deleted the private key."
+msgstr "{name} couldn’t be reached to take this Mac’s key off it, so its line stays in ~/.ssh/authorized_keys there, ending in solocrew@ and this Mac’s host name. The line opens nothing, since this Mac deleted the private key."
+
+#. Shown after removing a device, or after adding one failed, when taking this Mac’s public key off it failed; the reason follows. {name} is the Mac’s name; ~/.ssh/authorized_keys is a file path and solocrew@ literal text: keep both as they are.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "This Mac couldn’t take its key off {name}, so its line may stay in ~/.ssh/authorized_keys there, ending in solocrew@ and this Mac’s host name. The line opens nothing, since this Mac deleted the private key."
+msgstr "This Mac couldn’t take its key off {name}, so its line may stay in ~/.ssh/authorized_keys there, ending in solocrew@ and this Mac’s host name. The line opens nothing, since this Mac deleted the private key."
 
 #. placeholder {0}: guild.member_count
 #: src/features/discovery/discovery/DiscoveryGuildCard.tsx

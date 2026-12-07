@@ -405,7 +405,7 @@ function DeviceRow({
 			</div>
 			<p className={styles.description} data-flx="solocrew.devices.device-row.description">
 				{device.user}@{device.address}
-				{quiet && ` · ${label}`}
+				{quiet && <span data-flx="solocrew.devices.device-row.reach">{` · ${label}`}</span>}
 			</p>
 			{!quiet && (
 				<p className={styles.problem} data-flx="solocrew.devices.device-row.problem">

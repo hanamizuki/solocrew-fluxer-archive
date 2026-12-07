@@ -485,15 +485,15 @@ export const REMOVE_FAILED_DESCRIPTOR = msg({
 });
 export const KEY_LEFT_OFFLINE_DESCRIPTOR = msg({
 	message:
-		'{name} couldn’t be reached to take this Mac’s key off it, so its line stays in ~/.ssh/authorized_keys there. The line opens nothing, since this Mac deleted the private key. While {name} isn’t added here, any line there that ends in solocrew@ and this Mac’s host name (what hostname prints in Terminal) is unused and can be deleted.',
+		'{name} couldn’t be reached to take this Mac’s key off it, so its line stays in ~/.ssh/authorized_keys there, ending in solocrew@ and this Mac’s host name. The line opens nothing, since this Mac deleted the private key.',
 	comment:
-		'Shown after removing a device, or after adding one failed, when the Mac couldn’t be reached to take this Mac’s public key off it. {name} is the Mac’s name; ~/.ssh/authorized_keys is a file path, and solocrew@ and hostname literal text: keep them as they are.',
+		'Shown after removing a device, or after adding one failed, when the Mac couldn’t be reached to take this Mac’s public key off it. {name} is the Mac’s name; ~/.ssh/authorized_keys is a file path and solocrew@ literal text: keep both as they are.',
 });
 export const KEY_LEFT_DESCRIPTOR = msg({
 	message:
-		'This Mac couldn’t take its key off {name}, so its line may stay in ~/.ssh/authorized_keys there. The line opens nothing, since this Mac deleted the private key. While {name} isn’t added here, any line there that ends in solocrew@ and this Mac’s host name (what hostname prints in Terminal) is unused and can be deleted.',
+		'This Mac couldn’t take its key off {name}, so its line may stay in ~/.ssh/authorized_keys there, ending in solocrew@ and this Mac’s host name. The line opens nothing, since this Mac deleted the private key.',
 	comment:
-		'Shown after removing a device, or after adding one failed, when taking this Mac’s public key off it failed; the reason follows. {name} is the Mac’s name; ~/.ssh/authorized_keys is a file path, and solocrew@ and hostname literal text: keep them as they are.',
+		'Shown after removing a device, or after adding one failed, when taking this Mac’s public key off it failed; the reason follows. {name} is the Mac’s name; ~/.ssh/authorized_keys is a file path and solocrew@ literal text: keep both as they are.',
 });
 export const FINDING_MACS_DESCRIPTOR = msg({
 	message: 'Looking for Macs on your tailnet…',

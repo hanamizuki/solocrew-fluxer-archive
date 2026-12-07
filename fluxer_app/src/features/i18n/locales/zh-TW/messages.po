@@ -622,11 +622,6 @@ msgstr "這台 Mac 連得上 {name} 時會把自己的金鑰從那裡拿掉，�
 msgid "Use letters, digits, periods, underscores and hyphens, not starting with a hyphen."
 msgstr "只能用英文字母、數字、句點、底線和連字號，而且不能以連字號開頭。"
 
-#. Shown after removing a device, or after adding one failed, when the Mac couldn’t be reached to take this Mac’s public key off it. {name} is the Mac’s name; ~/.ssh/authorized_keys is a file path, and solocrew@ and hostname literal text: keep them as they are.
-#: src/features/solocrew/SoloCrewMessages.ts
-msgid "{name} couldn’t be reached to take this Mac’s key off it, so its line stays in ~/.ssh/authorized_keys there. The line opens nothing, since this Mac deleted the private key. While {name} isn’t added here, any line there that ends in solocrew@ and this Mac’s host name (what hostname prints in Terminal) is unused and can be deleted."
-msgstr "連不上 {name}，沒辦法把這台 Mac 的金鑰從那裡拿掉，所以那一行還留在它的 ~/.ssh/authorized_keys。這台 Mac 已經刪掉私鑰，那一行打不開任何東西。{name} 沒有新增在這台 Mac 的期間，那個檔案裡結尾是 solocrew@ 加上這台 Mac 主機名稱（在終端機執行 hostname 會印出來）的行都沒有在用，可以刪掉。"
-
 #. Shown in Add a Device while this Mac signs in to the chosen Mac and adds its key there. {name} is the Mac’s name.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "Adding {name}… This can take up to a minute."
@@ -652,11 +647,6 @@ msgstr "{name} 上的密碼"
 msgid "SoloCrew signs in to {name} once with the account below, to add this Mac’s key there. It forgets the password right after, so each try asks for it again. Remote Login has to be on there: System Settings → General → Sharing → Remote Login."
 msgstr "SoloCrew 會用下面的帳號登入 {name} 一次，把這台 Mac 的金鑰加過去。密碼用完馬上忘掉，所以每次嘗試都要重新輸入。{name} 必須打開「遠端登入」：「系統設定」→「一般」→「共享」→「遠端登入」。"
 
-#. Shown after removing a device, or after adding one failed, when taking this Mac’s public key off it failed; the reason follows. {name} is the Mac’s name; ~/.ssh/authorized_keys is a file path, and solocrew@ and hostname literal text: keep them as they are.
-#: src/features/solocrew/SoloCrewMessages.ts
-msgid "This Mac couldn’t take its key off {name}, so its line may stay in ~/.ssh/authorized_keys there. The line opens nothing, since this Mac deleted the private key. While {name} isn’t added here, any line there that ends in solocrew@ and this Mac’s host name (what hostname prints in Terminal) is unused and can be deleted."
-msgstr "這台 Mac 沒能把自己的金鑰從 {name} 拿掉，所以那一行可能還留在它的 ~/.ssh/authorized_keys。這台 Mac 已經刪掉私鑰，那一行打不開任何東西。{name} 沒有新增在這台 Mac 的期間，那個檔案裡結尾是 solocrew@ 加上這台 Mac 主機名稱（在終端機執行 hostname 會印出來）的行都沒有在用，可以刪掉。"
-
 #. Shown under the host key fingerprint when Add a Device succeeded, above the command that prints that Mac’s own fingerprint. {name} is the Mac’s name; SHA256: is literal text.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "To make sure it’s {name}, run this in Terminal on {name}: the SHA256: part it prints should be the same. If it isn’t, remove {name} here and change that account’s password on {name}."
@@ -666,6 +656,16 @@ msgstr "要確認真的是 {name}，請在 {name} 的終端機執行這行：它
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "Couldn’t tell whether {name} was added. Look again to see: a Mac that was added is listed as Already added."
 msgstr "無法確定 {name} 有沒有新增成功。請再找一次：已經新增的 Mac 會標成「已新增」。"
+
+#. Shown after removing a device, or after adding one failed, when the Mac couldn’t be reached to take this Mac’s public key off it. {name} is the Mac’s name; ~/.ssh/authorized_keys is a file path and solocrew@ literal text: keep both as they are.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "{name} couldn’t be reached to take this Mac’s key off it, so its line stays in ~/.ssh/authorized_keys there, ending in solocrew@ and this Mac’s host name. The line opens nothing, since this Mac deleted the private key."
+msgstr "連不上 {name}，沒辦法把這台 Mac 的金鑰從那裡拿掉，所以那一行還留在它的 ~/.ssh/authorized_keys，結尾是 solocrew@ 加上這台 Mac 的主機名稱。這台 Mac 已經刪掉私鑰，那一行打不開任何東西。"
+
+#. Shown after removing a device, or after adding one failed, when taking this Mac’s public key off it failed; the reason follows. {name} is the Mac’s name; ~/.ssh/authorized_keys is a file path and solocrew@ literal text: keep both as they are.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "This Mac couldn’t take its key off {name}, so its line may stay in ~/.ssh/authorized_keys there, ending in solocrew@ and this Mac’s host name. The line opens nothing, since this Mac deleted the private key."
+msgstr "這台 Mac 沒能把自己的金鑰從 {name} 拿掉，所以那一行可能還留在它的 ~/.ssh/authorized_keys，結尾是 solocrew@ 加上這台 Mac 的主機名稱。這台 Mac 已經刪掉私鑰，那一行打不開任何東西。"
 
 #. placeholder {0}: guild.member_count
 #: src/features/discovery/discovery/DiscoveryGuildCard.tsx
