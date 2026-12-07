@@ -82,7 +82,7 @@ fn source_label(source: NsfwSource, explicit: Option<bool>) -> &'static str {
         NsfwSource::Channel if explicit == Some(true) => "(override on)",
         NsfwSource::Channel => "(override off)",
         NsfwSource::Category => "(from category)",
-        NsfwSource::Community => "(from community)",
+        NsfwSource::Community => "(from crew)",
         NsfwSource::None => "",
     }
 }

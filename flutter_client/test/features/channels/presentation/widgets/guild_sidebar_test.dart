@@ -651,17 +651,17 @@ void main() {
       expect(find.byType(GuildBottomSheetAvatar), findsOneWidget);
       expect(find.text('More options'), findsNothing);
       expectInOrder(tester, <String>[
-        'Community settings',
+        'Crew settings',
         'Create channel',
         'Create category',
         'Notification settings',
         'Privacy settings',
-        'Edit community profile',
-        'Mute community',
+        'Edit crew profile',
+        'Mute crew',
         'Hide muted channels',
       ]);
       expect(find.text('Delete my messages'), findsNothing);
-      expect(find.text('Leave community'), findsNothing);
+      expect(find.text('Leave crew'), findsNothing);
       await releaseTestWidgetTree(tester);
     });
 
@@ -671,18 +671,18 @@ void main() {
       await openHeaderSheet(tester, state: stateFor(), guildPermissions: 0);
 
       expect(find.text('More options'), findsNothing);
-      expect(find.text('Community settings'), findsNothing);
+      expect(find.text('Crew settings'), findsNothing);
       expect(find.text('Create channel'), findsNothing);
       expect(find.text('Create category'), findsNothing);
       expect(find.text('Invite members'), findsNothing);
       expectInOrder(tester, <String>[
         'Notification settings',
         'Privacy settings',
-        'Edit community profile',
-        'Mute community',
+        'Edit crew profile',
+        'Mute crew',
         'Hide muted channels',
         'Delete my messages',
-        'Leave community',
+        'Leave crew',
       ]);
       await releaseTestWidgetTree(tester);
     });
@@ -698,7 +698,7 @@ void main() {
         'Create channel',
         'Create category',
         'Notification settings',
-        'Leave community',
+        'Leave crew',
       ]);
       await releaseTestWidgetTree(tester);
     });

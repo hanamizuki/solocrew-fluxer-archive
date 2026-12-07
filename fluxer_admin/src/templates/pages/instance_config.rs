@@ -217,8 +217,8 @@ pub fn instance_config_page(
                 ))
                 @if instance_config.self_hosted {
                     (config_group(
-                        "Community & policy",
-                        "Community shape, direct messaging, the premium model, and optional embed services.",
+                        "Crew & policy",
+                        "Crew shape, direct messaging, the premium model, and optional embed services.",
                         policy_config_section(
                                 base,
                                 config_form,
@@ -667,7 +667,7 @@ const GUILD_JOIN_GATE_CHOICES: &[(GuildJoinGate, &str)] = &[
     (GuildJoinGate::Off, "Never ask"),
     (
         GuildJoinGate::VisitsCapable,
-        "Ask only on clients that can preview communities",
+        "Ask only on clients that can preview crews",
     ),
     (GuildJoinGate::Always, "Ask on every client"),
 ];
@@ -741,9 +741,9 @@ fn guild_visits_section(
         ("Off", BadgeVariant::Default)
     };
     section_card_with_description(
-        "Community previews",
-        "Lets assigned people preview a community before joining it. For them, joining follows \
-         the \u{201c}Joining a community\u{201d} setting under Sign-in & new accounts while the \
+        "Crew previews",
+        "Lets assigned people preview a crew before joining it. For them, joining follows \
+         the \u{201c}Joining a crew\u{201d} setting under Sign-in & new accounts while the \
          stricter limits are on.",
         html! {
             form method="post" action={(base) "/instance-config?action=update_guild_visits"} {
@@ -755,7 +755,7 @@ fn guild_visits_section(
                     (Checkbox {
                         name: "guild_visits_enabled",
                         value: "true",
-                        label: "Allow community previews",
+                        label: "Allow crew previews",
                         checked: guild_visits.enabled,
                         enabled: true,
                     }.render())
@@ -887,9 +887,9 @@ pub(super) fn allowed_domains_input(name: &str, value: &str, hint: &str) -> Mark
 
 fn limit_config_section(base: &str, limit_config: &LimitConfigResponse) -> Markup {
     let description = if limit_config.self_hosted.unwrap_or(false) {
-        "In this self-hosted instance, configure limit rules that control user and community limits or grant features based on traits and features."
+        "In this self-hosted instance, configure limit rules that control user and crew limits or grant features based on traits and features."
     } else {
-        "Configure limit rules that control user and community limits based on traits and features."
+        "Configure limit rules that control user and crew limits based on traits and features."
     };
     section_card_simple(
         "Limit Configuration",

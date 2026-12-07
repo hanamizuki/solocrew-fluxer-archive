@@ -20,8 +20,8 @@ pub(super) fn policy_config_section(
     billing_enabled: bool,
 ) -> Markup {
     section_card_with_description(
-        "Community & Policy",
-        "Control whether this instance runs as a single community, whether direct messages and \
+        "Crew & Policy",
+        "Control whether this instance runs as a single crew, whether direct messages and \
          friends are available, which premium model applies, and which optional embed services \
          are enabled.",
         html! {
@@ -49,7 +49,7 @@ fn single_community_form(
     let existing_members_checkbox = Checkbox {
         name: "single_community_add_members",
         value: "true",
-        label: "Also add every existing account to the community",
+        label: "Also add every existing account to the crew",
         checked: false,
         enabled: true,
     }
@@ -57,17 +57,17 @@ fn single_community_form(
     html! {
         div class="space-y-4" {
             div class="flex flex-wrap items-center gap-2" {
-                h3 class="text-sm font-semibold text-neutral-900" { "Single community" }
+                h3 class="text-sm font-semibold text-neutral-900" { "Single crew" }
                 (badge(status.0, status.1))
             }
             @if let Some(guild_id) = policy.single_community_guild_id.as_deref() {
-                p class="break-all text-xs text-neutral-500" { "Community guild ID: " (guild_id) }
+                p class="break-all text-xs text-neutral-500" { "Crew ID: " (guild_id) }
             }
             @if policy.single_community_enabled {
                 p class="text-sm text-neutral-500" {
-                    "This instance funnels every member into a single community. New accounts join \
-                     it when they sign up. You can point the mode at another community, add the \
-                     accounts that existed before, or turn it off. The community itself is kept \
+                    "This instance funnels every member into a single crew. New accounts join \
+                     it when they sign up. You can point the mode at another crew, add the \
+                     accounts that existed before, or turn it off. The crew itself is kept \
                      either way."
                 }
                 form method="post" action={(base) "/instance-config?action=update_single_community"} {
@@ -75,38 +75,38 @@ fn single_community_form(
                     div class="space-y-4" {
                         (text_input(
                             "single_community_guild_id",
-                            "Use another community (ID)",
+                            "Use another crew (ID)",
                             "",
-                            "Leave blank to keep the current community",
+                            "Leave blank to keep the current crew",
                         ))
                         (existing_members_checkbox)
                         (form_actions(html! {
-                            (submit_button("Save single-community settings"))
+                            (submit_button("Save single-crew settings"))
                         }))
                     }
                 }
                 form method="post" action={(base) "/instance-config?action=disable_single_community"} {
                     (config_form.fields())
                     (form_actions(html! {
-                        (danger_button("Disable single-community mode"))
+                        (danger_button("Disable single-crew mode"))
                     }))
                 }
             } @else {
                 p class="text-sm text-neutral-500" {
-                    "Single-community mode is off. To turn it on, enter the ID of an existing community. "
+                    "Single-crew mode is off. To turn it on, enter the ID of an existing crew. "
                     @if policy.single_community_guild_id.is_some() {
-                        "Leave the ID blank to reuse the community above."
+                        "Leave the ID blank to reuse the crew above."
                     } @else {
-                        "Before setup is finished, a blank ID creates a new community."
+                        "Before setup is finished, a blank ID creates a new crew."
                     }
                 }
                 form method="post" action={(base) "/instance-config?action=enable_single_community"} {
                     (config_form.fields())
                     div class="space-y-4" {
-                        (text_input("single_community_guild_id", "Community ID", "", "123456789012345678"))
+                        (text_input("single_community_guild_id", "Crew ID", "", "123456789012345678"))
                         (existing_members_checkbox)
                         (form_actions(html! {
-                            (submit_button("Enable single-community mode"))
+                            (submit_button("Enable single-crew mode"))
                         }))
                     }
                 }
@@ -152,7 +152,7 @@ fn direct_messages_form(
                         ))
                     }
                     p class="text-xs text-neutral-500" {
-                        "With direct messages off, people can still be friends and talk in communities. \
+                        "With direct messages off, people can still be friends and talk in crews. \
                          With friend requests off, nobody can send or accept new requests, and \
                          existing friends stay listed."
                     }
@@ -221,11 +221,11 @@ fn community_creation_form(
 ) -> Markup {
     html! {
         div id="community-creation" class="space-y-4 border-t border-neutral-200 pt-6" {
-            h3 class="text-sm font-semibold text-neutral-900" { "Community creation" }
+            h3 class="text-sm font-semibold text-neutral-900" { "Crew creation" }
             form method="post" action={(base) "/instance-config?action=update_policy"} {
                 (config_form.fields())
                 div class="space-y-4" {
-                    (select_input("policy_guild_create_access", "Who can create communities", &[
+                    (select_input("policy_guild_create_access", "Who can create crews", &[
                         ("true", "Everyone"),
                         ("false", "Restricted"),
                     ], if policy.guild_create_access { "true" } else { "false" }))
@@ -234,10 +234,10 @@ fn community_creation_form(
                         a href={(base) "/limit-config"} class="text-blue-600 hover:underline" {
                             "limit rule"
                         }
-                        " that grants Community Creation Access can create communities."
+                        " that grants Crew Creation Access can create crews."
                     }
                     (form_actions(html! {
-                        (submit_button("Save community creation policy"))
+                        (submit_button("Save crew creation policy"))
                     }))
                 }
             }

@@ -55,6 +55,9 @@ import 'package:fluxer_app/l10n/generated/fluxer_localizations_uk.dart';
 import 'package:fluxer_app/l10n/generated/fluxer_localizations_vi.dart';
 import 'package:fluxer_app/l10n/generated/fluxer_localizations_zh.dart';
 
+part 'solocrew_messages.dart';
+part 'solocrew_terminology.dart';
+
 /// The localizations delegate to use instead of [FluxerLocalizations.delegate].
 const LocalizationsDelegate<FluxerLocalizations> soloCrewLocalizationsDelegate =
     _SoloCrewLocalizationsDelegate();
@@ -269,48 +272,55 @@ class _SoloCrewLocalizationsDelegate
   bool shouldReload(_SoloCrewLocalizationsDelegate old) => false;
 }
 
-class _Ar = FluxerLocalizationsAr with SoloCrewProductName;
-class _Art = FluxerLocalizationsArt with SoloCrewProductName;
-class _Be = FluxerLocalizationsBe with SoloCrewProductName;
-class _Bg = FluxerLocalizationsBg with SoloCrewProductName;
-class _Bn = FluxerLocalizationsBn with SoloCrewProductName;
-class _Ca = FluxerLocalizationsCa with SoloCrewProductName;
-class _Cs = FluxerLocalizationsCs with SoloCrewProductName;
-class _Da = FluxerLocalizationsDa with SoloCrewProductName;
-class _De = FluxerLocalizationsDe with SoloCrewProductName;
-class _El = FluxerLocalizationsEl with SoloCrewProductName;
-class _En = FluxerLocalizationsEn with SoloCrewProductName;
-class _EnGb = FluxerLocalizationsEnGb with SoloCrewProductName;
-class _EnUs = FluxerLocalizationsEnUs with SoloCrewProductName;
-class _Es = FluxerLocalizationsEs with SoloCrewProductName;
-class _Es419 = FluxerLocalizationsEs419 with SoloCrewProductName;
-class _Fi = FluxerLocalizationsFi with SoloCrewProductName;
-class _Fil = FluxerLocalizationsFil with SoloCrewProductName;
-class _Fr = FluxerLocalizationsFr with SoloCrewProductName;
-class _He = FluxerLocalizationsHe with SoloCrewProductName;
-class _Hi = FluxerLocalizationsHi with SoloCrewProductName;
-class _Hr = FluxerLocalizationsHr with SoloCrewProductName;
-class _Hu = FluxerLocalizationsHu with SoloCrewProductName;
-class _Id = FluxerLocalizationsId with SoloCrewProductName;
-class _It = FluxerLocalizationsIt with SoloCrewProductName;
-class _Ja = FluxerLocalizationsJa with SoloCrewProductName;
-class _Ko = FluxerLocalizationsKo with SoloCrewProductName;
-class _Lt = FluxerLocalizationsLt with SoloCrewProductName;
-class _Lv = FluxerLocalizationsLv with SoloCrewProductName;
-class _Nb = FluxerLocalizationsNb with SoloCrewProductName;
-class _Nl = FluxerLocalizationsNl with SoloCrewProductName;
-class _Pl = FluxerLocalizationsPl with SoloCrewProductName;
-class _Pt = FluxerLocalizationsPt with SoloCrewProductName;
-class _PtBr = FluxerLocalizationsPtBr with SoloCrewProductName;
-class _Ro = FluxerLocalizationsRo with SoloCrewProductName;
-class _Ru = FluxerLocalizationsRu with SoloCrewProductName;
-class _Sk = FluxerLocalizationsSk with SoloCrewProductName;
-class _Sl = FluxerLocalizationsSl with SoloCrewProductName;
-class _Sq = FluxerLocalizationsSq with SoloCrewProductName;
-class _Sv = FluxerLocalizationsSv with SoloCrewProductName;
-class _Th = FluxerLocalizationsTh with SoloCrewProductName;
-class _Tr = FluxerLocalizationsTr with SoloCrewProductName;
-class _Uk = FluxerLocalizationsUk with SoloCrewProductName;
-class _Vi = FluxerLocalizationsVi with SoloCrewProductName;
-class _Zh = FluxerLocalizationsZh with SoloCrewProductName;
-class _ZhHant = FluxerLocalizationsZhHant with SoloCrewProductName;
+class _Ar = FluxerLocalizationsAr with SoloCrewProductName, SoloCrewTerminology;
+class _Art = FluxerLocalizationsArt
+    with SoloCrewProductName, SoloCrewTerminology;
+class _Be = FluxerLocalizationsBe with SoloCrewProductName, SoloCrewTerminology;
+class _Bg = FluxerLocalizationsBg with SoloCrewProductName, SoloCrewTerminology;
+class _Bn = FluxerLocalizationsBn with SoloCrewProductName, SoloCrewTerminology;
+class _Ca = FluxerLocalizationsCa with SoloCrewProductName, SoloCrewTerminology;
+class _Cs = FluxerLocalizationsCs with SoloCrewProductName, SoloCrewTerminology;
+class _Da = FluxerLocalizationsDa with SoloCrewProductName, SoloCrewTerminology;
+class _De = FluxerLocalizationsDe with SoloCrewProductName, SoloCrewTerminology;
+class _El = FluxerLocalizationsEl with SoloCrewProductName, SoloCrewTerminology;
+class _En = FluxerLocalizationsEn with SoloCrewProductName, SoloCrewTerminology;
+class _EnGb = FluxerLocalizationsEnGb
+    with SoloCrewProductName, SoloCrewTerminology;
+class _EnUs = FluxerLocalizationsEnUs
+    with SoloCrewProductName, SoloCrewTerminology;
+class _Es = FluxerLocalizationsEs with SoloCrewProductName, SoloCrewTerminology;
+class _Es419 = FluxerLocalizationsEs419
+    with SoloCrewProductName, SoloCrewTerminology;
+class _Fi = FluxerLocalizationsFi with SoloCrewProductName, SoloCrewTerminology;
+class _Fil = FluxerLocalizationsFil
+    with SoloCrewProductName, SoloCrewTerminology;
+class _Fr = FluxerLocalizationsFr with SoloCrewProductName, SoloCrewTerminology;
+class _He = FluxerLocalizationsHe with SoloCrewProductName, SoloCrewTerminology;
+class _Hi = FluxerLocalizationsHi with SoloCrewProductName, SoloCrewTerminology;
+class _Hr = FluxerLocalizationsHr with SoloCrewProductName, SoloCrewTerminology;
+class _Hu = FluxerLocalizationsHu with SoloCrewProductName, SoloCrewTerminology;
+class _Id = FluxerLocalizationsId with SoloCrewProductName, SoloCrewTerminology;
+class _It = FluxerLocalizationsIt with SoloCrewProductName, SoloCrewTerminology;
+class _Ja = FluxerLocalizationsJa with SoloCrewProductName, SoloCrewTerminology;
+class _Ko = FluxerLocalizationsKo with SoloCrewProductName, SoloCrewTerminology;
+class _Lt = FluxerLocalizationsLt with SoloCrewProductName, SoloCrewTerminology;
+class _Lv = FluxerLocalizationsLv with SoloCrewProductName, SoloCrewTerminology;
+class _Nb = FluxerLocalizationsNb with SoloCrewProductName, SoloCrewTerminology;
+class _Nl = FluxerLocalizationsNl with SoloCrewProductName, SoloCrewTerminology;
+class _Pl = FluxerLocalizationsPl with SoloCrewProductName, SoloCrewTerminology;
+class _Pt = FluxerLocalizationsPt with SoloCrewProductName, SoloCrewTerminology;
+class _PtBr = FluxerLocalizationsPtBr
+    with SoloCrewProductName, SoloCrewTerminology;
+class _Ro = FluxerLocalizationsRo with SoloCrewProductName, SoloCrewTerminology;
+class _Ru = FluxerLocalizationsRu with SoloCrewProductName, SoloCrewTerminology;
+class _Sk = FluxerLocalizationsSk with SoloCrewProductName, SoloCrewTerminology;
+class _Sl = FluxerLocalizationsSl with SoloCrewProductName, SoloCrewTerminology;
+class _Sq = FluxerLocalizationsSq with SoloCrewProductName, SoloCrewTerminology;
+class _Sv = FluxerLocalizationsSv with SoloCrewProductName, SoloCrewTerminology;
+class _Th = FluxerLocalizationsTh with SoloCrewProductName, SoloCrewTerminology;
+class _Tr = FluxerLocalizationsTr with SoloCrewProductName, SoloCrewTerminology;
+class _Uk = FluxerLocalizationsUk with SoloCrewProductName, SoloCrewTerminology;
+class _Vi = FluxerLocalizationsVi with SoloCrewProductName, SoloCrewTerminology;
+class _Zh = FluxerLocalizationsZh with SoloCrewProductName, SoloCrewTerminology;
+class _ZhHant = FluxerLocalizationsZhHant
+    with SoloCrewProductName, SoloCrewTerminology;

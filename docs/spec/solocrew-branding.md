@@ -40,6 +40,27 @@ names Fluxer, each under "keep" or "rename". When upstream adds, rewords or remo
 message, the web app's build stops and lists it with a suggested treatment until the list
 is updated.
 
+## Crews
+
+A space with its own channels, members and roles is called a crew in SoloCrew.
+The English UI says “Create a crew” and “Join a crew”. Traditional Chinese uses
+「建立團隊」 and 「加入團隊」, and Simplified Chinese uses「创建团队」 and「加入团队」.
+The platform's Community Guidelines keep their title. Names people give their crews
+and channels display as entered.
+
+The term appears in the web and desktop clients, mobile apps, moderation messages,
+API errors and email in these languages. Other languages keep their current
+translations. Where one of them has no translation yet, the web and mobile apps show
+upstream's English, while server messages fall back to the English that says crew.
+The API represents crews as guilds, using the same routes, IDs and event names as the
+Discord-compatible clients.
+
+The web build checks `fluxer_app/scripts/CrewTerminology.reviewed.json` against
+the source catalog and reports messages that need review after an upstream sync.
+An API test fails when an English or Chinese server message still says community,
+and `fork/ios-brand-strings.py` fails when English or Chinese Siri and Shortcuts
+text names a community it doesn't cover yet.
+
 ## Images
 
 Every default image derives from the SoloCrew monogram in `fork/macos/AppIcon.icon`: a

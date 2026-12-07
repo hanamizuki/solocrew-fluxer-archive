@@ -67,3 +67,13 @@ describe('ErrorI18n single sign-on required', () => {
 		}
 	});
 });
+
+describe('Crew terminology', () => {
+	it('localizes the existing creation restriction and plural membership limit', () => {
+		const code = APIErrorCodes.GUILD_CREATION_PERMISSION_REQUIRED;
+		expect(getErrorMessageUnsafe(code, 'en-US')).toContain('create crews');
+		expect(getErrorMessageUnsafe(code, 'zh-TW')).toContain('建立團隊');
+		expect(getErrorMessageUnsafe('channels_and_guilds.max_guilds_reached', 'en-US', {count: 1})).toContain('1 crew.');
+		expect(getErrorMessageUnsafe('channels_and_guilds.max_guilds_reached', 'en-US', {count: 2})).toContain('2 crews.');
+	});
+});

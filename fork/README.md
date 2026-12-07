@@ -96,6 +96,10 @@ upstream merges stay clean. Today they are:
     the app icon picker hidden, since its icons are Fluxer artwork, and an
     alternate icon a phone still shows replaced on start
     (`resetAlternateAppIcon`); the same name and icons on Android.
+  - SoloCrew settings on the phone ([spec](../docs/spec/solocrew-mobile.md)):
+    a gear in the community rail lists the bots the account owns, from the
+    server. The code is new files (`lib/features/solocrew/`,
+    `lib/l10n/solocrew_messages.dart`); `guild_navbar.dart` only wires it in.
 
 Host names, addresses and paths of our machines never go into this public
 repository. The scripts read them from a private env file (`FLUXER_FORK_ENV`,
@@ -117,6 +121,13 @@ If the web app's build then stops at `BrandCompiledCatalogs.ts`, upstream added,
 or removed a message that says Fluxer. Decide for each listed message whether it keeps the
 name (it is about Fluxer the company or something it runs) or says SoloCrew, and record it
 in `fluxer_app/scripts/BrandCompiledCatalogs.reviewed.json`.
+
+The same build checks crew terminology. Review newly listed messages and update
+`fluxer_app/scripts/CrewTerminology.reviewed.json` when upstream changes the wording.
+The server's English and Chinese errors, moderation copy and email say crew in their
+catalogs; `fluxer_api/src/api/content_i18n/CrewTerminology.test.ts` lists the messages
+an upstream release brings back to community, to reword in the catalog and its
+`weblate` files.
 
 ## Build
 
@@ -227,6 +238,10 @@ side and run it. In `flutter_client/`,
 added an in-app message that says Fluxer: add it to the mixin in
 `lib/l10n/solocrew_localizations.dart` and the test if it means this app, or to
 the test's list of kept messages if it names one of Fluxer's own services.
+`flutter test test/l10n/solocrew_terminology_test.dart` fails the same way for an
+English or Chinese message about a community: add it to the mixin in
+`lib/l10n/solocrew_terminology.dart`. `fork/ios-brand-strings.py` stops on Siri
+and Shortcuts text that names a community until `crew_strings` covers it.
 
 ## Build and publish
 
