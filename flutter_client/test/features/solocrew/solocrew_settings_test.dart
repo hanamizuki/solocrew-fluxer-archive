@@ -40,6 +40,10 @@ const String _scout = '204';
 const String _builder = '205';
 const String _writerRole = '301';
 const int _viewChannel = 1 << 10;
+// What the Mac's overwrite lets an agent's bot do in its channel: react,
+// view, send, embed, attach and read history.
+const int _agentPermissions =
+    1 << 6 | _viewChannel | 1 << 11 | 1 << 14 | 1 << 15 | 1 << 16;
 
 ApplicationResponse _application(String botId, String name) =>
     ApplicationResponse(
@@ -435,6 +439,60 @@ void main() {
       final String offline = testL10n.statusOffline;
       expect(find.text('$offline · Annex · #writer'), findsOneWidget);
       expect(find.text('$offline · Annex · #build-bot'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'finds a channel everyone sees by an overwrite for the bot itself first',
+    (WidgetTester tester) async {
+      final FluxerDatabase database = await _seed();
+      // The scout's channel as the Mac makes an agent's, since renamed:
+      // everyone sees it, and an overwrite of the scout's own lets it in with
+      // the agent's permissions. It comes after the cellar and the den, which
+      // the writer's role, also the scout's here, is let into, and after the
+      // lounge, where someone only let the scout see it by hand.
+      for (final (String id, String name, int position, int allow)
+          in <(String, String, int, int)>[
+            ('108', 'lounge', 0, _viewChannel),
+            ('107', 'field-notes', 3, _agentPermissions),
+          ]) {
+        await database.channelDao.upsertChannel(
+          ChannelsCompanion.insert(
+            id: id,
+            guildId: _crew,
+            name: name,
+            position: Value<int>(position),
+            permissionOverwritesJson: Value<String?>(
+              jsonEncode(<Map<String, Object>>[
+                <String, Object>{
+                  'id': _scout,
+                  'type': 1,
+                  'allow': '$allow',
+                  'deny': '0',
+                },
+              ]),
+            ),
+          ),
+        );
+      }
+      await _pump(
+        tester,
+        database: database,
+        client: _FakeClient(
+          applications: <ApplicationResponse>[_application(_scout, 'Scout')],
+          crewsByBot: <String, List<String>>{
+            _scout: <String>[_crew],
+          },
+          rolesByBot: <String, List<String>>{
+            _scout: <String>[_writerRole],
+          },
+        ),
+      );
+
+      expect(
+        find.text('${testL10n.statusOffline} · Garden · #field-notes'),
+        findsOneWidget,
+      );
     },
   );
 
