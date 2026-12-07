@@ -9,6 +9,7 @@ import {
 	agentMainFolder,
 	canAddAgent,
 	canMakeFolder,
+	isChannelName,
 	postWhile,
 	SPRITE_PERMISSIONS,
 	type SpritePost,
@@ -356,18 +357,25 @@ describe('AgentSetupState', () => {
 		assert.partialDeepStrictEqual(creation.created, {name: 'Editor', channelId: '400'});
 	});
 
-	it('reports the bot a try made, saved or not, so the name step keeps the name', async () => {
+	it('keeps the name a try made the bot with, saved or not', async () => {
 		let failing = true;
 		const creation = new AgentSetupState();
 		const desktop = fakeDesktop({failSave: (update) => failing && update.token !== undefined});
 		const server = fakeServer();
 		assert.strictEqual(await creation.create(server.post, desktop, request), false);
+		// What the name step locks the name to.
 		const {agents} = await desktop.state();
 		assert.partialDeepStrictEqual(creation.saved(agents, request), {name: 'Writer', applicationId: '200'});
 		assert.strictEqual(creation.saved(agents, {...request, ownerId: '101'}), undefined);
 		failing = false;
+		// A form that hadn't seen the bot yet is refused before any request.
+		const requests = server.requests.length;
+		assert.strictEqual(await creation.create(server.post, desktop, {...request, name: 'Editor'}), false);
+		assert.match(creation.setup.error ?? '', /already made as Writer/u);
+		assert.strictEqual(server.requests.length, requests);
 		assert.strictEqual(await creation.create(server.post, desktop, request), true);
 		assert.strictEqual(server.bots, 1);
+		assert.partialDeepStrictEqual(creation.created, {name: 'Writer', applicationId: '200'});
 	});
 
 	it('reports the crew of the channel the agent continued has, saved or not, for the confirm step', async () => {
@@ -506,6 +514,17 @@ describe('canAddAgent', () => {
 		assert.strictEqual(canAddAgent(Permissions.MANAGE_GUILD | bot | Permissions.MANAGE_CHANNELS), false);
 		assert.strictEqual(canAddAgent(Permissions.MANAGE_GUILD | bot | Permissions.MANAGE_ROLES), false);
 		assert.strictEqual(canAddAgent(0n), false);
+	});
+});
+
+describe('isChannelName', () => {
+	it('accepts what the server makes a channel of, by the crew’s rules', () => {
+		assert.strictEqual(isChannelName('Writer', false), true);
+		// Lowercased, 51 of these are 102 UTF-16 units, over the server's 100.
+		assert.strictEqual(isChannelName('İ'.repeat(51), false), false);
+		assert.strictEqual(isChannelName('İ'.repeat(51), true), true);
+		// Nothing is left once invisible characters go.
+		assert.strictEqual(isChannelName('\u2060', true), false);
 	});
 });
 

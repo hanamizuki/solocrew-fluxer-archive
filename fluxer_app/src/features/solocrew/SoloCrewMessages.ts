@@ -229,6 +229,11 @@ export const AGENT_NAME_DESCRIPTION_DESCRIPTOR = msg({
 	message: 'Its bot, its channel and its window on this Mac are named after it.',
 	comment: 'Under the agent name field in Create an Agent.',
 });
+export const AGENT_NAME_NOT_CHANNEL_NAME_DESCRIPTOR = msg({
+	message: 'A channel can’t have this name. Try a shorter or different one.',
+	comment:
+		'Under the agent name field in Create an Agent, when the server wouldn’t accept the name for the agent’s channel, for example because it is too long once lowercased.',
+});
 export const AGENT_NAME_FIXED_DESCRIPTOR = msg({
 	message: 'Its bot was already made with this name, so the name stays.',
 	comment:

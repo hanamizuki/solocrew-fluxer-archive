@@ -21,6 +21,7 @@ import type {
 	SoloCrewSpriteUpdate,
 	SoloCrewState,
 } from '@fluxer/desktop_ipc/src/SoloCrewContract';
+import {ChannelNameType, GeneralChannelNameType} from '@fluxer/schema/src/primitives/ChannelValidators';
 
 export const SPRITE_CHANNEL_NAME = 'steward';
 
@@ -169,6 +170,16 @@ export function canAddAgent(guildPermissions: bigint): boolean {
 			mask: THREAD_AWARE_ALL_PERMISSIONS,
 		}) && (permissions & AGENT_CHANNEL_PERMISSIONS) === AGENT_CHANNEL_PERMISSIONS
 	);
+}
+
+/**
+ * Whether the server makes a text channel called `name` in a crew, with or without its flexible
+ * channel names: the same rules as the server, which lowercases the name without them. The bot is
+ * made first and keeps its name, so a name its channel can't have would stop the setup for good.
+ */
+export function isChannelName(name: string, flexible: boolean): boolean {
+	const general = GeneralChannelNameType.safeParse(name);
+	return general.success && (flexible || ChannelNameType.safeParse(general.data).success);
 }
 
 /** Whether the Mac app can make workspace/<name>/ for an agent called this: no '/', not hidden. */

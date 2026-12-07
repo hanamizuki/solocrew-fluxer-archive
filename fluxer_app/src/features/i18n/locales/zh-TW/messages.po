@@ -164,6 +164,11 @@ msgstr "重新啟動之前，它仍然不會先問你就動手。"
 msgid "Its bot, its channel and its window on this Mac are named after it."
 msgstr "它的機器人、頻道和這台 Mac 上的視窗都以它命名。"
 
+#. Under the agent name field in Create an Agent, when the server wouldn’t accept the name for the agent’s channel, for example because it is too long once lowercased.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "A channel can’t have this name. Try a shorter or different one."
+msgstr "頻道不能使用這個名稱，請改用較短或不同的名稱。"
+
 #. Under the agent name field in Create an Agent, which can’t be changed because an earlier try that failed already made the agent’s bot under this name.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "Its bot was already made with this name, so the name stays."

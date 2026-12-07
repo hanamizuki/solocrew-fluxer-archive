@@ -296,9 +296,12 @@ The Add a crew dialog's Create an Agent makes an agent on this Mac in these step
    permission the bot gets) on the permissions the app has worked out for the user there.
    Making the bot's channel also takes Manage Channels and Manage Roles, so a crew without
    them isn't offered either. With no such crew, the step says so.
-2. Name: as for the Steward, not empty and at most 80 characters. The bot, its channel and
-   its window are named after the agent, so once a try has made the bot, even one whose
-   result the Mac app couldn't save yet, the name can't change.
+2. Name: as for the Steward, not empty and at most 80 characters, and one the server
+   accepts for a text channel in the chosen crew, by the server's own rules (without the
+   crew's flexible channel names it lowercases the name, which can make it too long). The
+   bot, its channel and its window are named after the agent, so once a try has made the
+   bot, even one whose result the Mac app couldn't save yet, the name can't change, and a
+   try asking for another name is refused before any request.
 3. Claude config: chosen and checked as for the Steward, with the same list, folder picker,
    missing tools and sign-in command; the plugin is turned on for the agent's main folder
    only.

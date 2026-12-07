@@ -105,6 +105,11 @@ export class AgentSetupState {
 		return this.setup.run(
 			async (unsaved) => {
 				const {agents} = await desktop.state();
+				// The bot is named once, so a try that made it keeps its name, as the form shows.
+				const saved = this.saved(agents, request);
+				if (saved?.applicationId != null && saved.name !== request.name) {
+					throw new Error(`The agent’s bot was already made as ${saved.name}, so the agent keeps that name.`);
+				}
 				return setUpAgent(post, desktop, request, {
 					id: this.continued(agents, request)?.id,
 					unsaved,

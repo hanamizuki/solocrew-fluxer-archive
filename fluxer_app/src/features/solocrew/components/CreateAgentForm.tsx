@@ -26,13 +26,20 @@ import {
 } from '@app/features/solocrew/components/SoloCrewSettingsModal';
 import styles from '@app/features/solocrew/components/SoloCrewSettingsModal.module.css';
 import * as M from '@app/features/solocrew/SoloCrewMessages';
-import {agentMainFolder, canAddAgent, canMakeFolder, chosenClaudeConfig} from '@app/features/solocrew/SpriteSetup';
+import {
+	agentMainFolder,
+	canAddAgent,
+	canMakeFolder,
+	chosenClaudeConfig,
+	isChannelName,
+} from '@app/features/solocrew/SpriteSetup';
 import {agentSetup} from '@app/features/solocrew/SpriteSetupState';
 import {Button} from '@app/features/ui/button/Button';
 import {Input} from '@app/features/ui/components/form/FormInput';
 import {Spinner} from '@app/features/ui/components/Spinner';
 import {RadioGroup} from '@app/features/ui/radio_group/RadioGroup';
 import Users from '@app/features/user/state/Users';
+import {GuildFeatures} from '@fluxer/constants/src/GuildConstants';
 import type {SoloCrewDesktopAPI, SoloCrewState} from '@fluxer/desktop_ipc/src/SoloCrewContract';
 import {useLingui} from '@lingui/react/macro';
 import {observer} from 'mobx-react-lite';
@@ -76,9 +83,11 @@ export const CreateAgentForm = observer(({desktop}: {desktop: SoloCrewDesktopAPI
 	const creating = agentSetup.setup.running;
 	const error = kept === null ? null : agentSetup.setup.error;
 
+	// Read again whenever a try starts or ends, whichever window started it: what it saved decides
+	// what the next may change.
 	useEffect(() => {
 		void desktop.state().then(setState, () => undefined);
-	}, [desktop]);
+	}, [desktop, creating]);
 	// A made agent is shown once, then the next visit starts afresh.
 	useEffect(
 		() => () => {
@@ -100,9 +109,14 @@ export const CreateAgentForm = observer(({desktop}: {desktop: SoloCrewDesktopAPI
 	const trimmed = (fixedName ?? name).trim();
 	const continued = account === null ? undefined : agentSetup.continued(agents, {...account, name: trimmed});
 	const crewId = (continued?.channelId == null ? null : continued.guildId) ?? guildId;
+	const crew = crewId === null ? undefined : Guilds.getGuild(crewId);
+	// The server has to accept the name for the channel, by the crew's rules, unless it is made already.
+	const channelName =
+		continued?.channelId != null ||
+		isChannelName(trimmed, crew?.features.has(GuildFeatures.TEXT_CHANNEL_FLEXIBLE_NAMES) ?? false);
 	const valid: Readonly<Record<Step, boolean>> = {
 		crew: guildId !== null && crews.some((guild) => guild.id === guildId),
-		name: trimmed !== '',
+		name: trimmed !== '' && channelName,
 		config: claudeConfig !== null && check.passed,
 		folder: mainFolder !== null || canMakeFolder(trimmed),
 		extras: true,
@@ -126,8 +140,6 @@ export const CreateAgentForm = observer(({desktop}: {desktop: SoloCrewDesktopAPI
 				skipPermissions,
 			}),
 		);
-		// What the try saved decides what the next may change.
-		void desktop.state().then(setState, () => undefined);
 	};
 	const addExtraFolder = async () => {
 		const chosen = await desktop.chooseExtraFolder();
@@ -215,6 +227,9 @@ export const CreateAgentForm = observer(({desktop}: {desktop: SoloCrewDesktopAPI
 					<p className={styles.description}>
 						{i18n._(fixedName === null ? M.AGENT_NAME_DESCRIPTION_DESCRIPTOR : M.AGENT_NAME_FIXED_DESCRIPTOR)}
 					</p>
+					{trimmed !== '' && !channelName && (
+						<p className={styles.problem}>{i18n._(M.AGENT_NAME_NOT_CHANNEL_NAME_DESCRIPTOR)}</p>
+					)}
 				</>
 			);
 			break;
@@ -308,7 +323,7 @@ export const CreateAgentForm = observer(({desktop}: {desktop: SoloCrewDesktopAPI
 						<dt>{i18n._(M.AGENT_NAME_DESCRIPTOR)}</dt>
 						<dd>{trimmed}</dd>
 						<dt>{i18n._(M.COMMUNITY_DESCRIPTOR)}</dt>
-						<dd>{crewId === null ? '' : (Guilds.getGuild(crewId)?.name ?? crewId)}</dd>
+						<dd>{crew?.name ?? crewId}</dd>
 						<dt>{i18n._(M.DEVICE_DESCRIPTOR)}</dt>
 						<dd>{i18n._(M.THIS_MAC_DESCRIPTOR)}</dd>
 						<dt>{i18n._(M.CLAUDE_CONFIG_DESCRIPTOR)}</dt>
