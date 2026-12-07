@@ -218,6 +218,14 @@ Future<FluxerDatabase> _seed() async {
     'deny': allow ? '0' : '$_viewChannel',
   };
   await channel('103', 'general');
+  // Open to everyone by an overwrite, so it is no bot's own.
+  await channel(
+    '106',
+    'lobby',
+    overwrites: jsonEncode(<Map<String, Object>>[
+      overwrite(_crew, allow: true),
+    ]),
+  );
   await channel(_stewardChannel, 'steward');
   // A voice channel named after the writer isn't its channel.
   await channel('104', 'writer', type: 2);
