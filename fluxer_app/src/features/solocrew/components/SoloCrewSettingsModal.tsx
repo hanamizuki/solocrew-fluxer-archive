@@ -672,7 +672,9 @@ const AgentsPage = observer(({desktop, state, onAgent}: AgentsPageProps) => {
 					key={agent.id}
 					desktop={desktop}
 					agent={agent}
-					onSaved={onAgent}
+					// Once set up, as on the Steward's page: an unfinished agent's choice is made when Create an
+					// Agent finishes it, whose try would save its own over one made here.
+					onSaved={isSetUp(agent) ? onAgent : undefined}
 					data-flx="solocrew.solo-crew-settings-modal.agents-page.agent-status-view"
 				/>
 			))}

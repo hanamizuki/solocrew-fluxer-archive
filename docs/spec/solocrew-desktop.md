@@ -431,8 +431,9 @@ Mac app refused a Start, Stop, Restart or permission change, the sign-in command
 in, Start, or Stop and Restart (only Stop while it is Starting…, before it has a window;
 Stop is offered as soon as a Start is pressed and can be pressed while a Start or Restart is
 under way, and the Mac app runs it after them), the window's last lines when it isn't running, the command that opens its window once
-it has one, a button that opens its channel once it has one, and its "Don't ask before each
-action" choice, the one Create an Agent asks for. The choice is saved as soon as it changes,
+it has one, a button that opens its channel once it has one, and, once the agent is set up,
+its "Don't ask before each action" choice, the one Create an Agent asks for (an unfinished
+agent's is made when Create an Agent finishes it). The choice is saved as soon as it changes,
 and can't change while a Start, Stop or Restart pressed there is under way. As on the Steward
 page, a restart applies it, and until then the tab says the running agent still uses the
 other mode; while the agent asks before acting, the tab says that its permission requests
