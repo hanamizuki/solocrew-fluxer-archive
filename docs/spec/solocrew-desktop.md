@@ -541,7 +541,10 @@ devices yet; the window reaches them through the settings API.
   waits its turn, for 10 seconds at most. The lock goes with the process holding it, so a
   change cut short never leaves the file locked; the empty lock file stays. Other programs
   don't take that lock: one editing `authorized_keys` in the few milliseconds between a
-  removal's read of the file and its rename can lose that edit.
+  removal's read of the file and its rename can lose that edit. The scripts use the system's
+  tools (`PATH` set to `/usr/bin:/bin:/usr/sbin:/sbin`, whatever the account's shell files
+  say) and read the file as text (`grep -a`), so a line with a NUL byte in it is kept as it
+  is.
 - Records: `config.json` keeps each device under `devices`: the ID the Mac app gave it, its
   name, its address (its MagicDNS name while the tailnet has MagicDNS, else the Tailscale IP
   pairing uses), the account, the host key fingerprint and when it was paired. There is one

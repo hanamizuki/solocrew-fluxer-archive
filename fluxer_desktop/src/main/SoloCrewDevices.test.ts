@@ -809,6 +809,8 @@ describe.skipIf(!DEVICE_SCRIPTS)('paired devices', () => {
 			`${ours} and more`,
 			`# ${ours}`,
 			ours.replace('solocrew@', 'someone@'),
+			// A NUL byte makes grep take the file for binary unless told otherwise.
+			'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAAA a comment with \0 in it',
 		];
 		writeFileSync(authorizedKeysOf(STUDIO), `${others[0]}\n${ours}\n${others.slice(1).join('\n')}`);
 		await expect(call(SOLOCREW_CHANNELS.removeDevice, device.id)).resolves.toEqual([]);

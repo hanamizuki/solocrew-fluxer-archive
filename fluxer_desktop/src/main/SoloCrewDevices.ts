@@ -86,8 +86,11 @@ interface DeviceScript {
 
 function deviceScript(prepare: ReadonlyArray<string>, steps: ReadonlyArray<string>): DeviceScript {
 	const locked = '/usr/bin/lockf -k -t 10 "$HOME/.ssh/.solocrew-lock" /bin/sh -c "$1" solocrew "$2"';
+	// The system's own tools, whatever the account's shell files put first on PATH: another grep
+	// can read a file with a NUL byte in it differently.
+	const tools = 'PATH=/usr/bin:/bin:/usr/sbin:/sbin; export PATH';
 	// The lock file, and an authorized_keys a step makes, are for the owner only.
-	return {prepare: [...prepare, 'umask 077', `exec ${locked}`].join('; '), steps: steps.join('; ')};
+	return {prepare: [tools, ...prepare, 'umask 077', `exec ${locked}`].join('; '), steps: steps.join('; ')};
 }
 
 const ADD_KEY_SCRIPT = deviceScript(
@@ -97,7 +100,8 @@ const ADD_KEY_SCRIPT = deviceScript(
 		'f="$HOME/.ssh/authorized_keys"',
 		// Made by appending, which never cuts a line another program adds meanwhile.
 		'[ -e "$f" ] || : >> "$f" || exit 1',
-		'grep -qxF -e "$1" "$f" && exit 0',
+		// -a: a NUL byte anywhere makes grep take the file for binary and stop printing its lines.
+		'grep -a -qxF -e "$1" "$f" && exit 0',
 		// A last line without its newline would run into ours.
 		'if [ -s "$f" ] && [ -n "$(tail -c 1 "$f")" ]; then echo >> "$f" || exit 1; fi',
 		'echo "$1" >> "$f"',
@@ -110,14 +114,15 @@ const ADD_KEY_SCRIPT = deviceScript(
 // milliseconds between our read and our rename could lose its change; comparing the file again
 // before the rename would only move that window.
 const REMOVE_KEY_SCRIPT = deviceScript(
-	['[ -f "$HOME/.ssh/authorized_keys" ] && grep -qxF -e "$2" "$HOME/.ssh/authorized_keys" || exit 0'],
+	['[ -f "$HOME/.ssh/authorized_keys" ] && grep -a -qxF -e "$2" "$HOME/.ssh/authorized_keys" || exit 0'],
 	[
 		'f="$HOME/.ssh/authorized_keys"',
 		'n=0; while [ -L "$f" ] && [ $n -lt 8 ]; do l=$(readlink "$f") || exit 1; case "$l" in /*) f="$l" ;; *) f="$(dirname "$f")/$l" ;; esac; n=$((n+1)); done',
 		// Still a link after eight, a loop most likely: give up rather than replace a link.
 		'[ -L "$f" ] && exit 1',
 		't=$(mktemp "$f.XXXXXX") || exit 1',
-		'grep -vxF -e "$1" "$f" > "$t"; [ $? -le 1 ] || { rm -f "$t"; exit 1; }',
+		// Without -a, a NUL byte in any line would make grep write "Binary file … matches" instead.
+		'grep -a -vxF -e "$1" "$f" > "$t"; [ $? -le 1 ] || { rm -f "$t"; exit 1; }',
 		'mv -f "$t" "$f" || { rm -f "$t"; exit 1; }',
 	],
 );
