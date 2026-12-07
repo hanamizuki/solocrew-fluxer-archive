@@ -4,24 +4,34 @@ import assert from 'node:assert/strict';
 import {describe, it} from 'node:test';
 import {HttpError} from '@app/features/platform/types/EndpointError';
 import {
+	agentEdit,
 	belongsElsewhere,
 	canAddAgent,
+	canEdit,
 	chatModeChoices,
 	chosenClaudeConfig,
 	fableIncluded,
 	modelProblem,
+	needsRestart,
 	postWhile,
 	SPRITE_PERMISSIONS,
 	type SpritePost,
 	SpriteSaveError,
 	type SpriteSetupRequest,
+	saveAgentEdit,
 	setUpSprite,
 	spriteApiUrl,
 } from '@app/features/solocrew/SpriteSetup';
 import {SetupState} from '@app/features/solocrew/SpriteSetupState';
 import {Permissions} from '@fluxer/constants/src/ChannelConstants';
 import {ThreadPermissionFlags} from '@fluxer/constants/src/ThreadPermissionUtils';
-import type {SoloCrewSprite, SoloCrewSpriteUpdate, SoloCrewState} from '@fluxer/desktop_ipc/src/SoloCrewContract';
+import type {
+	SoloCrewAgent,
+	SoloCrewAgentUpdate,
+	SoloCrewSprite,
+	SoloCrewSpriteUpdate,
+	SoloCrewState,
+} from '@fluxer/desktop_ipc/src/SoloCrewContract';
 
 const request: SpriteSetupRequest = {
 	claudeConfig: '/Users/someone/.claude',
@@ -438,5 +448,134 @@ describe('chatModeChoices', () => {
 			assert.deepStrictEqual(chatModeChoices({channelId: '400', chatMode}), ['direct', 'thread'], chatMode);
 		}
 		assert.deepStrictEqual(chatModeChoices({channelId: '400', chatMode: 'forum'}), ['forum']);
+	});
+});
+
+/** A set-up agent of account 100 on chat.example.com, in a text channel. */
+const writer: SoloCrewAgent = {
+	id: 'agent-1',
+	name: 'Writer',
+	harness: 'claude',
+	claudeConfig: '/Users/someone/.claude',
+	mainFolder: '/Users/someone/SoloCrew/workspace/Writer',
+	extraFolders: ['/Users/someone/Notes'],
+	device: 'local',
+	chatMode: 'direct',
+	model: null,
+	effort: 'max',
+	applicationId: '200',
+	botId: '200',
+	guildId: '300',
+	channelId: '400',
+	ownerId: '100',
+	ownerName: 'someone',
+	apiUrl: 'https://chat.example.com/api/v10',
+	skipPermissions: false,
+	hasToken: true,
+};
+
+describe('canEdit', () => {
+	it('only for this account’s set-up agents on this server', () => {
+		const account = {ownerId: '100', apiUrl: 'https://chat.example.com/api/v10'};
+		assert.strictEqual(canEdit(writer, account), true);
+		assert.strictEqual(canEdit(writer, {...account, ownerId: '101'}), false, 'another account’s');
+		assert.strictEqual(canEdit(writer, {...account, apiUrl: 'https://other.example.com/api/v10'}), false, 'elsewhere');
+		assert.strictEqual(canEdit(writer, {...account, ownerId: null}), false, 'signed out');
+		assert.strictEqual(canEdit({...writer, channelId: null}, account), false, 'unfinished: no channel');
+		assert.strictEqual(canEdit({...writer, hasToken: false}, account), false, 'unfinished: no token');
+	});
+});
+
+describe('agentEdit', () => {
+	it('sends the ID and every editable field, never the crew, name, bot or channel', () => {
+		// The form's settings start as the agent itself, so its other fields must stay behind.
+		const settings = {
+			...writer,
+			claudeConfig: '/Users/someone/work',
+			chatMode: 'thread' as const,
+			model: 'opus' as const,
+		};
+		assert.deepStrictEqual(agentEdit(writer, settings), {
+			id: 'agent-1',
+			claudeConfig: '/Users/someone/work',
+			mainFolder: '/Users/someone/SoloCrew/workspace/Writer',
+			extraFolders: ['/Users/someone/Notes'],
+			skipPermissions: false,
+			chatMode: 'thread',
+			model: 'opus',
+			effort: 'max',
+		});
+		// No config chosen keeps the agent's own.
+		assert.strictEqual(agentEdit(writer, {...writer, claudeConfig: null}).claudeConfig, '/Users/someone/.claude');
+	});
+});
+
+describe('needsRestart', () => {
+	it('is false for an unchanged save and true for each editable field', () => {
+		assert.strictEqual(needsRestart(writer, {...writer}), false);
+		assert.strictEqual(
+			needsRestart(writer, {...writer, extraFolders: [...writer.extraFolders]}),
+			false,
+			'same folders',
+		);
+		const changes: ReadonlyArray<Partial<SoloCrewAgent>> = [
+			{claudeConfig: '/Users/someone/work'},
+			{mainFolder: '/Users/someone/SoloCrew/workspace/Other'},
+			{extraFolders: []},
+			{extraFolders: ['/Users/someone/Notes', '/Users/someone/Docs']},
+			{skipPermissions: true},
+			{chatMode: 'thread'},
+			{model: 'sonnet'},
+			{effort: 'high'},
+		];
+		for (const change of changes)
+			assert.strictEqual(needsRestart(writer, {...writer, ...change}), true, JSON.stringify(change));
+		// What the window doesn't start with, such as the owner's tag, takes no restart.
+		assert.strictEqual(needsRestart(writer, {...writer, ownerName: 'renamed'}), false);
+	});
+});
+
+describe('saveAgentEdit', () => {
+	/** Records the Mac app's folder and save calls; `refuse` makes the save fail. */
+	function editDesktop(refuse = false) {
+		const calls: Array<string> = [];
+		const saved: Array<SoloCrewAgentUpdate> = [];
+		return {
+			calls,
+			saved,
+			createFolder: async (name: string) => {
+				calls.push(`create ${name}`);
+				return `/Users/someone/SoloCrew/workspace/${name}`;
+			},
+			removeFolder: async (name: string) => {
+				calls.push(`remove ${name}`);
+			},
+			saveAgent: async (update: SoloCrewAgentUpdate): Promise<SoloCrewAgent> => {
+				calls.push('save');
+				if (refuse) throw new Error('An extra folder isn’t there');
+				saved.push(update);
+				return {...writer, ...update} as SoloCrewAgent;
+			},
+		};
+	}
+
+	it('makes the new folder named after the agent before the save, and none for a chosen folder', async () => {
+		const desktop = editDesktop();
+		const saved = await saveAgentEdit(desktop, writer, {...writer, mainFolder: null, effort: 'high'});
+		assert.deepStrictEqual(desktop.calls, ['create Writer', 'save']);
+		assert.strictEqual(desktop.saved[0]?.mainFolder, '/Users/someone/SoloCrew/workspace/Writer');
+		assert.strictEqual(saved.effort, 'high');
+		const chosen = editDesktop();
+		await saveAgentEdit(chosen, writer, writer);
+		assert.deepStrictEqual(chosen.calls, ['save']);
+	});
+
+	it('takes the new folder back when the Mac app refuses the save, and keeps the refusal', async () => {
+		const desktop = editDesktop(true);
+		await assert.rejects(saveAgentEdit(desktop, writer, {...writer, mainFolder: null}), /An extra folder isn’t there/);
+		assert.deepStrictEqual(desktop.calls, ['create Writer', 'save', 'remove Writer']);
+		const chosen = editDesktop(true);
+		await assert.rejects(saveAgentEdit(chosen, writer, writer));
+		assert.deepStrictEqual(chosen.calls, ['save'], 'a folder it didn’t make stays');
 	});
 });

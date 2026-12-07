@@ -251,7 +251,7 @@ export const AGENT_NAME_TAKEN_DESCRIPTOR = msg({
 export const AGENT_NAME_FIXED_DESCRIPTOR = msg({
 	message: 'Its bot was already made with this name, so the name stays.',
 	comment:
-		'Under the agent name field in Create an Agent, which can’t be changed because an earlier try that failed already made the agent’s bot under this name.',
+		'Under the agent name in Create an Agent, which can’t be changed because an earlier try that failed already made the agent’s bot under this name, and under the name of an agent being edited.',
 });
 export const AGENT_PLUGIN_WILL_INSTALL_DESCRIPTOR = msg({
 	message:
@@ -329,7 +329,7 @@ export const AGENT_COMMUNITY_NOT_ALLOWED_DESCRIPTOR = msg({
 export const AGENT_COMMUNITY_FIXED_DESCRIPTOR = msg({
 	message: '{name} already has its channel in this community, so it stays there.',
 	comment:
-		'Under the community field of Create an Agent, when the agent being finished already has its channel in another community than the one picked. {name} is the agent’s name.',
+		'Under the community field of Create an Agent, when the agent being finished already has its channel in another community than the one picked, and under the community of an agent being edited. {name} is the agent’s name.',
 });
 export const DEVICE_DESCRIPTOR = msg({
 	message: 'Device',
@@ -373,7 +373,7 @@ export const CHAT_MODE_FORUM_DESCRIPTION_DESCRIPTOR = msg({
 export const CHANNEL_KIND_FIXED_DESCRIPTOR = msg({
 	message: 'Its channel is made already, and a channel can’t change between a text channel and a forum.',
 	comment:
-		'Under a chat mode option Create an Agent can’t offer, and under the chat mode field while such a mode is chosen: an earlier try already made the agent’s channel, as a text channel or as a forum.',
+		'Under a chat mode option Create an Agent or an agent’s edit can’t offer, and under the chat mode field while such a mode is chosen: the agent’s channel is made already, as a text channel or as a forum.',
 });
 export const MODEL_DESCRIPTOR = msg({
 	message: 'Model',
@@ -475,7 +475,23 @@ export const AGENT_OWNED_ELSEWHERE_DESCRIPTOR = msg({
 });
 export const AGENT_RESTART_TO_APPLY_DESCRIPTOR = msg({
 	message: 'Restart {name} for this to take effect.',
-	comment: 'Shown on the Agents tab after changing an agent’s permission choice. {name} is the agent’s name.',
+	comment:
+		'Shown on the Agents tab after changing an agent’s permission choice, or saving an edit of its settings, while it runs. {name} is the agent’s name.',
+});
+export const EDIT_AGENT_DESCRIPTOR = msg({
+	message: 'Edit',
+	context: 'solocrew-agent',
+	comment: 'Button on the Agents tab of SoloCrew settings that opens the form to change an agent’s settings.',
+});
+export const MAIN_FOLDER_GONE_DESCRIPTOR = msg({
+	message: '{folder} isn’t a folder in workspace/ any more. Choose another one.',
+	comment:
+		'Under the main folder field when editing an agent whose main folder was removed, or isn’t inside workspace/ any more. {folder} is its path; workspace/ is a folder name: keep it as is.',
+});
+export const SAVE_AGENT_FAILED_DESCRIPTOR = msg({
+	message: 'Couldn’t save {name}: {reason}',
+	comment:
+		'Above the Save button when editing an agent, when the Mac app refused the save. {name} is the agent’s name, {reason} the error, in English.',
 });
 export const AGENT_ANSWER_IN_WINDOW_DESCRIPTOR = msg({
 	message: 'No direct message? Answer in {name}’s window instead: the command above opens it.',

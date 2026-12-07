@@ -53,6 +53,7 @@ export function createSoloCrewPreloadAPI(
 			restartAgent: (id: string) => status(SOLOCREW_CHANNELS.restartAgent, id),
 			listFolders: (filter?: string) =>
 				renderer.invoke(SOLOCREW_CHANNELS.listFolders, filter) as Promise<SoloCrewFolders>,
+			isMainFolder: (folder: string) => renderer.invoke(SOLOCREW_CHANNELS.isMainFolder, folder) as Promise<boolean>,
 			createFolder: (name: string) => renderer.invoke(SOLOCREW_CHANNELS.createFolder, name) as Promise<string>,
 			removeFolder: (name: string) => renderer.invoke(SOLOCREW_CHANNELS.removeFolder, name) as Promise<void>,
 			chooseExtraFolder: () => renderer.invoke(SOLOCREW_CHANNELS.chooseExtraFolder) as Promise<string | null>,

@@ -28,6 +28,7 @@ describe('createSoloCrewPreloadAPI', () => {
 		await api?.restartAgent(id);
 		await api?.listFolders('ledger');
 		await api?.listFolders();
+		await api?.isMainFolder('/Users/someone/SoloCrew/workspace/Scout');
 		await api?.createFolder('Scout');
 		await api?.removeFolder('Scout');
 		await api?.chooseExtraFolder();
@@ -45,6 +46,7 @@ describe('createSoloCrewPreloadAPI', () => {
 			[SOLOCREW_CHANNELS.restartAgent, id],
 			[SOLOCREW_CHANNELS.listFolders, 'ledger'],
 			[SOLOCREW_CHANNELS.listFolders, undefined],
+			[SOLOCREW_CHANNELS.isMainFolder, '/Users/someone/SoloCrew/workspace/Scout'],
 			[SOLOCREW_CHANNELS.createFolder, 'Scout'],
 			[SOLOCREW_CHANNELS.removeFolder, 'Scout'],
 			[SOLOCREW_CHANNELS.chooseExtraFolder],

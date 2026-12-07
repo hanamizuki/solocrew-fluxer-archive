@@ -330,6 +330,66 @@ export function agentMainFolder(request: Pick<AgentSetupRequest, 'mainFolder' | 
 	return request.mainFolder ?? `${workspace}/${request.name}`;
 }
 
+/** Whether the signed-in account may edit the agent: one it set up, on the server signed in now. */
+export function canEdit(
+	agent: SoloCrewAgent,
+	account: {readonly ownerId: string | null; readonly apiUrl: string},
+): boolean {
+	return (
+		isSetUp(agent) && account.ownerId !== null && agent.ownerId === account.ownerId && agent.apiUrl === account.apiUrl
+	);
+}
+
+/**
+ * The save of an edit: the agent's ID and every setting the form can change. Never its crew, name,
+ * bot or channel, which the bot and channel already made fix. Field by field, as `settings` may be
+ * an agent, whose other fields the Mac app would refuse in an update.
+ */
+export function agentEdit(
+	agent: SoloCrewAgent,
+	settings: AgentSettings & {readonly mainFolder: string},
+): SoloCrewAgentUpdate {
+	const {chatMode, model, effort, mainFolder, extraFolders, skipPermissions} = settings;
+	return {
+		id: agent.id,
+		claudeConfig: settings.claudeConfig ?? agent.claudeConfig,
+		mainFolder,
+		extraFolders,
+		skipPermissions,
+		chatMode,
+		model,
+		effort,
+	};
+}
+
+/** What an agent's window starts with, besides its extra folders. */
+const START_SETTINGS = ['claudeConfig', 'mainFolder', 'skipPermissions', 'chatMode', 'model', 'effort'] as const;
+
+/** Whether `after` starts differently from `before`, so a window started before takes a restart. */
+export function needsRestart(before: SoloCrewAgent, after: SoloCrewAgent): boolean {
+	const folders = (agent: SoloCrewAgent) => JSON.stringify(agent.extraFolders);
+	return START_SETTINGS.some((key) => before[key] !== after[key]) || folders(before) !== folders(after);
+}
+
+/**
+ * Saves an edit; no server call. A main folder left as a new one named after the agent is made
+ * first, as the setup makes it, and taken back when the Mac app then refuses the save, if it made it
+ * just now and it is still empty.
+ */
+export async function saveAgentEdit(
+	desktop: Pick<SoloCrewDesktopAPI, 'saveAgent' | 'createFolder' | 'removeFolder'>,
+	agent: SoloCrewAgent,
+	settings: AgentSettings,
+): Promise<SoloCrewAgent> {
+	const mainFolder = settings.mainFolder ?? (await desktop.createFolder(agent.name));
+	try {
+		return await desktop.saveAgent(agentEdit(agent, {...settings, mainFolder}));
+	} catch (error) {
+		if (settings.mainFolder === null) await desktop.removeFolder(agent.name).catch(() => undefined);
+		throw error;
+	}
+}
+
 function requireSprite(sprite: SoloCrewSprite | null): SoloCrewSprite {
 	if (sprite === null) throw new Error('The Mac app has no Steward to continue');
 	return sprite;

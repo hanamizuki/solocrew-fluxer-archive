@@ -99,7 +99,7 @@ msgstr "You can no longer create an agent in this community, which takes these p
 msgid "{name} already has its channel in this community, where you can no longer create an agent, so it can’t be finished. That takes these permissions: {permissions}."
 msgstr "{name} already has its channel in this community, where you can no longer create an agent, so it can’t be finished. That takes these permissions: {permissions}."
 
-#. Under the community field of Create an Agent, when the agent being finished already has its channel in another community than the one picked. {name} is the agent’s name.
+#. Under the community field of Create an Agent, when the agent being finished already has its channel in another community than the one picked, and under the community of an agent being edited. {name} is the agent’s name.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "{name} already has its channel in this community, so it stays there."
 msgstr "{name} already has its channel in this community, so it stays there."
@@ -184,7 +184,7 @@ msgstr "Another agent, or the Steward, already has this name."
 msgid "This name can’t be used. Try a shorter or different one."
 msgstr "This name can’t be used. Try a shorter or different one."
 
-#. Under the agent name field in Create an Agent, which can’t be changed because an earlier try that failed already made the agent’s bot under this name.
+#. Under the agent name in Create an Agent, which can’t be changed because an earlier try that failed already made the agent’s bot under this name, and under the name of an agent being edited.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "Its bot was already made with this name, so the name stays."
 msgstr "Its bot was already made with this name, so the name stays."
@@ -274,7 +274,7 @@ msgstr "Restart"
 msgid "Restart the Steward for this to take effect."
 msgstr "Restart the Steward for this to take effect."
 
-#. Shown on the Agents tab after changing an agent’s permission choice. {name} is the agent’s name.
+#. Shown on the Agents tab after changing an agent’s permission choice, or saving an edit of its settings, while it runs. {name} is the agent’s name.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "Restart {name} for this to take effect."
 msgstr "Restart {name} for this to take effect."
@@ -719,7 +719,7 @@ msgstr "Forum"
 msgid "Its channel is a forum: one post per piece of work, easy to find again."
 msgstr "Its channel is a forum: one post per piece of work, easy to find again."
 
-#. Under a chat mode option Create an Agent can’t offer, and under the chat mode field while such a mode is chosen: an earlier try already made the agent’s channel, as a text channel or as a forum.
+#. Under a chat mode option Create an Agent or an agent’s edit can’t offer, and under the chat mode field while such a mode is chosen: the agent’s channel is made already, as a text channel or as a forum.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "Its channel is made already, and a channel can’t change between a text channel and a forum."
 msgstr "Its channel is made already, and a channel can’t change between a text channel and a forum."
@@ -748,6 +748,22 @@ msgstr "Starts a thread on each message in its channel and answers there."
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "This account’s plan may bill Fable as extra usage, so it can’t be chosen."
 msgstr "This account’s plan may bill Fable as extra usage, so it can’t be chosen."
+
+#. Above the Save button when editing an agent, when the Mac app refused the save. {name} is the agent’s name, {reason} the error, in English.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Couldn’t save {name}: {reason}"
+msgstr "Couldn’t save {name}: {reason}"
+
+#. Button on the Agents tab of SoloCrew settings that opens the form to change an agent’s settings.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgctxt "solocrew-agent"
+msgid "Edit"
+msgstr "Edit"
+
+#. Under the main folder field when editing an agent whose main folder was removed, or isn’t inside workspace/ any more. {folder} is its path; workspace/ is a folder name: keep it as is.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "{folder} isn’t a folder in workspace/ any more. Choose another one."
+msgstr "{folder} isn’t a folder in workspace/ any more. Choose another one."
 
 #. placeholder {0}: guild.member_count
 #: src/features/discovery/discovery/DiscoveryGuildCard.tsx
