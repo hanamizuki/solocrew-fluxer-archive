@@ -341,7 +341,8 @@ export async function onDevice(
 		}
 	}
 	const problem = sshProblem(result);
-	const said = result.stderr.trim().split('\n').at(-1)?.trim();
+	// Killed by the timeout, its last line can be nc's word that it connected.
+	const said = result.code === null ? 'No answer in time' : result.stderr.trim().split('\n').at(-1)?.trim();
 	const done = result.stdout.split('\n').some((line) => line.trim() === DONE);
 	return {problem, reason: problem === null || !said ? null : said.slice(0, MAX_REASON_LENGTH), done};
 }

@@ -564,8 +564,9 @@ devices yet; the window reaches them through the settings API.
   can't be opened to be read and added to (a read-only file, a folder by that name) sends
   nothing (`failed`). Should a key still go unrecorded (a full disk,
   say), that second login doesn't run: the line stays on the device, where it opens nothing
-  once the key pair is deleted, and `keyLeft` says so. A changed key is an error, never
-  accepted.
+  once the key pair is deleted, and `keyLeft` says so; should the add's word be lost as well
+  (the connection dropping right after the append), nothing tells that login from one that
+  never got in, so no `keyLeft` comes. A changed key is an error, never accepted.
 - Every login runs `/usr/bin/ssh` with `-F /dev/null`, so neither the user's nor the
   system's ssh config applies, with `ssh/known_hosts` as the only known hosts file and no
   agent (`IdentityAgent=none`). After pairing it connects to the address and uses the
