@@ -174,15 +174,16 @@ through Claude's official Discord channel plugin.
   runs (under the config's `plugins/cache/`), and writes `.env` and `access.json`. Claude Code
   lists every folder's copy of the plugin, each under the real path of the folder it was
   installed for, NFC-normalized, and in a folder loads the first one listed that applies
-  there and whose folder is still there and not empty: the user's, one installed for that
-  folder (the path compared exactly with the folder's real path in NFC, so a name the disk
-  keeps decomposed still matches), or one installed for another folder of the same git
-  repository (found by the nearest `.git` above a folder, a linked worktree counting as its
-  main checkout while git's link back to it still holds). Another folder's copy, which can be
-  another version, it never loads there, and a folder where the plugin is only turned on,
-  without a copy that applies, loads none. So the app patches the first copy for the folder
-  claude starts in that is the user's or the folder's own, together with every copy of its
-  git repository listed before it, or every copy of its repository when there is no such
+  there and whose folder still holds more than what Claude Code's cache leaves in a version's
+  folder (`node_modules` and its own marker files such as `.orphaned_at`): the user's, one
+  installed for that folder (the path compared exactly with the folder's real path in NFC, so
+  a name the disk keeps decomposed still matches), or one installed for another folder of the
+  same git repository (found by the nearest `.git` above a folder, a linked worktree counting
+  as its main checkout while git's link back to it still holds). Another folder's copy, which
+  can be another version, it never loads there, and a folder where the plugin is only turned
+  on, without a copy that applies, loads none. So the app patches the first copy for the
+  folder claude starts in that is the user's or the folder's own, together with every copy of
+  its git repository listed before it, or every copy of its repository when there is no such
   copy, without following Claude Code's checks of a repository exactly: the copy Claude Code
   loads is among them. A folder with none of these gets one installed for it. When any of
   them can't be patched, the start fails, so claude never starts with a copy that would still

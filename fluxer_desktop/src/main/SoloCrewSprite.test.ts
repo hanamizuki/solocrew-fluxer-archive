@@ -1530,12 +1530,15 @@ describe('checking and starting the Steward, with every command answered by the 
 			expect(installsOrEnables()).toEqual([]);
 		});
 
-		it('passes over a copy listed first whose folder is empty, as claude does', async () => {
+		it('passes over a copy listed first whose folder holds only what claude’s cache leaves, as claude does', async () => {
 			const {paths} = fakeMac({tools: ['tmux', 'claude', 'bun']});
 			const repo = path.join(root, 'SoloCrew', 'workspace', 'acme');
 			mkdirSync(path.join(repo, '.git'), {recursive: true});
+			// A version claude's cache emptied: its dependencies and a marker are all that is left.
 			const sibling = copyFor(path.join(repo, 'ledger'), true);
 			rmSync(path.join(sibling.installPath, 'server.ts'));
+			mkdirSync(path.join(sibling.installPath, 'node_modules'));
+			writeFileSync(path.join(sibling.installPath, '.orphaned_at'), '1');
 			const own = copyFor(path.join(repo, 'notes'), true);
 			listing([sibling, own]);
 			await expect(startAlpha(paths, path.join(repo, 'notes'))).resolves.toMatchObject({problem: null});

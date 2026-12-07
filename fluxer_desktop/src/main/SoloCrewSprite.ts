@@ -361,6 +361,17 @@ async function mainCheckout(root: string): Promise<string> {
 	return resolveRealPath(root);
 }
 
+// What Claude Code's plugin cache can leave in a version's folder once the plugin is gone from it:
+// its dependencies and its own marker files. Claude Code 2.1.337 passes over a copy whose folder
+// holds nothing else, as it does one whose folder is gone, and takes one holding any other file.
+const CACHE_LEFTOVERS = new Set([
+	'node_modules',
+	'.orphaned_at',
+	'.in_use',
+	'.links_materialized',
+	'.claude-plugin-link',
+]);
+
 /**
  * The Discord plugin as `claude plugin list` sees it from `cwd`: the copies to patch so the one
  * claude loads there is. Without `cwd`, any copy, one that is on first.
@@ -392,13 +403,13 @@ async function installedDiscordPlugin(
 		}
 		// claude lists every folder's install in the order it keeps them, each under the real path of
 		// the folder it was made in, NFC-normalized, and `enabled` as it is in cwd. In cwd it loads the
-		// first copy listed whose folder is still there and not empty, and is the user's, cwd's own
-		// (that path exactly, as claude compares it with cwd's real path in NFC) or another folder's in
-		// cwd's git repository, a linked worktree counting as its main checkout. Rather than follow
-		// claude's checks of a checkout exactly, every copy of the repository listed before the first
-		// of the other two is patched too, or every one when neither is there: whichever claude loads
-		// is among them. Any other folder's copy, maybe another version, claude never loads here, and
-		// turning the plugin on without a copy that applies loads nothing.
+		// first copy listed whose folder still holds more than CACHE_LEFTOVERS, and is the user's,
+		// cwd's own (that path exactly, as claude compares it with cwd's real path in NFC) or another
+		// folder's in cwd's git repository, a linked worktree counting as its main checkout. Rather
+		// than follow claude's checks of a checkout exactly, every copy of the repository listed before
+		// the first of the other two is patched too, or every one when neither is there: whichever
+		// claude loads is among them. Any other folder's copy, maybe another version, claude never
+		// loads here, and turning the plugin on without a copy that applies loads nothing.
 		const here = await resolveRealPath(cwd);
 		const repository = await repositoryOf(here);
 		const installPaths: Array<string> = [];
@@ -406,7 +417,8 @@ async function installedDiscordPlugin(
 		for (const candidate of entries) {
 			const installPath = candidate.installPath as string;
 			const folder = candidate.projectPath;
-			if ((await fs.readdir(installPath).catch(() => [])).length === 0) continue;
+			const files = await fs.readdir(installPath).catch(() => []);
+			if (!files.some((name) => !CACHE_LEFTOVERS.has(name))) continue;
 			if (typeof folder !== 'string' || folder === here) {
 				return {installPaths: [...installPaths, installPath], enabled: candidate.enabled !== false};
 			}
