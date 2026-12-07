@@ -47,9 +47,9 @@ import {clsx} from 'clsx';
 import type React from 'react';
 import {useContext, useEffect, useReducer, useRef, useState} from 'react';
 
-// Prints the Mac's ed25519 host key fingerprint: ssh prefers that key type, which macOS makes, so it is
-// the one pairing recorded.
-const FINGERPRINT_COMMAND = 'ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub';
+// Prints the fingerprint of every host key the Mac has. Pairing recorded the one ssh settled on (ed25519
+// on a stock Mac, but an sshd set up otherwise can offer another), so one of them matches.
+const FINGERPRINT_COMMAND = 'cat /etc/ssh/ssh_host_*_key.pub | ssh-keygen -lf -';
 
 const PAIRING_PROBLEMS: Readonly<Record<SoloCrewDeviceProblem, MessageDescriptor>> = {
 	'remote-login-off': M.PAIR_REMOTE_LOGIN_OFF_DESCRIPTOR,
@@ -446,6 +446,8 @@ function DeviceList({desktop, onAdd}: {desktop: SoloCrewDesktopAPI; onAdd: () =>
 	const [devices, setDevices] = useState<ReadonlyArray<SoloCrewDeviceRecord> | null>(null);
 	const [failed, setFailed] = useState(false);
 	const [notice, setNotice] = useState<Removal | null>(null);
+	// Bumped to check every device again: a removal that failed part way can have deleted the key.
+	const [checks, setChecks] = useState(0);
 	// Only the latest read counts, and a removal's answer is newer than any read before it.
 	const reads = useRef(0);
 	const load = () => {
@@ -471,6 +473,7 @@ function DeviceList({desktop, onAdd}: {desktop: SoloCrewDesktopAPI; onAdd: () =>
 						setNotice(removal);
 						// A refused removal may leave the record, to be removed again: the list shows what is recorded now.
 						if ('error' in removal) {
+							setChecks((current) => current + 1);
 							load();
 						} else {
 							reads.current++;
@@ -504,7 +507,7 @@ function DeviceList({desktop, onAdd}: {desktop: SoloCrewDesktopAPI; onAdd: () =>
 	} else {
 		list = devices.map((device) => (
 			<DeviceRow
-				key={device.id}
+				key={`${device.id}:${checks}`}
 				desktop={desktop}
 				device={device}
 				onRemove={() => remove(device)}

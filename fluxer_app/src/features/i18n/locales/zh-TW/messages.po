@@ -647,11 +647,6 @@ msgstr "{name} 上的密碼"
 msgid "SoloCrew signs in to {name} once with the account below, to add this Mac’s key there. It forgets the password right after, so each try asks for it again. Remote Login has to be on there: System Settings → General → Sharing → Remote Login."
 msgstr "SoloCrew 會用下面的帳號登入 {name} 一次，把這台 Mac 的金鑰加過去。密碼用完馬上忘掉，所以每次嘗試都要重新輸入。{name} 必須打開「遠端登入」：「系統設定」→「一般」→「共享」→「遠端登入」。"
 
-#. Shown under the host key fingerprint when Add a Device succeeded, above the command that prints that Mac’s own fingerprint. {name} is the Mac’s name; SHA256: is literal text.
-#: src/features/solocrew/SoloCrewMessages.ts
-msgid "To make sure it’s {name}, run this in Terminal on {name}: the SHA256: part it prints should be the same. If it isn’t, remove {name} here and change that account’s password on {name}."
-msgstr "要確認真的是 {name}，請在 {name} 的終端機執行這行：它印出的 SHA256: 那一段應該一樣。如果不一樣，請在這裡移除 {name}，並到 {name} 更改那個帳號的密碼。"
-
 #. Shown in Add a Device when the call to the Mac app itself failed, which can happen after it recorded the Mac; the error follows. {name} is the Mac’s name; Already added is the label next to such a Mac in the list.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "Couldn’t tell whether {name} was added. Look again to see: a Mac that was added is listed as Already added."
@@ -666,6 +661,11 @@ msgstr "連不上 {name}，沒辦法把這台 Mac 的金鑰從那裡拿掉，所
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "This Mac couldn’t take its key off {name}, so its line may stay in ~/.ssh/authorized_keys there, ending in solocrew@ and this Mac’s host name. The line opens nothing, since this Mac deleted the private key."
 msgstr "這台 Mac 沒能把自己的金鑰從 {name} 拿掉，所以那一行可能還留在它的 ~/.ssh/authorized_keys，結尾是 solocrew@ 加上這台 Mac 的主機名稱。這台 Mac 已經刪掉私鑰，那一行打不開任何東西。"
+
+#. Shown under the host key fingerprint when Add a Device succeeded, above the command that prints the fingerprints of all that Mac’s own host keys. {name} is the Mac’s name; SHA256: is literal text.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "To make sure it’s {name}, run this in Terminal on {name}: one of the SHA256: values it prints should be the same. If none is, remove {name} here and change that account’s password on {name}."
+msgstr "要確認真的是 {name}，請在 {name} 的終端機執行這行：它印出的 SHA256: 值裡應該有一個一樣。如果都不一樣，請在這裡移除 {name}，並到 {name} 更改那個帳號的密碼。"
 
 #. placeholder {0}: guild.member_count
 #: src/features/discovery/discovery/DiscoveryGuildCard.tsx

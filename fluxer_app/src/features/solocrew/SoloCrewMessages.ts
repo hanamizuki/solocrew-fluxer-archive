@@ -557,9 +557,9 @@ export const DEVICE_ADDED_DESCRIPTOR = msg({
 });
 export const COMPARE_FINGERPRINT_DESCRIPTOR = msg({
 	message:
-		'To make sure it’s {name}, run this in Terminal on {name}: the SHA256: part it prints should be the same. If it isn’t, remove {name} here and change that account’s password on {name}.',
+		'To make sure it’s {name}, run this in Terminal on {name}: one of the SHA256: values it prints should be the same. If none is, remove {name} here and change that account’s password on {name}.',
 	comment:
-		'Shown under the host key fingerprint when Add a Device succeeded, above the command that prints that Mac’s own fingerprint. {name} is the Mac’s name; SHA256: is literal text.',
+		'Shown under the host key fingerprint when Add a Device succeeded, above the command that prints the fingerprints of all that Mac’s own host keys. {name} is the Mac’s name; SHA256: is literal text.',
 });
 export const DEVICE_ALREADY_ADDED_DESCRIPTOR = msg({
 	message: '{name} is already added.',

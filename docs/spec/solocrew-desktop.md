@@ -670,7 +670,8 @@ there only the tab offers it); both open the same form.
   or Return in either field, sends one pairing request, with the address and node of the latest
   list, and says that adding can take up to a minute. It then shows the outcome: added, with the
   Mac's host key fingerprint and the command to run on that Mac to compare it
-  (`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`: ssh prefers that key type, which macOS makes),
+  (`cat /etc/ssh/ssh_host_*_key.pub | ssh-keygen -lf -`, which prints every host key the Mac has:
+  pairing recorded the one ssh settled on, ed25519 on a stock Mac),
   both copyable, and what to do when they differ (remove the device and change that account's
   password there); already added; or why it failed: Remote Login off, with where to turn it on, a
   wrong account or password, the Mac out of reach, the Mac taking the password but not the key,
@@ -693,7 +694,7 @@ there only the tab offers it); both open the same form.
   removed; with `keyLeft`, it says this Mac's key line stays on the device (it couldn't be reached,
   or the Mac app's reason), how to recognize the line, and that it opens nothing since this Mac
   deleted the private key. A removal the Mac app refuses says why, and the tab reads the devices
-  again.
+  again and checks each one again, since a removal that failed part way can have deleted the key.
 
 ### Not yet
 

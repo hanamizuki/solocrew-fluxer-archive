@@ -647,11 +647,6 @@ msgstr "Password on {name}"
 msgid "SoloCrew signs in to {name} once with the account below, to add this Mac’s key there. It forgets the password right after, so each try asks for it again. Remote Login has to be on there: System Settings → General → Sharing → Remote Login."
 msgstr "SoloCrew signs in to {name} once with the account below, to add this Mac’s key there. It forgets the password right after, so each try asks for it again. Remote Login has to be on there: System Settings → General → Sharing → Remote Login."
 
-#. Shown under the host key fingerprint when Add a Device succeeded, above the command that prints that Mac’s own fingerprint. {name} is the Mac’s name; SHA256: is literal text.
-#: src/features/solocrew/SoloCrewMessages.ts
-msgid "To make sure it’s {name}, run this in Terminal on {name}: the SHA256: part it prints should be the same. If it isn’t, remove {name} here and change that account’s password on {name}."
-msgstr "To make sure it’s {name}, run this in Terminal on {name}: the SHA256: part it prints should be the same. If it isn’t, remove {name} here and change that account’s password on {name}."
-
 #. Shown in Add a Device when the call to the Mac app itself failed, which can happen after it recorded the Mac; the error follows. {name} is the Mac’s name; Already added is the label next to such a Mac in the list.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "Couldn’t tell whether {name} was added. Look again to see: a Mac that was added is listed as Already added."
@@ -666,6 +661,11 @@ msgstr "{name} couldn’t be reached to take this Mac’s key off it, so its lin
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "This Mac couldn’t take its key off {name}, so its line may stay in ~/.ssh/authorized_keys there, ending in solocrew@ and this Mac’s host name. The line opens nothing, since this Mac deleted the private key."
 msgstr "This Mac couldn’t take its key off {name}, so its line may stay in ~/.ssh/authorized_keys there, ending in solocrew@ and this Mac’s host name. The line opens nothing, since this Mac deleted the private key."
+
+#. Shown under the host key fingerprint when Add a Device succeeded, above the command that prints the fingerprints of all that Mac’s own host keys. {name} is the Mac’s name; SHA256: is literal text.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "To make sure it’s {name}, run this in Terminal on {name}: one of the SHA256: values it prints should be the same. If none is, remove {name} here and change that account’s password on {name}."
+msgstr "To make sure it’s {name}, run this in Terminal on {name}: one of the SHA256: values it prints should be the same. If none is, remove {name} here and change that account’s password on {name}."
 
 #. placeholder {0}: guild.member_count
 #: src/features/discovery/discovery/DiscoveryGuildCard.tsx
