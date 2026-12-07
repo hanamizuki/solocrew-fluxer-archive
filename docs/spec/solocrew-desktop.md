@@ -453,12 +453,14 @@ agent's status is asked for every five seconds, never while a request is pending
   isn't one an agent has there.
 - On this Mac, commands are fixed programs with argument lists. Values never go into a shell
   string, and the login shell is asked only for its PATH.
-- Devices: the address to pair is one Tailscale lists for a Mac at that moment, the account
-  name a portable POSIX name (letters, digits, `.`, `_` and `-`, not starting with `-`), the
-  password at most 1,023 bytes without a line break or NUL, and device IDs ones the Mac app
-  made. What runs on a device is a fixed `/bin/sh` script whose one value, this Mac's public
-  key line for it, is checked (`ssh-ed25519`, base64, `solocrew@` and the host name) and
-  passed as an argument in single quotes, which hold it as it is in any login shell.
+- Devices: the address to pair is one Tailscale lists for a Mac at that moment, under the
+  node ID the request names (letters and digits, 64 at most), so a Mac that took the address
+  since the window listed it never gets the password; the account name is a portable POSIX
+  name (letters, digits, `.`, `_` and `-`, not starting with `-`), the password at most
+  1,023 bytes without a line break or NUL, and device IDs ones the Mac app made. What runs
+  on a device is a fixed `/bin/sh` script whose one value, this Mac's public key line for
+  it, is checked (`ssh-ed25519`, base64, `solocrew@` and the host name) and passed as an
+  argument in single quotes, which hold it as it is in any login shell.
 
 ### Devices
 
@@ -472,29 +474,34 @@ devices yet; the window reaches them through the settings API.
   `/Applications/Tailscale.app`, trying the other when one isn't connected, and with
   `TAILSCALE_BE_CLI=1`, without which the app's binary, run from an app opened in Finder,
   would open Tailscale's app instead. It returns the peers whose system is macOS, named as
-  Tailscale shows them (the first part of the DNS name, else the host name), each online or
-  not as Tailscale sees it, with `paired: true` when a device has its address. Of a Mac's
-  Tailscale IPs, pairing connects to one of a family (IPv4 or IPv6) this Mac also has a
-  Tailscale address of, the IPv4 one when there are both; a Mac with no such IP isn't
-  returned, nor is another user's Mac this one is only shared with. Without Tailscale, or
-  while it isn't running or connected, discovery says `missing` or `off`, and agents on this
-  Mac work as before. It also gives this Mac's account name, the default to offer for the
-  account on the device.
-- Pairing: a request names a Mac from discovery by its address, the account name on it and
-  its password, once. The app makes a new ed25519 key pair for the device with
+  Tailscale shows them (the first part of the DNS name, else the host name), each with its
+  node ID (Tailscale's stable ID for that Mac, which stays with it when another Mac takes
+  its name), online or not as Tailscale sees it, and with `paired: true` when a device has
+  its address. Of a Mac's Tailscale IPs, pairing connects to one of a family (IPv4 or IPv6)
+  this Mac also has a Tailscale address of, the IPv4 one when there are both; a Mac with no
+  such IP isn't returned, nor is one without a node ID of letters and digits (64 at most),
+  nor another user's Mac this one is only shared with. Without Tailscale, or while it isn't
+  running or connected, discovery says `missing` or `off`, and agents on this Mac work as
+  before. It also gives this Mac's account name, the default to offer for the account on the
+  device.
+- Pairing: a request names a Mac from discovery by its address and node ID, the account name
+  on it and its password, once. The app makes a new ed25519 key pair for the device with
   `/usr/bin/ssh-keygen`, commented `solocrew@<this Mac's host name>`. With one password
   login it adds the public key to the device's `~/.ssh/authorized_keys` as one line unless
   the line is there, making `~/.ssh` (0700) and the file (0600, by appending, so a line
   another program adds meanwhile stays) when they are missing, and ending a last line that
   has no newline first. It then signs in with the key alone; when the device refuses the key
-  (a home folder others can write to, say), the line comes off again over the password
+  (a home folder others can write to, say), the line comes off again over a second password
   login and nothing is paired. Whatever fails removes the new key pair, and the outcome
   says why: `remote-login-off` (the connection was refused), `denied` (wrong account or
   password), `offline` (the Mac isn't reachable, or Tailscale isn't up on this Mac),
   `key-refused`, `host-key-changed` or `failed`, with ssh's or the script's last error line
   as its reason. A paired outcome carries the device's record, whose host key fingerprint
   is for the user to confirm. While Tailscale isn't connected on this Mac, a request fails
-  as `offline` before anything is made or sent.
+  as `offline` before anything is made or sent. When the address now belongs to another
+  node than the one named (another Mac took that name since discovery), it fails as
+  `failed`, also before anything is made or sent; looking for Macs again shows the Mac that
+  has the address now.
 - The password login goes to the Mac's Tailscale IP, so the host key the password is sent
   under comes over Tailscale and never from a DNS answer, and only from this Mac's own
   Tailscale address of that family, out of the network interface that has it: ssh connects
@@ -514,11 +521,14 @@ devices yet; the window reaches them through the settings API.
   "password:", which asks for a new password). The password is never in an argument, a
   file, a log or `config.json`, and nothing keeps it once the pairing ends. The login asks
   for it once per method (keyboard-interactive, then password) and offers no key.
-- Host keys: the pairing's login records the device's host key in `ssh/known_hosts` under
-  its address (`HostKeyAlias`, `StrictHostKeyChecking=accept-new`), after dropping any key
-  recorded for that address, which only a pairing that didn't finish or a device removed
-  since can have left. Every later login requires that key (`StrictHostKeyChecking=yes`); a
-  changed one is an error, never accepted.
+- Host keys: the pairing's first login records the device's host key in `ssh/known_hosts`
+  under its address (`HostKeyAlias`, `StrictHostKeyChecking=accept-new`), after dropping any
+  key recorded for that address, which only a pairing that didn't finish or a device removed
+  since can have left. Every later login requires that key (`StrictHostKeyChecking=yes`),
+  the second password login that takes a refused key's line off again included. When no key
+  was recorded (ssh goes on without recording it when it can't write the file), that login
+  doesn't run: the line stays on the device, where it opens nothing once the key pair is
+  deleted. A changed key is an error, never accepted.
 - Every login runs `/usr/bin/ssh` with `-F /dev/null`, so neither the user's nor the
   system's ssh config applies, with `ssh/known_hosts` as the only known hosts file and no
   agent (`IdentityAgent=none`). After pairing it connects to the address and uses the

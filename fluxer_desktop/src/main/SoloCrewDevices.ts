@@ -151,7 +151,8 @@ function knownHostsFile(paths: SoloCrewPaths): string {
 	return path.join(sshFolder(paths), 'known_hosts');
 }
 
-type DeviceLogin = {readonly password: string} | {readonly key: string};
+/** A password login records the device's host key, unless it is `pinned`: then it requires the one recorded. */
+type DeviceLogin = {readonly password: string; readonly pinned?: boolean} | {readonly key: string};
 
 const limitsOf = (login: DeviceLogin) => ('password' in login ? LOGINS.password : LOGINS.key);
 
@@ -183,7 +184,8 @@ export function sshArgs(
 		'password' in login
 			? [
 					// The host key ssh records here is the one every later connection requires.
-					...['-o', 'StrictHostKeyChecking=accept-new', '-o', 'PubkeyAuthentication=no'],
+					...['-o', `StrictHostKeyChecking=${login.pinned === true ? 'yes' : 'accept-new'}`],
+					...['-o', 'PubkeyAuthentication=no'],
 					...['-o', 'PreferredAuthentications=keyboard-interactive,password', '-o', 'NumberOfPasswordPrompts=1'],
 				]
 			: [
@@ -370,8 +372,13 @@ async function pairWithNewKey(
 	const checked = await onDevice(tools, paths, {address: peer.address, user}, {key: deviceKey(paths, id)}, 'true');
 	if (checked.problem !== null) {
 		// It took the password but not the key (its home folder writable by others, say): the line
-		// comes off again while the password is at hand.
-		await onDevice(tools, paths, overTailscale, {password}, removeKeyCommand(publicKey));
+		// comes off again while the password is at hand, over a login that requires the host key the
+		// first one recorded. With none recorded it stays, and opens nothing once the key pair is deleted.
+		if ((await hostKeyFingerprint(paths, peer.address)) === null) {
+			logger.info('Left the key line on a device with no host key recorded');
+		} else {
+			await onDevice(tools, paths, overTailscale, {password, pinned: true}, removeKeyCommand(publicKey));
+		}
 		const problem = checked.problem === 'denied' ? 'key-refused' : checked.problem;
 		return {outcome: 'failed', problem, reason: checked.reason};
 	}
@@ -459,12 +466,19 @@ interface TailscalePeer extends SoloCrewPeer {
 const ipsIn = (value: unknown): Array<string> =>
 	(Array.isArray(value) ? value : []).filter((ip): ip is string => typeof ip === 'string' && net.isIP(ip) !== 0);
 
+/** Tailscale's stable ID for a node, the `ID` in `tailscale status --json`: letters and digits. */
+function isNodeId(value: unknown): value is string {
+	return typeof value === 'string' && /^[A-Za-z0-9]{1,64}$/.test(value);
+}
+
 /**
  * The Macs in `tailscale status --json`, or null unless Tailscale is connected. Of a peer's Tailscale
  * IPs, pairing connects to one of a family this Mac has a Tailscale address of, IPv4 first, and a
  * peer with none is left out. Its address is its MagicDNS name while the tailnet has MagicDNS, else
- * that IP; its name is the machine name Tailscale shows, the first part of its DNS name. Another
- * user's Mac that this one is shared with is left out too, as `tailscale status` hides it.
+ * that IP; its name is the machine name Tailscale shows, the first part of its DNS name; its node is
+ * its stable ID, which stays with that Mac when another one takes its name, and a peer without one
+ * is left out. Another user's Mac that this one is shared with is left out too, as `tailscale
+ * status` hides it.
  */
 export function readTailscalePeers(
 	status: unknown,
@@ -475,7 +489,7 @@ export function readTailscalePeers(
 	const own = ipsIn(status.TailscaleIPs);
 	const peers: Array<TailscalePeer> = [];
 	for (const peer of Object.values(isRecord(status.Peer) ? status.Peer : {})) {
-		if (!isRecord(peer) || peer.OS !== 'macOS' || peer.ShareeNode === true) continue;
+		if (!isRecord(peer) || peer.OS !== 'macOS' || peer.ShareeNode === true || !isNodeId(peer.ID)) continue;
 		const dnsName = typeof peer.DNSName === 'string' ? peer.DNSName.replace(/\.$/, '') : '';
 		const ips = ipsIn(peer.TailscaleIPs).filter((theirs) => own.some((mine) => net.isIP(mine) === net.isIP(theirs)));
 		const ip = ips.find((candidate) => net.isIPv4(candidate)) ?? ips[0];
@@ -486,7 +500,7 @@ export function readTailscalePeers(
 		const hostName = isSpriteName(peer.HostName) ? peer.HostName : address;
 		const name = hasDnsName ? dnsName.split('.')[0] : hostName;
 		const paired = devices.some((device) => device.address === address);
-		peers.push({name, address, ip, ownIp, online: peer.Online === true, paired});
+		peers.push({name, address, node: peer.ID, ip, ownIp, online: peer.Online === true, paired});
 	}
 	return peers.sort((a, b) => a.name.localeCompare(b.name));
 }
@@ -514,16 +528,18 @@ export async function discoverDevices(
 	return {tailscale: 'off', peers: [], user};
 }
 
-/** A pairing request with exactly its three fields. The address is checked against discovery, not here. */
+/** A pairing request with exactly its four fields. The address and node are checked against discovery, not here. */
 export function readPairRequest(value: unknown): SoloCrewPairRequest | null {
-	const request = readExactPlainRecord({value, expectedKeys: ['address', 'user', 'password']});
+	const request = readExactPlainRecord({value, expectedKeys: ['address', 'node', 'user', 'password']});
 	if (request === null) return null;
-	const {address, user, password} = request;
+	const {address, node, user, password} = request;
 	// askpass hands ssh one line, and an environment variable can't carry a NUL.
 	const isPassword =
 		typeof password === 'string' &&
 		password !== '' &&
 		Buffer.byteLength(password) <= MAX_PASSWORD_BYTES &&
 		!/[\0\n\r]/.test(password);
-	return typeof address === 'string' && isDeviceUser(user) && isPassword ? {address, user, password} : null;
+	return typeof address === 'string' && isNodeId(node) && isDeviceUser(user) && isPassword
+		? {address, node, user, password}
+		: null;
 }

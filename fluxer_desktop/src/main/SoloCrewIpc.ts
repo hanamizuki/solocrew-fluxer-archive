@@ -688,7 +688,8 @@ function registerDeviceHandlers(): void {
 			const devices = (await readSoloCrewConfig(soloCrewPaths())).devices ?? [];
 			const {peers, ...discovery} = await discoverDevices(await tailscaleClis(), devices);
 			// The IPs stay here: pairing looks the Mac up again.
-			return {...discovery, peers: peers.map(({name, address, online, paired}) => ({name, address, online, paired}))};
+			const offered = peers.map(({name, address, node, online, paired}) => ({name, address, node, online, paired}));
+			return {...discovery, peers: offered};
 		},
 		false,
 	);
@@ -709,6 +710,15 @@ function registerDeviceHandlers(): void {
 				}
 				const peer = peers.find((candidate) => candidate.address === request.address);
 				if (peer === undefined) throw new Error('That Mac isn’t on this Mac’s tailnet');
+				// Another Mac can have taken the address since the window listed it: the password goes only
+				// to the node the window was shown.
+				if (peer.node !== request.node) {
+					return {
+						outcome: 'failed',
+						problem: 'failed',
+						reason: 'That Mac changed since it was listed; look for Macs again',
+					};
+				}
 				const pairing = await pairDevice(SYSTEM_OPENSSH, paths, peer, request.user, request.password);
 				if (pairing.outcome !== 'paired') return pairing;
 				const {device} = pairing;

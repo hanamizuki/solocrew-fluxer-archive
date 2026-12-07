@@ -31,7 +31,7 @@ describe('createSoloCrewPreloadAPI', () => {
 		await api?.createFolder('Scout');
 		await api?.removeFolder('Scout');
 		await api?.chooseExtraFolder();
-		const pairing = {address: 'studio.tailnet.example', user: 'someone', password: 'secret'};
+		const pairing = {address: 'studio.tailnet.example', node: 'n10', user: 'someone', password: 'secret'};
 		await api?.devices();
 		await api?.discoverDevices();
 		await api?.pairDevice(pairing);

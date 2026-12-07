@@ -46,6 +46,7 @@ import {
 import {
 	SOLOCREW_CHANNELS,
 	type SoloCrewDeviceRecord,
+	type SoloCrewDiscovery,
 	type SoloCrewPairing,
 	type SoloCrewState,
 } from '@fluxer/desktop_ipc/src/SoloCrewContract';
@@ -170,7 +171,10 @@ const knownHosts = options.UserKnownHostsFile;
 const lines = fs.existsSync(knownHosts) ? fs.readFileSync(knownHosts, 'utf8').split('\n') : [];
 const known = lines.find((line) => line.split(' ')[0] === host);
 if (known === undefined && options.StrictHostKeyChecking === 'accept-new') {
-	fs.appendFileSync(knownHosts, host + ' ' + device.hostKey + '\n');
+	// Like ssh, it goes on without recording the key when known_hosts can't be written.
+	try {
+		fs.appendFileSync(knownHosts, host + ' ' + device.hostKey + '\n');
+	} catch {}
 } else if (known !== host + ' ' + device.hostKey) {
 	fail('Host key verification failed.');
 }
@@ -239,6 +243,7 @@ function setDevice(address: string, changes: Partial<FakeDevice> = {}, authorize
 const authorizedKeysOf = (address: string) => path.join(world, 'devices', address, '.ssh', 'authorized_keys');
 
 const peer = (name: string, ip: string, system: string, online: boolean) => ({
+	ID: `n${ip.split('.').at(-1)}`,
 	HostName: `${name}-host`,
 	DNSName: `${name}.tailnet.example.`,
 	OS: system,
@@ -301,8 +306,15 @@ const call = (channel: string, value?: unknown) => {
 	return handler({}, value);
 };
 
-const pair = (address: string, password = PASSWORD, user = USER) =>
-	call(SOLOCREW_CHANNELS.pairDevice, {address, user, password}) as Promise<SoloCrewPairing>;
+// The node each fake Mac is listed with, which the window sends back with its address.
+const NODES = new Map([
+	[STUDIO, 'n10'],
+	[LAPTOP, 'n11'],
+	[MINI, 'n12'],
+]);
+
+const pair = (address: string, password = PASSWORD, user = USER, node = NODES.get(address) ?? 'n99') =>
+	call(SOLOCREW_CHANNELS.pairDevice, {address, node, user, password}) as Promise<SoloCrewPairing>;
 
 const devices = async () => (await readSoloCrewConfig(paths)).devices ?? [];
 
@@ -340,7 +352,8 @@ beforeEach(async () => {
 	setDevice(MINI, {remoteLoginOff: true});
 });
 
-describe('discovery', () => {
+// The fakes are /bin/sh scripts, which Windows doesn't run. Read at import, as DEVICE_SCRIPTS is.
+describe.skipIf(process.platform === 'win32')('discovery', () => {
 	it('offers the Macs on the tailnet, online or not, and says which are paired', () => {
 		const paired: SoloCrewDeviceRecord = {
 			id: randomUUID(),
@@ -352,10 +365,25 @@ describe('discovery', () => {
 		};
 		const ownIp = '127.0.0.1';
 		expect(readTailscalePeers(tailscaleStatus(), [paired])).toEqual([
-			{name: 'laptop', address: LAPTOP, ip: '192.0.2.11', ownIp, online: false, paired: false},
-			{name: 'mini', address: MINI, ip: '192.0.2.12', ownIp, online: true, paired: true},
-			{name: 'studio', address: STUDIO, ip: '192.0.2.10', ownIp, online: true, paired: false},
+			{name: 'laptop', address: LAPTOP, node: 'n11', ip: '192.0.2.11', ownIp, online: false, paired: false},
+			{name: 'mini', address: MINI, node: 'n12', ip: '192.0.2.12', ownIp, online: true, paired: true},
+			{name: 'studio', address: STUDIO, node: 'n10', ip: '192.0.2.10', ownIp, online: true, paired: false},
 		]);
+	});
+
+	it('leaves out a Mac without a node ID of letters and digits', () => {
+		const odd = (ID: unknown) => ({...peer('odd', '192.0.2.20', 'macOS', true), ID});
+		const status = tailscaleStatus({
+			Peer: {
+				a: peer('studio', '192.0.2.10', 'macOS', true),
+				b: odd(undefined),
+				c: odd(7),
+				d: odd(''),
+				e: odd('n-1'),
+				f: odd('n'.repeat(65)),
+			},
+		});
+		expect(readTailscalePeers(status, [])?.map(({name}) => name)).toEqual(['studio']);
 	});
 
 	it('leaves out a Mac whose IP is of a family this Mac has no Tailscale address of', () => {
@@ -373,7 +401,7 @@ describe('discovery', () => {
 	it('offers a Mac with both families at its IPv6 IP when this Mac has an IPv6 Tailscale address only', () => {
 		const status = tailscaleStatus({TailscaleIPs: ['::1'], Peer: {a: peer('studio', '192.0.2.10', 'macOS', true)}});
 		expect(readTailscalePeers(status, [])).toEqual([
-			{name: 'studio', address: STUDIO, ip: '2001:db8::10', ownIp: '::1', online: true, paired: false},
+			{name: 'studio', address: STUDIO, node: 'n10', ip: '2001:db8::10', ownIp: '::1', online: true, paired: false},
 		]);
 	});
 
@@ -387,10 +415,11 @@ describe('discovery', () => {
 				d: {...peer('odd', '192.0.2.40', 'macOS', true), DNSName: '-x.example.', TailscaleIPs: ['not an ip']},
 			},
 		});
+		const ownIp = '127.0.0.1';
 		expect(readTailscalePeers(status, [])).toEqual([
-			{name: 'Old iMac', address: '192.0.2.20', ip: '192.0.2.20', ownIp: '127.0.0.1', online: true, paired: false},
-			{name: 'studio', address: '192.0.2.10', ip: '192.0.2.10', ownIp: '127.0.0.1', online: true, paired: false},
-			{name: 'v6', address: '2001:db8::30', ip: '2001:db8::30', ownIp: '::1', online: true, paired: false},
+			{name: 'Old iMac', address: '192.0.2.20', node: 'n20', ip: '192.0.2.20', ownIp, online: true, paired: false},
+			{name: 'studio', address: '192.0.2.10', node: 'n10', ip: '192.0.2.10', ownIp, online: true, paired: false},
+			{name: 'v6', address: '2001:db8::30', node: 'n30', ip: '2001:db8::30', ownIp: '::1', online: true, paired: false},
 		]);
 	});
 
@@ -424,14 +453,14 @@ describe('discovery', () => {
 
 	it.skipIf(!DEVICE_SCRIPTS)('lists them through the IPC, with the paired ones marked and no IPs', async () => {
 		expect((await pair(STUDIO)).outcome).toBe('paired');
-		const found = (await call(SOLOCREW_CHANNELS.discoverDevices)) as {peers: Array<{name: string; paired: boolean}>};
-		expect(found.peers.map(({name, paired}) => [name, paired])).toEqual([
-			['laptop', false],
-			['mini', false],
-			['studio', true],
+		const found = (await call(SOLOCREW_CHANNELS.discoverDevices)) as SoloCrewDiscovery;
+		expect(found.peers.map(({name, node, paired}) => [name, node, paired])).toEqual([
+			['laptop', 'n11', false],
+			['mini', 'n12', false],
+			['studio', 'n10', true],
 		]);
 		for (const offered of found.peers)
-			expect(Object.keys(offered).sort()).toEqual(['address', 'name', 'online', 'paired']);
+			expect(Object.keys(offered).sort()).toEqual(['address', 'name', 'node', 'online', 'paired']);
 	});
 });
 
@@ -614,6 +643,20 @@ describe.skipIf(!DEVICE_SCRIPTS)('pairing', () => {
 		expect(calls('ssh')).toEqual([]);
 	});
 
+	it('sends nothing when another Mac has the listed address now', async () => {
+		// The window listed studio's node; since then another node took its name.
+		setTailscale(tailscaleStatus({Peer: {a: peer('studio', '192.0.2.21', 'macOS', true)}}));
+		await expect(pair(STUDIO)).resolves.toEqual({
+			outcome: 'failed',
+			problem: 'failed',
+			reason: 'That Mac changed since it was listed; look for Macs again',
+		});
+		expect(calls('ssh')).toEqual([]);
+		expect(calls('ssh-keygen')).toEqual([]);
+		expect(existsSync(path.join(paths.home, 'ssh'))).toBe(false);
+		expect(await devices()).toEqual([]);
+	});
+
 	it('keeps the new key only when config.json names it, if writing the record fails', async () => {
 		const realRename = fsPromises.rename.bind(fsPromises);
 		const rename = vi.spyOn(fsPromises, 'rename');
@@ -644,6 +687,29 @@ describe.skipIf(!DEVICE_SCRIPTS)('pairing', () => {
 		await expect(pair(STUDIO)).resolves.toMatchObject({outcome: 'failed', problem: 'key-refused'});
 		expect(readFileSync(authorizedKeysOf(STUDIO), 'utf8')).toBe(`${OTHER_KEY}\n`);
 		expect(readdirSync(path.join(paths.home, 'ssh')).sort()).toEqual(['askpass', 'known_hosts']);
+		// The second password login goes the way the first did, but requires the host key that one recorded.
+		const [login, check, rollback, ...rest] = calls('ssh');
+		expect(rest).toEqual([]);
+		expect(check.passwordInEnvironment).toBe(false);
+		expect(rollback).toMatchObject({askpassRequire: 'force', passwordInEnvironment: true, shell: '/bin/sh'});
+		expect(option(login, 'StrictHostKeyChecking')).toBe('accept-new');
+		expect(option(rollback, 'StrictHostKeyChecking')).toBe('yes');
+		expect(option(rollback, 'ProxyCommand')).toBe(option(login, 'ProxyCommand'));
+		expect(rollback.args.slice(-3, -1)).toEqual(['--', '192.0.2.10']);
+	});
+
+	it('leaves the line rather than send the password again when the first login recorded no host key', async () => {
+		// ssh goes on without recording the key when known_hosts can't be written.
+		mkdirSync(path.join(paths.home, 'ssh'), {recursive: true});
+		writeFileSync(path.join(paths.home, 'ssh', 'known_hosts'), '', {mode: 0o400});
+		// So the key login fails on the host key, and the line would come off over the password.
+		await expect(pair(STUDIO)).resolves.toMatchObject({outcome: 'failed', problem: 'host-key-changed'});
+		expect(calls('ssh').map((ran) => ran.passwordInEnvironment)).toEqual([true, false]);
+		expect(fake.logs.join('\n')).toContain('Left the key line on a device with no host key recorded');
+		// The line stays on the device, but no key pair here opens it.
+		expect(readFileSync(authorizedKeysOf(STUDIO), 'utf8')).toMatch(/^ssh-ed25519 \S+ solocrew@\S+\n$/);
+		expect(readdirSync(path.join(paths.home, 'ssh')).sort()).toEqual(['askpass', 'known_hosts']);
+		expect(await devices()).toEqual([]);
 	});
 
 	it('records the host key afresh for an address no device has', async () => {
@@ -674,21 +740,25 @@ describe.skipIf(!DEVICE_SCRIPTS)('pairing', () => {
 	});
 
 	it('refuses what doesn’t validate', async () => {
+		const valid = {address: STUDIO, node: NODES.get(STUDIO), user: USER, password: PASSWORD};
 		const rejected = [
 			null,
 			'x',
-			{address: STUDIO, user: USER},
-			{address: STUDIO, user: USER, password: PASSWORD, extra: 1},
-			{address: STUDIO, user: '-oProxyCommand=touch /tmp/x', password: PASSWORD},
-			{address: STUDIO, user: 'some one', password: PASSWORD},
-			{address: STUDIO, user: '', password: PASSWORD},
-			{address: STUDIO, user: USER, password: ''},
-			{address: STUDIO, user: USER, password: 'two\nlines'},
-			{address: STUDIO, user: USER, password: 7},
+			{address: STUDIO, node: valid.node, user: USER},
+			{...valid, extra: 1},
+			// No node, or not one as Tailscale gives it.
+			{address: STUDIO, user: USER, password: PASSWORD},
+			...[null, 7, '', 'n-1', 'n10\n', 'n'.repeat(65)].map((node) => ({...valid, node})),
+			{...valid, user: '-oProxyCommand=touch /tmp/x'},
+			{...valid, user: 'some one'},
+			{...valid, user: ''},
+			{...valid, password: ''},
+			{...valid, password: 'two\nlines'},
+			{...valid, password: 7},
 			// More than ssh reads from askpass.
-			{address: STUDIO, user: USER, password: 'x'.repeat(1024)},
-			{address: STUDIO, user: USER, password: 'é'.repeat(512)},
-			{address: 7, user: USER, password: PASSWORD},
+			{...valid, password: 'x'.repeat(1024)},
+			{...valid, password: 'é'.repeat(512)},
+			{...valid, address: 7},
 		];
 		for (const value of rejected) {
 			await expect(call(SOLOCREW_CHANNELS.pairDevice, value)).rejects.toThrow('Invalid pairing request');

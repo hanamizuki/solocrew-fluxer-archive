@@ -194,6 +194,8 @@ export interface SoloCrewDeviceRecord {
 export interface SoloCrewPeer {
 	readonly name: string;
 	readonly address: string;
+	/** Tailscale's stable ID for that Mac; a pairing request names it so the address still means the same Mac. */
+	readonly node: string;
 	readonly online: boolean;
 	/** A device with this address is paired already. */
 	readonly paired: boolean;
@@ -210,6 +212,8 @@ export interface SoloCrewDiscovery {
 export interface SoloCrewPairRequest {
 	/** A peer's address from discovery. */
 	readonly address: string;
+	/** That peer's node from discovery: when another Mac has the address now, nothing is sent. */
+	readonly node: string;
 	readonly user: string;
 	/** Used for this one pairing, never kept. */
 	readonly password: string;
