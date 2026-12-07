@@ -11,6 +11,7 @@ import {
 	canMakeFolder,
 	isChannelName,
 	postWhile,
+	resumedSettings,
 	SPRITE_PERMISSIONS,
 	type SpritePost,
 	setUpAgent,
@@ -521,6 +522,27 @@ describe('canAddAgent', () => {
 		assert.strictEqual(canAddAgent(Permissions.MANAGE_GUILD | bot | Permissions.MANAGE_CHANNELS), false);
 		assert.strictEqual(canAddAgent(Permissions.MANAGE_GUILD | bot | Permissions.MANAGE_ROLES), false);
 		assert.strictEqual(canAddAgent(0n), false);
+	});
+});
+
+describe('resumedSettings', () => {
+	it('shows an unfinished agent’s settings only while its name is asked for', () => {
+		const own = {claudeConfig: null, mainFolder: null, extraFolders: [], skipPermissions: false};
+		const writer = {
+			claudeConfig: '/Users/someone/.claude',
+			mainFolder: `${WORKSPACE}/Writer`,
+			extraFolders: ['/Users/someone/Notes'],
+			skipPermissions: true,
+		};
+		const editor = {...writer, mainFolder: `${WORKSPACE}/Editor`, skipPermissions: false};
+		let next = resumedSettings(own, null, writer);
+		assert.deepStrictEqual(next, {shown: writer, aside: own});
+		// Straight on to another unfinished agent, then to a new name: the form's own come back.
+		next = resumedSettings(next.shown, next.aside, editor);
+		assert.deepStrictEqual(next, {shown: editor, aside: own});
+		next = resumedSettings(next.shown, next.aside, undefined);
+		assert.deepStrictEqual(next, {shown: own, aside: null});
+		assert.deepStrictEqual(resumedSettings(own, null, undefined), {shown: own, aside: null});
 	});
 });
 

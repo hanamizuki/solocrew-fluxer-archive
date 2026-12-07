@@ -187,6 +187,28 @@ export function canMakeFolder(name: string): boolean {
 	return name !== '' && !name.includes('/') && !name.startsWith('.');
 }
 
+/** The settings Create an Agent asks for after the name. */
+export interface AgentSettings {
+	readonly claudeConfig: string | null;
+	readonly mainFolder: string | null;
+	readonly extraFolders: ReadonlyArray<string>;
+	readonly skipPermissions: boolean;
+}
+
+/**
+ * What Create an Agent shows after the name: an unfinished agent's settings while its name is asked
+ * for, the form's own otherwise. `aside` holds the form's own while another agent's are shown, so a
+ * new agent never keeps an old one's folders or its choice not to ask before acting.
+ */
+export function resumedSettings(
+	shown: AgentSettings,
+	aside: AgentSettings | null,
+	resumed: AgentSettings | undefined,
+): {readonly shown: AgentSettings; readonly aside: AgentSettings | null} {
+	const own = aside ?? shown;
+	return resumed === undefined ? {shown: own, aside: null} : {shown: resumed, aside: own};
+}
+
 /** The main folder Create an Agent shows and saves: the chosen one, or the new one named after it. */
 export function agentMainFolder(request: Pick<AgentSetupRequest, 'mainFolder' | 'name'>, workspace: string): string {
 	return request.mainFolder ?? `${workspace}/${request.name}`;

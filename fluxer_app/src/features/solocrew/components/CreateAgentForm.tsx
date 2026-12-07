@@ -27,11 +27,13 @@ import {
 import styles from '@app/features/solocrew/components/SoloCrewSettingsModal.module.css';
 import * as M from '@app/features/solocrew/SoloCrewMessages';
 import {
+	type AgentSettings,
 	agentMainFolder,
 	canAddAgent,
 	canMakeFolder,
 	chosenClaudeConfig,
 	isChannelName,
+	resumedSettings,
 } from '@app/features/solocrew/SpriteSetup';
 import {agentSetup} from '@app/features/solocrew/SpriteSetupState';
 import {Button} from '@app/features/ui/button/Button';
@@ -126,16 +128,22 @@ export const CreateAgentForm = observer(({desktop}: {desktop: SoloCrewDesktopAPI
 	};
 	const ready = STEPS.every((each) => valid[each]);
 
-	// Asking for the name of an unfinished agent from before continues it, so the form starts from
-	// what it has instead of overwriting it, and can still be changed. A try kept from this session
-	// already shows what it asked for.
+	// Asking for the name of an unfinished agent from before continues it, so the later steps start
+	// from what it has instead of overwriting it, and another name puts back the form's own. A try
+	// kept from this session already shows what it asked for.
 	const resumedId = kept === null ? continued?.id : undefined;
+	const ownSettings = useRef<AgentSettings | null>(null);
 	useEffect(() => {
-		if (resumedId === undefined || continued === undefined) return;
-		setPicked(continued.claudeConfig);
-		setMainFolder(continued.mainFolder);
-		setExtraFolders(continued.extraFolders);
-		setSkipPermissions(continued.skipPermissions);
+		const next = resumedSettings(
+			{claudeConfig: picked, mainFolder, extraFolders, skipPermissions},
+			ownSettings.current,
+			resumedId === undefined ? undefined : continued,
+		);
+		ownSettings.current = next.aside;
+		setPicked(next.shown.claudeConfig);
+		setMainFolder(next.shown.mainFolder);
+		setExtraFolders(next.shown.extraFolders);
+		setSkipPermissions(next.shown.skipPermissions);
 	}, [resumedId]);
 	const index = STEPS.indexOf(step);
 
