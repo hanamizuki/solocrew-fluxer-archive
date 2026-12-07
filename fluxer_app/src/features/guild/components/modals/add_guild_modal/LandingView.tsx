@@ -12,11 +12,11 @@ import {
 	JOIN_COMMUNITY_DESCRIPTOR,
 } from '@app/features/i18n/utils/CommonMessageDescriptors';
 import {soloCrewDesktop} from '@app/features/solocrew/SoloCrewDesktop';
-import {CREATE_AGENT_DESCRIPTOR} from '@app/features/solocrew/SoloCrewMessages';
+import {ADD_DEVICE_DESCRIPTOR, CREATE_AGENT_DESCRIPTOR} from '@app/features/solocrew/SoloCrewMessages';
 import {remFromPx} from '@app/features/theme/layout/RemFromPx';
 import {THE_OTHER_PLATFORM} from '@fluxer/constants/src/ExternalPlatformConstants';
 import {Trans, useLingui} from '@lingui/react/macro';
-import {DownloadSimpleIcon, HouseIcon, LinkIcon, RobotIcon} from '@phosphor-icons/react';
+import {DesktopIcon, DownloadSimpleIcon, HouseIcon, LinkIcon, RobotIcon} from '@phosphor-icons/react';
 import {observer} from 'mobx-react-lite';
 import type React from 'react';
 
@@ -68,14 +68,22 @@ export const LandingView = observer(({onViewChange}: {onViewChange: (view: AddGu
 						data-flx="guild.add-guild-modal.landing-view.action-button.view-change--2"
 					/>
 				</div>
-				{/* fork: SoloCrew's Create an Agent, in the macOS app only */}
+				{/* fork: SoloCrew's Create an Agent and Add a Device, side by side, in the macOS app only */}
 				{soloCrewDesktop() !== null && (
-					<ActionButton
-						onClick={() => onViewChange('create_agent')}
-						icon={<RobotIcon size={remFromPx(24)} data-flx="guild.add-guild-modal.landing-view.robot-icon" />}
-						label={i18n._(CREATE_AGENT_DESCRIPTOR)}
-						data-flx="guild.add-guild-modal.landing-view.action-button.view-change--4"
-					/>
+					<div className={styles.actionButtons} data-flx="guild.add-guild-modal.landing-view.action-buttons--2">
+						<ActionButton
+							onClick={() => onViewChange('create_agent')}
+							icon={<RobotIcon size={remFromPx(24)} data-flx="guild.add-guild-modal.landing-view.robot-icon" />}
+							label={i18n._(CREATE_AGENT_DESCRIPTOR)}
+							data-flx="guild.add-guild-modal.landing-view.action-button.view-change--4"
+						/>
+						<ActionButton
+							onClick={() => onViewChange('add_device')}
+							icon={<DesktopIcon size={remFromPx(24)} data-flx="guild.add-guild-modal.landing-view.desktop-icon" />}
+							label={i18n._(ADD_DEVICE_DESCRIPTOR)}
+							data-flx="guild.add-guild-modal.landing-view.action-button.view-change--5"
+						/>
+					</div>
 				)}
 				<ActionButton
 					onClick={() => onViewChange('import_template')}
