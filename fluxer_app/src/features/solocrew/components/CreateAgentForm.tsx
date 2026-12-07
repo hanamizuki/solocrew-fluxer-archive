@@ -426,25 +426,23 @@ const AgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktopAPI
 				</p>
 			)}
 
-			{state === null ? (
-				stateFailed ? (
-					<div className={styles.row} data-flx="solocrew.create-agent-form.agent-form.row--2">
-						<p className={styles.problem} data-flx="solocrew.create-agent-form.agent-form.problem--4">
-							{i18n._(M.STATE_FAILED_DESCRIPTOR)}
-						</p>
-						<Button
-							variant="secondary"
-							small
-							onClick={() => setStateTry((current) => current + 1)}
-							data-flx="solocrew.create-agent-form.agent-form.button.set-state-try"
-						>
-							{i18n._(TRY_AGAIN_DESCRIPTOR)}
-						</Button>
-					</div>
-				) : (
-					<Spinner data-flx="solocrew.create-agent-form.spinner" />
-				)
-			) : (
+			{state === null && !stateFailed && <Spinner data-flx="solocrew.create-agent-form.spinner" />}
+			{state === null && stateFailed && (
+				<div className={styles.row} data-flx="solocrew.create-agent-form.agent-form.row--2">
+					<p className={styles.problem} data-flx="solocrew.create-agent-form.agent-form.problem--4">
+						{i18n._(M.STATE_FAILED_DESCRIPTOR)}
+					</p>
+					<Button
+						variant="secondary"
+						small
+						onClick={() => setStateTry((current) => current + 1)}
+						data-flx="solocrew.create-agent-form.agent-form.button.set-state-try"
+					>
+						{i18n._(TRY_AGAIN_DESCRIPTOR)}
+					</Button>
+				</div>
+			)}
+			{state !== null && (
 				<ClaudeConfigChoice
 					desktop={desktop}
 					state={state}
