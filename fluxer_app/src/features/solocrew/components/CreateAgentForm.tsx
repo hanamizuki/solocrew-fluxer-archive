@@ -1,0 +1,347 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// fork: Create an Agent, a view of the add-a-community dialog on the Mac. It asks for the crew, name,
+// Claude config and folders of a Claude Code agent with a bot of its own, sets it up with the user's
+// sign-in and has the Mac app start it (SoloCrewContract). The setup lives outside the view
+// (SpriteSetupState), so closing the dialog doesn't stop it and opening the view again shows it.
+
+import Authentication from '@app/features/auth/state/Authentication';
+import {ModalFooterContext} from '@app/features/guild/components/modals/add_guild_modal/shared';
+import Guilds from '@app/features/guild/state/Guilds';
+import {
+	BACK_DESCRIPTOR,
+	CREATE_DESCRIPTOR,
+	NEXT_DESCRIPTOR,
+	TRY_AGAIN_DESCRIPTOR,
+} from '@app/features/i18n/utils/CommonMessageDescriptors';
+import Permission from '@app/features/permissions/state/Permission';
+import {useDebouncedAsyncResource} from '@app/features/platform/hooks/useDebouncedAsyncResource';
+import {
+	ClaudeConfigChoice,
+	currentApiUrl,
+	openChannel,
+	SkipPermissionsChoice,
+	useClaudeConfigCheck,
+	withSignedInPost,
+} from '@app/features/solocrew/components/SoloCrewSettingsModal';
+import styles from '@app/features/solocrew/components/SoloCrewSettingsModal.module.css';
+import * as M from '@app/features/solocrew/SoloCrewMessages';
+import {agentMainFolder, canAddAgent, canMakeFolder, chosenClaudeConfig} from '@app/features/solocrew/SpriteSetup';
+import {agentSetup} from '@app/features/solocrew/SpriteSetupState';
+import {Button} from '@app/features/ui/button/Button';
+import {Input} from '@app/features/ui/components/form/FormInput';
+import {Spinner} from '@app/features/ui/components/Spinner';
+import {RadioGroup} from '@app/features/ui/radio_group/RadioGroup';
+import Users from '@app/features/user/state/Users';
+import type {SoloCrewDesktopAPI, SoloCrewState} from '@fluxer/desktop_ipc/src/SoloCrewContract';
+import {useLingui} from '@lingui/react/macro';
+import {observer} from 'mobx-react-lite';
+import type React from 'react';
+import {useContext, useEffect, useMemo, useRef, useState} from 'react';
+
+type Step = 'crew' | 'name' | 'config' | 'folder' | 'extras' | 'confirm';
+const STEPS: ReadonlyArray<Step> = ['crew', 'name', 'config', 'folder', 'extras', 'confirm'];
+/** The main folder option for a new folder named after the agent; a real choice is an absolute path. */
+const NEW_FOLDER = '';
+const FILTER_DELAY_MS = 250;
+
+/** The account and server signed in now, or null while signed out. */
+function signedIn(): {ownerId: string; apiUrl: string} | null {
+	const ownerId = Authentication.currentUserId;
+	return ownerId === null ? null : {ownerId, apiUrl: currentApiUrl()};
+}
+
+/** Whether the account and server signed in now are those `record` was made by. */
+function isMine(record: {ownerId: string | null; apiUrl: string | null} | null): boolean {
+	const now = signedIn();
+	return record !== null && now !== null && record.ownerId === now.ownerId && record.apiUrl === now.apiUrl;
+}
+
+export const CreateAgentForm = observer(({desktop}: {desktop: SoloCrewDesktopAPI}) => {
+	const {i18n} = useLingui();
+	const footer = useContext(ModalFooterContext);
+	// What this account's last try asked for, while it runs or after it failed; another account's
+	// isn't shown, and would be refused.
+	const kept = isMine(agentSetup.request) ? agentSetup.request : null;
+	const created = isMine(agentSetup.created) ? agentSetup.created : null;
+	const [step, setStep] = useState<Step>(kept === null ? 'crew' : 'confirm');
+	const [guildId, setGuildId] = useState<string | null>(kept?.guildId ?? null);
+	const [name, setName] = useState(kept?.name ?? '');
+	const [picked, setPicked] = useState<string | null>(kept?.claudeConfig ?? null);
+	const [mainFolder, setMainFolder] = useState<string | null>(kept?.mainFolder ?? null);
+	const [extraFolders, setExtraFolders] = useState<ReadonlyArray<string>>(kept?.extraFolders ?? []);
+	const [skipPermissions, setSkipPermissions] = useState(kept?.skipPermissions ?? false);
+	const [state, setState] = useState<SoloCrewState | null>(null);
+	const [filter, setFilter] = useState('');
+	// The Mac app walks the folders for each filter, so it is asked once typing pauses.
+	const folderRequest = useMemo(
+		() => ({input: filter, load: (input: string) => desktop.listFolders(input)}),
+		[desktop, filter],
+	);
+	const folders = useDebouncedAsyncResource(folderRequest, FILTER_DELAY_MS, () => undefined)?.value ?? null;
+	const creating = agentSetup.setup.running;
+	const error = kept === null ? null : agentSetup.setup.error;
+
+	useEffect(() => {
+		void desktop.state().then(setState, () => undefined);
+	}, [desktop]);
+	// A made agent is shown once, then the next visit starts afresh.
+	useEffect(
+		() => () => {
+			if (isMine(agentSetup.created)) agentSetup.reset();
+		},
+		[],
+	);
+
+	const ownerId = Authentication.currentUserId;
+	const crews = Guilds.getGuilds().filter((guild) => canAddAgent(Permission.getGuildPermissions(guild.id) ?? 0n));
+	const claudeConfig = state === null ? null : chosenClaudeConfig(picked, state);
+	const check = useClaudeConfigCheck(desktop, claudeConfig);
+	const trimmed = name.trim();
+	const valid: Readonly<Record<Step, boolean>> = {
+		crew: guildId !== null && crews.some((guild) => guild.id === guildId),
+		name: trimmed !== '',
+		config: claudeConfig !== null && check.passed,
+		folder: mainFolder !== null || canMakeFolder(trimmed),
+		extras: true,
+		confirm: folders !== null && ownerId !== null,
+	};
+	const ready = STEPS.every((each) => valid[each]);
+	const index = STEPS.indexOf(step);
+
+	const create = async () => {
+		if (!ready || claudeConfig === null || ownerId === null || guildId === null) return;
+		await withSignedInPost(ownerId, (post, apiUrl) =>
+			agentSetup.create(post, desktop, {
+				name: trimmed,
+				claudeConfig,
+				mainFolder,
+				extraFolders,
+				guildId,
+				ownerId,
+				ownerName: Users.getCurrentUser()?.tag ?? ownerId,
+				apiUrl,
+				skipPermissions,
+			}),
+		);
+	};
+	const addExtraFolder = async () => {
+		const chosen = await desktop.chooseExtraFolder();
+		if (chosen !== null) setExtraFolders((current) => (current.includes(chosen) ? current : [...current, chosen]));
+	};
+	const chooseMainFolder = async () => {
+		// The picker opens at workspace/; saving refuses a folder outside it.
+		const chosen = await desktop.chooseExtraFolder();
+		if (chosen !== null) setMainFolder(chosen);
+	};
+
+	// The footer's buttons outlive renders; they call the latest handlers.
+	const handlers = useRef({back: () => {}, primary: () => {}});
+	handlers.current = {
+		back: () => (index === 0 ? footer?.onBack() : setStep(STEPS[index - 1])),
+		primary: () => {
+			if (created !== null) {
+				if (created.guildId !== null && created.channelId !== null) openChannel(created.guildId, created.channelId);
+			} else if (step === 'confirm') {
+				void create();
+			} else {
+				setStep(STEPS[index + 1]);
+			}
+		},
+	};
+	// One agent is created at a time, so Create waits for one still running, whoever started it.
+	const waiting = step === 'confirm' && creating;
+	let primaryLabel = i18n._(NEXT_DESCRIPTOR);
+	if (created !== null) primaryLabel = i18n._(M.OPEN_CHANNEL_DESCRIPTOR);
+	else if (step === 'confirm') primaryLabel = i18n._(error === null ? CREATE_DESCRIPTOR : TRY_AGAIN_DESCRIPTOR);
+	const primaryDisabled = created === null && (waiting || !(step === 'confirm' ? ready : valid[step]));
+	const backLabel = i18n._(BACK_DESCRIPTOR);
+	useEffect(() => {
+		footer?.setFooterContent(
+			<>
+				{created === null && (
+					<Button variant="secondary" disabled={waiting} onClick={() => handlers.current.back()}>
+						{backLabel}
+					</Button>
+				)}
+				<Button submitting={waiting} disabled={primaryDisabled} onClick={() => handlers.current.primary()}>
+					{primaryLabel}
+				</Button>
+			</>,
+		);
+		return () => footer?.setFooterContent(null);
+	}, [footer, created, waiting, primaryDisabled, primaryLabel, backLabel]);
+
+	if (created !== null) {
+		return (
+			<section className={styles.section}>
+				<p className={styles.description}>{i18n._(M.AGENT_CREATED_DESCRIPTOR, {name: created.name})}</p>
+			</section>
+		);
+	}
+
+	const root = folders?.root ?? null;
+	const relative = (folder: string) =>
+		root !== null && folder.startsWith(`${root}/`) ? folder.slice(root.length + 1) : folder;
+	let content: React.ReactNode = null;
+	switch (step) {
+		case 'crew':
+			content = (
+				<>
+					<h3 className={styles.heading}>{i18n._(M.COMMUNITY_DESCRIPTOR)}</h3>
+					<p className={styles.description}>{i18n._(M.AGENT_COMMUNITY_DESCRIPTION_DESCRIPTOR)}</p>
+					{crews.length === 0 ? (
+						<p className={styles.problem}>{i18n._(M.NO_AGENT_COMMUNITIES_DESCRIPTOR)}</p>
+					) : (
+						<RadioGroup
+							aria-label={i18n._(M.COMMUNITY_DESCRIPTOR)}
+							options={crews.map((guild) => ({value: guild.id, name: guild.name}))}
+							value={guildId}
+							onChange={setGuildId}
+						/>
+					)}
+				</>
+			);
+			break;
+		case 'name':
+			content = (
+				<>
+					<Input
+						label={i18n._(M.AGENT_NAME_DESCRIPTOR)}
+						value={name}
+						maxLength={80}
+						autoFocus
+						onChange={(event: React.ChangeEvent<HTMLInputElement>) => setName(event.target.value)}
+					/>
+					<p className={styles.description}>{i18n._(M.AGENT_NAME_DESCRIPTION_DESCRIPTOR)}</p>
+				</>
+			);
+			break;
+		case 'config':
+			content =
+				state === null ? (
+					<Spinner />
+				) : (
+					<ClaudeConfigChoice
+						desktop={desktop}
+						state={state}
+						onState={setState}
+						claudeConfig={claudeConfig}
+						onPick={setPicked}
+						check={check}
+						disabled={false}
+						pluginNote={M.AGENT_PLUGIN_WILL_INSTALL_DESCRIPTOR}
+					/>
+				);
+			break;
+		case 'folder': {
+			const listed = folders === null ? [] : folders.folders.map((folder) => `${folders.root}/${folder}`);
+			// A folder chosen before stays on offer while the filter hides it.
+			const offered = mainFolder !== null && !listed.includes(mainFolder) ? [mainFolder, ...listed] : listed;
+			content = (
+				<>
+					<h3 className={styles.heading}>{i18n._(M.MAIN_FOLDER_DESCRIPTOR)}</h3>
+					<p className={styles.description}>{i18n._(M.MAIN_FOLDER_DESCRIPTION_DESCRIPTOR)}</p>
+					<Input
+						label={i18n._(M.SEARCH_FOLDERS_DESCRIPTOR)}
+						value={filter}
+						maxLength={1024}
+						onChange={(event: React.ChangeEvent<HTMLInputElement>) => setFilter(event.target.value)}
+					/>
+					<RadioGroup
+						aria-label={i18n._(M.MAIN_FOLDER_DESCRIPTOR)}
+						options={[
+							{
+								value: NEW_FOLDER,
+								name: i18n._(M.NEW_FOLDER_DESCRIPTOR, {folder: `workspace/${trimmed}/`}),
+								disabled: !canMakeFolder(trimmed),
+							},
+							...offered.map((folder) => ({value: folder, name: relative(folder)})),
+						]}
+						value={mainFolder ?? NEW_FOLDER}
+						onChange={(value) => setMainFolder(value === NEW_FOLDER ? null : value)}
+					/>
+					{folders?.truncated === true && (
+						<p className={styles.description}>{i18n._(M.FOLDERS_TRUNCATED_DESCRIPTOR)}</p>
+					)}
+					<div className={styles.actions}>
+						<Button variant="secondary" small onClick={chooseMainFolder}>
+							{i18n._(M.CHOOSE_FOLDER_DESCRIPTOR)}
+						</Button>
+					</div>
+				</>
+			);
+			break;
+		}
+		case 'extras':
+			content = (
+				<>
+					<h3 className={styles.heading}>{i18n._(M.EXTRA_FOLDERS_DESCRIPTOR)}</h3>
+					<p className={styles.description}>{i18n._(M.EXTRA_FOLDERS_DESCRIPTION_DESCRIPTOR)}</p>
+					{extraFolders.map((folder) => (
+						<div key={folder} className={styles.row}>
+							<code className={styles.path}>{folder}</code>
+							<Button
+								variant="secondary"
+								small
+								onClick={() => setExtraFolders((current) => current.filter((other) => other !== folder))}
+							>
+								{i18n._(M.REMOVE_FOLDER_DESCRIPTOR)}
+							</Button>
+						</div>
+					))}
+					<div className={styles.actions}>
+						<Button variant="secondary" small onClick={addExtraFolder}>
+							{i18n._(M.ADD_FOLDER_DESCRIPTOR)}
+						</Button>
+					</div>
+				</>
+			);
+			break;
+		case 'confirm':
+			content = (
+				<>
+					<p className={styles.description}>{i18n._(M.CONFIRM_AGENT_DESCRIPTOR)}</p>
+					<dl className={styles.details}>
+						<dt>{i18n._(M.AGENT_NAME_DESCRIPTOR)}</dt>
+						<dd>{trimmed}</dd>
+						<dt>{i18n._(M.COMMUNITY_DESCRIPTOR)}</dt>
+						<dd>{guildId === null ? '' : (Guilds.getGuild(guildId)?.name ?? guildId)}</dd>
+						<dt>{i18n._(M.DEVICE_DESCRIPTOR)}</dt>
+						<dd>{i18n._(M.THIS_MAC_DESCRIPTOR)}</dd>
+						<dt>{i18n._(M.CLAUDE_CONFIG_DESCRIPTOR)}</dt>
+						<dd>
+							<code className={styles.path}>{claudeConfig}</code>
+						</dd>
+						<dt>{i18n._(M.MAIN_FOLDER_DESCRIPTOR)}</dt>
+						<dd>
+							{root === null ? (
+								<Spinner />
+							) : (
+								<code className={styles.path}>{agentMainFolder({mainFolder, name: trimmed}, root)}</code>
+							)}
+						</dd>
+						<dt>{i18n._(M.EXTRA_FOLDERS_DESCRIPTOR)}</dt>
+						<dd>
+							{extraFolders.length === 0
+								? i18n._(M.NO_EXTRA_FOLDERS_DESCRIPTOR)
+								: extraFolders.map((folder) => (
+										<code key={folder} className={styles.path}>
+											{folder}
+										</code>
+									))}
+						</dd>
+					</dl>
+					<SkipPermissionsChoice checked={skipPermissions} disabled={creating} onChange={setSkipPermissions} />
+					{creating && kept !== null && (
+						<p className={styles.description}>{i18n._(M.CREATING_AGENT_DESCRIPTOR, {name: kept.name})}</p>
+					)}
+					{error !== null && !creating && (
+						<p className={styles.problem}>{i18n._(M.SETUP_FAILED_DESCRIPTOR, {error})}</p>
+					)}
+				</>
+			);
+			break;
+	}
+	return <section className={styles.section}>{content}</section>;
+});

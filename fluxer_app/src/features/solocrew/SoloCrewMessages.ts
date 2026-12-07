@@ -207,3 +207,132 @@ export const ANSWER_IN_WINDOW_DESCRIPTOR = msg({
 	message: 'No direct message? Answer in the Steward’s window instead: the command above opens it.',
 	comment: 'Under the note about permission requests by direct message; points to the tmux attach command shown above.',
 });
+export const CREATE_AGENT_DESCRIPTOR = msg({
+	message: 'Create an Agent',
+	comment:
+		'Option in the add-a-community dialog on the Mac, and the title of its view, that makes a Claude Code agent running on this Mac with a bot of its own in a community.',
+});
+export const AGENT_COMMUNITY_DESCRIPTION_DESCRIPTOR = msg({
+	message: 'Choose the community the agent joins. Only communities where you can add bots are listed.',
+	comment: 'Explains the community step of Create an Agent.',
+});
+export const NO_AGENT_COMMUNITIES_DESCRIPTOR = msg({
+	message:
+		'None of your communities lets you add bots. Create a community of your own, or ask a community’s owner for permission.',
+	comment: 'Shown in Create an Agent when the user can’t add a bot to any community they are in.',
+});
+export const AGENT_NAME_DESCRIPTOR = msg({
+	message: 'Agent name',
+	comment: 'Label of the name field in Create an Agent, and of the name on its confirm step.',
+});
+export const AGENT_NAME_DESCRIPTION_DESCRIPTOR = msg({
+	message: 'Its bot, its channel and its window on this Mac are named after it.',
+	comment: 'Under the agent name field in Create an Agent.',
+});
+export const AGENT_PLUGIN_WILL_INSTALL_DESCRIPTOR = msg({
+	message:
+		'The Discord channel plugin will be installed in this config and turned on for the agent’s main folder only.',
+	comment: 'Tells the user that creating the agent installs Claude Code’s Discord channel plugin.',
+});
+export const MAIN_FOLDER_DESCRIPTOR = msg({
+	message: 'Main folder',
+	comment: 'Heading of the step in Create an Agent where the user picks the folder the agent works in.',
+});
+export const MAIN_FOLDER_DESCRIPTION_DESCRIPTOR = msg({
+	message:
+		'The agent works in this folder, inside workspace/ in your SoloCrew folder. An existing folder keeps what’s in it.',
+	comment: 'Explains the main folder step of Create an Agent. workspace/ is a folder name; keep it as is.',
+});
+export const NEW_FOLDER_DESCRIPTOR = msg({
+	message: 'New folder: {folder}',
+	comment:
+		'Option in Create an Agent that makes a folder named after the agent. {folder} is its path, such as workspace/Writer/.',
+});
+export const SEARCH_FOLDERS_DESCRIPTOR = msg({
+	message: 'Search folders',
+	comment: 'Label of the field that filters the folders listed in Create an Agent’s main folder step.',
+});
+export const FOLDERS_TRUNCATED_DESCRIPTOR = msg({
+	message: 'Not every folder is listed. Type more to narrow the list, or choose the folder yourself.',
+	comment: 'Shown under the folder list in Create an Agent when there are too many folders to list them all.',
+});
+export const CHOOSE_FOLDER_DESCRIPTOR = msg({
+	message: 'Choose a folder…',
+	comment: 'Button in Create an Agent that opens a folder picker for the agent’s main folder.',
+});
+export const EXTRA_FOLDERS_DESCRIPTOR = msg({
+	message: 'Extra folders',
+	comment: 'Heading of the step in Create an Agent where the user adds more folders the agent may work in.',
+});
+export const EXTRA_FOLDERS_DESCRIPTION_DESCRIPTOR = msg({
+	message: 'Optional: other folders on this Mac the agent can work in too.',
+	comment: 'Explains the extra folders step of Create an Agent.',
+});
+export const ADD_FOLDER_DESCRIPTOR = msg({
+	message: 'Add a folder…',
+	comment: 'Button in Create an Agent that opens a folder picker to add an extra folder.',
+});
+export const REMOVE_FOLDER_DESCRIPTOR = msg({
+	message: 'Remove',
+	comment: 'Button in Create an Agent that removes an extra folder from the list.',
+});
+export const NO_EXTRA_FOLDERS_DESCRIPTOR = msg({
+	message: 'None',
+	comment: 'Shown on Create an Agent’s confirm step when the agent has no extra folders.',
+});
+export const CONFIRM_AGENT_DESCRIPTOR = msg({
+	message: 'Check these details, then create the agent.',
+	comment: 'Introduction of the confirm step of Create an Agent.',
+});
+export const DEVICE_DESCRIPTOR = msg({
+	message: 'Device',
+	comment: 'Label on Create an Agent’s confirm step for the computer the agent runs on.',
+});
+export const THIS_MAC_DESCRIPTOR = msg({
+	message: 'This Mac',
+	comment: 'The device an agent runs on, on Create an Agent’s confirm step.',
+});
+export const CREATING_AGENT_DESCRIPTOR = msg({
+	message: 'Creating {name}…',
+	comment: 'Shown while the agent’s bot and channel are made and it starts. {name} is the agent’s name.',
+});
+export const AGENT_CREATED_DESCRIPTOR = msg({
+	message: '{name} is created and starting on this Mac. SoloCrew settings show how it’s doing.',
+	comment: 'Shown when Create an Agent has finished. {name} is the agent’s name.',
+});
+export const AGENTS_TAB_DESCRIPTOR = msg({
+	message: 'Agents',
+	comment: 'Tab in SoloCrew settings that lists the agents made on this Mac.',
+});
+export const NO_AGENTS_DESCRIPTOR = msg({
+	message: 'No agents yet. Make one with Create an Agent in the add-a-community menu.',
+	comment: 'Shown on the Agents tab of SoloCrew settings before any agent is made.',
+});
+export const AGENT_PROBLEM_NOT_SET_UP_DESCRIPTOR = msg({
+	message: '{name} isn’t fully set up. Create an Agent with the same name to finish it.',
+	comment:
+		'Why an agent didn’t start: its setup stopped part way. {name} is the agent’s name; Create an Agent is the add-a-community dialog’s option.',
+});
+export const AGENT_PROBLEM_NOT_SIGNED_IN_DESCRIPTOR = msg({
+	message: '{name}’s Claude config isn’t signed in. Sign it in from Terminal, then start it again:',
+	comment: 'Why an agent didn’t start; the command that signs its config in follows. {name} is the agent’s name.',
+});
+export const AGENT_PROBLEM_TMUX_DESCRIPTOR = msg({
+	message: 'tmux couldn’t open {name}’s window.',
+	comment: 'Why an agent didn’t start. {name} is the agent’s name.',
+});
+export const AGENT_PROBLEM_WINDOW_TAKEN_DESCRIPTOR = msg({
+	message:
+		'A tmux window called {name} is already open in its session and isn’t this agent’s, so it’s left alone. Close or rename it, then start the agent.',
+	comment: 'Why an agent didn’t start: another tmux window has its name. {name} is the agent’s name.',
+});
+export const AGENT_PROBLEM_START_ERROR_DESCRIPTOR = msg({
+	message: '{name} couldn’t start: {reason}',
+	comment:
+		'Why an agent didn’t start: something failed before its window opened. {name} is the agent’s name, {reason} the error, in English.',
+});
+export const AGENT_OWNED_ELSEWHERE_DESCRIPTOR = msg({
+	message: '{name} belongs to {owner} on {server} and only listens to that account.',
+	comment:
+		'Shown on the Agents tab when the signed-in account isn’t the agent’s owner. {name} is the agent’s name, {owner} an account name, {server} a host name.',
+});

@@ -1,18 +1,25 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// fork: the Sprite's setup outlives the settings window. Only one runs at a time, and a server
-// result the Mac app couldn't save yet is kept for the retry, so switching tabs or closing the
-// window while it runs, or after it failed, can't lead to a second bot, community or channel.
+// fork: a setup outlives the window that started it. The Steward's and the agent being created
+// each run one at a time, and a server result the Mac app couldn't save yet is kept for the retry,
+// so switching tabs or closing the window while it runs, or after it failed, can't lead to a second
+// bot, community or channel.
 
 import {HttpError} from '@app/features/platform/types/EndpointError';
 import {
+	type AgentSetupRequest,
+	isSetUp,
 	type SpritePost,
 	SpriteSaveError,
-	type SpriteSetupRequest,
-	setUpSprite,
+	setUpAgent,
 } from '@app/features/solocrew/SpriteSetup';
-import type {SoloCrewDesktopAPI, SoloCrewSpriteUpdate} from '@fluxer/desktop_ipc/src/SoloCrewContract';
-import {makeAutoObservable, runInAction} from 'mobx';
+import type {
+	SoloCrewAgent,
+	SoloCrewAgentUpdate,
+	SoloCrewDesktopAPI,
+	SoloCrewSpriteUpdate,
+} from '@fluxer/desktop_ipc/src/SoloCrewContract';
+import {makeAutoObservable, observableRef, runInAction} from 'mobx';
 
 export function describeSetupError(error: unknown): string {
 	if (error instanceof HttpError) {
@@ -22,34 +29,35 @@ export function describeSetupError(error: unknown): string {
 	return error instanceof Error ? error.message : String(error);
 }
 
-export class SpriteSetupState {
+/** One setup's progress: whether it runs, why it last stopped, and what the Mac app has yet to save. */
+export class SetupState<U extends SoloCrewSpriteUpdate | SoloCrewAgentUpdate> {
 	running = false;
 	error: string | null = null;
-	private unsaved: SoloCrewSpriteUpdate | undefined = undefined;
+	private unsaved: U | undefined = undefined;
 
 	constructor() {
-		makeAutoObservable(this, {}, {autoBind: true});
+		// Not observable: MobX would turn it into a proxy, which can't be copied to the Mac app.
+		makeAutoObservable<this, 'unsaved'>(this, {unsaved: false}, {autoBind: true});
 	}
 
-	/** Sets the Sprite up and starts it. False when another setup is running or this one failed. */
-	async run(
-		post: SpritePost,
-		desktop: Pick<SoloCrewDesktopAPI, 'saveSprite' | 'start'>,
-		request: SpriteSetupRequest,
+	/** Runs `setUp`, then `start` with its result. False when another setup is running or this one failed. */
+	async run<R>(
+		setUp: (unsaved: U | undefined) => Promise<R>,
+		start: (result: R) => Promise<unknown>,
 	): Promise<boolean> {
 		if (this.running) return false;
 		this.running = true;
 		this.error = null;
 		try {
-			await setUpSprite(post, desktop, request, {unsaved: this.unsaved});
+			const result = await setUp(this.unsaved);
 			runInAction(() => {
 				this.unsaved = undefined;
 			});
-			await desktop.start();
+			await start(result);
 			return true;
 		} catch (failure) {
 			runInAction(() => {
-				if (failure instanceof SpriteSaveError) this.unsaved = failure.update;
+				if (failure instanceof SpriteSaveError) this.unsaved = failure.update as U | undefined;
 				this.error = describeSetupError(failure);
 			});
 			return false;
@@ -61,4 +69,67 @@ export class SpriteSetupState {
 	}
 }
 
-export default new SpriteSetupState();
+/**
+ * The agent Create an Agent is making. One at a time; what was asked for stays after a failure, so
+ * the flow opened again shows it and Try again continues it.
+ */
+export class AgentSetupState {
+	readonly setup = new SetupState<SoloCrewAgentUpdate>();
+	request: AgentSetupRequest | null = null;
+	/** The agent the last try saved, which the next one continues for the same account and server. */
+	agentId: string | null = null;
+	/** The agent once it is set up and started, until the flow's last step is left. */
+	created: SoloCrewAgent | null = null;
+
+	constructor() {
+		makeAutoObservable(this, {setup: false, request: observableRef, created: observableRef}, {autoBind: true});
+	}
+
+	async create(
+		post: SpritePost,
+		desktop: Pick<SoloCrewDesktopAPI, 'state' | 'saveAgent' | 'createFolder' | 'startAgent'>,
+		request: AgentSetupRequest,
+	): Promise<boolean> {
+		if (this.setup.running) return false;
+		// Another account's agent, or one on another server, would be refused; that one starts afresh.
+		if (this.request?.ownerId !== request.ownerId || this.request.apiUrl !== request.apiUrl) this.agentId = null;
+		this.request = request;
+		this.created = null;
+		return this.setup.run(
+			async (unsaved) => {
+				// Names are unique, so an agent of that name whose setup didn't finish, whether it stopped
+				// just now or before the app quit, is the one to continue; else the one the last try
+				// saved, which may have been given another name since.
+				const {agents} = await desktop.state();
+				const named = agents.find((agent) => agent.name === request.name && !isSetUp(agent));
+				return setUpAgent(post, desktop, request, {
+					id: named?.id ?? this.agentId ?? undefined,
+					unsaved,
+					onSaved: (agent) =>
+						runInAction(() => {
+							this.agentId = agent.id;
+						}),
+				});
+			},
+			async (agent) => {
+				await desktop.startAgent(agent.id);
+				runInAction(() => {
+					this.agentId = null;
+					this.created = agent;
+				});
+			},
+		);
+	}
+
+	/** Forgets the agent made, once the flow has shown it. */
+	reset(): void {
+		if (this.setup.running) return;
+		this.request = null;
+		this.agentId = null;
+		this.created = null;
+	}
+}
+
+export const agentSetup = new AgentSetupState();
+
+export default new SetupState<SoloCrewSpriteUpdate>();

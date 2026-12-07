@@ -13,7 +13,7 @@ import {
 	setUpSprite,
 	spriteApiUrl,
 } from '@app/features/solocrew/SpriteSetup';
-import {SpriteSetupState} from '@app/features/solocrew/SpriteSetupState';
+import {SetupState} from '@app/features/solocrew/SpriteSetupState';
 import type {SoloCrewSprite, SoloCrewSpriteUpdate, SoloCrewState} from '@fluxer/desktop_ipc/src/SoloCrewContract';
 
 const request: SpriteSetupRequest = {
@@ -52,6 +52,8 @@ function fakeDesktop(failOn?: (update: SoloCrewSpriteUpdate) => boolean) {
 			return sprite;
 		},
 		saveSprite: async (update: SoloCrewSpriteUpdate): Promise<SoloCrewState> => {
+			// The Mac app gets a copy, as IPC makes one; a MobX proxy can't be copied.
+			structuredClone(update);
 			if (failOn?.(update)) throw new Error('disk full');
 			saved.push(update);
 			const {token, ...fields} = update;
@@ -338,9 +340,18 @@ describe('chosenClaudeConfig', () => {
 	});
 });
 
-describe('SpriteSetupState', () => {
+/** The Steward's setup as its settings page runs it. */
+function runSprite(
+	state: SetupState<SoloCrewSpriteUpdate>,
+	post: SpritePost,
+	desktop: ReturnType<typeof fakeDesktop>,
+): Promise<boolean> {
+	return state.run((unsaved) => setUpSprite(post, desktop, request, {unsaved}), desktop.start);
+}
+
+describe('SetupState', () => {
 	it('runs one setup at a time', async () => {
-		const state = new SpriteSetupState();
+		const state = new SetupState<SoloCrewSpriteUpdate>();
 		const desktop = fakeDesktop();
 		const server = fakeServer();
 		let release: () => void = () => undefined;
@@ -351,9 +362,9 @@ describe('SpriteSetupState', () => {
 			await gate;
 			return server.post<T>(path, body);
 		};
-		const first = state.run(slow, desktop, request);
+		const first = runSprite(state, slow, desktop);
 		assert.strictEqual(state.running, true);
-		assert.strictEqual(await state.run(server.post, desktop, request), false);
+		assert.strictEqual(await runSprite(state, server.post, desktop), false);
 		release();
 		assert.strictEqual(await first, true);
 		assert.strictEqual(state.running, false);
@@ -362,14 +373,14 @@ describe('SpriteSetupState', () => {
 	});
 
 	it('keeps what the Mac app could not save for the next try, whichever window starts it', async () => {
-		const state = new SpriteSetupState();
+		const state = new SetupState<SoloCrewSpriteUpdate>();
 		let failing = true;
 		const desktop = fakeDesktop((update) => failing && update.token !== undefined);
-		assert.strictEqual(await state.run(fakeServer().post, desktop, request), false);
+		assert.strictEqual(await runSprite(state, fakeServer().post, desktop), false);
 		assert.match(state.error ?? '', /Could not save the Steward on this Mac/);
 		failing = false;
 		const retry = fakeServer();
-		assert.strictEqual(await state.run(retry.post, desktop, request), true);
+		assert.strictEqual(await runSprite(state, retry.post, desktop), true);
 		assert.ok(!retry.requests.some((entry) => entry.path === '/oauth2/applications'));
 		assert.strictEqual(state.error, null);
 		assert.partialDeepStrictEqual(desktop.sprite, {applicationId: '200', hasToken: true, channelId: '400'});

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// fork: SoloCrew's settings window on the Mac: the folder the agents work in, and the Steward,
-// set up here with the user's sign-in and run by the Mac app (SoloCrewContract).
+// fork: SoloCrew's settings window on the Mac: the folder the agents work in, the Steward, set up
+// here with the user's sign-in and run by the Mac app (SoloCrewContract), and the agents made with
+// Create an Agent, which shares the setup parts exported here.
 
 import {Routes} from '@app/app/Routes';
 import * as Modal from '@app/features/app/components/dialogs/Modal';
@@ -21,11 +22,13 @@ import * as M from '@app/features/solocrew/SoloCrewMessages';
 import {
 	belongsElsewhere,
 	chosenClaudeConfig,
+	isSetUp,
 	postWhile,
 	type SpritePost,
+	setUpSprite,
 	spriteApiUrl,
 } from '@app/features/solocrew/SpriteSetup';
-import spriteSetup from '@app/features/solocrew/SpriteSetupState';
+import spriteSetup, {agentSetup} from '@app/features/solocrew/SpriteSetupState';
 import {type PermissionNote, permissionNotes, pollSequentially} from '@app/features/solocrew/SpriteStatus';
 import {Button} from '@app/features/ui/button/Button';
 import {Checkbox} from '@app/features/ui/checkbox/Checkbox';
@@ -37,6 +40,7 @@ import {RadioGroup} from '@app/features/ui/radio_group/RadioGroup';
 import {SegmentedTabs} from '@app/features/ui/segmented_tabs/SegmentedTabs';
 import Users from '@app/features/user/state/Users';
 import type {
+	SoloCrewAgent,
 	SoloCrewCheck,
 	SoloCrewDesktopAPI,
 	SoloCrewProblem,
@@ -51,9 +55,9 @@ import {useLingui} from '@lingui/react/macro';
 import {clsx} from 'clsx';
 import {observer} from 'mobx-react-lite';
 import type React from 'react';
-import {useCallback, useEffect, useState} from 'react';
+import {useCallback, useEffect, useMemo, useState} from 'react';
 
-type SettingsTab = 'folder' | 'sprite';
+type SettingsTab = 'folder' | 'sprite' | 'agents';
 const NEW_COMMUNITY = 'new';
 const STATUS_POLL_MS = 5000;
 
@@ -89,25 +93,64 @@ const PROBLEMS: Readonly<Record<SoloCrewProblem, MessageDescriptor>> = {
 	'start-error': M.PROBLEM_START_ERROR_DESCRIPTOR,
 };
 
-function isSetUp(sprite: SoloCrewSprite | null): sprite is SoloCrewSprite & {guildId: string; channelId: string} {
-	return sprite?.hasToken === true && sprite.guildId !== null && sprite.channelId !== null;
-}
+/** The Steward's problems, with the agent's name where they name the Steward. */
+const AGENT_PROBLEMS: Readonly<Record<SoloCrewProblem, MessageDescriptor>> = {
+	...PROBLEMS,
+	'not-set-up': M.AGENT_PROBLEM_NOT_SET_UP_DESCRIPTOR,
+	'not-logged-in': M.AGENT_PROBLEM_NOT_SIGNED_IN_DESCRIPTOR,
+	'tmux-failed': M.AGENT_PROBLEM_TMUX_DESCRIPTOR,
+	'window-taken': M.AGENT_PROBLEM_WINDOW_TAKEN_DESCRIPTOR,
+	'start-error': M.AGENT_PROBLEM_START_ERROR_DESCRIPTOR,
+};
 
-/** The account and server a Sprite was set up for, as the user knows them. */
-function ownerAndServer(sprite: SoloCrewSprite): {owner: string; server: string} {
-	let server = sprite.apiUrl ?? '?';
+/** The account and server the Steward or an agent was set up for, as the user knows them. */
+function ownerAndServer(record: SoloCrewSprite | SoloCrewAgent): {owner: string; server: string} {
+	let server = record.apiUrl ?? '?';
 	try {
 		server = new URL(server).host;
 	} catch {}
-	return {owner: sprite.ownerName ?? sprite.ownerId ?? '?', server};
+	return {owner: record.ownerName ?? record.ownerId ?? '?', server};
 }
 
-/** The server this window is signed in to, in the form the Sprite records it. */
-function currentApiUrl(): string {
+/** The server this window is signed in to, in the form the Steward and agents record it. */
+export function currentApiUrl(): string {
 	return spriteApiUrl(RuntimeConfig.apiPublicEndpoint);
 }
 
-function Command({value}: {value: string}) {
+/**
+ * Runs `work` with a post bound to the account and server signed in now: once either changes, or an
+ * account switch starts, it sends nothing more. Does nothing while an account switch is under way.
+ */
+export async function withSignedInPost(
+	ownerId: string,
+	work: (post: SpritePost, apiUrl: string) => Promise<unknown>,
+): Promise<void> {
+	const apiUrl = currentApiUrl();
+	let ticket: AccountScopedWorkTicket;
+	try {
+		ticket = AccountScopedWork.begin();
+	} catch {
+		return; // An account switch is under way.
+	}
+	// Let go as soon as a switch starts, so the setup never holds one up; its next request stops.
+	ticket.signal.addEventListener('abort', ticket.dispose, {once: true});
+	const signedIn = () => !ticket.isStale && Authentication.currentUserId === ownerId && currentApiUrl() === apiUrl;
+	const post: SpritePost = async <T,>(path: string, body: Record<string, unknown>) =>
+		(await http.post<T>(path, {body})).body;
+	try {
+		await work(postWhile(post, signedIn), apiUrl);
+	} finally {
+		ticket.dispose();
+	}
+}
+
+/** Closes the dialog and goes to the Steward's or an agent's channel. */
+export function openChannel(guildId: string, channelId: string): void {
+	ModalCommands.pop();
+	RouterUtils.transitionTo(Routes.guildChannel(guildId, channelId));
+}
+
+export function Command({value}: {value: string}) {
 	return (
 		<div className={styles.command}>
 			<code className={styles.commandText}>{value}</code>
@@ -122,7 +165,7 @@ function Command({value}: {value: string}) {
 }
 
 /** The "don't ask before each action" choice, with what it really means. */
-function SkipPermissionsChoice({
+export function SkipPermissionsChoice({
 	checked,
 	disabled,
 	onChange,
@@ -139,6 +182,121 @@ function SkipPermissionsChoice({
 			</Checkbox>
 			<p className={styles.description}>{i18n._(M.SKIP_PERMISSIONS_DESCRIPTION_DESCRIPTOR)}</p>
 		</div>
+	);
+}
+
+/** A check result belongs to the folder it checked. */
+interface FolderCheck {
+	readonly folder: string;
+	readonly result: SoloCrewCheck;
+}
+
+/** Checks the chosen Claude config whenever the choice changes, and again on request. */
+export function useClaudeConfigCheck(desktop: SoloCrewDesktopAPI, claudeConfig: string | null) {
+	const [check, setCheck] = useState<FolderCheck | null>(null);
+	const [checkingFolder, setCheckingFolder] = useState<string | null>(null);
+	const runCheck = useCallback(
+		async (folder: string) => {
+			setCheckingFolder(folder);
+			try {
+				setCheck({folder, result: await desktop.check(folder)});
+			} catch {
+				setCheck(null);
+			} finally {
+				setCheckingFolder((current) => (current === folder ? null : current));
+			}
+		},
+		[desktop],
+	);
+	useEffect(() => {
+		if (claudeConfig !== null) void runCheck(claudeConfig);
+	}, [claudeConfig, runCheck]);
+	// Only a finished check of the folder chosen right now counts.
+	const checked = checkingFolder === null && check !== null && check.folder === claudeConfig ? check.result : null;
+	const passed = checked !== null && checked.missing.length === 0 && checked.loggedIn === true;
+	return {checked, checkingFolder, runCheck, passed};
+}
+
+interface ClaudeConfigChoiceProps {
+	readonly desktop: SoloCrewDesktopAPI;
+	readonly state: SoloCrewState;
+	readonly onState: (state: SoloCrewState) => void;
+	readonly claudeConfig: string | null;
+	readonly onPick: (folder: string) => void;
+	readonly check: ReturnType<typeof useClaudeConfigCheck>;
+	readonly disabled: boolean;
+	/** Where the plugin is turned on. */
+	readonly pluginNote: MessageDescriptor;
+}
+
+/** The Claude configs on offer, a way to add one, and what checking the chosen one found. */
+export function ClaudeConfigChoice({
+	desktop,
+	state,
+	onState,
+	claudeConfig,
+	onPick,
+	check: {checked, checkingFolder, runCheck},
+	disabled,
+	pluginNote,
+}: ClaudeConfigChoiceProps) {
+	const {i18n} = useLingui();
+	const addClaudeConfig = async () => {
+		const next = await desktop.addClaudeConfig();
+		onState(next);
+		const added = next.claudeConfigs.find((folder) => !state.claudeConfigs.includes(folder));
+		if (added !== undefined) onPick(added);
+	};
+	return (
+		<>
+			<h3 className={styles.heading}>{i18n._(M.CLAUDE_CONFIG_DESCRIPTOR)}</h3>
+			{state.claudeConfigs.length === 0 ? (
+				<p className={styles.description}>{i18n._(M.NO_CLAUDE_CONFIG_DESCRIPTOR)}</p>
+			) : (
+				<RadioGroup
+					options={state.claudeConfigs.map((folder) => ({value: folder, name: folder}))}
+					value={claudeConfig}
+					onChange={onPick}
+					disabled={disabled}
+				/>
+			)}
+			<div className={styles.actions}>
+				<Button variant="secondary" small disabled={disabled} onClick={addClaudeConfig}>
+					{i18n._(M.ADD_CLAUDE_CONFIG_DESCRIPTOR)}
+				</Button>
+				{claudeConfig !== null && (
+					<Button
+						variant="secondary"
+						small
+						submitting={checkingFolder === claudeConfig}
+						disabled={disabled}
+						onClick={() => runCheck(claudeConfig)}
+					>
+						{i18n._(M.CHECK_AGAIN_DESCRIPTOR)}
+					</Button>
+				)}
+			</div>
+			{checked === null && claudeConfig !== null && checkingFolder !== null && (
+				<p className={styles.description}>{i18n._(M.CHECKING_DESCRIPTOR)}</p>
+			)}
+			{checked !== null && checked.missing.length > 0 && (
+				<>
+					<p className={styles.problem}>{i18n._(M.MISSING_TOOLS_DESCRIPTOR, {tools: checked.missing.join(', ')})}</p>
+					{checked.missing.map((tool) => (
+						<Command key={tool} value={INSTALL_COMMANDS[tool]} />
+					))}
+				</>
+			)}
+			{checked !== null && checked.loggedIn === false && (
+				<>
+					<p className={styles.problem}>{i18n._(M.NOT_SIGNED_IN_DESCRIPTOR)}</p>
+					<Command value={checked.loginCommand} />
+				</>
+			)}
+			{checked?.pluginInstalled === false && checked.loggedIn === true && (
+				<p className={styles.description}>{i18n._(pluginNote)}</p>
+			)}
+		</>
 	);
 }
 
@@ -164,6 +322,98 @@ const FolderPage = observer(({desktop, state, onState}: PageProps) => {
 	);
 });
 
+/** What the status page can ask of the Steward or an agent. */
+interface BotActions {
+	status(): Promise<SoloCrewStatus>;
+	start(): Promise<SoloCrewStatus>;
+	stop(): Promise<SoloCrewStatus>;
+	restart(): Promise<SoloCrewStatus>;
+}
+
+interface BotStatusProps {
+	readonly record: SoloCrewSprite | SoloCrewAgent;
+	readonly actions: BotActions;
+	readonly problems: Readonly<Record<SoloCrewProblem, MessageDescriptor>>;
+	readonly ownedElsewhere: MessageDescriptor;
+	/** More, after the attach command, given the status and whether an action is running. */
+	readonly extra?: (status: SoloCrewStatus, busy: boolean) => React.ReactNode;
+}
+
+/** The Steward's or an agent's status, problem, controls, channel and window. */
+const BotStatusView = observer(({record, actions, problems, ownedElsewhere, extra}: BotStatusProps) => {
+	const {i18n} = useLingui();
+	const [status, setStatus] = useState<SoloCrewStatus | null>(null);
+	const [busy, setBusy] = useState(false);
+	const elsewhere = belongsElsewhere(record, Authentication.currentUserId, currentApiUrl());
+	useEffect(() => pollSequentially(actions.status, setStatus, STATUS_POLL_MS), [actions]);
+	const run = async (action: () => Promise<SoloCrewStatus>) => {
+		setBusy(true);
+		try {
+			setStatus(await action());
+		} finally {
+			setBusy(false);
+		}
+	};
+	if (status === null) return <Spinner />;
+	const live = status.state === 'running' || status.state === 'waiting';
+	const {guildId, channelId} = record;
+	return (
+		<section className={styles.section}>
+			<div className={styles.row}>
+				<span className={clsx(styles.dot, styles[status.state])} />
+				<h3 className={styles.heading}>
+					{record.name} · {i18n._(STATE_LABELS[status.state])}
+				</h3>
+			</div>
+			{elsewhere ? (
+				<p className={styles.description}>{i18n._(ownedElsewhere, {...ownerAndServer(record), name: record.name})}</p>
+			) : (
+				guildId !== null && (
+					<p className={styles.description}>
+						<strong>{i18n._(M.COMMUNITY_DESCRIPTOR)}</strong> <span>{Guilds.getGuild(guildId)?.name ?? guildId}</span>
+					</p>
+				)
+			)}
+			{status.problem !== null && (
+				<p className={styles.problem}>
+					{i18n._(problems[status.problem], {reason: status.reason ?? '', name: record.name})}
+				</p>
+			)}
+			{status.loginCommand !== null && <Command value={status.loginCommand} />}
+			<div className={styles.actions}>
+				{live ? (
+					<>
+						<Button variant="secondary" small submitting={busy} onClick={() => run(actions.stop)}>
+							{i18n._(M.STOP_DESCRIPTOR)}
+						</Button>
+						<Button variant="secondary" small submitting={busy} onClick={() => run(actions.restart)}>
+							{i18n._(M.RESTART_DESCRIPTOR)}
+						</Button>
+					</>
+				) : (
+					<Button small submitting={busy} onClick={() => run(actions.start)}>
+						{i18n._(M.START_DESCRIPTOR)}
+					</Button>
+				)}
+				{!elsewhere && guildId !== null && channelId !== null && (
+					<Button variant="secondary" small onClick={() => openChannel(guildId, channelId)}>
+						{i18n._(M.OPEN_CHANNEL_DESCRIPTOR)}
+					</Button>
+				)}
+			</div>
+			{status.lastLines !== null && status.lastLines !== '' && (
+				<>
+					<p className={styles.description}>{i18n._(M.LAST_LINES_DESCRIPTOR)}</p>
+					<pre className={styles.lastLines}>{status.lastLines}</pre>
+				</>
+			)}
+			<p className={styles.description}>{i18n._(M.ATTACH_DESCRIPTOR)}</p>
+			<Command value={status.attachCommand} />
+			{extra?.(status, busy)}
+		</section>
+	);
+});
+
 const SpriteStatusView = observer(
 	({
 		desktop,
@@ -171,96 +421,67 @@ const SpriteStatusView = observer(
 		onState,
 	}: {
 		desktop: SoloCrewDesktopAPI;
-		sprite: SoloCrewSprite & {guildId: string; channelId: string};
+		sprite: SoloCrewSprite;
 		onState: (state: SoloCrewState) => void;
 	}) => {
 		const {i18n} = useLingui();
-		const [status, setStatus] = useState<SoloCrewStatus | null>(null);
-		const [busy, setBusy] = useState(false);
-		const elsewhere = belongsElsewhere(sprite, Authentication.currentUserId, currentApiUrl());
-		useEffect(() => pollSequentially(desktop.status, setStatus, STATUS_POLL_MS), [desktop]);
-		const run = async (action: () => Promise<SoloCrewStatus>) => {
-			setBusy(true);
-			try {
-				setStatus(await action());
-			} finally {
-				setBusy(false);
-			}
-		};
 		const changePermissions = async (skipPermissions: boolean) => {
 			onState(await desktop.saveSprite({skipPermissions}));
 		};
-		const openChannel = () => {
-			ModalCommands.pop();
-			RouterUtils.transitionTo(Routes.guildChannel(sprite.guildId, sprite.channelId));
-		};
-		if (status === null) return <Spinner />;
-		const live = status.state === 'running' || status.state === 'waiting';
 		return (
-			<section className={styles.section}>
-				<div className={styles.row}>
-					<span className={clsx(styles.dot, styles[status.state])} />
-					<h3 className={styles.heading}>
-						{sprite.name} · {i18n._(STATE_LABELS[status.state])}
-					</h3>
-				</div>
-				{elsewhere ? (
-					<p className={styles.description}>{i18n._(M.OWNED_ELSEWHERE_DESCRIPTOR, ownerAndServer(sprite))}</p>
-				) : (
-					<p className={styles.description}>
-						<strong>{i18n._(M.COMMUNITY_DESCRIPTOR)}</strong>{' '}
-						<span>{Guilds.getGuild(sprite.guildId)?.name ?? sprite.guildId}</span>
-					</p>
-				)}
-				{status.problem !== null && (
-					<p className={styles.problem}>{i18n._(PROBLEMS[status.problem], {reason: status.reason ?? ''})}</p>
-				)}
-				{status.loginCommand !== null && <Command value={status.loginCommand} />}
-				<div className={styles.actions}>
-					{live ? (
-						<>
-							<Button variant="secondary" small submitting={busy} onClick={() => run(desktop.stop)}>
-								{i18n._(M.STOP_DESCRIPTOR)}
-							</Button>
-							<Button variant="secondary" small submitting={busy} onClick={() => run(desktop.restart)}>
-								{i18n._(M.RESTART_DESCRIPTOR)}
-							</Button>
-						</>
-					) : (
-						<Button small submitting={busy} onClick={() => run(desktop.start)}>
-							{i18n._(M.START_DESCRIPTOR)}
-						</Button>
-					)}
-					{!elsewhere && (
-						<Button variant="secondary" small onClick={openChannel}>
-							{i18n._(M.OPEN_CHANNEL_DESCRIPTOR)}
-						</Button>
-					)}
-				</div>
-				{status.lastLines !== null && status.lastLines !== '' && (
+			<BotStatusView
+				record={sprite}
+				actions={desktop}
+				problems={PROBLEMS}
+				ownedElsewhere={M.OWNED_ELSEWHERE_DESCRIPTOR}
+				extra={(status, busy) => (
 					<>
-						<p className={styles.description}>{i18n._(M.LAST_LINES_DESCRIPTOR)}</p>
-						<pre className={styles.lastLines}>{status.lastLines}</pre>
+						<SkipPermissionsChoice checked={sprite.skipPermissions} disabled={busy} onChange={changePermissions} />
+						{permissionNotes(sprite.skipPermissions, status.runningWithoutAsking).map((note) => (
+							<p key={note} className={PERMISSION_NOTES[note].warning ? styles.problem : styles.description}>
+								{i18n._(PERMISSION_NOTES[note].text)}
+							</p>
+						))}
 					</>
 				)}
-				<p className={styles.description}>{i18n._(M.ATTACH_DESCRIPTOR)}</p>
-				<Command value={status.attachCommand} />
-				<SkipPermissionsChoice checked={sprite.skipPermissions} disabled={busy} onChange={changePermissions} />
-				{permissionNotes(sprite.skipPermissions, status.runningWithoutAsking).map((note) => (
-					<p key={note} className={PERMISSION_NOTES[note].warning ? styles.problem : styles.description}>
-						{i18n._(PERMISSION_NOTES[note].text)}
-					</p>
-				))}
-			</section>
+			/>
 		);
 	},
 );
 
-/** A check result belongs to the folder it checked. */
-interface FolderCheck {
-	readonly folder: string;
-	readonly result: SoloCrewCheck;
+function AgentStatusView({desktop, agent}: {desktop: SoloCrewDesktopAPI; agent: SoloCrewAgent}) {
+	const actions = useMemo<BotActions>(
+		() => ({
+			status: () => desktop.agentStatus(agent.id),
+			start: () => desktop.startAgent(agent.id),
+			stop: () => desktop.stopAgent(agent.id),
+			restart: () => desktop.restartAgent(agent.id),
+		}),
+		[desktop, agent.id],
+	);
+	return (
+		<BotStatusView
+			record={agent}
+			actions={actions}
+			problems={AGENT_PROBLEMS}
+			ownedElsewhere={M.AGENT_OWNED_ELSEWHERE_DESCRIPTOR}
+		/>
+	);
 }
+
+const AgentsPage = observer(({desktop, state}: Omit<PageProps, 'onState'>) => {
+	const {i18n} = useLingui();
+	if (state.agents.length === 0) {
+		return <p className={styles.description}>{i18n._(M.NO_AGENTS_DESCRIPTOR)}</p>;
+	}
+	return (
+		<>
+			{state.agents.map((agent) => (
+				<AgentStatusView key={agent.id} desktop={desktop} agent={agent} />
+			))}
+		</>
+	);
+});
 
 interface SetupProps extends PageProps {
 	/** The config the user picked, kept by the window so it outlasts a visit to the Folder tab. */
@@ -271,8 +492,7 @@ interface SetupProps extends PageProps {
 const SpriteSetupView = observer(({desktop, state, onState, picked, onPick}: SetupProps) => {
 	const {i18n} = useLingui();
 	const claudeConfig = chosenClaudeConfig(picked, state);
-	const [check, setCheck] = useState<FolderCheck | null>(null);
-	const [checkingFolder, setCheckingFolder] = useState<string | null>(null);
+	const check = useClaudeConfigCheck(desktop, claudeConfig);
 	const ownerId = Authentication.currentUserId;
 	const ownedCommunities = Guilds.getGuilds().filter((guild) => guild.ownerId === ownerId);
 	const [community, setCommunity] = useState<string>(
@@ -283,71 +503,38 @@ const SpriteSetupView = observer(({desktop, state, onState, picked, onPick}: Set
 	const [skipPermissions, setSkipPermissions] = useState(state.sprite?.skipPermissions ?? false);
 	const settingUp = spriteSetup.running;
 
-	const runCheck = useCallback(
-		async (folder: string) => {
-			setCheckingFolder(folder);
-			try {
-				setCheck({folder, result: await desktop.check(folder)});
-			} catch {
-				setCheck(null);
-			} finally {
-				setCheckingFolder((current) => (current === folder ? null : current));
-			}
-		},
-		[desktop],
-	);
-	useEffect(() => {
-		if (claudeConfig !== null) void runCheck(claudeConfig);
-	}, [claudeConfig, runCheck]);
-
-	const addClaudeConfig = async () => {
-		const next = await desktop.addClaudeConfig();
-		onState(next);
-		const added = next.claudeConfigs.find((folder) => !state.claudeConfigs.includes(folder));
-		if (added !== undefined) onPick(added);
-	};
-
-	// Only a finished check of the folder chosen right now counts.
-	const checked = checkingFolder === null && check !== null && check.folder === claudeConfig ? check.result : null;
 	const ready =
 		claudeConfig !== null &&
 		ownerId !== null &&
-		checked !== null &&
-		checked.missing.length === 0 &&
-		checked.loggedIn === true &&
+		check.passed &&
 		name.trim() !== '' &&
 		(community !== NEW_COMMUNITY || communityName.trim() !== '');
 
 	const create = async () => {
 		if (!ready || claudeConfig === null || ownerId === null) return;
-		const apiUrl = currentApiUrl();
-		let ticket: AccountScopedWorkTicket;
-		try {
-			ticket = AccountScopedWork.begin();
-		} catch {
-			return; // An account switch is under way.
-		}
-		// Let go as soon as a switch starts, so the setup never holds one up; its next request stops.
-		ticket.signal.addEventListener('abort', ticket.dispose, {once: true});
-		const signedIn = () => !ticket.isStale && Authentication.currentUserId === ownerId && currentApiUrl() === apiUrl;
-		const post: SpritePost = async <T,>(path: string, body: Record<string, unknown>) =>
-			(await http.post<T>(path, {body})).body;
-		try {
-			await spriteSetup.run(postWhile(post, signedIn), desktop, {
-				claudeConfig,
-				name: name.trim(),
-				ownerId,
-				ownerName: Users.getCurrentUser()?.tag ?? ownerId,
-				apiUrl,
-				community:
-					community === NEW_COMMUNITY
-						? {kind: 'new', name: communityName.trim()}
-						: {kind: 'existing', guildId: community},
-				skipPermissions,
-			});
-		} finally {
-			ticket.dispose();
-		}
+		await withSignedInPost(ownerId, (post, apiUrl) =>
+			spriteSetup.run(
+				(unsaved) =>
+					setUpSprite(
+						post,
+						desktop,
+						{
+							claudeConfig,
+							name: name.trim(),
+							ownerId,
+							ownerName: Users.getCurrentUser()?.tag ?? ownerId,
+							apiUrl,
+							community:
+								community === NEW_COMMUNITY
+									? {kind: 'new', name: communityName.trim()}
+									: {kind: 'existing', guildId: community},
+							skipPermissions,
+						},
+						{unsaved},
+					),
+				() => desktop.start(),
+			),
+		);
 	};
 
 	// Only the account that made the bot, on its server, may finish the setup.
@@ -363,53 +550,16 @@ const SpriteSetupView = observer(({desktop, state, onState, picked, onPick}: Set
 		<section className={styles.section}>
 			<p className={styles.description}>{i18n._(M.SPRITE_INTRO_DESCRIPTOR)}</p>
 
-			<h3 className={styles.heading}>{i18n._(M.CLAUDE_CONFIG_DESCRIPTOR)}</h3>
-			{state.claudeConfigs.length === 0 ? (
-				<p className={styles.description}>{i18n._(M.NO_CLAUDE_CONFIG_DESCRIPTOR)}</p>
-			) : (
-				<RadioGroup
-					options={state.claudeConfigs.map((folder) => ({value: folder, name: folder}))}
-					value={claudeConfig}
-					onChange={onPick}
-					disabled={settingUp}
-				/>
-			)}
-			<div className={styles.actions}>
-				<Button variant="secondary" small disabled={settingUp} onClick={addClaudeConfig}>
-					{i18n._(M.ADD_CLAUDE_CONFIG_DESCRIPTOR)}
-				</Button>
-				{claudeConfig !== null && (
-					<Button
-						variant="secondary"
-						small
-						submitting={checkingFolder === claudeConfig}
-						disabled={settingUp}
-						onClick={() => runCheck(claudeConfig)}
-					>
-						{i18n._(M.CHECK_AGAIN_DESCRIPTOR)}
-					</Button>
-				)}
-			</div>
-			{checked === null && claudeConfig !== null && checkingFolder !== null && (
-				<p className={styles.description}>{i18n._(M.CHECKING_DESCRIPTOR)}</p>
-			)}
-			{checked !== null && checked.missing.length > 0 && (
-				<>
-					<p className={styles.problem}>{i18n._(M.MISSING_TOOLS_DESCRIPTOR, {tools: checked.missing.join(', ')})}</p>
-					{checked.missing.map((tool) => (
-						<Command key={tool} value={INSTALL_COMMANDS[tool]} />
-					))}
-				</>
-			)}
-			{checked !== null && checked.loggedIn === false && (
-				<>
-					<p className={styles.problem}>{i18n._(M.NOT_SIGNED_IN_DESCRIPTOR)}</p>
-					<Command value={checked.loginCommand} />
-				</>
-			)}
-			{checked?.pluginInstalled === false && checked.loggedIn === true && (
-				<p className={styles.description}>{i18n._(M.PLUGIN_WILL_INSTALL_DESCRIPTOR)}</p>
-			)}
+			<ClaudeConfigChoice
+				desktop={desktop}
+				state={state}
+				onState={onState}
+				claudeConfig={claudeConfig}
+				onPick={onPick}
+				check={check}
+				disabled={settingUp}
+				pluginNote={M.PLUGIN_WILL_INSTALL_DESCRIPTOR}
+			/>
 
 			<h3 className={styles.heading}>{i18n._(M.COMMUNITY_DESCRIPTOR)}</h3>
 			<RadioGroup
@@ -458,13 +608,16 @@ export const SoloCrewSettingsModal = observer(({desktop}: {desktop: SoloCrewDesk
 	const [state, setState] = useState<SoloCrewState | null>(null);
 	const [pickedConfig, setPickedConfig] = useState<string | null>(null);
 	const settingUp = spriteSetup.running;
+	const creatingAgent = agentSetup.setup.running;
 	// Read again whenever a setup starts or ends, even one started from an earlier window.
 	useEffect(() => {
 		void desktop.state().then(setState, () => undefined);
-	}, [desktop, settingUp]);
+	}, [desktop, settingUp, creatingAgent]);
 	let page: React.ReactNode = <Spinner />;
 	if (state !== null && tab === 'folder') {
 		page = <FolderPage desktop={desktop} state={state} onState={setState} />;
+	} else if (state !== null && tab === 'agents') {
+		page = <AgentsPage desktop={desktop} state={state} />;
 	} else if (state !== null && isSetUp(state.sprite) && !settingUp) {
 		page = <SpriteStatusView desktop={desktop} sprite={state.sprite} onState={setState} />;
 	} else if (state !== null) {
@@ -487,6 +640,7 @@ export const SoloCrewSettingsModal = observer(({desktop}: {desktop: SoloCrewDesk
 						tabs={[
 							{id: 'folder', label: i18n._(M.FOLDER_TAB_DESCRIPTOR)},
 							{id: 'sprite', label: i18n._(M.SPRITE_TAB_DESCRIPTOR)},
+							{id: 'agents', label: i18n._(M.AGENTS_TAB_DESCRIPTOR)},
 						]}
 						selectedTab={tab}
 						onTabChange={setTab}

@@ -1,16 +1,21 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// fork: the half of the Steward's setup that needs the user's sign-in. It creates the bot, adds it
-// to a community and gives it a channel, handing each result to the Mac app before the next call,
-// so a setup that stops part way resumes where it stopped instead of making a second bot or channel.
-// Once the bot exists the Sprite belongs to the account and server that made it: the Mac app
-// refuses to hand it to another, and a result it couldn't save is kept with its owner.
+// fork: the half of the Steward's and the agents' setup that needs the user's sign-in. It creates
+// the bot, adds it to a community and gives it a channel, handing each result to the Mac app before
+// the next call, so a setup that stops part way resumes where it stopped instead of making a second
+// bot or channel. Once the bot exists the Steward or agent belongs to the account and server that
+// made it: the Mac app refuses to hand it to another, and a result it couldn't save is kept with its
+// owner.
 
 import {Endpoints} from '@app/features/app/constants/Endpoints';
 import {HttpError} from '@app/features/platform/types/EndpointError';
 import {APIErrorCodes} from '@fluxer/constants/src/ApiErrorCodes';
+import {canAuthorizeBotInvite} from '@fluxer/constants/src/BotPermissionUtils';
 import {ChannelTypes, Permissions} from '@fluxer/constants/src/ChannelConstants';
+import {THREAD_AWARE_ALL_PERMISSIONS, withImplicitThreadBits} from '@fluxer/constants/src/ThreadPermissionUtils';
 import type {
+	SoloCrewAgent,
+	SoloCrewAgentUpdate,
 	SoloCrewDesktopAPI,
 	SoloCrewSprite,
 	SoloCrewSpriteUpdate,
@@ -29,6 +34,12 @@ export const SPRITE_PERMISSIONS = (
 	Permissions.EMBED_LINKS
 ).toString();
 
+/** A channel permission overwrite for a member, here the bot, rather than a role. */
+const MEMBER_OVERWRITE = 1;
+
+/** Making the agent's channel with the bot's overwrite takes these, besides adding the bot. */
+const AGENT_CHANNEL_PERMISSIONS = Permissions.MANAGE_CHANNELS | Permissions.MANAGE_ROLES;
+
 export type SpriteCommunity =
 	| {readonly kind: 'existing'; readonly guildId: string}
 	| {readonly kind: 'new'; readonly name: string};
@@ -44,23 +55,59 @@ export interface SpriteSetupRequest {
 	readonly skipPermissions: boolean;
 }
 
+/** What Create an Agent asks for. The agent joins an existing community, its crew. */
+export interface AgentSetupRequest {
+	readonly name: string;
+	readonly claudeConfig: string;
+	/** A folder inside workspace/, or null for a new one named after the agent. */
+	readonly mainFolder: string | null;
+	readonly extraFolders: ReadonlyArray<string>;
+	readonly guildId: string;
+	readonly ownerId: string;
+	readonly ownerName: string;
+	readonly apiUrl: string;
+	readonly skipPermissions: boolean;
+}
+
 export type SpritePost = <T>(path: string, body: Record<string, unknown>) => Promise<T>;
 export type SpriteSetupStep = 'bot' | 'community' | 'channel';
+
+/** What a setup reads from the Steward's or an agent's record. */
+interface BotRecord {
+	readonly applicationId: string | null;
+	readonly botId: string | null;
+	readonly guildId: string | null;
+	/** Only the Steward makes a community, so only its record says whether it did. */
+	readonly guildCreated?: boolean;
+	readonly channelId: string | null;
+	readonly hasToken: boolean;
+}
+
+/** A server call's result, as the Steward's and an agent's record take it. */
+type BotResult = Pick<
+	SoloCrewSpriteUpdate,
+	'applicationId' | 'botId' | 'token' | 'guildId' | 'guildCreated' | 'channelId'
+>;
 
 /**
  * The Mac app couldn't record something. When it was a server call's result, `update` holds it, with
  * the owner and server it belongs to, and retrying sends it again first.
  */
 export class SpriteSaveError extends Error {
-	readonly update: SoloCrewSpriteUpdate | undefined;
+	readonly update: SoloCrewSpriteUpdate | SoloCrewAgentUpdate | undefined;
 
-	constructor(update: SoloCrewSpriteUpdate | undefined, cause: unknown) {
+	/** `action` says what failed, as in "Could not save the Steward on this Mac". */
+	constructor(
+		update: SoloCrewSpriteUpdate | SoloCrewAgentUpdate | undefined,
+		cause: unknown,
+		action = 'save the Steward',
+	) {
 		// Electron prefixes the main process's error with the channel it came through.
 		const reason = (cause instanceof Error ? cause.message : String(cause)).replace(
 			/^Error invoking remote method '[^']+': (Error: )?/,
 			'',
 		);
-		super(`Could not save the Steward on this Mac: ${reason}.`, {cause});
+		super(`Could not ${action} on this Mac: ${reason}.`, {cause});
 		this.name = 'SpriteSaveError';
 		this.update = update;
 	}
@@ -96,10 +143,47 @@ export function chosenClaudeConfig(
 	return state.sprite?.claudeConfig ?? state.claudeConfigs[0] ?? null;
 }
 
-/** Whether a Sprite with a bot was made by another account, or on another server. */
-export function belongsElsewhere(sprite: SoloCrewSprite | null, ownerId: string | null, apiUrl: string): boolean {
-	if (sprite === null || (sprite.applicationId === null && sprite.botId === null)) return false;
-	return sprite.ownerId !== ownerId || sprite.apiUrl !== apiUrl;
+/** Whether the Steward or an agent with a bot was made by another account, or on another server. */
+export function belongsElsewhere(
+	record: Pick<SoloCrewSprite, 'applicationId' | 'botId' | 'ownerId' | 'apiUrl'> | null,
+	ownerId: string | null,
+	apiUrl: string,
+): boolean {
+	if (record === null || (record.applicationId === null && record.botId === null)) return false;
+	return record.ownerId !== ownerId || record.apiUrl !== apiUrl;
+}
+
+/** Whether the Steward or an agent has its bot token, community and channel. */
+export function isSetUp<R extends BotRecord>(record: R | null): record is R & {guildId: string; channelId: string} {
+	return record?.hasToken === true && record.guildId !== null && record.channelId !== null;
+}
+
+/**
+ * Whether someone with these permissions in a community may create an agent there: add a bot with
+ * the Steward's permissions, as the server checks it (the same function and mask as its consent
+ * handler: Manage Community or Administrator, and every permission the bot gets), and make the bot's
+ * channel with its overwrite, which takes Manage Channels and Manage Roles.
+ */
+export function canAddAgent(guildPermissions: bigint): boolean {
+	// Administrator implies every permission, as it does for the server.
+	const permissions = withImplicitThreadBits(guildPermissions);
+	return (
+		canAuthorizeBotInvite({
+			userPermissions: permissions,
+			requestedPermissions: BigInt(SPRITE_PERMISSIONS),
+			mask: THREAD_AWARE_ALL_PERMISSIONS,
+		}) && (permissions & AGENT_CHANNEL_PERMISSIONS) === AGENT_CHANNEL_PERMISSIONS
+	);
+}
+
+/** Whether the Mac app can make workspace/<name>/ for an agent called this: no '/', not hidden. */
+export function canMakeFolder(name: string): boolean {
+	return name !== '' && !name.includes('/') && !name.startsWith('.');
+}
+
+/** The main folder Create an Agent shows and saves: the chosen one, or the new one named after it. */
+export function agentMainFolder(request: Pick<AgentSetupRequest, 'mainFolder' | 'name'>, workspace: string): string {
+	return request.mainFolder ?? `${workspace}/${request.name}`;
 }
 
 function requireSprite(sprite: SoloCrewSprite | null): SoloCrewSprite {
@@ -113,57 +197,65 @@ function isBotAlreadyInGuild(error: unknown): boolean {
 	);
 }
 
-export async function setUpSprite(
-	post: SpritePost,
-	desktop: Pick<SoloCrewDesktopAPI, 'saveSprite'>,
-	request: SpriteSetupRequest,
-	options: {readonly unsaved?: SoloCrewSpriteUpdate; readonly onStep?: (step: SpriteSetupStep) => void} = {},
-): Promise<SoloCrewSprite> {
-	// `keep`: the update holds a server result, to send again if the Mac app can't record it now.
-	const record = async (update: SoloCrewSpriteUpdate, keep: boolean): Promise<SoloCrewSprite> => {
+/** `save`, with a failure as a SpriteSaveError; `keep`: the update holds a server result, to send again. */
+function recorder<U extends SoloCrewSpriteUpdate | SoloCrewAgentUpdate, R>(
+	save: (update: U) => Promise<R>,
+	action: string,
+): (update: U, keep: boolean) => Promise<R> {
+	return async (update, keep) => {
 		try {
-			return requireSprite((await desktop.saveSprite(update)).sprite);
+			return await save(update);
 		} catch (error) {
-			throw new SpriteSaveError(keep ? update : undefined, error);
+			throw new SpriteSaveError(keep ? update : undefined, error, action);
 		}
 	};
-	// A server result goes with its owner, so the Mac app never records it under another account.
-	const save = (update: SoloCrewSpriteUpdate) =>
-		record({...update, ownerId: request.ownerId, apiUrl: request.apiUrl}, true);
-	if (options.unsaved !== undefined) await record(options.unsaved, true);
-	let sprite = await record(
-		{
-			claudeConfig: request.claudeConfig,
-			name: request.name,
-			ownerId: request.ownerId,
-			ownerName: request.ownerName,
-			apiUrl: request.apiUrl,
-			skipPermissions: request.skipPermissions,
-		},
-		false,
-	);
+}
+
+interface BotPlan {
+	/** The bot application's name. */
+	readonly name: string;
+	readonly community: SpriteCommunity;
+	readonly channelName: string;
+	/**
+	 * Also gives the bot a member overwrite on the channel it makes, so clients can tell the channel
+	 * is the bot's whatever it is called.
+	 */
+	readonly ownOverwrite: boolean;
+	/** Who is being set up, for an error: "The Steward". */
+	readonly subject: string;
+}
+
+/** The server calls the Steward and agents share: their bot, its community and its channel. */
+async function setUpBot<R extends BotRecord>(
+	post: SpritePost,
+	recorded: R,
+	save: (result: BotResult) => Promise<R>,
+	plan: BotPlan,
+	onStep: ((step: SpriteSetupStep) => void) | undefined,
+): Promise<R> {
+	let record = recorded;
 	let madeBot = false;
-	if (sprite.applicationId === null || !sprite.hasToken) {
+	if (record.applicationId === null || !record.hasToken) {
 		madeBot = true;
-		options.onStep?.('bot');
+		onStep?.('bot');
 		const application = await post<{id: string; bot?: {id: string; token?: string}}>(Endpoints.OAUTH_APPLICATIONS, {
-			name: request.name,
+			name: plan.name,
 			redirect_uris: [],
 		});
 		if (application.bot?.token == null) throw new Error('The server did not return a bot token');
-		sprite = await save({applicationId: application.id, botId: application.bot.id, token: application.bot.token});
+		record = await save({applicationId: application.id, botId: application.bot.id, token: application.bot.token});
 	}
-	const {community} = request;
+	const {community} = plan;
 	// Until the channel exists the user may pick another community. A new one is made once: a retry
 	// reuses the one this setup made, but not a community the user picked before.
-	const switching = community.kind === 'existing' ? community.guildId !== sprite.guildId : !sprite.guildCreated;
-	if (sprite.guildId === null || (sprite.channelId === null && switching)) {
-		options.onStep?.('community');
+	const switching = community.kind === 'existing' ? community.guildId !== record.guildId : !record.guildCreated;
+	if (record.guildId === null || (record.channelId === null && switching)) {
+		onStep?.('community');
 		const guildId =
 			community.kind === 'existing'
 				? community.guildId
 				: (await post<{id: string}>(Endpoints.GUILDS, {name: community.name})).id;
-		sprite = await save({guildId, guildCreated: community.kind === 'new'});
+		record = await save({guildId, guildCreated: community.kind === 'new'});
 	}
 	const addBot = async (applicationId: string, guildId: string): Promise<void> => {
 		try {
@@ -178,20 +270,125 @@ export async function setUpSprite(
 			if (!isBotAlreadyInGuild(error)) throw error;
 		}
 	};
-	if (sprite.channelId === null) {
-		const {applicationId, guildId} = sprite;
-		if (applicationId === null || guildId === null) throw new Error('The Steward has no bot or community yet');
-		options.onStep?.('channel');
+	if (record.channelId === null) {
+		const {applicationId, botId, guildId} = record;
+		if (applicationId === null || guildId === null || (plan.ownOverwrite && botId === null)) {
+			throw new Error(`${plan.subject} has no bot or community yet`);
+		}
+		onStep?.('channel');
 		await addBot(applicationId, guildId);
 		const channel = await post<{id: string}>(Endpoints.GUILD_CHANNELS(guildId), {
-			name: SPRITE_CHANNEL_NAME,
+			name: plan.channelName,
 			type: ChannelTypes.GUILD_TEXT,
+			...(plan.ownOverwrite
+				? {permission_overwrites: [{id: botId, type: MEMBER_OVERWRITE, allow: SPRITE_PERMISSIONS}]}
+				: {}),
 		});
-		sprite = await save({channelId: channel.id});
-	} else if (madeBot && sprite.applicationId !== null && sprite.guildId !== null) {
+		record = await save({channelId: channel.id});
+	} else if (madeBot && record.applicationId !== null && record.guildId !== null) {
 		// A new bot for a recorded channel, made because the token was lost, has to join the community too.
-		options.onStep?.('channel');
-		await addBot(sprite.applicationId, sprite.guildId);
+		// ponytail: an agent's channel keeps the lost bot's overwrite; the new one's would need a PUT, add it if it matters.
+		onStep?.('channel');
+		await addBot(record.applicationId, record.guildId);
 	}
-	return sprite;
+	return record;
+}
+
+export async function setUpSprite(
+	post: SpritePost,
+	desktop: Pick<SoloCrewDesktopAPI, 'saveSprite'>,
+	request: SpriteSetupRequest,
+	options: {readonly unsaved?: SoloCrewSpriteUpdate; readonly onStep?: (step: SpriteSetupStep) => void} = {},
+): Promise<SoloCrewSprite> {
+	const record = recorder(
+		async (update: SoloCrewSpriteUpdate) => requireSprite((await desktop.saveSprite(update)).sprite),
+		'save the Steward',
+	);
+	if (options.unsaved !== undefined) await record(options.unsaved, true);
+	const sprite = await record(
+		{
+			claudeConfig: request.claudeConfig,
+			name: request.name,
+			ownerId: request.ownerId,
+			ownerName: request.ownerName,
+			apiUrl: request.apiUrl,
+			skipPermissions: request.skipPermissions,
+		},
+		false,
+	);
+	// A server result goes with its owner, so the Mac app never records it under another account.
+	return setUpBot(
+		post,
+		sprite,
+		(result) => record({...result, ownerId: request.ownerId, apiUrl: request.apiUrl}, true),
+		{
+			name: request.name,
+			community: request.community,
+			channelName: SPRITE_CHANNEL_NAME,
+			ownOverwrite: false,
+			subject: 'The Steward',
+		},
+		options.onStep,
+	);
+}
+
+/**
+ * Saves the agent, then makes its bot, adds it to its crew and gives it a channel named after it.
+ * With `id` it continues that agent, whose saved bot, community and channel it keeps.
+ */
+export async function setUpAgent(
+	post: SpritePost,
+	desktop: Pick<SoloCrewDesktopAPI, 'saveAgent' | 'createFolder'>,
+	request: AgentSetupRequest,
+	options: {
+		readonly id?: string;
+		readonly unsaved?: SoloCrewAgentUpdate;
+		/** After each save, with the agent as saved. */
+		readonly onSaved?: (agent: SoloCrewAgent) => void;
+		readonly onStep?: (step: SpriteSetupStep) => void;
+	} = {},
+): Promise<SoloCrewAgent> {
+	const record = recorder(async (update: SoloCrewAgentUpdate) => {
+		const agent = await desktop.saveAgent(update);
+		options.onSaved?.(agent);
+		return agent;
+	}, 'save the agent');
+	if (options.unsaved !== undefined) await record(options.unsaved, true);
+	let mainFolder = request.mainFolder;
+	if (mainFolder === null) {
+		try {
+			mainFolder = await desktop.createFolder(request.name);
+		} catch (error) {
+			throw new SpriteSaveError(undefined, error, 'make the agent’s folder');
+		}
+	}
+	const agent = await record(
+		{
+			...(options.id === undefined ? {} : {id: options.id}),
+			name: request.name,
+			claudeConfig: request.claudeConfig,
+			mainFolder,
+			extraFolders: request.extraFolders,
+			ownerId: request.ownerId,
+			ownerName: request.ownerName,
+			apiUrl: request.apiUrl,
+			skipPermissions: request.skipPermissions,
+		},
+		false,
+	);
+	return setUpBot(
+		post,
+		agent,
+		// An agent never makes its community, and the Mac app refuses a key an agent doesn't have.
+		({guildCreated: _made, ...result}) =>
+			record({...result, id: agent.id, ownerId: request.ownerId, apiUrl: request.apiUrl}, true),
+		{
+			name: request.name,
+			community: {kind: 'existing', guildId: request.guildId},
+			channelName: request.name,
+			ownOverwrite: true,
+			subject: 'The agent',
+		},
+		options.onStep,
+	);
 }
