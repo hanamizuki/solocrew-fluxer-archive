@@ -219,7 +219,9 @@ function throughTailscale(target: DeviceTarget, via: string | undefined, connect
 	if (via === undefined || !INTERFACE_NAME.test(via)) throw new Error('Not a network interface');
 	// Read as an IP from Tailscale's status already, but nothing goes into this line unchecked.
 	if (net.isIP(target.tailnet.ownIp) === 0) throw new Error('Not an IP address');
-	return ['-o', `ProxyCommand=/usr/bin/nc -v -b ${via} -s ${target.tailnet.ownIp} -G ${connectSeconds} %h %p`];
+	// nc would get ssh's environment, the password with it; env -u leaves it with askpass alone.
+	const nc = `/usr/bin/nc -v -b ${via} -s ${target.tailnet.ownIp} -G ${connectSeconds} %h %p`;
+	return ['-o', `ProxyCommand=/usr/bin/env -u ${PASSWORD_VARIABLE} ${nc}`];
 }
 
 type SshProblem = Exclude<SoloCrewDeviceReach, 'reachable'>;

@@ -517,10 +517,11 @@ devices yet; the window reaches them through the settings API.
   moment between that lookup and nc's connect, would still carry the login.
 - The password reaches ssh only through `SSH_ASKPASS` with `SSH_ASKPASS_REQUIRE=force`:
   `ssh/askpass` prints the variable `SOLOCREW_SSH_PASSWORD`, which only the pairing's ssh
-  gets in its environment, for a password prompt and no other (not one with "new" before
-  "password:", which asks for a new password). The password is never in an argument, a
-  file, a log or `config.json`, and nothing keeps it once the pairing ends. The login asks
-  for it once per method (keyboard-interactive, then password) and offers no key.
+  gets in its environment (its nc runs through `env -u`, without it), for a password prompt
+  and no other (not one with "new" before "password:", which asks for a new password). The
+  password is never in an argument, a file, a log or `config.json`, and nothing keeps it
+  once the pairing ends. The login asks for it once per method (keyboard-interactive, then
+  password) and offers no key.
 - Host keys: the pairing's first login records the device's host key in `ssh/known_hosts`
   under its address (`HostKeyAlias`, `StrictHostKeyChecking=accept-new`), after dropping any
   key recorded for that address, which only a pairing that didn't finish or a device removed

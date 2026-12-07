@@ -522,7 +522,9 @@ describe.skipIf(!DEVICE_SCRIPTS)('pairing', () => {
 		// answer's, and only out of the interface with this Mac's Tailscale address and from that
 		// address, run by /bin/sh.
 		expect(login.args.slice(-3, -1)).toEqual(['--', '192.0.2.10']);
-		expect(option(login, 'ProxyCommand')).toBe(`/usr/bin/nc -v -b ${LOOPBACK} -s 127.0.0.1 -G 10 %h %p`);
+		expect(option(login, 'ProxyCommand')).toBe(
+			`/usr/bin/env -u SOLOCREW_SSH_PASSWORD /usr/bin/nc -v -b ${LOOPBACK} -s 127.0.0.1 -G 10 %h %p`,
+		);
 		expect(login.shell).toBe('/bin/sh');
 		expect(login.args.at(-1)).toMatch(/^\/bin\/sh -c '[^']+' solocrew '[^']+' '[^']+'$/);
 		// Afterwards: the key alone, the recorded host key required.
@@ -1076,13 +1078,17 @@ describe.skipIf(!DEVICE_SCRIPTS || !existsSync(SSHD) || !existsSync('/usr/bin/nc
 				.find((arg) => arg.startsWith('ProxyCommand='));
 		// The real ssh through the real nc, bound to the loopback interface and its address.
 		await expect(through('lo0', '127.0.0.1')).resolves.toEqual({problem: null, reason: null});
-		expect(proxy()).toBe('ProxyCommand=/usr/bin/nc -v -b lo0 -s 127.0.0.1 -G 5 %h %p');
+		expect(proxy()).toBe(
+			'ProxyCommand=/usr/bin/env -u SOLOCREW_SSH_PASSWORD /usr/bin/nc -v -b lo0 -s 127.0.0.1 -G 5 %h %p',
+		);
 		// An interface that isn't there, as when Tailscale is down: nothing is sent.
 		await expect(through('utun999', '127.0.0.1')).resolves.toMatchObject({problem: 'offline'});
 		// An address this Mac doesn't have, as when Tailscale is down and another tunnel took its
 		// interface's name: nc can't send from it, so nothing is sent.
 		await expect(through('lo0', '192.0.2.1')).resolves.toMatchObject({problem: 'offline'});
-		expect(proxy()).toBe('ProxyCommand=/usr/bin/nc -v -b lo0 -s 192.0.2.1 -G 5 %h %p');
+		expect(proxy()).toBe(
+			'ProxyCommand=/usr/bin/env -u SOLOCREW_SSH_PASSWORD /usr/bin/nc -v -b lo0 -s 192.0.2.1 -G 5 %h %p',
+		);
 		// ssh -G only prints its settings: with the key file missing, it still offers that file alone.
 		const missing = path.join(scratch, 'missing', 'id_ed25519');
 		const settings = execFileSync('/usr/bin/ssh', ['-G', ...sshArgs(ownPaths, device, {key: missing}, 'true')], {
