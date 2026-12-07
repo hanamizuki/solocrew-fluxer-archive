@@ -91,7 +91,9 @@ through Claude's official Discord channel plugin.
   `--dangerously-skip-permissions`, and Claude does anything it decides to without asking,
   except what the config's own rules say to ask about. It can be changed later on the
   Steward page; a restart applies it, and until then the page says the running Steward still
-  uses the other mode (read from the running claude's command line).
+  uses the other mode (read from the running claude's command line, anywhere among its
+  arguments before the first `--add-dir`, since a wrapper named `claude` may put its own
+  first).
 - Create makes a bot application named after the Steward (`Steward` unless the user names it
   otherwise), creates the crew if it is new, adds the bot to it with permission to view,
   send, read history, react, attach files and embed links, makes a text channel `steward`,
@@ -122,7 +124,10 @@ through Claude's official Discord channel plugin.
 ### Running the Steward
 
 - tmux session `solocrew`, window `steward`, on tmux's default socket.
-  `SOLOCREW_TMUX_SOCKET` and `SOLOCREW_TMUX_SESSION` choose others, for tests. The app runs
+  `SOLOCREW_TMUX_SOCKET` and `SOLOCREW_TMUX_SESSION` choose others, for tests. tmux targets
+  name the session exactly, `=solocrew:`, and the Steward's window too, `=steward`: tmux
+  otherwise takes a prefix, so `solocrew:steward` could open an agent's window named
+  `steward-2`, and `solocrew:` another session whose name starts with `solocrew`. The app runs
   tmux with `-u`, so what tmux lists keeps its tabs and non-ASCII names even when the app,
   opened from Finder, has no UTF-8 locale, and it passes an argument ending in `;`, which
   tmux would take as the end of its command, with that `;` written as `\;`.
@@ -164,14 +169,23 @@ through Claude's official Discord channel plugin.
   for the chip, the start fails and says `bun` couldn't be installed; when `SOLOCREW_HOME`
   or `bin/` can't be created, it fails with that error. The app then creates the SoloCrew folder, installs the
   plugin into the config and turns it on for the SoloCrew folder only (Claude Code's local
-  scope, kept in the folder's `.claude/settings.local.json`), so the config's other
-  sessions don't start it, patches the copy Claude Code runs (under the config's
-  `plugins/cache/`), and writes `.env` and `access.json`. Claude Code lists every folder's
-  copy of the plugin, and in a folder loads the first one listed that applies there, the
-  user's or one installed for that folder, and is still there; another folder's copy, which
-  can be another version, never, and a folder where the plugin is only turned on, without a
-  copy that applies, loads none. So the copy the app patches is that first one for the folder
-  claude starts in, and a folder with none gets one installed for it. Before installing, it adds the
+  scope, kept in the `.claude/settings.local.json` of the folder, or of its git checkout when
+  it is in one), so the config's other sessions don't start it, patches the copy Claude Code
+  runs (under the config's `plugins/cache/`), and writes `.env` and `access.json`. Claude Code
+  lists every folder's copy of the plugin, each under the real path of the folder it was
+  installed for, NFC-normalized, and in a folder loads the first one listed that applies
+  there and is still there: the user's, one installed for that folder (the path compared
+  exactly with the folder's real path in NFC, so a name the disk keeps decomposed still
+  matches), or one installed for another folder of the same git repository (found by the
+  nearest `.git` above a folder, a linked worktree counting as its main checkout). Another
+  folder's copy, which can be another version, it never loads there, and a folder where the
+  plugin is only turned on, without a copy that applies, loads none. So the app patches the
+  first copy for the folder claude starts in that is the user's or the folder's own, together
+  with every copy of its git repository listed before it, or every copy of its repository
+  when there is no such copy, without following Claude Code's checks of a repository exactly:
+  the copy Claude Code loads is among them. A folder with none of these gets one installed for
+  it. When any of them can't be patched, the start fails, so claude never starts with a copy
+  that would still send the bot token to Discord. Before installing, it adds the
   `claude-plugins-official` marketplace (`anthropics/claude-plugins-official`) when the
   config doesn't have it yet, as a new config doesn't. Every `claude` the app runs gets
   the login shell's PATH with `bin/` last.
@@ -219,12 +233,16 @@ through Claude's official Discord channel plugin.
     command that signs it in, with a copy button.
 
   When the Steward isn't running, the window's last lines are shown. The command that opens
-  the window, `tmux attach -t solocrew:<window id>` (`:steward` before there is one; with
-  `-L` for another socket), is shown with a copy button, next to Start, Stop, Restart and a
-  link to the Steward's channel; the ID keeps it working after the user renames the window.
+  the window, `tmux attach -t '=solocrew:<window id>'` (`'=solocrew:=steward'` before there is
+  one, which fails rather than open another window; with `-L` for another socket; quoted
+  because zsh reads a word that starts with `=` as a command's path), is shown with a copy
+  button, next to Start, Stop, Restart and a link to the Steward's channel; the ID keeps it
+  working after the user renames the window.
   While the Steward asks before acting, the page adds that a permission request can also be
   answered in that window, for when its direct message doesn't arrive. Stop closes the
-  window. The page asks for status every five seconds, never while a request is pending.
+  window. Opening a window and closing one never overlap, so a stop can't end the session
+  between a start finding it and opening its window there. The page asks for status every
+  five seconds, never while a request is pending.
 
 ### Agents
 
@@ -239,11 +257,15 @@ settings API.
   recorded only with the agent's owner and server, which then can't change, and a bot token
   is saved only with its bot, so it is held to them too; a save that records another bot
   needs that bot's token with it. No two agents, nor an agent and the Steward, have the same
-  bot on one server, since its direct messages would reach them all. The token is written
-  only to the agent's own `.env`; one that can't be read still counts as saved, so a setup
-  doesn't make another bot over it, and starting the agent says why. Each agent's window is named after it, so no two agents
-  share a name and none is called `steward`, and an agent can't be renamed while its window
-  is open, since the window keeps the name it opened with.
+  bot on one server, since its direct messages would reach them all; saving the Steward
+  likewise refuses a bot an agent has on its server. The token is written only to the agent's
+  own `.env`, and a new agent's is removed again when its record can't be written, since
+  nothing would point to it; one that can't be read still counts as saved, so a setup doesn't
+  make another bot over it, and starting the agent says why. Each agent's window is named
+  after it, so no two agents share a name, none is called `steward` and none has `#[` in it
+  (tmux keeps a run of `#` before `[` as written, so the window wouldn't keep the name), and
+  an agent can't be renamed while its window is open, since the window keeps the name it
+  opened with.
 - Folders: the main folder is a folder inside the SoloCrew folder's `workspace/`, and claude
   runs there. One reached through a symbolic link is saved as the folder inside `workspace/`
   it leads to, so it follows the SoloCrew folder when that changes. Extra folders may be
@@ -278,13 +300,16 @@ settings API.
   the agent's name that isn't its own, whether the user's, the Steward's or another agent's,
   counts as taken: it is left alone, status says the name is taken and starting refuses.
   Until an agent's window has an ID, the command offered opens just the `solocrew` session,
-  `solocrew:`, because tmux reads a window name in a target as a prefix, an index, a window
+  `'=solocrew:'`, because tmux reads a window name in a target as a prefix, an index, a window
   ID or a window and pane, even after `=`. Why an agent's last start failed is kept apart
-  from the Steward's and every other agent's, and dropped when a save gives the agent
-  another Claude config. Saving and starting still go one at a time, the Steward's and every
-  agent's. An agent's starts, restarts and stops run in the order they were asked for, so
-  the latest wins, and another agent's or the Steward's start holds up neither its stop nor
-  its status.
+  from the Steward's and every other agent's, and dropped when the agent is saved again or
+  the SoloCrew folder changes, either of which may have fixed it. Saving and starting still
+  go one at a time, the Steward's and every agent's. An agent's starts, restarts and stops
+  run in the order they were asked for, so the latest wins, and another agent's or the
+  Steward's start holds up neither its stop nor its status. From the moment a start or
+  restart of an agent is asked for until it is over, waiting its turn included, its status
+  says it is waiting, with no problem: not why an earlier start failed, nor that its name is
+  taken by its own new window before the app marks it.
 
 ### Security
 
@@ -299,7 +324,8 @@ settings API.
   folders are existing folders, together short enough for one tmux command (4 KB); a new
   folder's name has no `/` and doesn't start with `.`. Once a bot is recorded, the owner and
   the API address can't change, and an agent's bot is recorded only with both and only for
-  that agent: no other agent, nor the Steward, has it on that server.
+  that agent: no other agent, nor the Steward, has it on that server, and the Steward's bot
+  isn't one an agent has there.
 - Commands are fixed programs with argument lists. Values never go into a shell string, and
   the login shell is asked only for its PATH.
 

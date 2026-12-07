@@ -78,10 +78,12 @@ export interface WindowOwner {
 	readonly option: string;
 	readonly value: string;
 	/**
-	 * How the attach command names the window before it has an ID: the Steward's as `steward`, an
-	 * agent's not at all, so the command opens just the session. tmux reads a window name in a target
-	 * as an index, a window ID, a special token or a window and pane, even after `=`: in tmux 3.6a
-	 * `=Scout.0` opened window Scout, `=3` window index 3 and `=@1` the window with ID @1.
+	 * How the attach command names the window before it has an ID: the Steward's exactly, as
+	 * `=steward`, so with no such window it fails rather than open one whose name starts with
+	 * steward (an agent's `steward-2`, say); an agent's not at all, so the command opens just the
+	 * session. tmux reads a window name in a target as an index, a window ID, a special token or a
+	 * window and pane, even after `=`: in tmux 3.6a `=Scout.0` opened window Scout, `=3` window
+	 * index 3 and `=@1` the window with ID @1.
 	 */
 	readonly target: string;
 }
@@ -90,7 +92,7 @@ export const STEWARD_WINDOW: WindowOwner = {
 	name: SPRITE_WINDOW,
 	option: OWNER_OPTION,
 	value: '1',
-	target: SPRITE_WINDOW,
+	target: `=${SPRITE_WINDOW}`,
 };
 
 /** An agent's window is named after it and marked with its ID. */
@@ -123,11 +125,13 @@ function tmuxArgument(value: string): string {
 /**
  * For the user to copy into Terminal. Targets the app's window by its ID when there is one, so a
  * renamed window still opens, else by the owner's target: the Steward's name or, for an agent,
- * just the session. Never a name of the user's, so nothing in it needs quoting.
+ * just the session. The session is named exactly too: tmux would otherwise open another whose name
+ * starts with it. Never a name of the user's; the target is quoted only because zsh, the Mac's
+ * shell, reads a word that starts with = as a command's path.
  */
-export function attachCommand(target: TmuxTarget, window: string = SPRITE_WINDOW): string {
+export function attachCommand(target: TmuxTarget, window: string = STEWARD_WINDOW.target): string {
 	const socket = target.socket === null ? '' : ` -L ${target.socket}`;
-	return `tmux${socket} attach -t ${target.session}:${window}`;
+	return `tmux${socket} attach -t '=${target.session}:${window}'`;
 }
 
 function tmuxArgs(target: TmuxTarget, ...args: Array<string>): Array<string> {
@@ -314,13 +318,40 @@ async function claudeLoggedIn(claude: string, env: NodeJS.ProcessEnv): Promise<b
 }
 
 interface InstalledPlugin {
-	readonly installPath: string;
+	/** The copies to patch, so that the one claude loads is patched (see installedDiscordPlugin). */
+	readonly installPaths: ReadonlyArray<string>;
 	readonly enabled: boolean;
 }
 
+/** The nearest folder at or above `folder` with a .git in it, as Claude Code finds a checkout; null outside one. */
+async function gitRoot(folder: string): Promise<string | null> {
+	for (let current = folder; ; current = path.dirname(current)) {
+		const git = await fs.stat(path.join(current, '.git')).catch(() => null);
+		if (git?.isDirectory() || git?.isFile()) return current;
+		if (path.dirname(current) === current) return null;
+	}
+}
+
 /**
- * The Discord plugin as `claude plugin list` sees it from `cwd`: the copy claude loads there. Without
- * `cwd`, any copy, one that is on first.
+ * The repository a checkout belongs to: for a linked worktree, whose .git file names a folder in
+ * the repository's own, the main checkout (or a bare repository); for any other, itself. As a real
+ * NFC path, so two spellings of one folder compare equal.
+ */
+async function mainCheckout(root: string): Promise<string> {
+	try {
+		const gitdir = /^gitdir:(.*)$/m.exec(await fs.readFile(path.join(root, '.git'), 'utf8'))?.[1]?.trim();
+		if (gitdir) {
+			const worktree = path.resolve(root, gitdir);
+			const common = path.resolve(worktree, (await fs.readFile(path.join(worktree, 'commondir'), 'utf8')).trim());
+			return resolveRealPath(path.basename(common) === '.git' ? path.dirname(common) : common);
+		}
+	} catch {}
+	return resolveRealPath(root);
+}
+
+/**
+ * The Discord plugin as `claude plugin list` sees it from `cwd`: the copies to patch so the one
+ * claude loads there is. Without `cwd`, any copy, one that is on first.
  */
 async function installedDiscordPlugin(
 	claude: string,
@@ -328,11 +359,6 @@ async function installedDiscordPlugin(
 	cwd?: string,
 ): Promise<InstalledPlugin | null> {
 	const result = await run(claude, ['plugin', 'list', '--json'], env, 30_000, cwd);
-	// claude lists every folder's install, each with the real path of the folder it was made in and
-	// `enabled` as it is in cwd. In cwd it loads the first one listed that is the user's or cwd's own
-	// and is still there, so a user's copy listed first wins. Another folder's copy may be another
-	// version, and turning the plugin on without a copy loads nothing.
-	const here = cwd === undefined ? undefined : await fs.realpath(cwd).catch(() => cwd);
 	try {
 		const plugins = JSON.parse(result.stdout) as Array<{
 			id?: unknown;
@@ -344,17 +370,42 @@ async function installedDiscordPlugin(
 			(candidate) =>
 				candidate.id === DISCORD_PLUGIN &&
 				typeof candidate.installPath === 'string' &&
-				path.isAbsolute(candidate.installPath) &&
-				(here === undefined || typeof candidate.projectPath !== 'string' || candidate.projectPath === here),
+				path.isAbsolute(candidate.installPath),
 		);
-		let plugin: (typeof entries)[number] | undefined;
-		if (here === undefined) plugin = entries.find((candidate) => candidate.enabled !== false) ?? entries[0];
-		else {
-			const there = await Promise.all(entries.map((candidate) => isDirectory(candidate.installPath as string)));
-			plugin = entries.find((_candidate, index) => there[index]);
+		if (cwd === undefined) {
+			const plugin = entries.find((candidate) => candidate.enabled !== false) ?? entries[0];
+			return plugin === undefined
+				? null
+				: {installPaths: [plugin.installPath as string], enabled: plugin.enabled !== false};
 		}
-		if (plugin === undefined) return null;
-		return {installPath: plugin.installPath as string, enabled: plugin.enabled !== false};
+		// claude lists every folder's install in the order it keeps them, each under the real path of
+		// the folder it was made in, NFC-normalized, and `enabled` as it is in cwd. In cwd it loads the
+		// first copy listed that is still there and is the user's, cwd's own (that path exactly, as
+		// claude compares it with cwd's real path in NFC) or another folder's in cwd's git repository,
+		// a linked worktree counting as its main checkout. Rather than follow claude's checks of a
+		// checkout exactly, every copy of the repository listed before the first of the other two is
+		// patched too, or every one when neither is there: whichever claude loads is among them. Any
+		// other folder's copy, maybe another version, claude never loads here, and turning the plugin
+		// on without a copy that applies loads nothing.
+		const here = await resolveRealPath(cwd);
+		const root = await gitRoot(here);
+		const repository = root === null ? null : await mainCheckout(root);
+		const installPaths: Array<string> = [];
+		let enabled = true;
+		for (const candidate of entries) {
+			const installPath = candidate.installPath as string;
+			const folder = candidate.projectPath;
+			if (!(await isDirectory(installPath))) continue;
+			if (typeof folder !== 'string' || folder === here) {
+				return {installPaths: [...installPaths, installPath], enabled: candidate.enabled !== false};
+			}
+			const other = repository !== null && path.isAbsolute(folder) ? await gitRoot(folder) : null;
+			if (other !== null && (await mainCheckout(other)) === repository) {
+				installPaths.push(installPath);
+				enabled = candidate.enabled !== false;
+			}
+		}
+		return installPaths.length === 0 ? null : {installPaths, enabled};
 	} catch {
 		return null;
 	}
@@ -419,7 +470,9 @@ export function findSpriteWindow(listing: string, owner: WindowOwner = STEWARD_W
 export const PANE_FORMAT = `#{window_id}\t#{window_name}\t#{${OWNER_OPTION}},#{${OLD_OWNER_OPTION}},#{${AGENT_OPTION}}\t#{pane_dead}\t#{pane_pid}`;
 
 async function spriteWindow(toolchain: Toolchain, target: TmuxTarget, owner: WindowOwner): Promise<SpriteWindow> {
-	const panes = await tmux(toolchain, target, 'list-panes', '-s', '-t', `=${target.session}`, '-F', PANE_FORMAT);
+	// The trailing colon keeps the session exact: list-panes reads `=solocrew` alone as a window, and
+	// with no session of that name lists another's whose name starts with it.
+	const panes = await tmux(toolchain, target, 'list-panes', '-s', '-t', `=${target.session}:`, '-F', PANE_FORMAT);
 	return panes.code === 0 ? findSpriteWindow(panes.stdout, owner) : {kind: 'none'};
 }
 
@@ -462,11 +515,9 @@ function claudeProcess(panePid: number, processes: ReadonlyArray<ProcessEntry>):
 export function runsWithoutAsking(panePid: number, processes: ReadonlyArray<ProcessEntry>): boolean | null {
 	const claude = claudeProcess(panePid, processes);
 	if (claude === undefined) return null;
-	// Only right after the program, where the launch script puts it: an agent's folders come later
-	// on the line and may say anything.
-	const program = /(^|\/)claude\s+/.exec(claude.args);
-	const rest = program === null ? '' : claude.args.slice(program.index + program[0].length);
-	return /^--dangerously-skip-permissions(\s|$)/.test(rest);
+	// Anywhere before the first --add-dir, since a wrapper named claude may put its own arguments
+	// first (`--model opus`, say): an agent's folders come after it and may say anything.
+	return /\s--dangerously-skip-permissions(\s|$)/.test(claude.args.split(/\s--add-dir\s/)[0]);
 }
 
 /**
@@ -537,11 +588,24 @@ export async function spriteStatus(target: TmuxTarget, owner: WindowOwner): Prom
 	return readStatus(await recentToolchain(), target, owner);
 }
 
+let windowChanges: Promise<unknown> = Promise.resolve();
+
+/**
+ * Windows open and close one at a time. A stop runs beside another owner's start, and closing the
+ * session's last window between that start's has-session and new-window would end the session
+ * under it. ponytail: one lock for every owner, held for a few tmux calls; never around anything slow.
+ */
+function changingWindows<T>(task: () => Promise<T>): Promise<T> {
+	const next = windowChanges.then(task, task);
+	windowChanges = next.catch(() => undefined);
+	return next;
+}
+
 /** Closes the owner's own window only; a foreign one with the same name stays. */
 export async function stopSprite(target: TmuxTarget, owner: WindowOwner): Promise<SoloCrewStatus> {
 	const toolchain = await resolveToolchain();
 	const window = await spriteWindow(toolchain, target, owner);
-	if (window.kind === 'ours') await tmux(toolchain, target, 'kill-window', '-t', window.id);
+	if (window.kind === 'ours') await changingWindows(() => tmux(toolchain, target, 'kill-window', '-t', window.id));
 	return readStatus(toolchain, target, owner);
 }
 
@@ -562,7 +626,8 @@ async function ensurePatchedPlugin(
 	env: NodeJS.ProcessEnv,
 	workspace: string,
 ): Promise<SoloCrewProblem | null> {
-	// Turned on for the SoloCrew folder only (local scope), so the config's other sessions don't start it.
+	// Turned on for the folder claude runs in only (local scope, or its git checkout when it is in
+	// one, as Claude Code keeps it there), so the config's other sessions don't start it.
 	let plugin = await installedDiscordPlugin(claude, env, workspace);
 	if (plugin === null || !plugin.enabled) {
 		if (plugin === null) await ensureMarketplace(claude, env, workspace);
@@ -572,18 +637,24 @@ async function ensurePatchedPlugin(
 		plugin = await installedDiscordPlugin(claude, env, workspace);
 		if (plugin === null || !plugin.enabled) return 'plugin-install-failed';
 	}
-	// Claude Code runs the copy it installed under plugins/cache/, so that is the one to patch.
-	const file = path.join(plugin.installPath, 'server.ts');
-	const source = await fs.readFile(file, 'utf8');
-	const patch = patchDiscordPluginSource(source);
-	if (patch.status === 'incompatible') return 'plugin-incompatible';
-	if (patch.permissionText === 'unsupported') {
-		logger.warn('This Discord plugin version keeps permission requests in buttons the server drops');
-	}
-	if (patch.status === 'patched') {
-		const mode = (await fs.stat(file)).mode & 0o777;
-		await writeFileAtomically(file, patch.source, mode);
-		logger.info('Patched the Discord plugin for SoloCrew', {permissionText: patch.permissionText});
+	// Claude Code runs the copy it installed under plugins/cache/, so that is the one to patch. Each
+	// copy claude may load is patched, or the start fails: an unpatched one sends the token to Discord.
+	for (const installPath of new Set(plugin.installPaths)) {
+		const file = path.join(installPath, 'server.ts');
+		const source = await fs.readFile(file, 'utf8');
+		const patch = patchDiscordPluginSource(source);
+		if (patch.status === 'incompatible') {
+			logger.warn('A Discord plugin copy claude may load can’t be patched', {version: path.basename(installPath)});
+			return 'plugin-incompatible';
+		}
+		if (patch.permissionText === 'unsupported') {
+			logger.warn('This Discord plugin version keeps permission requests in buttons the server drops');
+		}
+		if (patch.status === 'patched') {
+			const mode = (await fs.stat(file)).mode & 0o777;
+			await writeFileAtomically(file, patch.source, mode);
+			logger.info('Patched the Discord plugin for SoloCrew', {permissionText: patch.permissionText});
+		}
 	}
 	return null;
 }
@@ -976,7 +1047,6 @@ export async function startSprite(target: TmuxTarget, start: SpriteStart, owner:
 	await writeSpriteAccess(start.stateDir, start.ownerId, start.channelId);
 	await syncSpriteClaudeSettings(start.stateDir, start.skipPermissions);
 	if (window.kind === 'ours') await tmux(toolchain, target, 'kill-window', '-t', window.id);
-	const session = await tmux(toolchain, target, 'has-session', '-t', `=${target.session}`);
 	const launch: SpriteLaunch = {
 		shell: toolchain.shell,
 		window: owner.name,
@@ -987,7 +1057,10 @@ export async function startSprite(target: TmuxTarget, start: SpriteStart, owner:
 		extraFolders: start.extraFolders,
 		skipPermissions: start.skipPermissions,
 	};
-	const opened = await tmux(toolchain, target, ...spriteWindowArgs(target, launch, session.code === 0, homedir));
+	const opened = await changingWindows(async () => {
+		const session = await tmux(toolchain, target, 'has-session', '-t', `=${target.session}`);
+		return tmux(toolchain, target, ...spriteWindowArgs(target, launch, session.code === 0, homedir));
+	});
 	const id = opened.stdout.trim();
 	if (opened.code !== 0 || !/^@\d+$/.test(id)) {
 		logger.warn('Opening the Sprite window failed', {code: opened.code});

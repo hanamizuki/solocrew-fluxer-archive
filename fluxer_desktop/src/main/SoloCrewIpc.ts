@@ -251,8 +251,27 @@ function startAgent(paths: SoloCrewPaths, agent: SoloCrewAgentRecord): Promise<S
 	});
 }
 
+// How many starts of each agent were asked for and aren't over, by the ID asked with, from the
+// request on: one may still wait its turn behind another agent's start.
+const startsAsked = new Map<unknown, number>();
+
+function asStart<T>(id: unknown, task: () => Promise<T>): Promise<T> {
+	startsAsked.set(id, (startsAsked.get(id) ?? 0) + 1);
+	return task().finally(() => {
+		const left = (startsAsked.get(id) ?? 1) - 1;
+		if (left === 0) startsAsked.delete(id);
+		else startsAsked.set(id, left);
+	});
+}
+
 async function status(owner: WindowOwner): Promise<SoloCrewStatus> {
 	const current = await spriteStatus(tmuxTarget(), owner);
+	// A start under way is what counts, not why an earlier one failed, and its new window has the
+	// owner's name before it is marked as the owner's: it isn't taken. The Steward's status waits
+	// for its start in the shared queue.
+	if (startsAsked.has(owner.value) && current.state !== 'running') {
+		return {...current, state: 'waiting', problem: null, reason: null, loginCommand: null};
+	}
 	const last = lastStartFailures.get(owner.value);
 	const down = current.state === 'stopped' || current.state === 'failed';
 	// Also over an earlier window that failed: the latest start's reason is the one to act on.
@@ -264,6 +283,17 @@ async function status(owner: WindowOwner): Promise<SoloCrewStatus> {
 async function stop(owner: WindowOwner): Promise<SoloCrewStatus> {
 	lastStartFailures.delete(owner.value);
 	return stopSprite(tmuxTarget(), owner);
+}
+
+type BotOnServer = Pick<SoloCrewAgentRecord, 'applicationId' | 'botId' | 'apiUrl'>;
+
+/** One bot, one agent or Steward: a bot two of them shared on a server would carry each DM to both. */
+function sameBot(one: BotOnServer, other: BotOnServer): boolean {
+	return (
+		other.apiUrl === one.apiUrl &&
+		((one.applicationId !== null && other.applicationId === one.applicationId) ||
+			(one.botId !== null && other.botId === one.botId))
+	);
 }
 
 async function findAgent(paths: SoloCrewPaths, id: unknown): Promise<SoloCrewAgentRecord> {
@@ -340,7 +370,8 @@ export function registerSoloCrewHandlers(): void {
 			const agents = await Promise.all(
 				config.agents.map(async (agent) => {
 					const claudeConfig = await movedPath(agent.claudeConfig, config.workspace, workspace);
-					if (claudeConfig !== agent.claudeConfig) lastStartFailures.delete(agent.id);
+					// Its config or folders may move, which may fix why its last start failed.
+					lastStartFailures.delete(agent.id);
 					return {
 						...agent,
 						claudeConfig,
@@ -384,6 +415,7 @@ export function registerSoloCrewHandlers(): void {
 		const {token, ...fields} = update;
 		const sprite = mergeSprite(config.sprite, fields);
 		if (sprite === null) throw new Error('Choose a Claude config first');
+		if (config.agents.some((agent) => sameBot(sprite, agent))) throw new Error('An agent already has that bot');
 		// The token first: a recorded bot without its token would make a retried setup create another.
 		if (token !== undefined) await writeSpriteEnv(paths.spriteStateDir, token, sprite.apiUrl);
 		await writeSoloCrewConfig(paths, {...config, sprite});
@@ -432,13 +464,9 @@ export function registerSoloCrewHandlers(): void {
 			((current.applicationId !== null && agent.applicationId !== current.applicationId) ||
 				(current.botId !== null && agent.botId !== current.botId));
 		if (newBot && token === undefined) throw new Error('An agent’s new bot needs its token saved with it');
-		// One bot, one agent: a bot two of them shared on a server would carry each DM to both.
-		const sameBot = (other: Pick<SoloCrewAgentRecord, 'applicationId' | 'botId' | 'apiUrl'>) =>
-			other.apiUrl === agent.apiUrl &&
-			((agent.applicationId !== null && other.applicationId === agent.applicationId) ||
-				(agent.botId !== null && other.botId === agent.botId));
 		const others = config.agents.filter((other) => other.id !== id);
-		if (hasBot && ((config.sprite !== null && sameBot(config.sprite)) || others.some(sameBot))) {
+		const taken = [...(config.sprite === null ? [] : [config.sprite]), ...others];
+		if (hasBot && taken.some((other) => sameBot(agent, other))) {
 			throw new Error('Another agent, or the Steward, already has that bot');
 		}
 		// Its window is named after it, and a window with its name that isn't its own counts as taken.
@@ -455,9 +483,14 @@ export function registerSoloCrewHandlers(): void {
 		if (token !== undefined) await writeSpriteEnv(agentStateDir(paths, id), token, agent.apiUrl);
 		const agents =
 			current === null ? [...config.agents, agent] : config.agents.map((other) => (other.id === id ? agent : other));
-		await writeSoloCrewConfig(paths, {...config, agents});
-		// A failure kept from before, and its sign-in command, named the old config.
-		if (current !== null && agent.claudeConfig !== current.claudeConfig) lastStartFailures.delete(id);
+		await writeSoloCrewConfig(paths, {...config, agents}).catch(async (error: unknown) => {
+			// A new agent's ID reaches the window only when this works, so nothing would find its token again.
+			if (current === null) await fs.rm(agentStateDir(paths, id), {recursive: true, force: true}).catch(() => {});
+			throw error;
+		});
+		// A failure kept from before may be fixed now (another config, folder, name or bot), and its
+		// sign-in command may name the old config.
+		lastStartFailures.delete(id);
 		return withToken(paths, agent);
 	});
 	handle(
@@ -471,11 +504,13 @@ export function registerSoloCrewHandlers(): void {
 	handle(
 		SOLOCREW_CHANNELS.startAgent,
 		(_event, value) =>
-			inAgentOrder(value, () =>
-				serialized(async () => {
-					const paths = soloCrewPaths();
-					return startAgent(paths, await findAgent(paths, value));
-				}),
+			asStart(value, () =>
+				inAgentOrder(value, () =>
+					serialized(async () => {
+						const paths = soloCrewPaths();
+						return startAgent(paths, await findAgent(paths, value));
+					}),
+				),
 			),
 		false,
 	);
@@ -491,13 +526,15 @@ export function registerSoloCrewHandlers(): void {
 	handle(
 		SOLOCREW_CHANNELS.restartAgent,
 		(_event, value) =>
-			inAgentOrder(value, () =>
-				serialized(async () => {
-					const paths = soloCrewPaths();
-					const agent = await findAgent(paths, value);
-					await stop(agentWindow(agent));
-					return startAgent(paths, agent);
-				}),
+			asStart(value, () =>
+				inAgentOrder(value, () =>
+					serialized(async () => {
+						const paths = soloCrewPaths();
+						const agent = await findAgent(paths, value);
+						await stop(agentWindow(agent));
+						return startAgent(paths, agent);
+					}),
+				),
 			),
 		false,
 	);

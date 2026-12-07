@@ -1,7 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import {randomUUID} from 'node:crypto';
-import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync} from 'node:fs';
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	rmSync,
+	statSync,
+	symlinkSync,
+	writeFileSync,
+} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {mergeAgent, mergeSprite, soloCrewPaths, writeSoloCrewConfig, writeSpriteEnv} from '@electron/main/SoloCrewHome';
@@ -47,6 +57,18 @@ vi.mock('@electron/main/PrivilegedRendererDocuments', () => ({
 	},
 }));
 vi.mock('@electron/common/Logger', () => ({createChildLogger: () => ({info() {}, warn() {}})}));
+// A full disk, say, while `failConfig` is up: config.json can't be written, other files can.
+const atomic = vi.hoisted(() => ({failConfig: false}));
+vi.mock('@electron/main/AtomicFile', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('@electron/main/AtomicFile')>();
+	return {
+		...actual,
+		writeFileAtomically: (target: string, contents: Uint8Array | string, mode: number) =>
+			atomic.failConfig && target.endsWith('config.json')
+				? Promise.reject(Object.assign(new Error('ENOSPC: no space left on device'), {code: 'ENOSPC'}))
+				: actual.writeFileAtomically(target, contents, mode),
+	};
+});
 vi.mock('@electron/main/SoloCrewSprite', async (importOriginal) => ({
 	...(await importOriginal<typeof import('@electron/main/SoloCrewSprite')>()),
 	attachCommand: vi.fn(() => 'tmux attach -t solocrew:steward'),
@@ -838,5 +860,70 @@ describe('agents', () => {
 		expect(vi.mocked(dialog.showOpenDialog).mock.lastCall?.[0]).toMatchObject({defaultPath: ROOT});
 		vi.mocked(dialog.showOpenDialog).mockResolvedValueOnce({canceled: true, filePaths: []});
 		await expect(call(SOLOCREW_CHANNELS.chooseExtraFolder)).resolves.toBeNull();
+	});
+
+	it('says an agent is starting while its start waits its turn or runs, not why an earlier one failed', async () => {
+		const scout = await readyAgent('Scout', MAIN);
+		const ledger = await readyAgent('Ledger', path.join(ROOT, 'ledger'), '3');
+		vi.mocked(spriteStatus).mockResolvedValue(failedStatus);
+		const signIn = {state: 'failed', problem: 'not-logged-in', loginCommand: 'claude auth login'} as const;
+		vi.mocked(startSprite).mockResolvedValueOnce({...failedStatus, ...signIn});
+		await expect(call(SOLOCREW_CHANNELS.startAgent, scout.id)).resolves.toMatchObject(signIn);
+		// Ledger's first start holds the queue (bun, the plugin install), and Scout's waits behind it.
+		const finish: Array<(status: SoloCrewStatus) => void> = [];
+		const held = () => new Promise<SoloCrewStatus>((resolve) => finish.push(resolve));
+		vi.mocked(startSprite).mockImplementationOnce(held).mockImplementationOnce(held);
+		const ledgerStarting = call(SOLOCREW_CHANNELS.startAgent, ledger.id);
+		await vi.waitFor(() => expect(finish).toHaveLength(1));
+		const scoutStarting = call(SOLOCREW_CHANNELS.startAgent, scout.id);
+		const waiting = {state: 'waiting', problem: null, loginCommand: null};
+		await expect(call(SOLOCREW_CHANNELS.agentStatus, scout.id)).resolves.toMatchObject(waiting);
+		finish[0](running);
+		await expect(ledgerStarting).resolves.toEqual(running);
+		await vi.waitFor(() => expect(finish).toHaveLength(2));
+		// Scout's new window has its name before it is marked as Scout's.
+		vi.mocked(spriteStatus).mockResolvedValueOnce({...failedStatus, problem: 'window-taken'});
+		await expect(call(SOLOCREW_CHANNELS.agentStatus, scout.id)).resolves.toMatchObject(waiting);
+		finish[1](running);
+		await expect(scoutStarting).resolves.toEqual(running);
+		vi.mocked(spriteStatus).mockResolvedValueOnce(running);
+		await expect(call(SOLOCREW_CHANNELS.agentStatus, scout.id)).resolves.toEqual(running);
+	});
+
+	it('forgets why an agent couldn’t start once it is saved again, which may have fixed it', async () => {
+		const {id} = await readyAgent('Scout', MAIN);
+		vi.mocked(spriteStatus).mockResolvedValue(failedStatus);
+		vi.mocked(startSprite).mockResolvedValueOnce({...failedStatus, state: 'failed', problem: 'window-taken'});
+		await call(SOLOCREW_CHANNELS.startAgent, id);
+		await expect(call(SOLOCREW_CHANNELS.agentStatus, id)).resolves.toMatchObject({problem: 'window-taken'});
+		// Renamed away from a name another window has.
+		await save({id, name: 'Ledger'});
+		await expect(call(SOLOCREW_CHANNELS.agentStatus, id)).resolves.toEqual(failedStatus);
+	});
+
+	it('leaves no token behind when a new agent’s first save can’t be written', async () => {
+		const agentsDir = path.join(home, 'data', 'agents');
+		const before = existsSync(agentsDir) ? readdirSync(agentsDir) : [];
+		const bot = {applicationId: '1', botId: '2', ownerId: '5', apiUrl: SERVER, token: TOKEN};
+		atomic.failConfig = true;
+		try {
+			await expect(save({name: 'Scout', claudeConfig: OWN, mainFolder: MAIN, ...bot})).rejects.toThrow('ENOSPC');
+		} finally {
+			atomic.failConfig = false;
+		}
+		expect(existsSync(agentsDir) ? readdirSync(agentsDir) : []).toEqual(before);
+	});
+
+	it('refuses the Steward a bot an agent has on the same server', async () => {
+		const scout = await readyAgent('Scout', MAIN);
+		const steward = {claudeConfig: OWN, applicationId: scout.applicationId, botId: scout.botId, ownerId: '5'};
+		await expect(call(SOLOCREW_CHANNELS.saveSprite, {...steward, apiUrl: SERVER})).rejects.toThrow(
+			'An agent already has that bot',
+		);
+		// On another server the same IDs are another bot.
+		const elsewhere = {...steward, apiUrl: 'https://other.example.com/api/v10'};
+		await expect(call(SOLOCREW_CHANNELS.saveSprite, elsewhere)).resolves.toMatchObject({
+			sprite: {botId: scout.botId},
+		});
 	});
 });
