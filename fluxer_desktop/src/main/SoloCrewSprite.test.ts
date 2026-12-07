@@ -14,6 +14,7 @@ import {
 	symlinkSync,
 	writeFileSync,
 } from 'node:fs';
+import fsPromises from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {agentStateDir, type SoloCrewPaths, soloCrewPaths} from '@electron/main/SoloCrewHome';
@@ -41,6 +42,7 @@ import {
 	WINDOW_SCRIPT,
 	type WindowOwner,
 } from '@electron/main/SoloCrewSprite';
+import type {SoloCrewStatus} from '@fluxer/desktop_ipc/src/SoloCrewContract';
 import {afterAll, afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 
 interface FakeCall {
@@ -56,11 +58,12 @@ interface FakeReply {
 }
 
 // The app starts every command through execFile. Tests that set `reply` answer for it, so nothing
-// runs and nothing is downloaded; a program that isn't on disk fails as it would for real.
+// runs and nothing is downloaded; a program that isn't on disk fails as it would for real. A reply
+// may come later, as a promise.
 const fake = vi.hoisted(() => ({
 	calls: [] as Array<FakeCall>,
 	warnings: [] as Array<string>,
-	reply: (_call: FakeCall): FakeReply => ({code: 99}),
+	reply: (_call: FakeCall): FakeReply | Promise<FakeReply> => ({code: 99}),
 }));
 
 vi.mock('@electron/common/Logger', () => ({
@@ -86,12 +89,12 @@ vi.mock('node:child_process', async (importOriginal) => {
 		) => {
 			const call = {file, args, env: options.env, cwd: options.cwd};
 			fake.calls.push(call);
-			setImmediate(() => {
+			setImmediate(async () => {
 				if (!exists(file)) {
 					callback(Object.assign(new Error(`spawn ${file} ENOENT`), {code: 'ENOENT'}), '', '');
 					return;
 				}
-				const {code = 0, stdout = ''} = fake.reply(call);
+				const {code = 0, stdout = ''} = await fake.reply(call);
 				callback(code === 0 ? null : Object.assign(new Error(`exit ${code}`), {code}), stdout, '');
 			});
 			return {stdin: null};
@@ -116,13 +119,13 @@ const launch = {
 describe('tmux target', () => {
 	it('uses the default socket and the solocrew session unless told otherwise', () => {
 		expect(tmuxTarget({})).toEqual({socket: null, session: 'solocrew'});
-		expect(attachCommand(tmuxTarget({}))).toBe('tmux attach -t solocrew:steward');
+		expect(attachCommand(tmuxTarget({}), STEWARD_WINDOW.target)).toBe("tmux attach -t '=solocrew:=steward'");
 		const test = tmuxTarget({SOLOCREW_TMUX_SOCKET: 'test-socket', SOLOCREW_TMUX_SESSION: 'solocrew-test'});
-		expect(attachCommand(test)).toBe('tmux -L test-socket attach -t solocrew-test:steward');
+		expect(attachCommand(test, STEWARD_WINDOW.target)).toBe("tmux -L test-socket attach -t '=solocrew-test:=steward'");
 	});
 
 	it('attaches to the marked window by its ID, which still works after a rename', () => {
-		expect(attachCommand(tmuxTarget({}), '@12')).toBe('tmux attach -t solocrew:@12');
+		expect(attachCommand(tmuxTarget({}), '@12')).toBe("tmux attach -t '=solocrew:@12'");
 	});
 
 	it('ignores names tmux would read as something else', () => {
@@ -134,7 +137,7 @@ describe('tmux target', () => {
 
 	it('opens just the session for an agent without a window ID, since tmux reads a name as other things', () => {
 		const target = agentWindow({id: AGENT, name: 'Scout.0'}).target;
-		expect(attachCommand(tmuxTarget({}), target)).toBe('tmux attach -t solocrew:');
+		expect(attachCommand(tmuxTarget({}), target)).toBe("tmux attach -t '=solocrew:'");
 	});
 });
 
@@ -499,6 +502,57 @@ describe('findSpriteWindow', () => {
 		}
 	});
 
+	const shell = ['/bin/zsh', '/bin/sh'].find((file) => existsSync(file)) as string;
+	it.skipIf(tmuxBinary === undefined)('names the session and the Steward’s window exactly, never by a prefix', () => {
+		const scratch = mkdtempSync(path.join(os.tmpdir(), 'solocrew-tmux-'));
+		const socket = path.join(scratch, 'socket');
+		const env = {...process.env, TMUX: undefined, TERM: 'xterm'};
+		const tmux = (...args: Array<string>) =>
+			execFileSync(tmuxBinary as string, ['-u', '-f', '/dev/null', '-S', socket, ...args], {encoding: 'utf8', env});
+		// Where the command, pasted into the Mac's shell (zsh, with no startup files), would take the
+		// user: list-panes reads the target as attach does and, unlike display-message, fails when it
+		// finds nothing.
+		const opens = (command: string) => {
+			const listing = command
+				.replace(/^tmux /, `${tmuxBinary} -u -f /dev/null -S '${socket}' `)
+				.replace(' attach ', " list-panes -F '#{session_name}:#{window_name}' ");
+			try {
+				return execFileSync(shell, ['-f', '-c', listing], {encoding: 'utf8', env, stdio: 'pipe'}).trim();
+			} catch (error) {
+				return String((error as {stderr?: unknown}).stderr).trim();
+			}
+		};
+		const target = {socket: null, session: 'solocrew-test'};
+		const agent = agentWindow({id: AGENT, name: 'steward-2'});
+		try {
+			// Only a session of the user's whose name starts with the app's.
+			tmux('new-session', '-d', '-s', 'solocrew-test-2', '-n', 'steward', 'sleep 60');
+			expect(opens(attachCommand(target, STEWARD_WINDOW.target))).toBe("can't find session: solocrew-test");
+			expect(opens(attachCommand(target, agent.target))).toBe("can't find session: solocrew-test");
+			// The app's session, where an agent named steward-2 runs and the Steward has no window.
+			const id = tmux(
+				'new-session',
+				'-d',
+				'-P',
+				'-F',
+				'#{window_id}',
+				'-s',
+				'solocrew-test',
+				'-n',
+				'steward-2',
+				'sleep 60',
+			);
+			expect(opens(attachCommand(target, STEWARD_WINDOW.target))).toBe("can't find window: steward");
+			expect(opens(attachCommand(target, agent.target))).toBe('solocrew-test:steward-2');
+			expect(opens(attachCommand(target, id.trim()))).toBe('solocrew-test:steward-2');
+		} finally {
+			try {
+				tmux('kill-server');
+			} catch {}
+			rmSync(scratch, {recursive: true, force: true});
+		}
+	});
+
 	it('leaves a window with the same name it did not open alone', () => {
 		expect(findSpriteWindow('@2\tsteward\t\t0\t80\n')).toEqual({kind: 'foreign'});
 		expect(findSpriteWindow('@2\tsprite\t\t0\t80\n')).toEqual({kind: 'none'});
@@ -609,6 +663,27 @@ describe('runsWithoutAsking', () => {
 		expect(runsWithoutAsking(100, folder)).toBe(false);
 		const throughNode = table('100 1 -zsh\n200 100 node /opt/homebrew/bin/claude --dangerously-skip-permissions --x');
 		expect(runsWithoutAsking(100, throughNode)).toBe(true);
+	});
+
+	it('finds the flag after the arguments a wrapper put first, and under a folder named claude', () => {
+		const wrapped = table(
+			'100 1 -zsh\n200 100 /opt/claude/bin/claude --model opus --dangerously-skip-permissions --settings /s/claude-settings.json --allowedTools x --channels y --add-dir /notes',
+		);
+		expect(runsWithoutAsking(100, wrapped)).toBe(true);
+		const folder = table(
+			'100 1 -zsh\n200 100 node /Users/x/claude tools/bin/claude --dangerously-skip-permissions --settings /s/claude-settings.json',
+		);
+		expect(runsWithoutAsking(100, folder)).toBe(true);
+		const asking = table('100 1 -zsh\n200 100 /opt/claude/bin/claude --model opus --allowedTools x --channels y');
+		expect(runsWithoutAsking(100, asking)).toBe(false);
+		// A wrapper's own --add-dir first, then the launch up to its channel, then an agent's folders.
+		const launch = `--allowedTools mcp__plugin_discord_discord --channels plugin:${DISCORD_PLUGIN}`;
+		const ownAddDir = table(
+			`100 1 -zsh\n200 100 /opt/claude/bin/claude --add-dir /shared --dangerously-skip-permissions --settings /s/claude-settings.json ${launch} --add-dir /notes`,
+		);
+		expect(runsWithoutAsking(100, ownAddDir)).toBe(true);
+		const folderSaysIt = table(`100 1 -zsh\n200 100 claude ${launch} --add-dir /x --dangerously-skip-permissions`);
+		expect(runsWithoutAsking(100, folderSaysIt)).toBe(false);
 	});
 
 	it('knows nothing while no claude runs in the window', () => {
@@ -1270,26 +1345,87 @@ describe('checking and starting the Steward, with every command answered by the 
 		await expect(start(paths, {stateDir: agentStateDir(paths, AGENT)}, alpha)).resolves.toMatchObject({
 			state: 'failed',
 			problem: 'window-taken',
-			attachCommand: 'tmux -L solocrew-test attach -t solocrew-test:',
+			attachCommand: "tmux -L solocrew-test attach -t '=solocrew-test:'",
 		});
 		await expect(spriteStatus(target, alpha)).resolves.toMatchObject({state: 'stopped', problem: 'window-taken'});
 		await expect(stopSprite(target, alpha)).resolves.toMatchObject({state: 'stopped', problem: 'window-taken'});
 		const commands = ['new-session', 'new-window', 'kill-window', 'set-option'];
 		expect(ran('tmux').filter((call) => commands.some((command) => call.args.includes(command)))).toEqual([]);
 		expect(existsSync(agentStateDir(paths, AGENT))).toBe(false);
-		// The Steward still knows its own window by its mark.
-		expect((await spriteStatus(target, STEWARD_WINDOW)).problem).toBeNull();
+		// The Steward still knows its own window, renamed Alpha, by its mark: it is found, so the
+		// command opens it by its ID, not by the Steward's name.
+		await expect(spriteStatus(target, STEWARD_WINDOW)).resolves.toMatchObject({
+			problem: null,
+			attachCommand: "tmux -L solocrew-test attach -t '=solocrew-test:@1'",
+		});
+	});
+
+	it('opens the Steward’s window while an agent’s stop closes the only other one, keeping the session', async () => {
+		const {paths} = fakeMac({tools: ['tmux', 'claude', 'bun'], pluginInstalled: true});
+		const target = {socket: 'solocrew-test', session: 'solocrew-test'};
+		const scout = agentWindow({id: AGENT, name: 'Scout'});
+		// The session's windows as list-panes prints them: only Scout's at first.
+		const windows = new Map([['@3', {name: 'Scout', marks: `,,${AGENT}`}]]);
+		let stopping: Promise<SoloCrewStatus> | undefined;
+		let closed = () => {};
+		let listed = () => {};
+		const stopListed = new Promise<void>((resolve) => {
+			listed = resolve;
+		});
+		const reply = fake.reply;
+		fake.reply = (call) => {
+			if (path.basename(call.file) !== 'tmux') return reply(call);
+			// After -u -L <socket>.
+			const [command, ...rest] = call.args.slice(3);
+			if (command === 'list-panes') {
+				// Once the stop's look at the windows is answered, it asks to close Scout's within one turn
+				// of the event loop, unless it waits for the start to open its window first.
+				if (stopping !== undefined) setImmediate(listed);
+				const lines = [...windows].map(([id, window]) => `${id}\t${window.name}\t${window.marks}\t0\t70\n`);
+				return windows.size === 0 ? {code: 1} : {stdout: lines.join('')};
+			}
+			if (command === 'has-session') {
+				if (windows.size === 0) return {code: 1};
+				// Scout is stopped just as the start finds the session, which Scout's window alone keeps.
+				// The start goes on once the stop has closed that window, or two turns after the stop's
+				// look at the windows was answered, by when it would have.
+				stopping = stopSprite(target, scout);
+				const close = new Promise<void>((resolve) => {
+					closed = resolve;
+				});
+				const turns = stopListed.then(() => new Promise((resolve) => setImmediate(() => setImmediate(resolve))));
+				return Promise.race([close, turns]).then(() => ({}));
+			}
+			if (command === 'kill-window') {
+				windows.delete(rest[1]);
+				closed();
+			}
+			if (command === 'new-window') {
+				if (windows.size === 0) return {code: 1};
+				windows.set('@7', {name: 'steward', marks: ',,'});
+				return {stdout: '@7\n'};
+			}
+			const marked = command === 'set-option' ? windows.get(rest[2]) : undefined;
+			if (marked !== undefined && rest[3] === '@solocrew_steward') marked.marks = '1,,';
+			return {};
+		};
+		await expect(start(paths)).resolves.toMatchObject({
+			problem: null,
+			attachCommand: "tmux -L solocrew-test attach -t '=solocrew-test:@7'",
+		});
+		await expect(stopping).resolves.toMatchObject({state: 'stopped', problem: null});
+		expect([...windows.keys()]).toEqual(['@7']);
+		// Every look at the windows names the session exactly, never one whose name starts with it.
+		const listings = ran('tmux').filter((call) => call.args.includes('list-panes'));
+		expect(listings.length).toBeGreaterThan(0);
+		expect(listings.every((call) => call.args.includes('=solocrew-test:'))).toBe(true);
 	});
 
 	describe('the plugin copy an agent’s main folder loads', () => {
 		const alpha = () => path.join(root, 'SoloCrew', 'workspace', 'alpha');
 		const beta = () => path.join(root, 'SoloCrew', 'workspace', 'beta');
-		const startAlpha = (paths: SoloCrewPaths) =>
-			start(
-				paths,
-				{workspace: alpha(), stateDir: agentStateDir(paths, AGENT)},
-				agentWindow({id: AGENT, name: 'Alpha'}),
-			);
+		const startAlpha = (paths: SoloCrewPaths, workspace = alpha()) =>
+			start(paths, {workspace, stateDir: agentStateDir(paths, AGENT)}, agentWindow({id: AGENT, name: 'Alpha'}));
 
 		/** A copy of the plugin's source installed for `folder`, as claude lists it from any folder. */
 		function copyFor(folder: string, enabled: boolean) {
@@ -1350,6 +1486,115 @@ describe('checking and starting the Steward, with every command answered by the 
 			await expect(startAlpha(paths)).resolves.toMatchObject({problem: null});
 			expect(readFileSync(path.join(user.installPath, 'server.ts'), 'utf8')).not.toBe(PLUGIN_SOURCE);
 			expect(readFileSync(path.join(own.installPath, 'server.ts'), 'utf8')).toBe(PLUGIN_SOURCE);
+		});
+
+		const installsOrEnables = () => ran('claude').filter((call) => ['install', 'enable'].includes(call.args[1] ?? ''));
+		const listing = (rows: ReadonlyArray<unknown>) => {
+			const reply = fake.reply;
+			fake.reply = (call) =>
+				call.args.join(' ') === 'plugin list --json' ? {stdout: JSON.stringify(rows)} : reply(call);
+		};
+		const patched = (copy: {installPath: string}) =>
+			readFileSync(path.join(copy.installPath, 'server.ts'), 'utf8') !== PLUGIN_SOURCE;
+
+		it('patches the copy installed for a main folder whose name the disk keeps decomposed', async () => {
+			const {paths} = fakeMac({tools: ['tmux', 'claude', 'bun']});
+			// As Finder and the app's New Folder store an accented name.
+			const cafe = path.join(root, 'SoloCrew', 'workspace', 'Cafe\u0301');
+			// Claude Code records the folder NFC-normalized, whatever the disk keeps.
+			const own = {...copyFor(cafe, true), projectPath: realpathSync(cafe).normalize('NFC')};
+			listing([own]);
+			await expect(startAlpha(paths, cafe)).resolves.toMatchObject({problem: null});
+			expect(patched(own)).toBe(true);
+			expect(installsOrEnables()).toEqual([]);
+		});
+
+		it('patches the copy of another folder of the main folder’s git checkout that is listed first', async () => {
+			const {paths} = fakeMac({tools: ['tmux', 'claude', 'bun']});
+			const repo = path.join(root, 'SoloCrew', 'workspace', 'acme');
+			mkdirSync(path.join(repo, '.git'), {recursive: true});
+			// claude loads the first copy listed for any folder of its checkout: the ledger's here.
+			const sibling = copyFor(path.join(repo, 'ledger'), true);
+			const own = copyFor(path.join(repo, 'notes'), true);
+			const later = copyFor(path.join(repo, 'docs'), true);
+			listing([sibling, own, later]);
+			const reads = vi.spyOn(fsPromises, 'readFile');
+			try {
+				await expect(startAlpha(paths, path.join(repo, 'notes'))).resolves.toMatchObject({problem: null});
+				// Its .git folder is only looked at: reading in another project could ask for folder access.
+				expect(reads.mock.calls.filter(([file]) => String(file).endsWith(`${path.sep}.git`))).toEqual([]);
+			} finally {
+				reads.mockRestore();
+			}
+			expect([patched(sibling), patched(own), patched(later)]).toEqual([true, true, false]);
+			expect(installsOrEnables()).toEqual([]);
+		});
+
+		it('passes over a copy listed first whose folder holds only what claude’s cache leaves, as claude does', async () => {
+			const {paths} = fakeMac({tools: ['tmux', 'claude', 'bun']});
+			const repo = path.join(root, 'SoloCrew', 'workspace', 'acme');
+			mkdirSync(path.join(repo, '.git'), {recursive: true});
+			// A version claude's cache emptied: its dependencies and a marker are all that is left.
+			const sibling = copyFor(path.join(repo, 'ledger'), true);
+			rmSync(path.join(sibling.installPath, 'server.ts'));
+			mkdirSync(path.join(sibling.installPath, 'node_modules'));
+			writeFileSync(path.join(sibling.installPath, '.orphaned_at'), '1');
+			writeFileSync(path.join(sibling.installPath, '.claude-directory-proof.json'), '{}');
+			const own = copyFor(path.join(repo, 'notes'), true);
+			listing([sibling, own]);
+			await expect(startAlpha(paths, path.join(repo, 'notes'))).resolves.toMatchObject({problem: null});
+			expect(patched(own)).toBe(true);
+			expect(installsOrEnables()).toEqual([]);
+		});
+
+		it('takes a copy of its git checkout for a main folder without one of its own, rather than install one', async () => {
+			const {paths} = fakeMac({tools: ['tmux', 'claude', 'bun']});
+			const repo = path.join(root, 'SoloCrew', 'workspace', 'acme');
+			mkdirSync(path.join(repo, '.git'), {recursive: true});
+			mkdirSync(path.join(repo, 'notes'), {recursive: true});
+			const sibling = copyFor(path.join(repo, 'ledger'), true);
+			listing([sibling]);
+			await expect(startAlpha(paths, path.join(repo, 'notes'))).resolves.toMatchObject({problem: null});
+			expect(patched(sibling)).toBe(true);
+			expect(installsOrEnables()).toEqual([]);
+		});
+
+		/** `worktree` as a linked worktree of `repo`, as git makes one, whose backlink leads to `backlink`. */
+		function linkedWorktree(repo: string, worktree: string, backlink = path.join(worktree, '.git')) {
+			const linked = path.join(repo, '.git', 'worktrees', path.basename(worktree));
+			mkdirSync(linked, {recursive: true});
+			writeFileSync(path.join(linked, 'commondir'), '../..\n');
+			writeFileSync(path.join(linked, 'gitdir'), `${backlink}\n`);
+			mkdirSync(worktree, {recursive: true});
+			writeFileSync(path.join(worktree, '.git'), `gitdir: ${linked}\n`);
+		}
+
+		it('also patches a copy from another worktree of the repository listed first, as claude may load it', async () => {
+			const {paths} = fakeMac({tools: ['tmux', 'claude', 'bun']});
+			const repo = path.join(root, 'SoloCrew', 'workspace', 'acme');
+			const worktree = path.join(root, 'SoloCrew', 'workspace', 'acme-feature');
+			linkedWorktree(repo, worktree);
+			const otherRepo = path.join(root, 'SoloCrew', 'workspace', 'other');
+			mkdirSync(path.join(otherRepo, '.git'), {recursive: true});
+			const unrelated = copyFor(path.join(otherRepo, 'x'), true);
+			const inRepo = copyFor(path.join(repo, 'ledger'), true);
+			const own = copyFor(path.join(worktree, 'notes'), true);
+			listing([unrelated, inRepo, own]);
+			await expect(startAlpha(paths, path.join(worktree, 'notes'))).resolves.toMatchObject({problem: null});
+			expect([patched(unrelated), patched(inRepo), patched(own)]).toEqual([false, true, true]);
+		});
+
+		it('counts a worktree moved without repair as a checkout of its own, as claude does', async () => {
+			const {paths} = fakeMac({tools: ['tmux', 'claude', 'bun']});
+			const repo = path.join(root, 'SoloCrew', 'workspace', 'acme');
+			const worktree = path.join(root, 'SoloCrew', 'workspace', 'acme-feature');
+			// Its backlink still names the place it was moved from.
+			linkedWorktree(repo, worktree, path.join(root, 'moved-from', '.git'));
+			const inRepo = copyFor(path.join(repo, 'ledger'), true);
+			const own = copyFor(path.join(worktree, 'notes'), true);
+			listing([inRepo, own]);
+			await expect(startAlpha(paths, path.join(worktree, 'notes'))).resolves.toMatchObject({problem: null});
+			expect([patched(inRepo), patched(own)]).toEqual([false, true]);
 		});
 
 		it('passes over a listed copy that is gone, as claude does', async () => {

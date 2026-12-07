@@ -154,6 +154,12 @@ msgstr "以 --dangerously-skip-permissions 啟動 Claude Code。之後 Claude �
 msgid "Stopped"
 msgstr "已停止"
 
+#. Status of the Steward or an agent: its start was asked for and isn’t over yet; there is nothing to answer.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgctxt "solocrew-status"
+msgid "Starting…"
+msgstr "啟動中"
+
 #. Tells the user that setting up the Steward installs Claude Code’s Discord channel plugin.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "The Discord channel plugin will be installed in this config and turned on for the SoloCrew folder only."

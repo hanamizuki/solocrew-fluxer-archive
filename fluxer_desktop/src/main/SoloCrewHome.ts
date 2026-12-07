@@ -157,6 +157,9 @@ const UPDATE_CHECKS: Readonly<Record<keyof SoloCrewSpriteUpdate, Check>> = {...S
 
 const AGENT_UPDATE_CHECKS: Readonly<Record<keyof SoloCrewAgentUpdate, Check>> = {
 	...SHARED_CHECKS,
+	// The window is named after the agent, and tmux keeps a run of # before [ as written (a style),
+	// where it halves any other: such a name would come back from tmux as another.
+	name: (value) => isSpriteName(value) && !value.includes('#['),
 	id: isAgentId,
 	mainFolder: isAbsolutePathValue,
 	extraFolders: isExtraFolders,
@@ -362,7 +365,7 @@ export function changesSpriteOwner(
 	);
 }
 
-const ENV_FILE = '.env';
+export const ENV_FILE = '.env';
 const ACCESS_FILE = 'access.json';
 
 /**

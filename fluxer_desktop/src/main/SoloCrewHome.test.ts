@@ -370,6 +370,7 @@ describe('readAgentUpdate', () => {
 		['a device', {device: 'local'}],
 		['a created-crew flag, which only the Steward has', {guildCreated: true}],
 		['a name with a control character', {name: 'Scout\u0007'}],
+		['a name with #[, which tmux would keep doubled', {name: '#[x]a'}],
 		['a token with a newline', {token: `${TOKEN}\nDISCORD_API_URL=https://evil.example/api/v10`}],
 		['plain http', {apiUrl: 'http://chat.example.com/api/v10'}],
 		['an inherited key', JSON.parse('{"__proto__": {"x": 1}}')],
