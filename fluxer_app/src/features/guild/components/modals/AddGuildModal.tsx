@@ -17,8 +17,10 @@ import {
 } from '@app/features/guild/components/modals/add_guild_modal/shared';
 import {TemplateImportForm} from '@app/features/guild/components/modals/add_guild_modal/TemplateImportForm';
 import {CreateAgentForm} from '@app/features/solocrew/components/CreateAgentForm';
+import {AddDeviceForm} from '@app/features/solocrew/components/Devices';
 import {soloCrewDesktop} from '@app/features/solocrew/SoloCrewDesktop';
-import {CREATE_AGENT_DESCRIPTOR} from '@app/features/solocrew/SoloCrewMessages';
+import {ADD_DEVICE_DESCRIPTOR, CREATE_AGENT_DESCRIPTOR} from '@app/features/solocrew/SoloCrewMessages';
+import * as ModalCommands from '@app/features/ui/commands/ModalCommands';
 import {SteppedCarousel} from '@app/features/ui/stepped_carousel/SteppedCarousel';
 import {THE_OTHER_PLATFORM} from '@fluxer/constants/src/ExternalPlatformConstants';
 import {useLingui} from '@lingui/react/macro';
@@ -56,6 +58,8 @@ export const AddGuildModal = observer(({initialView = 'landing'}: {initialView?:
 				return i18n._(IMPORT_THE_OTHER_PLATFORM_TEMPLATE_DESCRIPTOR, {theOtherPlatform: THE_OTHER_PLATFORM});
 			case 'create_agent':
 				return i18n._(CREATE_AGENT_DESCRIPTOR);
+			case 'add_device':
+				return i18n._(ADD_DEVICE_DESCRIPTOR);
 			default:
 				return i18n._(ADD_A_COMMUNITY_DESCRIPTOR);
 		}
@@ -75,12 +79,25 @@ export const AddGuildModal = observer(({initialView = 'landing'}: {initialView?:
 				return <GuildJoinForm data-flx="guild.add-guild-modal.render-view.guild-join-form" />;
 			case 'import_template':
 				return <TemplateImportForm data-flx="guild.add-guild-modal.render-view.template-import-form" />;
-			// fork: SoloCrew's Create an Agent needs the macOS app's half.
+			// fork: SoloCrew's Create an Agent and Add a Device need the macOS app's half.
 			case 'create_agent': {
 				const desktop = soloCrewDesktop();
 				return (
 					desktop !== null && (
 						<CreateAgentForm desktop={desktop} data-flx="guild.add-guild-modal.render-view.create-agent-form" />
+					)
+				);
+			}
+			case 'add_device': {
+				const desktop = soloCrewDesktop();
+				return (
+					desktop !== null && (
+						<AddDeviceForm
+							desktop={desktop}
+							onBack={handleBack}
+							onDone={ModalCommands.pop}
+							data-flx="guild.add-guild-modal.render-view.add-device-form"
+						/>
 					)
 				);
 			}
