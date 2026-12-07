@@ -172,12 +172,12 @@ export const PROBLEM_WINDOW_TAKEN_DESCRIPTOR = msg({
 });
 export const SKIP_PERMISSIONS_LABEL_DESCRIPTOR = msg({
 	message: 'Don’t ask before each action',
-	comment: 'Checkbox in SoloCrew settings that starts the Steward with --dangerously-skip-permissions.',
+	comment: 'Checkbox in SoloCrew settings that starts the Steward or an agent with --dangerously-skip-permissions.',
 });
 export const SKIP_PERMISSIONS_DESCRIPTION_DESCRIPTOR = msg({
 	message:
 		'Starts Claude Code with --dangerously-skip-permissions. Claude then does anything it decides to, such as running commands or changing files, without asking you first.',
-	comment: 'Explains the checkbox that turns off the Steward’s permission prompts.',
+	comment: 'Explains the checkbox that turns off the Steward’s or an agent’s permission prompts.',
 });
 export const RESTART_TO_APPLY_DESCRIPTOR = msg({
 	message: 'Restart the Steward for this to take effect.',
@@ -186,7 +186,8 @@ export const RESTART_TO_APPLY_DESCRIPTOR = msg({
 export const PERMISSION_REPLY_DESCRIPTOR = msg({
 	message:
 		'It answers in its channel without asking. Anything else its Claude config asks about comes to you as a direct message: reply yes <code> or no <code>.',
-	comment: 'How to answer the Steward’s permission requests; <code> stands for the five letters in the request.',
+	comment:
+		'How to answer the Steward’s or an agent’s permission requests; <code> stands for the five letters in the request.',
 });
 export const PROBLEM_START_ERROR_DESCRIPTOR = msg({
 	message: 'The Steward couldn’t start: {reason}',
@@ -195,7 +196,8 @@ export const PROBLEM_START_ERROR_DESCRIPTOR = msg({
 });
 export const STILL_WITHOUT_ASKING_DESCRIPTOR = msg({
 	message: 'It still runs without asking until you restart it.',
-	comment: 'Shown while the running Steward was started without permission prompts but the saved choice is to ask.',
+	comment:
+		'Shown while the running Steward or agent was started without permission prompts but the saved choice is to ask.',
 });
 export const SET_UP_ELSEWHERE_DESCRIPTOR = msg({
 	message:
@@ -398,4 +400,13 @@ export const AGENT_OWNED_ELSEWHERE_DESCRIPTOR = msg({
 	message: '{name} belongs to {owner} on {server} and only listens to that account.',
 	comment:
 		'Shown on the Agents tab when the signed-in account isn’t the agent’s owner. {name} is the agent’s name, {owner} an account name, {server} a host name.',
+});
+export const AGENT_RESTART_TO_APPLY_DESCRIPTOR = msg({
+	message: 'Restart {name} for this to take effect.',
+	comment: 'Shown on the Agents tab after changing an agent’s permission choice. {name} is the agent’s name.',
+});
+export const AGENT_ANSWER_IN_WINDOW_DESCRIPTOR = msg({
+	message: 'No direct message? Answer in {name}’s window instead: the command above opens it.',
+	comment:
+		'On the Agents tab, under the note about permission requests by direct message; points to the tmux attach command shown above. {name} is the agent’s name.',
 });

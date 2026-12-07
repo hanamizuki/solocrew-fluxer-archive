@@ -154,7 +154,7 @@ msgstr "Creating {name}…"
 msgid "Create a different agent"
 msgstr "Create a different agent"
 
-#. Checkbox in SoloCrew settings that starts the Steward with --dangerously-skip-permissions.
+#. Checkbox in SoloCrew settings that starts the Steward or an agent with --dangerously-skip-permissions.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "Don’t ask before each action"
 msgstr "Don’t ask before each action"
@@ -164,12 +164,12 @@ msgstr "Don’t ask before each action"
 msgid "Extra folders"
 msgstr "Extra folders"
 
-#. How to answer the Steward’s permission requests; <code> stands for the five letters in the request.
+#. How to answer the Steward’s or an agent’s permission requests; <code> stands for the five letters in the request.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "It answers in its channel without asking. Anything else its Claude config asks about comes to you as a direct message: reply yes <code> or no <code>."
 msgstr "It answers in its channel without asking. Anything else its Claude config asks about comes to you as a direct message: reply yes <code> or no <code>."
 
-#. Shown while the running Steward was started without permission prompts but the saved choice is to ask.
+#. Shown while the running Steward or agent was started without permission prompts but the saved choice is to ask.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "It still runs without asking until you restart it."
 msgstr "It still runs without asking until you restart it."
@@ -229,6 +229,11 @@ msgstr "No Claude config yet. Add the folder of one you use."
 msgid "No direct message? Answer in the Steward’s window instead: the command above opens it."
 msgstr "No direct message? Answer in the Steward’s window instead: the command above opens it."
 
+#. On the Agents tab, under the note about permission requests by direct message; points to the tmux attach command shown above. {name} is the agent’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "No direct message? Answer in {name}’s window instead: the command above opens it."
+msgstr "No direct message? Answer in {name}’s window instead: the command above opens it."
+
 #. Shown in Create an Agent when no community the user is in lets them add the agent’s bot and make its channel. {permissions} lists the permissions’ names as the permission settings show them.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "None of your communities lets you create an agent, which takes these permissions: {permissions}. Create a community of your own, or ask a community’s owner for them."
@@ -274,6 +279,11 @@ msgstr "Restart"
 msgid "Restart the Steward for this to take effect."
 msgstr "Restart the Steward for this to take effect."
 
+#. Shown on the Agents tab after changing an agent’s permission choice. {name} is the agent’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Restart {name} for this to take effect."
+msgstr "Restart {name} for this to take effect."
+
 #. Status of the Steward: running and connected.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "Running"
@@ -314,7 +324,7 @@ msgstr "Steward"
 msgid "Steward name"
 msgstr "Steward name"
 
-#. Explains the checkbox that turns off the Steward’s permission prompts.
+#. Explains the checkbox that turns off the Steward’s or an agent’s permission prompts.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "Starts Claude Code with --dangerously-skip-permissions. Claude then does anything it decides to, such as running commands or changing files, without asking you first."
 msgstr "Starts Claude Code with --dangerously-skip-permissions. Claude then does anything it decides to, such as running commands or changing files, without asking you first."

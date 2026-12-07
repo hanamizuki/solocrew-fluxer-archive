@@ -76,11 +76,20 @@ const STATE_LABELS: Readonly<Record<SoloCrewSpriteState, MessageDescriptor>> = {
 	failed: M.SPRITE_FAILED_DESCRIPTOR,
 };
 
-const PERMISSION_NOTES: Readonly<Record<PermissionNote, {text: MessageDescriptor; warning: boolean}>> = {
+type PermissionNoteTexts = Readonly<Record<PermissionNote, {text: MessageDescriptor; warning: boolean}>>;
+
+const PERMISSION_NOTES: PermissionNoteTexts = {
 	'still-without-asking': {text: M.STILL_WITHOUT_ASKING_DESCRIPTOR, warning: true},
 	'restart-to-apply': {text: M.RESTART_TO_APPLY_DESCRIPTOR, warning: true},
 	'asks-by-dm': {text: M.PERMISSION_REPLY_DESCRIPTOR, warning: false},
 	'answer-in-window': {text: M.ANSWER_IN_WINDOW_DESCRIPTOR, warning: false},
+};
+
+/** The Steward's notes, with the agent's name where they name the Steward. */
+const AGENT_PERMISSION_NOTES: PermissionNoteTexts = {
+	...PERMISSION_NOTES,
+	'restart-to-apply': {text: M.AGENT_RESTART_TO_APPLY_DESCRIPTOR, warning: true},
+	'answer-in-window': {text: M.AGENT_ANSWER_IN_WINDOW_DESCRIPTOR, warning: false},
 };
 
 const PROBLEMS: Readonly<Record<SoloCrewProblem, MessageDescriptor>> = {
@@ -395,19 +404,29 @@ interface BotStatusProps {
 	readonly actions: BotActions;
 	readonly problems: Readonly<Record<SoloCrewProblem, MessageDescriptor>>;
 	readonly ownedElsewhere: MessageDescriptor;
-	/** More, after the attach command, given the status and whether an action is running. */
-	readonly extra?: (status: SoloCrewStatus, busy: boolean) => React.ReactNode;
+	/** The notes under the permission choice, naming the Steward or the agent. */
+	readonly permissionTexts: PermissionNoteTexts;
+	/**
+	 * Saves the "don't ask before each action" choice, after which `record` has it. Without it the
+	 * page has no permission choice.
+	 */
+	readonly onSkipPermissions?: (skipPermissions: boolean) => Promise<void>;
 }
 
-/** The Steward's or an agent's status, problem, controls, channel and window. */
-const BotStatusView = observer(({record, actions, problems, ownedElsewhere, extra}: BotStatusProps) => {
+/** The Steward's or an agent's status, problem, controls, channel, window and permission choice. */
+const BotStatusView = observer((props: BotStatusProps) => {
+	const {record, actions, problems, ownedElsewhere, permissionTexts, onSkipPermissions} = props;
 	const {i18n} = useLingui();
 	const [status, setStatus] = useState<SoloCrewStatus | null>(null);
 	const [busy, setBusy] = useState(false);
 	// Stop stays usable while a Start or Restart is under way: the Mac app runs it after them.
 	const [stopping, setStopping] = useState(false);
-	// Why the last Start, Stop or Restart was refused, such as an agent the Mac app no longer has.
+	// Why the last Start, Stop, Restart or permission change was refused, such as an agent the Mac
+	// app no longer has.
 	const [refused, setRefused] = useState<string | null>(null);
+	// The choice a save under way makes, shown until the save ends, as the Mac app may hold it behind
+	// another start for a while. Start and Restart wait for it, so they start with what is shown.
+	const [saving, setSaving] = useState<boolean | null>(null);
 	const elsewhere = belongsElsewhere(record, Authentication.currentUserId, currentApiUrl());
 	useEffect(() => pollSequentially(actions.status, setStatus, STATUS_POLL_MS), [actions]);
 	const run = async (action: () => Promise<SoloCrewStatus>, pending = setBusy) => {
@@ -421,8 +440,20 @@ const BotStatusView = observer(({record, actions, problems, ownedElsewhere, extr
 			pending(false);
 		}
 	};
+	const changePermissions = async (skipPermissions: boolean) => {
+		setSaving(skipPermissions);
+		setRefused(null);
+		try {
+			await onSkipPermissions?.(skipPermissions);
+		} catch (error) {
+			setRefused(errorReason(error));
+		} finally {
+			setSaving(null);
+		}
+	};
 	if (status === null) return <Spinner data-flx="solocrew.solo-crew-settings-modal.bot-status-view.spinner" />;
 	const live = status.state === 'running' || status.state === 'waiting';
+	const skipPermissions = saving ?? record.skipPermissions;
 	// A start still under way, waiting its turn included, can be stopped; it has no window yet to
 	// restart or attach to.
 	const starting = status.state === 'starting';
@@ -476,7 +507,7 @@ const BotStatusView = observer(({record, actions, problems, ownedElsewhere, extr
 					<Button
 						small
 						submitting={busy}
-						disabled={stopping}
+						disabled={stopping || saving !== null}
 						onClick={() => run(actions.start)}
 						data-flx="solocrew.solo-crew-settings-modal.bot-status-view.button.run--3"
 					>
@@ -500,7 +531,7 @@ const BotStatusView = observer(({record, actions, problems, ownedElsewhere, extr
 						variant="secondary"
 						small
 						submitting={busy}
-						disabled={stopping}
+						disabled={stopping || saving !== null}
 						onClick={() => run(actions.restart)}
 						data-flx="solocrew.solo-crew-settings-modal.bot-status-view.button.run--2"
 					>
@@ -540,7 +571,29 @@ const BotStatusView = observer(({record, actions, problems, ownedElsewhere, extr
 					/>
 				</>
 			)}
-			{extra?.(status, busy || stopping)}
+			{onSkipPermissions !== undefined && (
+				<>
+					<SkipPermissionsChoice
+						checked={skipPermissions}
+						disabled={busy || stopping || saving !== null}
+						onChange={changePermissions}
+						data-flx="solocrew.solo-crew-settings-modal.bot-status-view.skip-permissions-choice.change-permissions"
+					/>
+					{permissionNotes(skipPermissions, status.runningWithoutAsking)
+						// Only a window with claude in it has requests to answer; without one, the command above
+						// may open another window (an agent's opens just the session), or none.
+						.filter((note) => note !== 'answer-in-window' || live)
+						.map((note) => (
+							<p
+								key={note}
+								className={permissionTexts[note].warning ? styles.problem : styles.description}
+								data-flx="solocrew.solo-crew-settings-modal.bot-status-view.problem"
+							>
+								{i18n._(permissionTexts[note].text, {name: record.name})}
+							</p>
+						))}
+				</>
+			)}
 		</section>
 	);
 });
@@ -554,44 +607,32 @@ const SpriteStatusView = observer(
 		desktop: SoloCrewDesktopAPI;
 		sprite: SoloCrewSprite;
 		onState: (state: SoloCrewState) => void;
-	}) => {
-		const {i18n} = useLingui();
-		const changePermissions = async (skipPermissions: boolean) => {
-			onState(await desktop.saveSprite({skipPermissions}));
-		};
-		return (
-			<BotStatusView
-				record={sprite}
-				actions={desktop}
-				problems={PROBLEMS}
-				ownedElsewhere={M.OWNED_ELSEWHERE_DESCRIPTOR}
-				extra={(status, busy) => (
-					<>
-						<SkipPermissionsChoice
-							checked={sprite.skipPermissions}
-							disabled={busy}
-							onChange={changePermissions}
-							data-flx="solocrew.solo-crew-settings-modal.sprite-status-view.skip-permissions-choice.change-permissions"
-						/>
-						{permissionNotes(sprite.skipPermissions, status.runningWithoutAsking).map((note) => (
-							<p
-								key={note}
-								className={PERMISSION_NOTES[note].warning ? styles.problem : styles.description}
-								data-flx="solocrew.solo-crew-settings-modal.sprite-status-view.problem"
-							>
-								{i18n._(PERMISSION_NOTES[note].text)}
-							</p>
-						))}
-					</>
-				)}
-				data-flx="solocrew.solo-crew-settings-modal.sprite-status-view.bot-status-view"
-			/>
-		);
-	},
+	}) => (
+		<BotStatusView
+			record={sprite}
+			actions={desktop}
+			problems={PROBLEMS}
+			ownedElsewhere={M.OWNED_ELSEWHERE_DESCRIPTOR}
+			permissionTexts={PERMISSION_NOTES}
+			onSkipPermissions={async (skipPermissions) => onState(await desktop.saveSprite({skipPermissions}))}
+			data-flx="solocrew.solo-crew-settings-modal.sprite-status-view.bot-status-view"
+		/>
+	),
 );
 
-/** An agent's status page, on the Agents tab and when Create an Agent has made it. */
-export function AgentStatusView({desktop, agent}: {desktop: SoloCrewDesktopAPI; agent: SoloCrewAgent}) {
+/**
+ * An agent's status page, on the Agents tab and when Create an Agent has made it. Given `onSaved`, it
+ * also offers the agent's permission choice, and hands `onSaved` the agent as the Mac app saved it.
+ */
+export function AgentStatusView({
+	desktop,
+	agent,
+	onSaved,
+}: {
+	desktop: SoloCrewDesktopAPI;
+	agent: SoloCrewAgent;
+	onSaved?: (agent: SoloCrewAgent) => void;
+}) {
 	const actions = useMemo<BotActions>(
 		() => ({
 			status: () => desktop.agentStatus(agent.id),
@@ -607,12 +648,21 @@ export function AgentStatusView({desktop, agent}: {desktop: SoloCrewDesktopAPI; 
 			actions={actions}
 			problems={AGENT_PROBLEMS}
 			ownedElsewhere={M.AGENT_OWNED_ELSEWHERE_DESCRIPTOR}
+			permissionTexts={AGENT_PERMISSION_NOTES}
+			onSkipPermissions={
+				onSaved && (async (skipPermissions) => onSaved(await desktop.saveAgent({id: agent.id, skipPermissions})))
+			}
 			data-flx="solocrew.solo-crew-settings-modal.agent-status-view.bot-status-view"
 		/>
 	);
 }
 
-const AgentsPage = observer(({desktop, state}: Omit<PageProps, 'onState'>) => {
+interface AgentsPageProps extends Omit<PageProps, 'onState'> {
+	/** Puts an agent as the Mac app saved it into the window's state. */
+	readonly onAgent: (agent: SoloCrewAgent) => void;
+}
+
+const AgentsPage = observer(({desktop, state, onAgent}: AgentsPageProps) => {
 	const {i18n} = useLingui();
 	if (state.agents.length === 0) {
 		return (
@@ -629,6 +679,9 @@ const AgentsPage = observer(({desktop, state}: Omit<PageProps, 'onState'>) => {
 					key={agent.id}
 					desktop={desktop}
 					agent={agent}
+					// Once set up, as on the Steward's page: an unfinished agent's choice is made when Create an
+					// Agent finishes it, whose try would save its own over one made here.
+					onSaved={isSetUp(agent) ? onAgent : undefined}
 					data-flx="solocrew.solo-crew-settings-modal.agents-page.agent-status-view"
 				/>
 			))}
@@ -785,6 +838,12 @@ export const SoloCrewSettingsModal = observer(({desktop}: {desktop: SoloCrewDesk
 	const {i18n} = useLingui();
 	const [tab, setTab] = useState<SettingsTab>('folder');
 	const [state, setState] = useState<SoloCrewState | null>(null);
+	// Into the latest state, not the one a save started from, so two saves that overlap both stay.
+	const putAgent = (saved: SoloCrewAgent) =>
+		setState(
+			(current) =>
+				current && {...current, agents: current.agents.map((agent) => (agent.id === saved.id ? saved : agent))},
+		);
 	const [pickedConfig, setPickedConfig] = useState<string | null>(null);
 	const settingUp = spriteSetup.running;
 	const creatingAgent = agentSetup.setup.running;
@@ -803,7 +862,14 @@ export const SoloCrewSettingsModal = observer(({desktop}: {desktop: SoloCrewDesk
 			/>
 		);
 	} else if (state !== null && tab === 'agents') {
-		page = <AgentsPage desktop={desktop} state={state} data-flx="solocrew.solo-crew-settings-modal.agents-page" />;
+		page = (
+			<AgentsPage
+				desktop={desktop}
+				state={state}
+				onAgent={putAgent}
+				data-flx="solocrew.solo-crew-settings-modal.agents-page"
+			/>
+		);
 	} else if (state !== null && isSetUp(state.sprite) && !settingUp) {
 		page = (
 			<SpriteStatusView
