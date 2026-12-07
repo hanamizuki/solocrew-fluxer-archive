@@ -217,7 +217,7 @@ export type SoloCrewDeviceProblem =
 	| 'denied'
 	/** Pairing: the password worked but the new key didn't, so nothing was paired. */
 	| 'key-refused'
-	/** The device's host key isn't the one recorded at pairing. */
+	/** The device doesn't show the host key recorded at pairing: another one, or none is recorded any more. */
 	| 'host-key-changed'
 	| 'failed';
 

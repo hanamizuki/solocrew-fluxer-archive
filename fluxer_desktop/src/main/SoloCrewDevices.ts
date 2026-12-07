@@ -39,9 +39,19 @@ export const SYSTEM_OPENSSH: DeviceTools = {ssh: '/usr/bin/ssh', sshKeygen: '/us
 const TAILSCALE_APP_CLI = '/Applications/Tailscale.app/Contents/MacOS/Tailscale';
 const KEY_FILE = 'id_ed25519';
 const PASSWORD_VARIABLE = 'SOLOCREW_SSH_PASSWORD';
-// Prints the password to the one ssh that was given it in its environment, for each prompt.
-const ASKPASS_SCRIPT = `#!/bin/sh\nprintf '%s\\n' "$${PASSWORD_VARIABLE}"\n`;
-const MAX_PASSWORD_LENGTH = 1024;
+// ssh runs it with its prompt and reads the answer from its output. Only a password prompt gets the
+// password, which only the pairing's ssh has in its environment; one asking for a new one gets none.
+const ASKPASS_SCRIPT = [
+	'#!/bin/sh',
+	'case "$1" in',
+	'*[Nn]ew*) exit 1 ;;',
+	`*assword:*) printf '%s\\n' "$${PASSWORD_VARIABLE}" ;;`,
+	'*) exit 1 ;;',
+	'esac',
+	'',
+].join('\n');
+// ssh reads what askpass prints into 1,024 bytes, so a longer password would be cut.
+const MAX_PASSWORD_BYTES = 1023;
 const MAX_REASON_LENGTH = 300;
 // Pairing waits longer: macOS checks a password through PAM, which can take a few seconds.
 const LOGINS = {
@@ -55,7 +65,8 @@ const PUBLIC_KEY = /^ssh-ed25519 [A-Za-z0-9+/]+={0,2} solocrew@[A-Za-z0-9.-]+$/;
 const SSH_UNSAFE_PATH = /[\s"'\\%$]/;
 
 // Run by /bin/sh on the device with our key line as $1. Each is one line without a ' or a \ (nor a
-// ! for csh), so it stays one quoted word whatever the account's login shell is.
+// ! for csh), so it stays one quoted word whatever the account's login shell is. Paths start at
+// $HOME, never at the folder the session starts in.
 const ADD_KEY_SCRIPT = [
 	'f="$HOME/.ssh/authorized_keys"',
 	'[ -d "$HOME/.ssh" ] || mkdir -m 700 "$HOME/.ssh" || exit 1',
@@ -105,6 +116,11 @@ function knownHostsFile(paths: SoloCrewPaths): string {
 
 export type DeviceLogin = {readonly password: string} | {readonly key: string};
 
+/** Whom to sign in as, and where. With `ip`, ssh connects there, the host key still kept under the address. */
+export interface DeviceTarget extends Pick<SoloCrewDeviceRecord, 'address' | 'user'> {
+	readonly ip?: string;
+}
+
 /**
  * ssh's arguments: no ssh config file, the user's or the system's (no ProxyCommand, shared
  * connection or settings for other hosts), our known_hosts only, and no agent, which could offer
@@ -112,7 +128,7 @@ export type DeviceLogin = {readonly password: string} | {readonly key: string};
  */
 export function sshArgs(
 	paths: SoloCrewPaths,
-	target: Pick<SoloCrewDeviceRecord, 'address' | 'user'>,
+	target: DeviceTarget,
 	login: DeviceLogin,
 	command: string,
 ): Array<string> {
@@ -131,7 +147,8 @@ export function sshArgs(
 				];
 	return [
 		...['-F', '/dev/null', '-o', `UserKnownHostsFile=${knownHostsFile(paths)}`, '-o', 'GlobalKnownHostsFile=/dev/null'],
-		...['-o', 'IdentityAgent=none', '-o', 'LogLevel=ERROR', ...auth, '-l', target.user, '--', target.address, command],
+		...['-o', `HostKeyAlias=${target.address}`, '-o', 'IdentityAgent=none', '-o', 'LogLevel=ERROR', ...auth],
+		...['-l', target.user, '--', target.ip ?? target.address, command],
 	];
 }
 
@@ -164,7 +181,7 @@ interface DeviceRun {
 export async function onDevice(
 	tools: DeviceTools,
 	paths: SoloCrewPaths,
-	target: Pick<SoloCrewDeviceRecord, 'address' | 'user'>,
+	target: DeviceTarget,
 	login: DeviceLogin,
 	command: string,
 ): Promise<DeviceRun> {
@@ -237,7 +254,7 @@ async function pairWithNewKey(
 	tools: DeviceTools,
 	paths: SoloCrewPaths,
 	id: string,
-	peer: Pick<SoloCrewPeer, 'name' | 'address'>,
+	peer: TailscalePeer,
 	user: string,
 	password: string,
 ): Promise<SoloCrewPairing> {
@@ -245,14 +262,16 @@ async function pairWithNewKey(
 	// A host key known for an address no device has is from a pairing that didn't finish or a device
 	// removed since: the first login records the device's own.
 	await forgetHostKey(paths, peer.address);
-	const target = {address: peer.address, user};
-	const added = await onDevice(tools, paths, target, {password}, addKeyCommand(publicKey));
+	// The password goes over Tailscale to the peer's own IP, so the host key it trusts never comes
+	// from a DNS answer. Later logins use the address, and a spoofed answer fails on that key.
+	const overTailscale = {address: peer.address, user, ip: peer.ip};
+	const added = await onDevice(tools, paths, overTailscale, {password}, addKeyCommand(publicKey));
 	if (added.problem !== null) return {outcome: 'failed', problem: added.problem, reason: added.reason};
-	const checked = await onDevice(tools, paths, target, {key: deviceKey(paths, id)}, 'true');
+	const checked = await onDevice(tools, paths, {address: peer.address, user}, {key: deviceKey(paths, id)}, 'true');
 	if (checked.problem !== null) {
 		// It took the password but not the key (its home folder writable by others, say): the line
 		// comes off again while the password is at hand.
-		await onDevice(tools, paths, target, {password}, removeKeyCommand(publicKey));
+		await onDevice(tools, paths, overTailscale, {password}, removeKeyCommand(publicKey));
 		const problem = checked.problem === 'denied' ? 'key-refused' : checked.problem;
 		return {outcome: 'failed', problem, reason: checked.reason};
 	}
@@ -270,7 +289,7 @@ async function pairWithNewKey(
 export async function pairDevice(
 	tools: DeviceTools,
 	paths: SoloCrewPaths,
-	peer: Pick<SoloCrewPeer, 'name' | 'address'>,
+	peer: TailscalePeer,
 	user: string,
 	password: string,
 ): Promise<SoloCrewPairing> {
@@ -326,31 +345,38 @@ export async function tailscaleClis(searchPath?: string): Promise<Array<string>>
 	return [...new Set([onPath, inApp])].filter((cli): cli is string => cli !== null);
 }
 
+/** A Mac on the tailnet, with the Tailscale IP pairing connects to. */
+export interface TailscalePeer extends SoloCrewPeer {
+	readonly ip: string;
+}
+
 /**
  * The Macs in `tailscale status --json`, or null unless Tailscale is connected. A peer's address is
  * its MagicDNS name while the tailnet has MagicDNS, else its Tailscale IP, IPv4 first; its name is
- * the machine name Tailscale shows, the first part of its DNS name.
+ * the machine name Tailscale shows, the first part of its DNS name. Another user's Mac that this
+ * one is shared with is left out, as `tailscale status` hides it.
  */
 export function readTailscalePeers(
 	status: unknown,
 	devices: ReadonlyArray<SoloCrewDeviceRecord>,
-): Array<SoloCrewPeer> | null {
+): Array<TailscalePeer> | null {
 	if (!isRecord(status) || status.BackendState !== 'Running') return null;
 	const magicDns = isRecord(status.CurrentTailnet) && status.CurrentTailnet.MagicDNSEnabled === true;
-	const peers: Array<SoloCrewPeer> = [];
+	const peers: Array<TailscalePeer> = [];
 	for (const peer of Object.values(isRecord(status.Peer) ? status.Peer : {})) {
-		if (!isRecord(peer) || peer.OS !== 'macOS') continue;
+		if (!isRecord(peer) || peer.OS !== 'macOS' || peer.ShareeNode === true) continue;
 		const dnsName = typeof peer.DNSName === 'string' ? peer.DNSName.replace(/\.$/, '') : '';
 		const ips = (Array.isArray(peer.TailscaleIPs) ? peer.TailscaleIPs : []).filter(
 			(ip): ip is string => typeof ip === 'string' && net.isIP(ip) !== 0,
 		);
+		const ip = ips.find((candidate) => net.isIPv4(candidate)) ?? ips[0];
+		if (ip === undefined) continue;
 		const hasDnsName = isDeviceAddress(dnsName) && net.isIP(dnsName) === 0;
-		const address = magicDns && hasDnsName ? dnsName : (ips.find((ip) => net.isIPv4(ip)) ?? ips[0]);
-		if (!isDeviceAddress(address)) continue;
+		const address = magicDns && hasDnsName ? dnsName : ip;
 		const hostName = isSpriteName(peer.HostName) ? peer.HostName : address;
 		const name = hasDnsName ? dnsName.split('.')[0] : hostName;
 		const paired = devices.some((device) => device.address === address);
-		peers.push({name, address, online: peer.Online === true, paired});
+		peers.push({name, address, ip, online: peer.Online === true, paired});
 	}
 	return peers.sort((a, b) => a.name.localeCompare(b.name));
 }
@@ -359,12 +385,15 @@ export function readTailscalePeers(
 export async function discoverDevices(
 	clis: ReadonlyArray<string>,
 	devices: ReadonlyArray<SoloCrewDeviceRecord>,
-): Promise<SoloCrewDiscovery> {
+): Promise<Omit<SoloCrewDiscovery, 'peers'> & {readonly peers: ReadonlyArray<TailscalePeer>}> {
 	const account = os.userInfo().username;
 	const user = isDeviceUser(account) ? account : '';
 	if (clis.length === 0) return {tailscale: 'missing', peers: [], user};
+	// The CLI inside Tailscale's app opens the app instead unless it looks run from a terminal, which
+	// an app opened from Finder doesn't.
+	const env = {...process.env, TAILSCALE_BE_CLI: '1'};
 	for (const cli of clis) {
-		const result = await run(cli, ['status', '--json'], process.env, 15_000);
+		const result = await run(cli, ['status', '--json'], env, 15_000);
 		let status: unknown = null;
 		try {
 			status = JSON.parse(result.stdout);
@@ -382,8 +411,8 @@ export function readPairRequest(value: unknown): SoloCrewPairRequest | null {
 	// askpass hands ssh one line, and an environment variable can't carry a NUL.
 	const isPassword =
 		typeof password === 'string' &&
-		password.length > 0 &&
-		password.length <= MAX_PASSWORD_LENGTH &&
+		password !== '' &&
+		Buffer.byteLength(password) <= MAX_PASSWORD_BYTES &&
 		!/[\0\n\r]/.test(password);
 	return typeof address === 'string' && isDeviceUser(user) && isPassword ? {address, user, password} : null;
 }

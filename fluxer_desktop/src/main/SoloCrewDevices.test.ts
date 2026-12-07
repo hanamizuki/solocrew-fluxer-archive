@@ -98,6 +98,7 @@ fs.appendFileSync(path.join(world, 'calls.jsonl'), JSON.stringify({
 	tool,
 	args,
 	askpass: env.SSH_ASKPASS ?? null,
+	beCli: env.TAILSCALE_BE_CLI ?? null,
 	askpassRequire: env.SSH_ASKPASS_REQUIRE ?? null,
 	passwordInEnvironment: 'SOLOCREW_SSH_PASSWORD' in env,
 }) + '\n');
@@ -137,7 +138,8 @@ for (; index < args.length; index += 1) {
 	else if (arg === '-F') index += 1;
 	else break;
 }
-const host = args[index];
+// The device is the one the host key is kept under, wherever ssh connects.
+const host = options.HostKeyAlias ?? args[index];
 const command = args.slice(index + 1).join(' ');
 const fail = (message) => {
 	process.stderr.write(message + '\n');
@@ -241,6 +243,8 @@ function tailscaleStatus(changes: Record<string, unknown> = {}): Record<string, 
 			'nodekey:03': peer('mini', '192.0.2.12', 'macOS', true),
 			'nodekey:04': peer('phone', '192.0.2.13', 'iOS', true),
 			'nodekey:05': peer('server', '192.0.2.14', 'linux', true),
+			// Another user's Mac this one is shared with, which `tailscale status` hides.
+			'nodekey:06': {...peer('friend', '192.0.2.15', 'macOS', true), ShareeNode: true},
 		},
 		...changes,
 	};
@@ -258,6 +262,7 @@ interface Call {
 	readonly askpass: string | null;
 	readonly askpassRequire: string | null;
 	readonly passwordInEnvironment: boolean;
+	readonly beCli: string | null;
 }
 
 function calls(tool: string): Array<Call> {
@@ -329,9 +334,9 @@ describe('discovery', () => {
 			pairedAt: new Date().toISOString(),
 		};
 		expect(readTailscalePeers(tailscaleStatus(), [paired])).toEqual([
-			{name: 'laptop', address: LAPTOP, online: false, paired: false},
-			{name: 'mini', address: MINI, online: true, paired: true},
-			{name: 'studio', address: STUDIO, online: true, paired: false},
+			{name: 'laptop', address: LAPTOP, ip: '192.0.2.11', online: false, paired: false},
+			{name: 'mini', address: MINI, ip: '192.0.2.12', online: true, paired: true},
+			{name: 'studio', address: STUDIO, ip: '192.0.2.10', online: true, paired: false},
 		]);
 	});
 
@@ -346,9 +351,9 @@ describe('discovery', () => {
 			},
 		});
 		expect(readTailscalePeers(status, [])).toEqual([
-			{name: 'Old iMac', address: '192.0.2.20', online: true, paired: false},
-			{name: 'studio', address: '192.0.2.10', online: true, paired: false},
-			{name: 'v6', address: '2001:db8::30', online: true, paired: false},
+			{name: 'Old iMac', address: '192.0.2.20', ip: '192.0.2.20', online: true, paired: false},
+			{name: 'studio', address: '192.0.2.10', ip: '192.0.2.10', online: true, paired: false},
+			{name: 'v6', address: '2001:db8::30', ip: '2001:db8::30', online: true, paired: false},
 		]);
 	});
 
@@ -366,6 +371,8 @@ describe('discovery', () => {
 		writeFileSync(broken, '#!/bin/sh\nexit 1\n');
 		chmodSync(broken, 0o755);
 		const found = await discoverDevices([broken, ...fake.tailscale], []);
+		// Run as a CLI even from an app opened in Finder, which Tailscale's app would take for itself.
+		expect(calls('tailscale').map((ran) => ran.beCli)).toEqual(calls('tailscale').map(() => '1'));
 		expect(found).toMatchObject({
 			tailscale: 'connected',
 			user: /^[A-Za-z0-9._][A-Za-z0-9._-]*$/.test(user) ? user : '',
@@ -434,7 +441,8 @@ describe('pairing', () => {
 			expect(option(ran, 'UserKnownHostsFile')).toBe(path.join(paths.home, 'ssh', 'known_hosts'));
 			expect(option(ran, 'GlobalKnownHostsFile')).toBe('/dev/null');
 			expect(option(ran, 'IdentityAgent')).toBe('none');
-			expect(ran.args.slice(-5, -1)).toEqual(['-l', USER, '--', STUDIO]);
+			expect(option(ran, 'HostKeyAlias')).toBe(STUDIO);
+			expect(ran.args.slice(-5, -3)).toEqual(['-l', USER]);
 		}
 		// The password login: askpass only, the host key recorded, no key tried.
 		expect(login).toMatchObject({
@@ -445,6 +453,8 @@ describe('pairing', () => {
 		expect(option(login, 'StrictHostKeyChecking')).toBe('accept-new');
 		expect(option(login, 'PubkeyAuthentication')).toBe('no');
 		expect(option(login, 'NumberOfPasswordPrompts')).toBe('1');
+		// Over Tailscale to the peer's own IP, so the host key trusted with the password isn't a DNS answer's.
+		expect(login.args.slice(-3, -1)).toEqual(['--', '192.0.2.10']);
 		expect(login.args.at(-1)).toMatch(/^\/bin\/sh -c '[^']+' solocrew '[^']+'$/);
 		// Afterwards: the key alone, the recorded host key required.
 		expect(check).toMatchObject({askpass: null, askpassRequire: null, passwordInEnvironment: false});
@@ -452,7 +462,7 @@ describe('pairing', () => {
 		expect(option(check, 'BatchMode')).toBe('yes');
 		expect(option(check, 'IdentitiesOnly')).toBe('yes');
 		expect(check.args[check.args.indexOf('-i') + 1]).toBe(key);
-		expect(check.args.at(-1)).toBe('true');
+		expect(check.args.slice(-3)).toEqual(['--', STUDIO, 'true']);
 	});
 
 	it('never puts the password in an argument, config.json, a file or a log', async () => {
@@ -469,9 +479,15 @@ describe('pairing', () => {
 		for (const text of [...written(paths.home), readFileSync(path.join(world, 'calls.jsonl'), 'utf8'), ...fake.logs]) {
 			expect(text).not.toContain(PASSWORD);
 		}
-		expect(readFileSync(path.join(paths.home, 'ssh', 'askpass'), 'utf8')).toBe(
-			'#!/bin/sh\nprintf \'%s\\n\' "$SOLOCREW_SSH_PASSWORD"\n',
-		);
+		// The password reaches ssh only for a password prompt, never for a new password.
+		const askpass = path.join(paths.home, 'ssh', 'askpass');
+		const answer = (prompt: string) =>
+			execFileSync(askpass, [prompt], {encoding: 'utf8', env: {SOLOCREW_SSH_PASSWORD: PASSWORD}});
+		expect(answer('(someone@studio) Password:')).toBe(`${PASSWORD}\n`);
+		expect(answer("someone@studio's password: ")).toBe(`${PASSWORD}\n`);
+		expect(() => answer('Enter someone@studio’s new password: ')).toThrow();
+		expect(() => answer('Verification code:')).toThrow();
+		expect(readFileSync(askpass, 'utf8')).not.toContain(PASSWORD);
 	});
 
 	it('gives a paired address its device back, with no second login, so there is one record', async () => {
@@ -549,6 +565,9 @@ describe('pairing', () => {
 			{address: STUDIO, user: USER, password: ''},
 			{address: STUDIO, user: USER, password: 'two\nlines'},
 			{address: STUDIO, user: USER, password: 7},
+			// More than ssh reads from askpass.
+			{address: STUDIO, user: USER, password: 'x'.repeat(1024)},
+			{address: STUDIO, user: USER, password: 'é'.repeat(512)},
 			{address: 7, user: USER, password: PASSWORD},
 		];
 		for (const value of rejected) {
@@ -653,6 +672,28 @@ describe('commands run on a device', () => {
 		}
 	});
 
+	it('add one line and remove only it, whatever the account’s login shell is', () => {
+		const shells = ['/bin/sh', '/bin/bash', '/bin/zsh', '/bin/dash', '/bin/ksh', '/bin/csh', '/bin/tcsh']
+			.concat(['/opt/homebrew/bin/fish', '/usr/local/bin/fish', '/usr/bin/fish'])
+			.filter((shell) => existsSync(shell));
+		const key = `ssh-ed25519 ${keyBlob()} solocrew@this-mac.local`;
+		for (const shell of shells) {
+			const home = mkdtempSync(path.join(root, 'shell-'));
+			const file = path.join(home, '.ssh', 'authorized_keys');
+			// sshd starts the session in the real home folder, so the scripts mustn't use the current one.
+			const run = (command: string) =>
+				execFileSync(shell, ['-c', command], {cwd: root, env: {HOME: home, PATH: '/usr/bin:/bin:/usr/sbin:/sbin'}});
+			run(addKeyCommand(key));
+			run(addKeyCommand(key));
+			expect(readFileSync(file, 'utf8'), shell).toBe(`${key}\n`);
+			expect(statSync(path.dirname(file)).mode & 0o777, shell).toBe(0o700);
+			expect(statSync(file).mode & 0o777, shell).toBe(0o600);
+			writeFileSync(file, `${OTHER_KEY}\n${key}\n${key} copied\n`);
+			run(removeKeyCommand(key));
+			expect(readFileSync(file, 'utf8'), shell).toBe(`${OTHER_KEY}\n${key} copied\n`);
+		}
+	});
+
 	it('refuses an ssh folder whose path ssh would split or expand', () => {
 		const target = {address: STUDIO, user: USER};
 		expect(() =>
@@ -705,6 +746,8 @@ describe.skipIf(process.platform !== 'darwin' || !existsSync(SSHD))('against a t
 				// Sessions get the scratch home, where the scripts work, whatever the account's real one is.
 				`SetEnv HOME=${home}`,
 				'PidFile none',
+				// sshd would run ~/.ssh/rc from the account's real home folder.
+				'PermitUserRC no',
 				'UsePAM no',
 				'StrictModes no',
 				'PasswordAuthentication no',
@@ -740,7 +783,8 @@ describe.skipIf(process.platform !== 'darwin' || !existsSync(SSHD))('against a t
 		// What pairing's password login would have left: our line on the device, its host key here.
 		writeFileSync(authorized, `${OTHER_KEY}\n${publicKey}\n`);
 		const hostBlob = readFileSync(`${hostKey}.pub`, 'utf8').split(' ')[1];
-		writeFileSync(path.join(ownPaths.home, 'ssh', 'known_hosts'), `[127.0.0.1]:${port} ssh-ed25519 ${hostBlob}\n`);
+		// Kept under the address, as HostKeyAlias says, whatever the port.
+		writeFileSync(path.join(ownPaths.home, 'ssh', 'known_hosts'), `127.0.0.1 ssh-ed25519 ${hostBlob}\n`);
 		const user = os.userInfo().username;
 		device = {id, name: 'throwaway', address: '127.0.0.1', user, hostKey: fingerprint(hostBlob), pairedAt: ''};
 		// Before any script runs: sessions really get the scratch home.
@@ -770,6 +814,10 @@ describe.skipIf(process.platform !== 'darwin' || !existsSync(SSHD))('against a t
 			});
 		}
 		expect(readFileSync(authorized, 'utf8')).toBe(`${OTHER_KEY}\n${publicKey}\n`);
+		// Without its line there, the key is turned away.
+		writeFileSync(authorized, `${OTHER_KEY}\n`);
+		await expect(reachDevice(tools, ownPaths, device)).resolves.toBe('denied');
+		writeFileSync(authorized, `${OTHER_KEY}\n${publicKey}\n`);
 		// A host key that changed is refused.
 		const knownHosts = path.join(ownPaths.home, 'ssh', 'known_hosts');
 		const known = readFileSync(knownHosts, 'utf8');
@@ -779,5 +827,6 @@ describe.skipIf(process.platform !== 'darwin' || !existsSync(SSHD))('against a t
 		await unpairDevice(tools, ownPaths, device);
 		expect(readFileSync(authorized, 'utf8')).toBe(`${OTHER_KEY}\n`);
 		expect(existsSync(path.dirname(key))).toBe(false);
+		expect(readFileSync(knownHosts, 'utf8')).not.toContain('127.0.0.1');
 	});
 });
