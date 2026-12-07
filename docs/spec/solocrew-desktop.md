@@ -554,7 +554,9 @@ devices yet; the window reaches them through the settings API.
   file grep can't read is an error, never taken for one without the line. Each script prints
   `solocrew-done` on a line of its own once it has done its part; a login that ends well
   without it (the account's logins run another command, sshd's `ForceCommand`, say) counts
-  as `failed`, for pairing and for removal alike.
+  as `failed`, for pairing and for removal alike, while one that said it is taken at its word
+  however ssh ends (the connection can drop after it): a pairing whose add said so takes the
+  line off again even then.
 - Records: `config.json` keeps each device under `devices`: the ID the Mac app gave it, its
   name, its address (its MagicDNS name while the tailnet has MagicDNS, else the Tailscale IP
   pairing uses), the account, the host key fingerprint and when it was paired. There is one

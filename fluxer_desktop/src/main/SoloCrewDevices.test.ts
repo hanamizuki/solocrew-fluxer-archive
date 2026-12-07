@@ -196,6 +196,7 @@ if (options.BatchMode === 'yes') {
 fs.mkdirSync(home, {recursive: true});
 if (device.forcedCommand) process.exit(0);
 const ran = spawnSync('/bin/sh', ['-c', command], {cwd: home, env: {HOME: home, PATH: '/usr/bin:/bin:/usr/sbin:/sbin'}, stdio: 'inherit'});
+if (device.dropsAfter) fail('Connection to ' + host + ' closed by remote host.');
 process.exit(ran.status ?? 255);
 `;
 
@@ -225,6 +226,8 @@ interface FakeDevice {
 	readonly refusesKeys?: boolean;
 	/** Logins run another command (sshd's ForceCommand), which ends well without running ours. */
 	readonly forcedCommand?: boolean;
+	/** The connection drops once the command has run, before ssh gets its exit status. */
+	readonly dropsAfter?: boolean;
 }
 
 const hostBlobs = new Map<string, string>();
@@ -743,6 +746,20 @@ describe.skipIf(!DEVICE_SCRIPTS)('pairing', () => {
 		});
 		expect(readFileSync(authorizedKeysOf(STUDIO), 'utf8')).toMatch(/solocrew@/);
 		expect(readdirSync(path.join(paths.home, 'ssh')).sort()).toEqual(['askpass', 'known_hosts']);
+		expect(await devices()).toEqual([]);
+	});
+
+	it('takes a line it added off again when ssh ends badly after the script said it was done', async () => {
+		// The connection drops once each command has run: the add and the take-off both happened.
+		setDevice(STUDIO, {dropsAfter: true}, `${OTHER_KEY}\n`);
+		const pairing = await pair(STUDIO);
+		expect(pairing).toMatchObject({outcome: 'failed', problem: 'failed'});
+		expect(pairing).not.toHaveProperty('keyLeft');
+		expect(readFileSync(authorizedKeysOf(STUDIO), 'utf8')).toBe(`${OTHER_KEY}\n`);
+		const [login, rollback, ...rest] = calls('ssh');
+		expect(rest).toEqual([]);
+		expect(option(login, 'StrictHostKeyChecking')).toBe('accept-new');
+		expect(option(rollback, 'StrictHostKeyChecking')).toBe('yes');
 		expect(await devices()).toEqual([]);
 	});
 

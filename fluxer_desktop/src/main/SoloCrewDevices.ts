@@ -401,7 +401,11 @@ async function pairWithNewKey(
 	await forgetHostKey(paths, peer.address);
 	const overTailscale = {address: peer.address, user, tailnet: {ip: peer.ip, ownIp: peer.ownIp}};
 	const added = await onDevice(tools, paths, overTailscale, {password}, addKeyCommand(publicKey));
-	if (added.problem !== null) return {outcome: 'failed', problem: added.problem, reason: added.reason};
+	if (added.problem !== null) {
+		// The script said it added the line before ssh ended badly (the connection dropped, say).
+		const keyLeft = added.done ? await takeOffAgain(tools, paths, overTailscale, password, publicKey) : null;
+		return {outcome: 'failed', problem: added.problem, reason: added.reason, ...(keyLeft !== null && {keyLeft})};
+	}
 	if (!added.done) return {outcome: 'failed', problem: 'failed', reason: NOT_RUN};
 	const checked = await onDevice(tools, paths, {address: peer.address, user}, {key: deviceKey(paths, id)}, 'true');
 	if (checked.problem !== null) {
@@ -419,6 +423,15 @@ async function pairWithNewKey(
 	return {outcome: 'paired', device: {id, name: peer.name, address: peer.address, user, hostKey, pairedAt}};
 }
 
+/**
+ * Whether a removal script took the line off: once it said so it did, however ssh ended (the
+ * connection can drop after that); an ssh that ended well without its word never ran it.
+ */
+function keyLeftAfter(ran: DeviceRun): SoloCrewKeyLeft | null {
+	if (ran.done) return null;
+	return ran.problem === null ? {problem: 'failed', reason: NOT_RUN} : {problem: ran.problem, reason: ran.reason};
+}
+
 /** Takes a new key's line off again over the password login; why it stays there when it does. */
 async function takeOffAgain(
 	tools: DeviceTools,
@@ -431,8 +444,7 @@ async function takeOffAgain(
 		return {problem: 'failed', reason: 'No host key was recorded to take the line off again'};
 	}
 	const ran = await onDevice(tools, paths, target, {password, pinned: true}, removeKeyCommand(publicKey));
-	if (ran.problem !== null) return {problem: ran.problem, reason: ran.reason};
-	return ran.done ? null : {problem: 'failed', reason: NOT_RUN};
+	return keyLeftAfter(ran);
 }
 
 /**
@@ -490,15 +502,15 @@ export async function unpairDevice(
 	const ran: DeviceRun = PUBLIC_KEY.test(publicKey)
 		? await onDevice(tools, paths, device, {key}, removeKeyCommand(publicKey))
 		: {problem: 'failed', reason: 'This Mac no longer has the key’s public half', done: false};
-	const {problem, reason} = ran.problem === null && !ran.done ? {problem: 'failed' as const, reason: NOT_RUN} : ran;
-	if (problem !== null) logger.info('Removed a device without taking its key off it', {problem});
+	const keyLeft = keyLeftAfter(ran);
+	if (keyLeft !== null) logger.info('Removed a device without taking its key off it', {problem: keyLeft.problem});
 	await deleteDeviceKey(paths, device.id);
 	// The key is gone, so the record goes too: a host key left for an address no device has is dropped
 	// before that address is paired again.
 	await forgetHostKey(paths, device.address).catch((error: unknown) =>
 		logger.warn('Could not forget a removed device’s host key', {code: (error as NodeJS.ErrnoException).code}),
 	);
-	return problem === null ? null : {problem, reason};
+	return keyLeft;
 }
 
 /** Tailscale's CLI on the login shell's PATH, then the one in Tailscale's app: each that is there. */
