@@ -15,6 +15,7 @@ import {
 	agentsWorkspace,
 	changesSpriteOwner,
 	createWorkspaceFolder,
+	ENV_FILE,
 	folderInside,
 	isAbsolutePathValue,
 	isAgentId,
@@ -535,14 +536,18 @@ export function registerSoloCrewHandlers(): void {
 		await writeSoloCrewConfig(paths, {...config, agents}).catch(async (error: unknown) => {
 			// Unless config.json was replaced before the error (syncing its folder failed, say), the token
 			// goes back to what the record names: none for a new agent, whose ID reaches the window only
-			// when this works, else the token of the bot it keeps.
+			// when this works, nor for one that had none, else the token of the bot it keeps.
 			const recorded = await readSoloCrewConfig(paths).then(
-				(written) => written.agents.some((other) => other.id === id && sameBot(other, agent)),
+				(written) =>
+					written.agents.some(
+						(other) => other.id === id && other.applicationId === agent.applicationId && other.botId === agent.botId,
+					),
 				() => true,
 			);
 			if (token !== undefined && !recorded) {
 				if (current === null) await fs.rm(stateDir, {recursive: true, force: true}).catch(() => {});
-				else if (previousToken !== null) await writeSpriteEnv(stateDir, previousToken, current.apiUrl).catch(() => {});
+				else if (previousToken === null) await fs.rm(path.join(stateDir, ENV_FILE), {force: true}).catch(() => {});
+				else await writeSpriteEnv(stateDir, previousToken, current.apiUrl).catch(() => {});
 			}
 			throw error;
 		});

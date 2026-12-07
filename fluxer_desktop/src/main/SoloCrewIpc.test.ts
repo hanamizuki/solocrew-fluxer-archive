@@ -989,6 +989,33 @@ describe('agents', () => {
 		expect(state.agents).toMatchObject([{id: scout.id, applicationId: '1', botId: '12'}]);
 	});
 
+	it('keeps an agent’s token when a save changing one of its bot’s IDs can’t be written', async () => {
+		const scout = await readyAgent('Scout', MAIN);
+		const env = path.join(home, 'data', 'agents', scout.id, '.env');
+		const other = 'NjY2NjY2NjY2NjY2NjY2NjY2.GabcDE.another_token-for-tests';
+		try {
+			atomic.failConfig = 'before-writing';
+			// The bot user ID it keeps is the same, so the record still names the old bot.
+			await expect(save({id: scout.id, applicationId: '6', token: other})).rejects.toThrow('ENOSPC');
+		} finally {
+			atomic.failConfig = null;
+		}
+		expect(readFileSync(env, 'utf8')).toContain(`DISCORD_BOT_TOKEN=${TOKEN}\n`);
+	});
+
+	it('leaves no token for an agent that had none when the save giving it a bot can’t be written', async () => {
+		const {id} = await save({name: 'Scout', claudeConfig: OWN, mainFolder: MAIN, ownerId: '5', apiUrl: SERVER});
+		try {
+			atomic.failConfig = 'before-writing';
+			await expect(save({id, applicationId: '77', botId: '77', token: TOKEN})).rejects.toThrow('ENOSPC');
+		} finally {
+			atomic.failConfig = null;
+		}
+		expect(existsSync(path.join(home, 'data', 'agents', id, '.env'))).toBe(false);
+		const state = (await call(SOLOCREW_CHANNELS.state)) as SoloCrewState;
+		expect(state.agents).toMatchObject([{id, applicationId: null, hasToken: false}]);
+	});
+
 	it('knows one bot by either of its IDs, as a Fluxer bot’s user has its application’s ID', async () => {
 		const {id} = await save({name: 'Scout', claudeConfig: OWN, mainFolder: MAIN, ownerId: '5', apiUrl: SERVER});
 		await save({id, applicationId: '77', token: TOKEN});

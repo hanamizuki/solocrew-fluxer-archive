@@ -326,7 +326,7 @@ export function changesSpriteOwner(
 	);
 }
 
-const ENV_FILE = '.env';
+export const ENV_FILE = '.env';
 const ACCESS_FILE = 'access.json';
 
 /**

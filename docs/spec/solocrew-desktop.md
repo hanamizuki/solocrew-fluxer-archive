@@ -266,8 +266,8 @@ settings API.
   for `127.0.0.1` or another `/v<n>` is still the same one; an address that can't be read as
   a URL is compared as written. The token is written only to the agent's
   own `.env`. When the record can't be written, a new agent's token is removed again, since
-  nothing would point to it, and an agent given another bot gets back the token of the bot
-  it keeps; one that can't be read still counts as saved, so a setup doesn't
+  nothing would point to it, an agent that had no token is left without one, and an agent
+  given another bot gets back the token of the bot it keeps; one that can't be read still counts as saved, so a setup doesn't
   make another bot over it, and starting the agent says why. Each agent's window is named
   after it, so no two agents share a name, none is called `steward` and none has `#[` in it
   (tmux keeps a run of `#` before `[` as written, so the window wouldn't keep the name), and
