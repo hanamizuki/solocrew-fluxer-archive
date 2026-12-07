@@ -466,12 +466,16 @@ agent's status is asked for every five seconds, never while a request is pending
   that agent: no other agent, nor the Steward, has it on that server, and the Steward's bot
   isn't one an agent has there.
 - On this Mac, commands are fixed programs with argument lists. Values never go into a shell
-  string, and the login shell is asked only for its PATH.
+  string, but for the password login's `ProxyCommand`, which ssh runs with `/bin/sh`: it
+  holds only the interface name (letters and digits) and this Mac's Tailscale address (an
+  IP), both checked as it is made, and ssh's `%h` and `%p` for the peer's Tailscale IP and
+  port. The login shell is asked only for its PATH.
 - Devices: the address to pair is one Tailscale lists for a Mac at that moment, under the
   node ID the request names (letters and digits, 64 at most), so a Mac that took the address
   since the window listed it never gets the password. That is checked against a fresh
-  listing right before the pairing starts, milliseconds before the login; moving an address
-  to another node in between takes a tailnet admin; the account name is a portable POSIX
+  listing right before the pairing starts; the login follows once the key pair is made
+  (`ssh-keygen`, usually well under a second), and a node that took the address in that
+  moment would get the password. Moving an address to another node takes a tailnet admin; the account name is a portable POSIX
   name (letters, digits, `.`, `_` and `-`, not starting with `-`), the password at most
   1,023 bytes without a line break or NUL, and device IDs ones the Mac app made. What runs
   on a device is a fixed `/bin/sh` script whose one value, this Mac's public key line for
@@ -512,8 +516,9 @@ devices yet; the window reaches them through the settings API.
   has no newline first. It then signs in with the key alone; when the device refuses the key
   (a home folder others can write to, say), the line comes off again over a second password
   login and nothing is paired; when it can't be taken off (the Mac went away, the edit failed
-  there, or no host key was recorded to log in under), the outcome's `keyLeft` says why. Whatever fails removes the new key pair, and the outcome
-  says why: `remote-login-off` (the connection was refused), `denied` (wrong account or
+  there, or no host key was recorded to log in under), the outcome's `keyLeft` says why.
+  Whatever fails removes the new key pair (should deleting it fail, the call rejects with
+  that error instead, and the key pair can stay in `ssh/`), and the outcome says why: `remote-login-off` (the connection was refused), `denied` (wrong account or
   password), `offline` (the Mac isn't reachable, or Tailscale isn't up on this Mac),
   `key-refused`, `host-key-changed` or `failed`, with ssh's or the script's last error line
   as its reason. A paired outcome carries the device's record, whose host key fingerprint
@@ -539,8 +544,10 @@ devices yet; the window reaches them through the settings API.
 - The password reaches ssh only through `SSH_ASKPASS` with `SSH_ASKPASS_REQUIRE=force`:
   `ssh/askpass` prints the variable `SOLOCREW_SSH_PASSWORD`, which only the pairing's ssh
   gets in its environment (its nc runs through `env -u`, without it), for a password prompt
-  and no other: only the account's password prompt as OpenSSH words it (`(user@host)
-  Password:` for keyboard-interactive, `user@host's password: ` for password), never one
+  and no other: only a prompt shaped as OpenSSH words the account's password prompt
+  (`(<user>@<host>) Password:` for keyboard-interactive, `<user>@<host>'s password: ` for
+  password, matched by shape: the account and host in it aren't compared, since ssh puts
+  them there and the server asking is the one being paired), never one
   with "new" before "password:", which asks for a new password, nor anything else a second
   check asks in the same exchange, such as a one-time password. It answers once per login:
   the answer removes the empty file named in `SOLOCREW_ASKPASS_ONCE`, which the app makes for
@@ -621,7 +628,10 @@ devices yet; the window reaches them through the settings API.
   the line by (`failed`; nothing is sent then). The device is forgotten here either way: a
   line left there opens nothing without the private key, and using the device again takes
   pairing again. Should the host key it knew not come out of `ssh/known_hosts`, that is only
-  logged: pairing that address again drops it first.
+  logged: pairing that address again drops it first. Should deleting the key pair or writing
+  `config.json` fail, the call rejects with that error and the record can stay, to be
+  removed again; when the key pair went before the error, that second removal can't name
+  the line, so it reports it as left (`failed`) whatever the first did there.
 - Pairings and removals go one at a time, apart from the Steward's and the agents' queue,
   in which their records are written. Like every write to `config.json`, that order holds
   within one app process: two processes on the same `SOLOCREW_HOME` (a portable launch

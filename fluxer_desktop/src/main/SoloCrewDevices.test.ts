@@ -567,8 +567,11 @@ describe.skipIf(!DEVICE_SCRIPTS)('pairing', () => {
 					? written(path.join(folder, entry.name))
 					: [readFileSync(path.join(folder, entry.name), 'utf8')],
 			);
+		// The calls and the logs are JSON, where the password's quote and backslash would be escaped.
+		const escaped = JSON.stringify(PASSWORD).slice(1, -1);
 		for (const text of [...written(paths.home), readFileSync(path.join(world, 'calls.jsonl'), 'utf8'), ...fake.logs]) {
 			expect(text).not.toContain(PASSWORD);
+			expect(text).not.toContain(escaped);
 		}
 		// The password reaches ssh only for a password prompt, never for a new password.
 		const askpass = path.join(paths.home, 'ssh', 'askpass');
