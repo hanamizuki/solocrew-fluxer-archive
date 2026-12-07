@@ -21,6 +21,7 @@ describe('chatModeInstructions', () => {
 			'not a reply',
 			'already has a thread',
 			'main channel instead',
+			'fetch_messages',
 		];
 		for (const part of parts) {
 			expect(text).toContain(part);

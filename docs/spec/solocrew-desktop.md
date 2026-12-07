@@ -332,6 +332,9 @@ through the settings API.
   `CLAUDE_CODE_EFFORT_LEVEL`, over one the tmux server or a login shell exported, rather than
   pass `--effort`, which that variable outranks; passes its model with `--model`; and passes
   its chat mode's instructions with `--append-system-prompt`, so every turn carries them.
+  With `fable`, once Fable would draw on usage credits (the plan's weekly share of it is used
+  up, or the plan doesn't include it), Claude Code asks in the agent's window and waits there,
+  so the agent says nothing in chat until someone answers in that window.
   They reach the script in variables of their own, as the other values do, set even when
   empty so nothing inherited adds one, and both flags come after `--channels`, where reading
   the permission mode off the running claude doesn't look. The instructions are fixed English
@@ -342,7 +345,9 @@ through the settings API.
   thread isn't a reply, that a message that already has a thread is answered in it (a thread
   started from a message has the message's ID), that when making the thread or replying there
   fails otherwise it replies in the main channel instead, and that a message from a thread or
-  a DM is answered where it came from; for `forum`, that its channel is a forum where each post is a thread for one
+  a DM is answered where it came from, after reading that thread's history with
+  `fetch_messages` when it continues work the agent has no context for, as after a restart;
+  for `forum`, that its channel is a forum where each post is a thread for one
   long-running piece of work (its messages have that ID as `parent_channel_id`) whose title is
   a message's `thread_name`, that it replies in the post a message came from, by the
   message's `chat_id`, and never calls `create_thread`, that when a message continues work it
