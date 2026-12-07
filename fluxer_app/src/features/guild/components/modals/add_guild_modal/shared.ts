@@ -9,13 +9,15 @@ import type {TemplateSerializedGuild} from '@fluxer/schema/src/domains/guild/Gui
 import {msg} from '@lingui/core/macro';
 import React from 'react';
 
-export type AddGuildModalView = 'landing' | 'create_guild' | 'join_guild' | 'import_template';
+// fork: create_agent is SoloCrew's Create an Agent, offered in the macOS app only.
+export type AddGuildModalView = 'landing' | 'create_guild' | 'join_guild' | 'import_template' | 'create_agent';
 
 export const ADD_GUILD_VIEW_ORDER: ReadonlyArray<AddGuildModalView> = [
 	'landing',
 	'create_guild',
 	'join_guild',
 	'import_template',
+	'create_agent',
 ];
 
 interface ModalFooterContextValue {

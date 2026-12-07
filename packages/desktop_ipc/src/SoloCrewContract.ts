@@ -23,6 +23,7 @@ export const SOLOCREW_CHANNELS = {
 	restartAgent: 'solocrew:restart-agent',
 	listFolders: 'solocrew:list-folders',
 	createFolder: 'solocrew:create-folder',
+	removeFolder: 'solocrew:remove-folder',
 	chooseExtraFolder: 'solocrew:choose-extra-folder',
 	devices: 'solocrew:devices',
 	discoverDevices: 'solocrew:discover-devices',
@@ -254,6 +255,11 @@ export interface SoloCrewDesktopAPI {
 	listFolders(filter?: string): Promise<SoloCrewFolders>;
 	/** Creates workspace/<name>/, or leaves the one already there untouched, and returns its path. */
 	createFolder(name: string): Promise<string>;
+	/**
+	 * Removes workspace/<name>/ if createFolder last found it missing and made it, no agent has it as
+	 * its main folder, and it is still empty; else leaves it. For a setup whose first save failed.
+	 */
+	removeFolder(name: string): Promise<void>;
 	/** A folder picker for an extra folder, which may be anywhere; null when cancelled. */
 	chooseExtraFolder(): Promise<string | null>;
 	/** The paired devices. */

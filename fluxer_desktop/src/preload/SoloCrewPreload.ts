@@ -53,6 +53,7 @@ export function createSoloCrewPreloadAPI(
 			listFolders: (filter?: string) =>
 				renderer.invoke(SOLOCREW_CHANNELS.listFolders, filter) as Promise<SoloCrewFolders>,
 			createFolder: (name: string) => renderer.invoke(SOLOCREW_CHANNELS.createFolder, name) as Promise<string>,
+			removeFolder: (name: string) => renderer.invoke(SOLOCREW_CHANNELS.removeFolder, name) as Promise<void>,
 			chooseExtraFolder: () => renderer.invoke(SOLOCREW_CHANNELS.chooseExtraFolder) as Promise<string | null>,
 			devices: () => renderer.invoke(SOLOCREW_CHANNELS.devices) as Promise<ReadonlyArray<SoloCrewDeviceRecord>>,
 			discoverDevices: () => renderer.invoke(SOLOCREW_CHANNELS.discoverDevices) as Promise<SoloCrewDiscovery>,

@@ -11,10 +11,12 @@ import {
 	CREATE_COMMUNITY_DESCRIPTOR,
 	JOIN_COMMUNITY_DESCRIPTOR,
 } from '@app/features/i18n/utils/CommonMessageDescriptors';
+import {soloCrewDesktop} from '@app/features/solocrew/SoloCrewDesktop';
+import {CREATE_AGENT_DESCRIPTOR} from '@app/features/solocrew/SoloCrewMessages';
 import {remFromPx} from '@app/features/theme/layout/RemFromPx';
 import {THE_OTHER_PLATFORM} from '@fluxer/constants/src/ExternalPlatformConstants';
 import {Trans, useLingui} from '@lingui/react/macro';
-import {DownloadSimpleIcon, HouseIcon, LinkIcon} from '@phosphor-icons/react';
+import {DownloadSimpleIcon, HouseIcon, LinkIcon, RobotIcon} from '@phosphor-icons/react';
 import {observer} from 'mobx-react-lite';
 import type React from 'react';
 
@@ -66,6 +68,15 @@ export const LandingView = observer(({onViewChange}: {onViewChange: (view: AddGu
 						data-flx="guild.add-guild-modal.landing-view.action-button.view-change--2"
 					/>
 				</div>
+				{/* fork: SoloCrew's Create an Agent, in the macOS app only */}
+				{soloCrewDesktop() !== null && (
+					<ActionButton
+						onClick={() => onViewChange('create_agent')}
+						icon={<RobotIcon size={remFromPx(24)} data-flx="guild.add-guild-modal.landing-view.robot-icon" />}
+						label={i18n._(CREATE_AGENT_DESCRIPTOR)}
+						data-flx="guild.add-guild-modal.landing-view.action-button.view-change--4"
+					/>
+				)}
 				<ActionButton
 					onClick={() => onViewChange('import_template')}
 					icon={

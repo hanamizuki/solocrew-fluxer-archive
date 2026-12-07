@@ -24,10 +24,40 @@ msgstr "--{name} isn't a Fluxer variable and isn't set anywhere in your CSS."
 msgid "... turn dense mode on. Nice!"
 msgstr "... turn dense mode on. Nice!"
 
+#. Shown on the Agents tab when the signed-in account isn’t the agent’s owner. {name} is the agent’s name, {owner} an account name, {server} a host name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "{name} belongs to {owner} on {server} and only listens to that account."
+msgstr "{name} belongs to {owner} on {server} and only listens to that account."
+
+#. Why an agent didn’t start: something failed before its window opened. {name} is the agent’s name, {reason} the error, in English.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "{name} couldn’t start: {reason}"
+msgstr "{name} couldn’t start: {reason}"
+
+#. Shown when Create an Agent has finished, above the agent’s status and the button that opens its channel. {name} is the agent’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "{name} is set up."
+msgstr "{name} is set up."
+
+#. Why an agent didn’t start: its setup stopped part way. {name} is the agent’s name; Create an Agent is the add-a-community dialog’s option.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "{name} isn’t fully set up. Create an Agent with the same name to finish it."
+msgstr "{name} isn’t fully set up. Create an Agent with the same name to finish it."
+
+#. Why an agent didn’t start; the command that signs its config in follows. {name} is the agent’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "{name}’s Claude config isn’t signed in. Sign it in from Terminal, then start it again:"
+msgstr "{name}’s Claude config isn’t signed in. Sign it in from Terminal, then start it again:"
+
 #. Option to create a new community for the Steward.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "A new community"
 msgstr "A new community"
+
+#. Why an agent didn’t start: another tmux window has its name. {name} is the agent’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "A tmux window called {name} is already open in its session and isn’t this agent’s, so it’s left alone. Close or rename it, then start the agent."
+msgstr "A tmux window called {name} is already open in its session and isn’t this agent’s, so it’s left alone. Close or rename it, then start the agent."
 
 #. Why the Steward didn’t start: the user has their own tmux window with the Steward’s name.
 #: src/features/solocrew/SoloCrewMessages.ts
@@ -39,15 +69,60 @@ msgstr "A tmux window called steward is already open in its session, and SoloCre
 msgid "Add a config folder…"
 msgstr "Add a config folder…"
 
+#. Button in Create an Agent that opens a folder picker to add an extra folder.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Add a folder…"
+msgstr "Add a folder…"
+
+#. Label of the name field in Create an Agent, and of the name on its confirm step.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Agent name"
+msgstr "Agent name"
+
+#. Tab in SoloCrew settings that lists the agents made on this Mac.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Agents"
+msgstr "Agents"
+
 #. Button that opens a folder picker to change the SoloCrew folder.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "Change…"
 msgstr "Change…"
 
+#. Introduction of the confirm step of Create an Agent.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Check these details, then create the agent."
+msgstr "Check these details, then create the agent."
+
+#. On Create an Agent’s confirm step, when the user lost the permissions to add the bot or make its channel in the community a failed try used. {permissions} lists the permissions’ names as the permission settings show them.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "You can no longer create an agent in this community, which takes these permissions: {permissions}."
+msgstr "You can no longer create an agent in this community, which takes these permissions: {permissions}."
+
+#. On Create an Agent’s confirm step, when the agent being finished has its channel in a community where the user lost the permissions to add bots or make channels. {name} is the agent’s name; {permissions} lists the permissions’ names as the permission settings show them.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "{name} already has its channel in this community, where you can no longer create an agent, so it can’t be finished. That takes these permissions: {permissions}."
+msgstr "{name} already has its channel in this community, where you can no longer create an agent, so it can’t be finished. That takes these permissions: {permissions}."
+
+#. On Create an Agent’s confirm step, when the agent being finished already has its channel in another community than the one picked. {name} is the agent’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "{name} already has its channel in this community, so it stays there."
+msgstr "{name} already has its channel in this community, so it stays there."
+
 #. Shown while SoloCrew checks that this Mac has what the Steward needs.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "Checking this Mac…"
 msgstr "Checking this Mac…"
+
+#. Button in Create an Agent that opens a folder picker for the agent’s main folder.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Choose a folder…"
+msgstr "Choose a folder…"
+
+#. Explains the community step of Create an Agent.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Choose the community the agent joins. Only communities where you can add its bot and make its channel are listed."
+msgstr "Choose the community the agent joins. Only communities where you can add its bot and make its channel are listed."
 
 #. Heading above the list of Claude Code config folders the Steward can use.
 #: src/features/solocrew/SoloCrewMessages.ts
@@ -64,10 +139,30 @@ msgstr "Couldn’t install bun, which the Discord channel plugin needs. Check yo
 msgid "Couldn’t install the Discord channel plugin."
 msgstr "Couldn’t install the Discord channel plugin."
 
+#. Option in the add-a-community dialog on the Mac, and the title of its view, that makes a Claude Code agent running on this Mac with a bot of its own in a community.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Create an Agent"
+msgstr "Create an Agent"
+
+#. Shown while the agent’s bot and channel are made and it starts. {name} is the agent’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Creating {name}…"
+msgstr "Creating {name}…"
+
+#. Button under a failed Create an Agent setup that starts the flow afresh. The agent that failed stays unfinished, to be finished later by asking for its name again.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Create a different agent"
+msgstr "Create a different agent"
+
 #. Checkbox in SoloCrew settings that starts the Steward with --dangerously-skip-permissions.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "Don’t ask before each action"
 msgstr "Don’t ask before each action"
+
+#. Heading of the step in Create an Agent where the user adds more folders the agent may work in.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Extra folders"
+msgstr "Extra folders"
 
 #. How to answer the Steward’s permission requests; <code> stands for the five letters in the request.
 #: src/features/solocrew/SoloCrewMessages.ts
@@ -79,10 +174,50 @@ msgstr "It answers in its channel without asking. Anything else its Claude confi
 msgid "It still runs without asking until you restart it."
 msgstr "It still runs without asking until you restart it."
 
+#. Under the agent name field in Create an Agent.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Its bot, its channel and its window on this Mac are named after it."
+msgstr "Its bot, its channel and its window on this Mac are named after it."
+
+#. Under the agent name field in Create an Agent, when the name is the Steward’s window name or another agent’s, ignoring case.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Another agent, or the Steward, already has this name."
+msgstr "Another agent, or the Steward, already has this name."
+
+#. Under the agent name field in Create an Agent, when the name has a control character, such as a pasted tab, or the server wouldn’t accept it for the agent’s channel, for example because it is too long once lowercased.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "This name can’t be used. Try a shorter or different one."
+msgstr "This name can’t be used. Try a shorter or different one."
+
+#. Under the agent name field in Create an Agent, which can’t be changed because an earlier try that failed already made the agent’s bot under this name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Its bot was already made with this name, so the name stays."
+msgstr "Its bot was already made with this name, so the name stays."
+
+#. Heading of the step in Create an Agent where the user picks the folder the agent works in.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Main folder"
+msgstr "Main folder"
+
 #. Lists the command line tools the Steward needs that this Mac lacks. {tools} is a list such as "tmux, claude".
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "Missing on this Mac: {tools}. Install them in Terminal, then check again."
 msgstr "Missing on this Mac: {tools}. Install them in Terminal, then check again."
+
+#. Option in Create an Agent that makes a folder named after the agent. {folder} is its path, such as workspace/Writer/.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "New folder: {folder}"
+msgstr "New folder: {folder}"
+
+#. Shown on the Agents tab of SoloCrew settings before any agent is made.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "No agents yet. Make one with Create an Agent in the add-a-community menu."
+msgstr "No agents yet. Make one with Create an Agent in the add-a-community menu."
+
+#. Shown on the Agents tab of SoloCrew settings before any agent is made, on a server that hides the add-a-community menu where Create an Agent is.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "No agents yet."
+msgstr "No agents yet."
 
 #. Shown when this Mac has no Claude Code config folder to offer.
 #: src/features/solocrew/SoloCrewMessages.ts
@@ -94,10 +229,40 @@ msgstr "No Claude config yet. Add the folder of one you use."
 msgid "No direct message? Answer in the Steward’s window instead: the command above opens it."
 msgstr "No direct message? Answer in the Steward’s window instead: the command above opens it."
 
+#. Shown in Create an Agent when no community the user is in lets them add the agent’s bot and make its channel. {permissions} lists the permissions’ names as the permission settings show them.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "None of your communities lets you create an agent, which takes these permissions: {permissions}. Create a community of your own, or ask a community’s owner for them."
+msgstr "None of your communities lets you create an agent, which takes these permissions: {permissions}. Create a community of your own, or ask a community’s owner for them."
+
+#. Shown under the folder list in Create an Agent when there are too many folders to list them all.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Not every folder is listed. Type more to narrow the list, or choose the folder yourself."
+msgstr "Not every folder is listed. Type more to narrow the list, or choose the folder yourself."
+
+#. Shown in Create an Agent when the Mac app couldn’t give its SoloCrew settings, next to a Try again button.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Couldn’t read SoloCrew’s settings on this Mac."
+msgstr "Couldn’t read SoloCrew’s settings on this Mac."
+
+#. Shown in Create an Agent when the Mac app couldn’t list the folders under workspace/, next to a Try again button.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Couldn’t list the folders in workspace/."
+msgstr "Couldn’t list the folders in workspace/."
+
 #. Button that goes to the Steward’s channel.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "Open its channel"
 msgstr "Open its channel"
+
+#. Explains the extra folders step of Create an Agent.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Optional: other folders on this Mac the agent can work in too."
+msgstr "Optional: other folders on this Mac the agent can work in too."
+
+#. Accessible label of the Remove button next to an extra folder in Create an Agent. {folder} is the folder’s path.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Remove {folder}"
+msgstr "Remove {folder}"
 
 #. Button that restarts the Steward.
 #: src/features/solocrew/SoloCrewMessages.ts
@@ -113,6 +278,11 @@ msgstr "Restart the Steward for this to take effect."
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "Running"
 msgstr "Running"
+
+#. Label of the field that filters the folders listed in Create an Agent’s main folder step.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Search folders"
+msgstr "Search folders"
 
 #. Shown while the Steward’s bot, community and channel are created and it starts.
 #: src/features/solocrew/SoloCrewMessages.ts
@@ -154,6 +324,16 @@ msgstr "Starts Claude Code with --dangerously-skip-permissions. Claude then does
 msgid "Stopped"
 msgstr "Stopped"
 
+#. Explains the main folder step of Create an Agent. workspace/ is a folder name; keep it as is.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "The agent works in this folder, inside workspace/ in your SoloCrew folder. An existing folder keeps what’s in it."
+msgstr "The agent works in this folder, inside workspace/ in your SoloCrew folder. An existing folder keeps what’s in it."
+
+#. Tells the user that creating the agent installs Claude Code’s Discord channel plugin.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "The Discord channel plugin will be installed in this config and turned on for the agent’s main folder only."
+msgstr "The Discord channel plugin will be installed in this config and turned on for the agent’s main folder only."
+
 #. Status of the Steward or an agent: its start was asked for and isn’t over yet; there is nothing to answer.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgctxt "solocrew-status"
@@ -190,6 +370,11 @@ msgstr "The Steward’s Claude config isn’t signed in. Sign it in from Termina
 msgid "The last lines in its window:"
 msgstr "The last lines in its window:"
 
+#. The device an agent runs on, on Create an Agent’s confirm step.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "This Mac"
+msgstr "This Mac"
+
 #. Shown instead of the setup form when another account started the Steward’s setup. {owner} is an account name, {server} a host name.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "This Mac’s Steward is being set up by {owner} on {server}. Sign in as that account on that server to finish it."
@@ -209,6 +394,11 @@ msgstr "This config isn’t signed in to Claude. Sign in from Terminal, then che
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "This version of the Discord channel plugin isn’t supported yet, so it was left unchanged."
 msgstr "This version of the Discord channel plugin isn’t supported yet, so it was left unchanged."
+
+#. Why an agent didn’t start. {name} is the agent’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "tmux couldn’t open {name}’s window."
+msgstr "tmux couldn’t open {name}’s window."
 
 #. Shown above the tmux command that opens the Steward’s window.
 #: src/features/solocrew/SoloCrewMessages.ts
