@@ -5,8 +5,11 @@
 
 import {
 	SOLOCREW_CHANNELS,
+	type SoloCrewAgent,
+	type SoloCrewAgentUpdate,
 	type SoloCrewCheck,
 	type SoloCrewDesktopAPI,
+	type SoloCrewFolders,
 	type SoloCrewSpriteUpdate,
 	type SoloCrewState,
 	type SoloCrewStatus,
@@ -23,7 +26,8 @@ export function createSoloCrewPreloadAPI(
 	if (platform !== 'darwin') return {};
 	const state = (channel: string, ...args: Array<unknown>) =>
 		renderer.invoke(channel, ...args) as Promise<SoloCrewState>;
-	const status = (channel: string) => renderer.invoke(channel) as Promise<SoloCrewStatus>;
+	const status = (channel: string, ...args: Array<unknown>) =>
+		renderer.invoke(channel, ...args) as Promise<SoloCrewStatus>;
 	return Object.freeze({
 		soloCrew: Object.freeze<SoloCrewDesktopAPI>({
 			state: () => state(SOLOCREW_CHANNELS.state),
@@ -35,6 +39,16 @@ export function createSoloCrewPreloadAPI(
 			start: () => status(SOLOCREW_CHANNELS.start),
 			stop: () => status(SOLOCREW_CHANNELS.stop),
 			restart: () => status(SOLOCREW_CHANNELS.restart),
+			saveAgent: (update: SoloCrewAgentUpdate) =>
+				renderer.invoke(SOLOCREW_CHANNELS.saveAgent, update) as Promise<SoloCrewAgent>,
+			agentStatus: (id: string) => status(SOLOCREW_CHANNELS.agentStatus, id),
+			startAgent: (id: string) => status(SOLOCREW_CHANNELS.startAgent, id),
+			stopAgent: (id: string) => status(SOLOCREW_CHANNELS.stopAgent, id),
+			restartAgent: (id: string) => status(SOLOCREW_CHANNELS.restartAgent, id),
+			listFolders: (filter?: string) =>
+				renderer.invoke(SOLOCREW_CHANNELS.listFolders, filter) as Promise<SoloCrewFolders>,
+			createFolder: (name: string) => renderer.invoke(SOLOCREW_CHANNELS.createFolder, name) as Promise<string>,
+			chooseExtraFolder: () => renderer.invoke(SOLOCREW_CHANNELS.chooseExtraFolder) as Promise<string | null>,
 		}),
 	});
 }

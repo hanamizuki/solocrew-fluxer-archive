@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// fork: the Steward on this Mac. Checks what it needs, fetches bun when the Mac has none, installs
-// and patches Claude's Discord channel plugin, and runs Claude Code in tmux. Apps opened from
-// Finder get a bare PATH, so the PATH comes from the user's login shell, and every command is a
-// fixed program with an argument list: nothing the renderer sends is ever put into a shell string.
+// fork: the Steward and the agents on this Mac. Checks what they need, fetches bun when the Mac
+// has none, installs and patches Claude's Discord channel plugin, and runs Claude Code in tmux,
+// one window each. Apps opened from Finder get a bare PATH, so the PATH comes from the user's
+// login shell, and every command is a fixed program with an argument list: nothing the renderer
+// sends is ever put into a shell string. Every start, status and stop call names whose window it
+// is, the Steward's or an agent's.
 
 import {execFile} from 'node:child_process';
 import {randomBytes} from 'node:crypto';
@@ -15,6 +17,7 @@ import {fsyncDirectory, renameWithRetry, writeFileAtomically} from '@electron/ma
 import {isDirectory, type SoloCrewPaths, writeSpriteAccess, writeSpriteEnv} from '@electron/main/SoloCrewHome';
 import {patchDiscordPluginSource} from '@electron/main/SoloCrewPluginPatch';
 import type {
+	SoloCrewAgentRecord,
 	SoloCrewCheck,
 	SoloCrewProblem,
 	SoloCrewSpriteState,
@@ -49,8 +52,14 @@ const LAUNCH_SCRIPT = [
 	'export DISCORD_STATE_DIR="$SOLOCREW_DISCORD_STATE_DIR"',
 	// Last on PATH, so the user's own bun wins over the one SoloCrew downloaded.
 	'[ -n "$SOLOCREW_EXTRA_PATH" ] && export PATH="$PATH:$SOLOCREW_EXTRA_PATH"',
-	`[ "$SOLOCREW_SKIP_PERMISSIONS" = 1 ] && exec ${CLAUDE_WITHOUT_ASKING}`,
-	`exec ${CLAUDE}`,
+	// An agent's extra folders, one --add-dir each. They come separated by tabs, which the app doesn't
+	// accept in a folder path, with globbing off so a * or [ in a path stays as it is.
+	'set -f; IFS="\t"; for dir in $SOLOCREW_ADD_DIRS; do set -- "$@" --add-dir "$dir"; done; unset IFS; set +f',
+	// tmux opens the window in the home folder when its folder is gone, and a startup file may cd
+	// elsewhere: claude runs in its own folder or not at all.
+	'cd "$SOLOCREW_WORKSPACE" || exit 1',
+	`[ "$SOLOCREW_SKIP_PERMISSIONS" = 1 ] && exec ${CLAUDE_WITHOUT_ASKING} "$@"`,
+	`exec ${CLAUDE} "$@"`,
 ].join('; ');
 // One quoted word in sh, bash, zsh and fish alike: LAUNCH_SCRIPT has no single quote or backslash.
 // When claude exits the login shell takes over, so the window stays.
@@ -60,6 +69,34 @@ const LAST_LINES = 12;
 const OWNER_OPTION = '@solocrew_steward';
 // The mark the build before the rename set; its windows are still the app's to stop or replace.
 const OLD_OWNER_OPTION = '@solocrew_sprite';
+// Set to the agent's ID on an agent's window.
+const AGENT_OPTION = '@solocrew_agent';
+
+/** Whose window: the Steward's, or one agent's. The app sets `option` to `value` on the ones it opens. */
+export interface WindowOwner {
+	readonly name: string;
+	readonly option: string;
+	readonly value: string;
+	/**
+	 * How the attach command names the window before it has an ID: the Steward's as `steward`, an
+	 * agent's not at all, so the command opens just the session. tmux reads a window name in a target
+	 * as an index, a window ID, a special token or a window and pane, even after `=`: in tmux 3.6a
+	 * `=Scout.0` opened window Scout, `=3` window index 3 and `=@1` the window with ID @1.
+	 */
+	readonly target: string;
+}
+
+export const STEWARD_WINDOW: WindowOwner = {
+	name: SPRITE_WINDOW,
+	option: OWNER_OPTION,
+	value: '1',
+	target: SPRITE_WINDOW,
+};
+
+/** An agent's window is named after it and marked with its ID. */
+export function agentWindow(agent: Pick<SoloCrewAgentRecord, 'id' | 'name'>): WindowOwner {
+	return {name: agent.name, option: AGENT_OPTION, value: agent.id, target: ''};
+}
 
 export interface TmuxTarget {
 	readonly socket: string | null;
@@ -78,14 +115,26 @@ export function tmuxTarget(env: NodeJS.ProcessEnv = process.env): TmuxTarget {
 	};
 }
 
-/** Targets the app's window by its ID when there is one, so a renamed window still opens. */
-export function attachCommand(target: TmuxTarget, windowId: string | null = null): string {
+/** tmux takes an argument ending in ; as the end of its command, and one ending in \; as a ;. */
+function tmuxArgument(value: string): string {
+	return value.endsWith(';') ? `${value.slice(0, -1)}\\;` : value;
+}
+
+/**
+ * For the user to copy into Terminal. Targets the app's window by its ID when there is one, so a
+ * renamed window still opens, else by the owner's target: the Steward's name or, for an agent,
+ * just the session. Never a name of the user's, so nothing in it needs quoting.
+ */
+export function attachCommand(target: TmuxTarget, window: string = SPRITE_WINDOW): string {
 	const socket = target.socket === null ? '' : ` -L ${target.socket}`;
-	return `tmux${socket} attach -t ${target.session}:${windowId ?? SPRITE_WINDOW}`;
+	return `tmux${socket} attach -t ${target.session}:${window}`;
 }
 
 function tmuxArgs(target: TmuxTarget, ...args: Array<string>): Array<string> {
-	return target.socket === null ? args : ['-L', target.socket, ...args];
+	// -u: an app opened from Finder has no UTF-8 locale, and tmux would then print _ for every tab
+	// and non-ASCII character in what it lists.
+	const escaped = args.map(tmuxArgument);
+	return target.socket === null ? ['-u', ...escaped] : ['-u', '-L', target.socket, ...escaped];
 }
 
 export function isDefaultClaudeConfig(claudeConfig: string, homedir: string = os.homedir()): boolean {
@@ -102,17 +151,21 @@ export function claudeEnvironment(claudeConfig: string, homedir: string = os.hom
 
 export interface SpriteLaunch {
 	readonly shell: string;
+	readonly window: string;
 	readonly claudeConfig: string;
 	readonly stateDir: string;
 	/** SoloCrew's bin folder, put last on the window's PATH. */
 	readonly binDir: string;
+	/** Where claude runs: the SoloCrew folder for the Steward, the main folder for an agent. */
 	readonly workspace: string;
+	/** Passed to claude with --add-dir, one each. */
+	readonly extraFolders: ReadonlyArray<string>;
 	readonly skipPermissions: boolean;
 }
 
 /**
- * tmux arguments that open the Sprite's window, in a new session or beside the session's other
- * windows, printing the new window's ID.
+ * tmux arguments that open the Sprite's or an agent's window, in a new session or beside the
+ * session's other windows, printing the new window's ID.
  */
 export function spriteWindowArgs(
 	target: TmuxTarget,
@@ -120,21 +173,25 @@ export function spriteWindowArgs(
 	sessionExists: boolean,
 	homedir: string = os.homedir(),
 ): Array<string> {
+	// tmux expands formats in -n and -c, so a # in the name or the folder has to be doubled.
+	const window = launch.window.replaceAll('#', '##');
 	const placement = sessionExists
-		? ['new-window', '-d', '-t', `=${target.session}:`, '-n', SPRITE_WINDOW]
-		: ['new-session', '-d', '-s', target.session, '-n', SPRITE_WINDOW];
+		? ['new-window', '-d', '-t', `=${target.session}:`, '-n', window]
+		: ['new-session', '-d', '-s', target.session, '-n', window];
 	const environment = {
 		SOLOCREW_CLAUDE_CONFIG_DIR: claudeEnvironment(launch.claudeConfig, homedir).CLAUDE_CONFIG_DIR ?? '',
 		SOLOCREW_DISCORD_STATE_DIR: launch.stateDir,
 		SOLOCREW_SKIP_PERMISSIONS: launch.skipPermissions ? '1' : '0',
 		SOLOCREW_EXTRA_PATH: launch.binDir,
+		// Set even when empty, so nothing inherited adds a folder. tmux takes -e values as they are.
+		SOLOCREW_ADD_DIRS: launch.extraFolders.join('\t'),
+		SOLOCREW_WORKSPACE: launch.workspace,
 	};
 	return [
 		...placement,
 		'-P',
 		'-F',
 		'#{window_id}',
-		// tmux expands formats in -c, so a # in the folder's name has to be doubled.
 		'-c',
 		launch.workspace.replaceAll('#', '##'),
 		...Object.entries(environment).flatMap(([key, value]) => ['-e', `${key}=${value}`]),
@@ -261,22 +318,41 @@ interface InstalledPlugin {
 	readonly enabled: boolean;
 }
 
-/** The Discord plugin as `claude plugin list` sees it from `cwd`; an entry enabled there wins. */
+/**
+ * The Discord plugin as `claude plugin list` sees it from `cwd`: the copy claude loads there. Without
+ * `cwd`, any copy, one that is on first.
+ */
 async function installedDiscordPlugin(
 	claude: string,
 	env: NodeJS.ProcessEnv,
 	cwd?: string,
 ): Promise<InstalledPlugin | null> {
 	const result = await run(claude, ['plugin', 'list', '--json'], env, 30_000, cwd);
+	// claude lists every folder's install, each with the real path of the folder it was made in and
+	// `enabled` as it is in cwd. In cwd it loads the first one listed that is the user's or cwd's own
+	// and is still there, so a user's copy listed first wins. Another folder's copy may be another
+	// version, and turning the plugin on without a copy loads nothing.
+	const here = cwd === undefined ? undefined : await fs.realpath(cwd).catch(() => cwd);
 	try {
-		const plugins = JSON.parse(result.stdout) as Array<{id?: unknown; installPath?: unknown; enabled?: unknown}>;
+		const plugins = JSON.parse(result.stdout) as Array<{
+			id?: unknown;
+			installPath?: unknown;
+			enabled?: unknown;
+			projectPath?: unknown;
+		}>;
 		const entries = plugins.filter(
 			(candidate) =>
 				candidate.id === DISCORD_PLUGIN &&
 				typeof candidate.installPath === 'string' &&
-				path.isAbsolute(candidate.installPath),
+				path.isAbsolute(candidate.installPath) &&
+				(here === undefined || typeof candidate.projectPath !== 'string' || candidate.projectPath === here),
 		);
-		const plugin = entries.find((candidate) => candidate.enabled !== false) ?? entries[0];
+		let plugin: (typeof entries)[number] | undefined;
+		if (here === undefined) plugin = entries.find((candidate) => candidate.enabled !== false) ?? entries[0];
+		else {
+			const there = await Promise.all(entries.map((candidate) => isDirectory(candidate.installPath as string)));
+			plugin = entries.find((_candidate, index) => there[index]);
+		}
 		if (plugin === undefined) return null;
 		return {installPath: plugin.installPath as string, enabled: plugin.enabled !== false};
 	} catch {
@@ -322,25 +398,29 @@ export type SpriteWindow =
 	| {readonly kind: 'foreign'}
 	| {readonly kind: 'ours'; readonly id: string; readonly paneDead: boolean; readonly panePid: number};
 
-/** Reads `list-panes -s` with PANE_FORMAT: the app's window wins, then any other one with the Sprite's name. */
-export function findSpriteWindow(listing: string): SpriteWindow {
+/**
+ * Reads `list-panes -s` with PANE_FORMAT: the owner's marked window wins, then any other one with
+ * its name, which may be the user's, the Steward's or another agent's.
+ */
+export function findSpriteWindow(listing: string, owner: WindowOwner = STEWARD_WINDOW): SpriteWindow {
 	let foreign = false;
 	for (const line of listing.split('\n')) {
-		const [id, name, owner, dead, pid] = line.split('\t');
-		if (owner?.split(',').includes('1') && id && /^\d+$/.test(pid ?? '')) {
+		const [id, name, marks, dead, pid] = line.split('\t');
+		if (marks?.split(',').includes(owner.value) && id && /^\d+$/.test(pid ?? '')) {
 			return {kind: 'ours', id, paneDead: dead === '1', panePid: Number(pid)};
 		}
-		if (name === SPRITE_WINDOW) foreign = true;
+		if (name === owner.name) foreign = true;
 	}
 	return foreign ? {kind: 'foreign'} : {kind: 'none'};
 }
 
-// Both marks print into one column, comma-separated: either one set to 1 makes it the app's window.
-export const PANE_FORMAT = `#{window_id}\t#{window_name}\t#{${OWNER_OPTION}},#{${OLD_OWNER_OPTION}}\t#{pane_dead}\t#{pane_pid}`;
+// Every mark prints into one column, comma-separated: either Steward mark set to 1 makes it the
+// Steward's window, the agent mark set to an agent's ID (never 1) makes it that agent's.
+export const PANE_FORMAT = `#{window_id}\t#{window_name}\t#{${OWNER_OPTION}},#{${OLD_OWNER_OPTION}},#{${AGENT_OPTION}}\t#{pane_dead}\t#{pane_pid}`;
 
-async function spriteWindow(toolchain: Toolchain, target: TmuxTarget): Promise<SpriteWindow> {
+async function spriteWindow(toolchain: Toolchain, target: TmuxTarget, owner: WindowOwner): Promise<SpriteWindow> {
 	const panes = await tmux(toolchain, target, 'list-panes', '-s', '-t', `=${target.session}`, '-F', PANE_FORMAT);
-	return panes.code === 0 ? findSpriteWindow(panes.stdout) : {kind: 'none'};
+	return panes.code === 0 ? findSpriteWindow(panes.stdout, owner) : {kind: 'none'};
 }
 
 interface ProcessEntry {
@@ -381,7 +461,12 @@ function claudeProcess(panePid: number, processes: ReadonlyArray<ProcessEntry>):
 /** Whether the window's claude was started without asking; null when no claude runs there. */
 export function runsWithoutAsking(panePid: number, processes: ReadonlyArray<ProcessEntry>): boolean | null {
 	const claude = claudeProcess(panePid, processes);
-	return claude === undefined ? null : /\s--dangerously-skip-permissions(\s|$)/.test(claude.args);
+	if (claude === undefined) return null;
+	// Only right after the program, where the launch script puts it: an agent's folders come later
+	// on the line and may say anything.
+	const program = /(^|\/)claude\s+/.exec(claude.args);
+	const rest = program === null ? '' : claude.args.slice(program.index + program[0].length);
+	return /^--dangerously-skip-permissions(\s|$)/.test(rest);
 }
 
 /**
@@ -412,6 +497,7 @@ export function classifySprite(
 
 function status(
 	target: TmuxTarget,
+	owner: WindowOwner,
 	state: SoloCrewSpriteState,
 	problem: SoloCrewProblem | null = null,
 	lines: string | null = null,
@@ -420,7 +506,7 @@ function status(
 	return {
 		state,
 		lastLines: lines,
-		attachCommand: attachCommand(target),
+		attachCommand: attachCommand(target, owner.target),
 		problem,
 		reason: null,
 		runningWithoutAsking,
@@ -428,30 +514,35 @@ function status(
 	};
 }
 
-async function readStatus(toolchain: Toolchain, target: TmuxTarget, window?: SpriteWindow): Promise<SoloCrewStatus> {
-	const found = window ?? (await spriteWindow(toolchain, target));
-	if (found.kind === 'foreign') return status(target, 'stopped', 'window-taken');
-	if (found.kind === 'none') return status(target, 'stopped');
+async function readStatus(
+	toolchain: Toolchain,
+	target: TmuxTarget,
+	owner: WindowOwner,
+	window?: SpriteWindow,
+): Promise<SoloCrewStatus> {
+	const found = window ?? (await spriteWindow(toolchain, target, owner));
+	if (found.kind === 'foreign') return status(target, owner, 'stopped', 'window-taken');
+	if (found.kind === 'none') return status(target, owner, 'stopped');
 	const ps = await run('/bin/ps', ['-A', '-o', 'pid=,ppid=,args='], process.env, 10_000);
 	const processes = parseProcessTable(ps.stdout);
 	const state = classifySprite(found.paneDead, found.panePid, processes);
 	const withoutAsking = found.paneDead ? null : runsWithoutAsking(found.panePid, processes);
 	const attach = {attachCommand: attachCommand(target, found.id)};
-	if (state === 'running') return {...status(target, state, null, null, withoutAsking), ...attach};
+	if (state === 'running') return {...status(target, owner, state, null, null, withoutAsking), ...attach};
 	const capture = await tmux(toolchain, target, 'capture-pane', '-p', '-J', '-t', found.id, '-S', '-60');
-	return {...status(target, state, null, lastLines(capture.stdout), withoutAsking), ...attach};
+	return {...status(target, owner, state, null, lastLines(capture.stdout), withoutAsking), ...attach};
 }
 
-export async function spriteStatus(target: TmuxTarget): Promise<SoloCrewStatus> {
-	return readStatus(await recentToolchain(), target);
+export async function spriteStatus(target: TmuxTarget, owner: WindowOwner): Promise<SoloCrewStatus> {
+	return readStatus(await recentToolchain(), target, owner);
 }
 
-/** Closes the app's own window only; a foreign one with the same name stays. */
-export async function stopSprite(target: TmuxTarget): Promise<SoloCrewStatus> {
+/** Closes the owner's own window only; a foreign one with the same name stays. */
+export async function stopSprite(target: TmuxTarget, owner: WindowOwner): Promise<SoloCrewStatus> {
 	const toolchain = await resolveToolchain();
-	const window = await spriteWindow(toolchain, target);
+	const window = await spriteWindow(toolchain, target, owner);
 	if (window.kind === 'ours') await tmux(toolchain, target, 'kill-window', '-t', window.id);
-	return readStatus(toolchain, target);
+	return readStatus(toolchain, target, owner);
 }
 
 /** A new config doesn't know the marketplace the plugin comes from, so it is added first. */
@@ -788,7 +879,7 @@ function mergeClaudeStateData(
 }
 
 /**
- * Marks onboarding complete and trusts the SoloCrew folder (except the user's home directory
+ * Marks onboarding complete and trusts the folder claude runs in (except the user's home directory
  * itself, which Claude Code never trusts persistently) in the active Claude state file.
  */
 async function prepareClaudeStateFile(claudeConfig: string, workspace: string, homedir: string): Promise<void> {
@@ -826,8 +917,9 @@ async function prepareClaudeStateFile(claudeConfig: string, workspace: string, h
 }
 
 /**
- * Writes the Steward-scoped `--settings` file that accepts the `--dangerously-skip-permissions`
- * warning for this launch only, without touching the workspace's or the config's settings files.
+ * Writes the `--settings` file in the launch's own state folder that accepts the
+ * `--dangerously-skip-permissions` warning for this launch only, without touching the folder's
+ * or the config's settings files.
  */
 async function syncSpriteClaudeSettings(stateDir: string, skipPermissions: boolean): Promise<void> {
 	const file = path.join(stateDir, CLAUDE_SETTINGS_FILE);
@@ -841,7 +933,12 @@ async function syncSpriteClaudeSettings(stateDir: string, skipPermissions: boole
 
 export interface SpriteStart {
 	readonly claudeConfig: string;
+	/** Where claude runs: the SoloCrew folder for the Steward, the main folder for an agent. */
 	readonly workspace: string;
+	/** Passed to claude with --add-dir; the Steward has none. */
+	readonly extraFolders: ReadonlyArray<string>;
+	/** The plugin's state folder: data/steward/, or the agent's own. */
+	readonly stateDir: string;
 	readonly paths: SoloCrewPaths;
 	readonly token: string;
 	readonly apiUrl: string;
@@ -851,47 +948,53 @@ export interface SpriteStart {
 	readonly homedir?: string;
 }
 
-export async function startSprite(target: TmuxTarget, start: SpriteStart): Promise<SoloCrewStatus> {
+export async function startSprite(target: TmuxTarget, start: SpriteStart, owner: WindowOwner): Promise<SoloCrewStatus> {
 	const homedir = start.homedir ?? os.homedir();
 	const toolchain = await resolveToolchain();
 	const claude = toolchain.tools.claude;
 	if (claude === null || TOOLS.some((tool) => toolchain.tools[tool] === null)) {
-		return status(target, 'failed', 'missing-tools');
+		return status(target, owner, 'failed', 'missing-tools');
 	}
-	const window = await spriteWindow(toolchain, target);
-	if (window.kind === 'foreign') return status(target, 'failed', 'window-taken');
-	const current = await readStatus(toolchain, target, window);
+	const window = await spriteWindow(toolchain, target, owner);
+	if (window.kind === 'foreign') return status(target, owner, 'failed', 'window-taken');
+	const current = await readStatus(toolchain, target, owner, window);
 	if (current.state === 'running' || current.state === 'waiting') return current;
 	const env = toolEnvironment(toolchain, start.claudeConfig, start.paths.binDir, homedir);
 	if (!(await claudeLoggedIn(claude, env))) {
-		return {...status(target, 'failed', 'not-logged-in'), loginCommand: loginCommand(start.claudeConfig, homedir)};
+		const notLoggedIn = status(target, owner, 'failed', 'not-logged-in');
+		return {...notLoggedIn, loginCommand: loginCommand(start.claudeConfig, homedir)};
 	}
-	if ((await ensureBun(toolchain, start.paths)) === null) return status(target, 'failed', 'bun-install-failed');
-	await fs.mkdir(start.workspace, {recursive: true});
+	if ((await ensureBun(toolchain, start.paths)) === null) return status(target, owner, 'failed', 'bun-install-failed');
+	// The Steward's folder is made when missing. An agent's main folder was there when its start
+	// began, and one made again here would be empty, so it has to still be there.
+	if (owner.option === OWNER_OPTION) await fs.mkdir(start.workspace, {recursive: true});
+	else if (!(await isDirectory(start.workspace))) throw new Error(`The main folder ${start.workspace} isn’t there`);
 	const problem = await ensurePatchedPlugin(claude, env, start.workspace);
-	if (problem !== null) return status(target, 'failed', problem);
+	if (problem !== null) return status(target, owner, 'failed', problem);
 	await prepareClaudeStateFile(start.claudeConfig, start.workspace, homedir);
-	await writeSpriteEnv(start.paths.spriteStateDir, start.token, start.apiUrl);
-	await writeSpriteAccess(start.paths.spriteStateDir, start.ownerId, start.channelId);
-	await syncSpriteClaudeSettings(start.paths.spriteStateDir, start.skipPermissions);
+	await writeSpriteEnv(start.stateDir, start.token, start.apiUrl);
+	await writeSpriteAccess(start.stateDir, start.ownerId, start.channelId);
+	await syncSpriteClaudeSettings(start.stateDir, start.skipPermissions);
 	if (window.kind === 'ours') await tmux(toolchain, target, 'kill-window', '-t', window.id);
 	const session = await tmux(toolchain, target, 'has-session', '-t', `=${target.session}`);
 	const launch: SpriteLaunch = {
 		shell: toolchain.shell,
+		window: owner.name,
 		claudeConfig: start.claudeConfig,
-		stateDir: start.paths.spriteStateDir,
+		stateDir: start.stateDir,
 		binDir: start.paths.binDir,
 		workspace: start.workspace,
+		extraFolders: start.extraFolders,
 		skipPermissions: start.skipPermissions,
 	};
 	const opened = await tmux(toolchain, target, ...spriteWindowArgs(target, launch, session.code === 0, homedir));
 	const id = opened.stdout.trim();
 	if (opened.code !== 0 || !/^@\d+$/.test(id)) {
 		logger.warn('Opening the Sprite window failed', {code: opened.code});
-		return status(target, 'failed', 'tmux-failed', lastLines(opened.stderr));
+		return status(target, owner, 'failed', 'tmux-failed', lastLines(opened.stderr));
 	}
-	await tmux(toolchain, target, 'set-option', '-w', '-t', id, OWNER_OPTION, '1');
+	await tmux(toolchain, target, 'set-option', '-w', '-t', id, owner.option, owner.value);
 	// If even the login shell exits, keep the pane so its last lines can still be read.
 	await tmux(toolchain, target, 'set-option', '-w', '-t', id, 'remain-on-exit', 'on');
-	return readStatus(toolchain, target);
+	return readStatus(toolchain, target, owner);
 }

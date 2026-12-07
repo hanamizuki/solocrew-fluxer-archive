@@ -1,11 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import {mkdtemp, readFile, rm, stat, writeFile} from 'node:fs/promises';
+import {mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {
+	agentStateDir,
 	changesSpriteOwner,
+	createWorkspaceFolder,
+	folderInside,
+	isFolderName,
+	listWorkspaceFolders,
+	mergeAgent,
 	mergeSprite,
+	readAgentUpdate,
 	readSoloCrewConfig,
 	readSpriteToken,
 	readSpriteUpdate,
@@ -14,10 +21,15 @@ import {
 	writeSpriteAccess,
 	writeSpriteEnv,
 } from '@electron/main/SoloCrewHome';
+import type {SoloCrewAgentRecord} from '@fluxer/desktop_ipc/src/SoloCrewContract';
 import {afterEach, beforeEach, describe, expect, it} from 'vitest';
 
 const TOKEN = 'MTIzNDU2Nzg5MDEyMzQ1Njc4.GabcDE.fake_token-for-tests_only';
 const CONFIG = '/Users/someone/.claude';
+const AGENT = '0b5e7c2a-4d1f-4c3e-9a8b-1f2e3d4c5b6a';
+const OTHER = '7d3f9e1b-2a4c-4b6d-8e0f-a1b2c3d4e5f6';
+const MAIN = '/Users/someone/SoloCrew/workspace/scout';
+const API_URL = 'https://chat.example.com/api/v10';
 
 let root: string;
 beforeEach(async () => {
@@ -41,21 +53,22 @@ describe('soloCrewPaths', () => {
 describe('config.json', () => {
 	it('starts empty with the workspace in the home folder', async () => {
 		const config = await readSoloCrewConfig(soloCrewPaths({SOLOCREW_HOME: root}), '/Users/someone');
-		expect(config).toEqual({workspace: '/Users/someone/SoloCrew', claudeConfigs: [], sprite: null});
+		expect(config).toEqual({workspace: '/Users/someone/SoloCrew', claudeConfigs: [], sprite: null, agents: []});
 	});
 
 	it('round-trips, readable by the owner only, and drops what does not validate', async () => {
 		const paths = soloCrewPaths({SOLOCREW_HOME: root});
 		const sprite = mergeSprite(null, {claudeConfig: CONFIG, botId: '123', apiUrl: 'https://chat.example.com/api/v10'});
-		await writeSoloCrewConfig(paths, {workspace: '/Users/someone/Work', claudeConfigs: [CONFIG], sprite});
+		await writeSoloCrewConfig(paths, {workspace: '/Users/someone/Work', claudeConfigs: [CONFIG], sprite, agents: []});
 		expect((await stat(paths.configFile)).mode & 0o777).toBe(0o600);
 		expect(await readSoloCrewConfig(paths)).toEqual({
 			workspace: '/Users/someone/Work',
 			claudeConfigs: [CONFIG],
 			sprite: {...sprite, name: 'Steward'},
+			agents: [],
 		});
 		const raw = JSON.parse(await readFile(paths.configFile, 'utf8'));
-		expect(Object.keys(raw)).toEqual(['workspace', 'claudeConfigs', 'steward']);
+		expect(Object.keys(raw)).toEqual(['workspace', 'claudeConfigs', 'steward', 'agents']);
 		raw.claudeConfigs.push('relative/path', 7);
 		raw.steward.channelId = 'not-a-snowflake';
 		raw.steward.apiUrl = 'http://chat.example.com/api/v10';
@@ -133,6 +146,12 @@ describe('the plugin state folder', () => {
 		expect(await readSpriteToken(dir)).toBe(newer);
 		// Gone once the new one is written, so removing data/steward/.env never brings it back.
 		await expect(stat(path.join(root, 'data', 'sprite', '.env'))).rejects.toThrow(/ENOENT/);
+	});
+
+	it('falls back to a sprite folder for the Steward only, never beside an agent’s state folder', async () => {
+		const paths = soloCrewPaths({SOLOCREW_HOME: root});
+		await writeSpriteEnv(path.join(root, 'data', 'agents', 'sprite'), TOKEN, null);
+		expect(await readSpriteToken(agentStateDir(paths, AGENT))).toBeNull();
 	});
 
 	it('lets only the owner through, in DMs and in the channel without a mention', async () => {
@@ -221,5 +240,252 @@ describe('readSpriteUpdate', () => {
 		['a string', CONFIG],
 	])('rejects %s', (_label, value) => {
 		expect(readSpriteUpdate(value, offered)).toBeNull();
+	});
+});
+
+describe('agents', () => {
+	const made = mergeAgent(null, AGENT, {name: 'Scout', claudeConfig: CONFIG, mainFolder: MAIN}) as SoloCrewAgentRecord;
+
+	it('makes an agent with a name, config and main folder, and nothing of a bot yet', () => {
+		expect(mergeAgent(null, AGENT, {name: 'Scout', claudeConfig: CONFIG})).toBeNull();
+		expect(mergeAgent(null, AGENT, {claudeConfig: CONFIG, mainFolder: MAIN})).toBeNull();
+		expect(made).toEqual({
+			id: AGENT,
+			name: 'Scout',
+			harness: 'claude',
+			claudeConfig: CONFIG,
+			mainFolder: MAIN,
+			extraFolders: [],
+			device: 'local',
+			applicationId: null,
+			botId: null,
+			guildId: null,
+			channelId: null,
+			ownerId: null,
+			ownerName: null,
+			apiUrl: null,
+			skipPermissions: false,
+		});
+	});
+
+	it('keeps recorded ids when a retried setup sends more, and replaces the extra folders as a whole', () => {
+		const withBot = mergeAgent(made, AGENT, {applicationId: '1', botId: '2', extraFolders: ['/a', '/b']});
+		const withChannel = mergeAgent(withBot, AGENT, {guildId: '3', channelId: '4', extraFolders: ['/c']});
+		expect(withChannel).toMatchObject({id: AGENT, applicationId: '1', botId: '2', guildId: '3', channelId: '4'});
+		expect(withChannel?.extraFolders).toEqual(['/c']);
+	});
+
+	it('keeps a recorded bot with the account and server that made it', () => {
+		const owned = mergeAgent(made, AGENT, {ownerId: '5', apiUrl: API_URL});
+		expect(changesSpriteOwner(owned, {ownerId: '6', apiUrl: 'https://other.example.com/api/v10'})).toBe(false);
+		const withBot = mergeAgent(owned, AGENT, {applicationId: '1', botId: '2'});
+		expect(changesSpriteOwner(withBot, {ownerId: '6'})).toBe(true);
+		expect(changesSpriteOwner(withBot, {apiUrl: 'https://other.example.com/api/v10'})).toBe(true);
+		expect(changesSpriteOwner(withBot, {ownerId: '5', apiUrl: API_URL, name: 'Renamed', channelId: '4'})).toBe(false);
+	});
+
+	it('round-trips agents in config.json, dropping records that don’t validate or repeat an id', async () => {
+		const paths = soloCrewPaths({SOLOCREW_HOME: root});
+		const agent = mergeAgent(made, AGENT, {extraFolders: ['/Users/someone/notes'], channelId: '4'});
+		await writeSoloCrewConfig(paths, {
+			workspace: '/Users/someone/Work',
+			claudeConfigs: [],
+			sprite: null,
+			agents: [made],
+		});
+		expect((await readSoloCrewConfig(paths)).agents).toEqual([made]);
+		const raw = JSON.parse(await readFile(paths.configFile, 'utf8'));
+		raw.agents = [
+			{...agent, extraFolders: ['/Users/someone/notes', 'relative', 7], ownerId: 'someone'},
+			{...made, name: 'Copy'},
+			{...made, id: OTHER.toUpperCase()},
+			{...made, id: 'scout'},
+			{...made, id: OTHER, mainFolder: 'workspace/scout'},
+			{...made, id: OTHER, name: ''},
+			'junk',
+		];
+		await writeFile(paths.configFile, JSON.stringify(raw));
+		expect((await readSoloCrewConfig(paths)).agents).toEqual([{...agent, ownerId: null}]);
+	});
+
+	it('keeps each agent’s .env and access.json in a state folder of its own, readable by the owner only', async () => {
+		const paths = soloCrewPaths({SOLOCREW_HOME: root});
+		const dir = agentStateDir(paths, AGENT);
+		expect(dir).toBe(path.join(root, 'data', 'agents', AGENT));
+		await writeSpriteEnv(dir, TOKEN, API_URL);
+		await writeSpriteAccess(dir, '111', '222');
+		for (const folder of [path.join(root, 'data'), path.join(root, 'data', 'agents'), dir]) {
+			expect((await stat(folder)).mode & 0o777).toBe(0o700);
+		}
+		for (const file of ['.env', 'access.json']) expect((await stat(path.join(dir, file))).mode & 0o777).toBe(0o600);
+		expect(await readFile(path.join(dir, '.env'), 'utf8')).toBe(
+			`DISCORD_BOT_TOKEN=${TOKEN}\nDISCORD_API_URL=${API_URL}\n`,
+		);
+		expect(JSON.parse(await readFile(path.join(dir, 'access.json'), 'utf8'))).toEqual({
+			dmPolicy: 'allowlist',
+			allowFrom: ['111'],
+			groups: {'222': {requireMention: false, allowFrom: ['111']}},
+		});
+		expect(await readSpriteToken(dir)).toBe(TOKEN);
+		expect(await readSpriteToken(agentStateDir(paths, OTHER))).toBeNull();
+		expect(await readSpriteToken(paths.spriteStateDir)).toBeNull();
+	});
+});
+
+describe('readAgentUpdate', () => {
+	const offered = [CONFIG];
+
+	it('accepts well-formed fields', () => {
+		const update = {
+			id: AGENT,
+			name: 'Scout',
+			claudeConfig: CONFIG,
+			mainFolder: MAIN,
+			extraFolders: ['/Users/someone/notes', '/Volumes/Shared Drive/docs'],
+			applicationId: '1',
+			botId: '2',
+			token: TOKEN,
+			guildId: '3',
+			channelId: '4',
+			ownerId: '5',
+			ownerName: 'someone#0001',
+			apiUrl: API_URL,
+			skipPermissions: true,
+		};
+		expect(readAgentUpdate(update, offered)).toEqual(update);
+	});
+
+	it.each([
+		['an id the app didn’t make', {id: 'scout'}],
+		['an id in capitals', {id: AGENT.toUpperCase()}],
+		['a config that was not offered', {claudeConfig: '/tmp/elsewhere'}],
+		['a relative main folder', {mainFolder: 'workspace/scout'}],
+		['a relative extra folder', {extraFolders: ['notes']}],
+		['extra folders that aren’t a list', {extraFolders: '/Users/someone/notes'}],
+		[
+			'more extra folders than one tmux command holds',
+			{extraFolders: [1, 2, 3, 4, 5].map((n) => `/${'x'.repeat(900)}${n}`)},
+		],
+		['a harness, which the app sets itself', {harness: 'claude'}],
+		['a device', {device: 'local'}],
+		['a created-crew flag, which only the Steward has', {guildCreated: true}],
+		['a name with a control character', {name: 'Scout\u0007'}],
+		['a token with a newline', {token: `${TOKEN}\nDISCORD_API_URL=https://evil.example/api/v10`}],
+		['plain http', {apiUrl: 'http://chat.example.com/api/v10'}],
+		['an inherited key', JSON.parse('{"__proto__": {"x": 1}}')],
+		['a list', [MAIN]],
+	])('rejects %s', (_label, value) => {
+		expect(readAgentUpdate(value, offered)).toBeNull();
+	});
+});
+
+describe('workspace folders', () => {
+	let workspace: string;
+	const make = (...folders: Array<string>) =>
+		Promise.all(folders.map((folder) => mkdir(path.join(workspace, folder), {recursive: true})));
+
+	beforeEach(async () => {
+		workspace = path.join(root, 'SoloCrew', 'workspace');
+		await make('scout/.git/objects', 'acme/ledger/notes/deep/deeper', 'acme/_shared', '.hidden/inside', 'Mixed Case');
+		await writeFile(path.join(workspace, 'scout', 'README.md'), 'hi');
+		await mkdir(path.join(root, 'outside', 'secret'), {recursive: true});
+		await symlink(path.join(root, 'outside'), path.join(workspace, 'link-out'));
+		await symlink(path.join(workspace, 'scout'), path.join(workspace, 'link-in'));
+	});
+
+	it('lists folders at any depth, leaving out hidden ones and never following a symbolic link', async () => {
+		expect(await listWorkspaceFolders(workspace)).toEqual({
+			root: workspace,
+			folders: [
+				'Mixed Case',
+				'acme',
+				'acme/_shared',
+				'acme/ledger',
+				'acme/ledger/notes',
+				'acme/ledger/notes/deep',
+				'acme/ledger/notes/deep/deeper',
+				'scout',
+			],
+			truncated: false,
+		});
+	});
+
+	it('filters by any part of the path below workspace/, in any case', async () => {
+		expect((await listWorkspaceFolders(workspace, 'LEDGER/no')).folders).toEqual([
+			'acme/ledger/notes',
+			'acme/ledger/notes/deep',
+			'acme/ledger/notes/deep/deeper',
+		]);
+		expect((await listWorkspaceFolders(workspace, 'mixed c')).folders).toEqual(['Mixed Case']);
+		expect((await listWorkspaceFolders(workspace, 'secret')).folders).toEqual([]);
+		expect((await listWorkspaceFolders(workspace, 'objects')).folders).toEqual([]);
+	});
+
+	it('stops at its limits, shallowest folders first, and says the list was cut short', async () => {
+		expect(await listWorkspaceFolders(workspace, '', {folders: 3, visits: 100})).toEqual({
+			root: workspace,
+			folders: ['Mixed Case', 'acme', 'scout'],
+			truncated: true,
+		});
+		// The root, Mixed Case and acme are all it looks into.
+		expect(await listWorkspaceFolders(workspace, 'deeper', {folders: 100, visits: 3})).toEqual({
+			root: workspace,
+			folders: [],
+			truncated: true,
+		});
+		expect((await listWorkspaceFolders(workspace, 'deeper', {folders: 1, visits: 100})).truncated).toBe(false);
+	});
+
+	it('leaves out a folder whose path a save would refuse, and what is under it', async () => {
+		await make('bad\tname/inner');
+		expect((await listWorkspaceFolders(workspace)).folders).not.toContain('bad\tname');
+		expect((await listWorkspaceFolders(workspace, 'inner')).folders).toEqual([]);
+	});
+
+	it('lists nothing before workspace/ exists', async () => {
+		const missing = path.join(root, 'Elsewhere', 'workspace');
+		expect(await listWorkspaceFolders(missing)).toEqual({root: missing, folders: [], truncated: false});
+	});
+
+	it('makes workspace/<name>/, workspace/ too, and leaves one that is there untouched', async () => {
+		const fresh = path.join(root, 'New', 'workspace');
+		expect(await createWorkspaceFolder(fresh, 'Scout Bot')).toBe(path.join(fresh, 'Scout Bot'));
+		expect((await stat(path.join(fresh, 'Scout Bot'))).isDirectory()).toBe(true);
+		expect(await createWorkspaceFolder(workspace, 'scout')).toBe(path.join(workspace, 'scout'));
+		expect(await readFile(path.join(workspace, 'scout', 'README.md'), 'utf8')).toBe('hi');
+	});
+
+	it('refuses a name already taken by a file, or by a link out of workspace/, and gives a link in as its folder', async () => {
+		await writeFile(path.join(workspace, 'notes.txt'), 'mine');
+		await expect(createWorkspaceFolder(workspace, 'notes.txt')).rejects.toThrow(/isn’t a folder inside it/);
+		await expect(createWorkspaceFolder(workspace, 'link-out')).rejects.toThrow(/isn’t a folder inside it/);
+		expect(await readFile(path.join(workspace, 'notes.txt'), 'utf8')).toBe('mine');
+		expect(await createWorkspaceFolder(workspace, 'link-in')).toBe(path.join(workspace, 'scout'));
+	});
+
+	it.each(['', ' scout', 'scout ', 'a/b', '../escape', '.', '..', '.hidden', 'tab\there', 'x'.repeat(81), 7])(
+		'refuses the folder name %j',
+		(name) => {
+			expect(isFolderName(name)).toBe(false);
+		},
+	);
+
+	it('takes an ordinary folder name, spaces and all', () => {
+		for (const name of ['scout', 'Scout Bot', '小助手', 'v1.2', 'a:b']) expect(isFolderName(name)).toBe(true);
+	});
+
+	it('gives a folder inside workspace/ as its path there once links are resolved, never workspace/ itself', async () => {
+		const ledger = path.join(workspace, 'acme', 'ledger');
+		expect(await folderInside(workspace, ledger)).toBe(ledger);
+		expect(await folderInside(workspace, path.join(workspace, 'link-in'))).toBe(path.join(workspace, 'scout'));
+		expect(await folderInside(workspace, workspace)).toBeNull();
+		expect(await folderInside(workspace, path.join(workspace, 'link-out'))).toBeNull();
+		expect(await folderInside(workspace, path.join(workspace, 'link-out', 'secret'))).toBeNull();
+		expect(await folderInside(workspace, path.join(workspace, 'scout', 'README.md'))).toBeNull();
+		expect(await folderInside(workspace, path.join(workspace, 'missing'))).toBeNull();
+		expect(await folderInside(workspace, path.join(root, 'outside'))).toBeNull();
+		// Inside, but not a path config.json can keep.
+		await mkdir(path.join(workspace, 'tab\there'));
+		expect(await folderInside(workspace, path.join(workspace, 'tab\there'))).toBeNull();
 	});
 });
