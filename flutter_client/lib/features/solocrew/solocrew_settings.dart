@@ -190,27 +190,38 @@ db.Channel? _namedChannel(
       .firstOrNull;
 }
 
-/// A text channel with an overwrite for the bot itself that lets it see it,
-/// as the Mac gives an agent's channel, even where everyone sees it. That
-/// overwrite applies last on the server, so the bot sees the channel whatever
-/// else applies.
-db.Channel? _ownChannel(Iterable<db.Channel> channels, String botId) {
-  final BigInt view = BigInt.from(Permission.viewChannel.value);
-  return channels
-      .where(_isText)
-      .where(
-        (db.Channel channel) =>
-            parseChannelPermissionOverwritesJson(
-              channel.permissionOverwritesJson,
-            ).any(
-              (ChannelOverwriteEntry overwrite) =>
-                  !overwrite.isRoleType &&
-                  overwrite.id == botId &&
-                  (overwrite.allow & view) != BigInt.zero,
-            ),
-      )
-      .firstOrNull;
-}
+/// What the Mac's overwrite for an agent's bot allows on the agent's channel,
+/// as `SPRITE_PERMISSIONS` in the desktop app's setup: seeing it, sending,
+/// reading history, reacting, attaching files and embedding links.
+final BigInt _agentChannelPermissions = BigInt.from(
+  Permission.viewChannel.value |
+      Permission.sendMessages.value |
+      Permission.readMessageHistory.value |
+      Permission.addReactions.value |
+      Permission.attachFiles.value |
+      Permission.embedLinks.value,
+);
+
+/// A text channel with the overwrite the Mac gives an agent's bot there, even
+/// where everyone sees it: one for the bot itself allowing at least
+/// [_agentChannelPermissions], which a grant added by hand, such as letting
+/// the bot see one more channel, doesn't. That overwrite applies last on the
+/// server, so the bot sees the channel whatever else applies.
+db.Channel? _ownChannel(Iterable<db.Channel> channels, String botId) => channels
+    .where(_isText)
+    .where(
+      (db.Channel channel) =>
+          parseChannelPermissionOverwritesJson(
+            channel.permissionOverwritesJson,
+          ).any(
+            (ChannelOverwriteEntry overwrite) =>
+                !overwrite.isRoleType &&
+                overwrite.id == botId &&
+                (overwrite.allow & _agentChannelPermissions) ==
+                    _agentChannelPermissions,
+          ),
+    )
+    .firstOrNull;
 
 /// A private channel made for a bot: a text channel everyone else is kept
 /// out of, which its permission overwrites let the bot, or one of its roles,
