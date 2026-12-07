@@ -925,6 +925,33 @@ describe.skipIf(!DEVICE_SCRIPTS)('commands run on a device', () => {
 		}
 	});
 
+	it('keep the other lines whatever GREP_OPTIONS says, and fail on a file grep can’t read', () => {
+		const key = `ssh-ed25519 ${keyBlob()} solocrew@this-mac.local`;
+		const home = mkdtempSync(path.join(root, 'grep-'));
+		const file = path.join(home, '.ssh', 'authorized_keys');
+		// The account's shell files can export it, and macOS grep reads it: -n would number the lines kept.
+		const run = (command: string) =>
+			execFileSync('/bin/sh', ['-c', command], {
+				cwd: root,
+				env: {HOME: home, PATH: '/usr/bin:/bin:/usr/sbin:/sbin', GREP_OPTIONS: '-n'},
+			});
+		run(addKeyCommand(key));
+		run(addKeyCommand(key));
+		expect(readFileSync(file, 'utf8')).toBe(`${key}\n`);
+		writeFileSync(file, `${OTHER_KEY}\n${key}\n`);
+		run(removeKeyCommand(key));
+		expect(readFileSync(file, 'utf8')).toBe(`${OTHER_KEY}\n`);
+		// A file grep can't read isn't one without our line: the removal fails and leaves it alone.
+		writeFileSync(file, `${OTHER_KEY}\n${key}\n`);
+		chmodSync(file, 0o000);
+		try {
+			expect(() => run(removeKeyCommand(key))).toThrow();
+		} finally {
+			chmodSync(file, 0o600);
+		}
+		expect(readFileSync(file, 'utf8')).toBe(`${OTHER_KEY}\n${key}\n`);
+	});
+
 	it('keep a linked authorized_keys a link, replacing the file it points to', () => {
 		const key = `ssh-ed25519 ${keyBlob()} solocrew@this-mac.local`;
 		const home = mkdtempSync(path.join(root, 'linked-'));

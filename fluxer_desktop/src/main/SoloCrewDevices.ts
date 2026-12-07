@@ -87,9 +87,10 @@ interface DeviceScript {
 
 function deviceScript(prepare: ReadonlyArray<string>, steps: ReadonlyArray<string>): DeviceScript {
 	const locked = '/usr/bin/lockf -k -t 10 "$HOME/.ssh/.solocrew-lock" /bin/sh -c "$1" solocrew "$2"';
-	// The system's own tools, whatever the account's shell files put first on PATH: another grep
-	// can read a file with a NUL byte in it differently.
-	const tools = 'PATH=/usr/bin:/bin:/usr/sbin:/sbin; export PATH';
+	// The system's own tools, whatever the account's shell files put first on PATH (another grep
+	// can read a file with a NUL byte in it differently), and no GREP_OPTIONS, which macOS grep still
+	// reads: a -n there would number the lines a removal keeps.
+	const tools = 'PATH=/usr/bin:/bin:/usr/sbin:/sbin; export PATH; unset GREP_OPTIONS';
 	// The lock file, and an authorized_keys a step makes, are for the owner only.
 	return {prepare: [tools, ...prepare, 'umask 077', `exec ${locked}`].join('; '), steps: steps.join('; ')};
 }
@@ -116,7 +117,11 @@ const ADD_KEY_SCRIPT = deviceScript(
 // milliseconds between our read and our rename could lose its change; comparing the file again
 // before the rename would only move that window.
 const REMOVE_KEY_SCRIPT = deviceScript(
-	['[ -f "$HOME/.ssh/authorized_keys" ] && grep -a -qxF -e "$2" "$HOME/.ssh/authorized_keys" || exit 0'],
+	[
+		'[ -f "$HOME/.ssh/authorized_keys" ] || exit 0',
+		// Not in it: nothing to take off. A file grep can't read is an error, never "not in it".
+		'grep -a -qxF -e "$2" "$HOME/.ssh/authorized_keys"; r=$?; [ $r -eq 1 ] && exit 0; [ $r -eq 0 ] || exit 1',
+	],
 	[
 		'f="$HOME/.ssh/authorized_keys"',
 		'n=0; while [ -L "$f" ] && [ $n -lt 8 ]; do l=$(readlink "$f") || exit 1; case "$l" in /*) f="$l" ;; *) f="$(dirname "$f")/$l" ;; esac; n=$((n+1)); done',
@@ -454,7 +459,11 @@ export async function unpairDevice(
 		: {problem: 'failed', reason: 'This Mac no longer has the key’s public half'};
 	if (problem !== null) logger.info('Removed a device without taking its key off it', {problem});
 	await deleteDeviceKey(paths, device.id);
-	await forgetHostKey(paths, device.address);
+	// The key is gone, so the record goes too: a host key left for an address no device has is dropped
+	// before that address is paired again.
+	await forgetHostKey(paths, device.address).catch((error: unknown) =>
+		logger.warn('Could not forget a removed device’s host key', {code: (error as NodeJS.ErrnoException).code}),
+	);
 	return problem === null ? null : {problem, reason};
 }
 

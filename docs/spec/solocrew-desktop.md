@@ -544,8 +544,9 @@ devices yet; the window reaches them through the settings API.
   don't take that lock: one editing `authorized_keys` in the few milliseconds between a
   removal's read of the file and its rename can lose that edit. The scripts use the system's
   tools (`PATH` set to `/usr/bin:/bin:/usr/sbin:/sbin`, whatever the account's shell files
-  say) and read the file as text (`grep -a`), so a line with a NUL byte in it is kept as it
-  is.
+  say), without `GREP_OPTIONS` (macOS grep still reads it), and read the file as text
+  (`grep -a`), so every other line, one with a NUL byte in it included, is kept as it is. A
+  file grep can't read is an error, never taken for one without the line.
 - Records: `config.json` keeps each device under `devices`: the ID the Mac app gave it, its
   name, its address (its MagicDNS name while the tailnet has MagicDNS, else the Tailscale IP
   pairing uses), the account, the host key fingerprint and when it was paired. There is one
@@ -573,7 +574,8 @@ devices yet; the window reaches them through the settings API.
   or the script's last error line), or this Mac no longer has the key's public half to name
   the line by (`failed`; nothing is sent then). The device is forgotten here either way: a
   line left there opens nothing without the private key, and using the device again takes
-  pairing again.
+  pairing again. Should the host key it knew not come out of `ssh/known_hosts`, that is only
+  logged: pairing that address again drops it first.
 - Pairings and removals go one at a time, apart from the Steward's and the agents' queue,
   in which their records are written.
 
