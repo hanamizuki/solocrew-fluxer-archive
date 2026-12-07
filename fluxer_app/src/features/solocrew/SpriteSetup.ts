@@ -267,10 +267,21 @@ function isBotAlreadyInGuild(error: unknown): boolean {
 }
 
 /** Whether saving `update` gives `agent` a bot in place of its own, as the Mac app judges it. */
-export function givesAnotherBot(agent: SoloCrewAgent | undefined, update: SoloCrewAgentUpdate): boolean {
+function givesAnotherBot(agent: SoloCrewAgent | undefined, update: SoloCrewAgentUpdate): boolean {
 	const replaced = (own: string | null | undefined, next: string | undefined) =>
 		own != null && next !== undefined && next !== own;
 	return replaced(agent?.applicationId, update.applicationId) || replaced(agent?.botId, update.botId);
+}
+
+/**
+ * Whether saving a kept `update` without the setup that adds its bot to the crew would leave
+ * `agent` looking set up with that bot outside the crew, where nothing adds it, as an agent that
+ * looks set up isn't continued by its name: a new bot for an agent that already has its channel.
+ * A bot for an agent the caller doesn't know counts too; anything else only completes the agent.
+ */
+export function strandsBot(agent: SoloCrewAgent | undefined, update: SoloCrewAgentUpdate): boolean {
+	if (update.token === undefined) return false;
+	return agent === undefined || (agent.channelId !== null && givesAnotherBot(agent, update));
 }
 
 /** `save`, with a failure as a SpriteSaveError; `keep`: the update holds a server result, to send again. */
@@ -443,13 +454,12 @@ export async function setUpAgent(
 		return agent;
 	};
 	// What an earlier try couldn't save goes to its own agent first, which doesn't make it this try's.
-	// Except a bot that replaces another agent's: saved without this try adding it to that agent's
-	// crew, it would make the agent look set up with its bot outside the crew, where nothing adds
-	// it. It is let go, and the agent stays unfinished for its name to finish.
+	// Except a bot this try won't add to another agent's crew, which strandsBot says is let go: the
+	// agent stays unfinished for its name to finish.
 	const {unsaved} = options;
 	if (unsaved !== undefined) {
-		const other = unsaved.id !== options.id && unsaved.id !== undefined;
-		if (!other || !givesAnotherBot(known.get(unsaved.id ?? ''), unsaved)) await save(unsaved, true);
+		const other = unsaved.id !== undefined && unsaved.id !== options.id;
+		if (!other || !strandsBot(known.get(unsaved.id ?? ''), unsaved)) await save(unsaved, true);
 		options.onReplayed?.();
 	}
 	// Nothing is made for a name the Mac app would refuse.

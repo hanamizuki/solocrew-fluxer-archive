@@ -9,11 +9,11 @@ import {HttpError} from '@app/features/platform/types/EndpointError';
 import {
 	type AgentSetupRequest,
 	errorReason,
-	givesAnotherBot,
 	isSetUp,
 	type SpritePost,
 	SpriteSaveError,
 	setUpAgent,
+	strandsBot,
 } from '@app/features/solocrew/SpriteSetup';
 import type {
 	SoloCrewAgent,
@@ -179,17 +179,14 @@ export class AgentSetupState {
 	 * the Mac app couldn't save for it is tried once more and let go, as quitting the app would, so
 	 * a save the Mac app keeps refusing can't hold up every other agent. That try isn't waited for:
 	 * the Mac app saves one thing at a time, so the new form's reads and the next try's saves come
-	 * after it. A bot that replaces its agent's lost one is let go unsaved: without the setup that
-	 * adds it to the crew, it would make the agent look set up with its bot outside the crew.
-	 * `agents` are the agents as the form last read them.
+	 * after it. A bot strandsBot says nothing would add to the crew is let go unsaved; `agents` are
+	 * the agents as the form last read them.
 	 */
 	startOver(desktop: Pick<SoloCrewDesktopAPI, 'saveAgent'>, agents: ReadonlyArray<SoloCrewAgent>): void {
 		if (this.setup.running) return;
 		const {unsaved} = this.setup;
 		const agent = agents.find((candidate) => candidate.id === unsaved?.id);
-		if (unsaved !== undefined && agent !== undefined && !givesAnotherBot(agent, unsaved)) {
-			void desktop.saveAgent(unsaved).catch(() => undefined);
-		}
+		if (unsaved !== undefined && !strandsBot(agent, unsaved)) void desktop.saveAgent(unsaved).catch(() => undefined);
 		this.forgetUnsaved();
 		this.reset();
 	}

@@ -394,10 +394,12 @@ instance in single-community mode hides that dialog, so it offers no Create an A
    is saved, its agent is gone, or the user starts over, which tries it once more and then
    lets it go, as quitting the app would, so a save the Mac app keeps refusing can't hold up
    another agent; the new form doesn't wait for that try, which the Mac app still handles
-   before the form's own reads. A kept bot that replaces its agent's lost one is let go
-   unsaved, on starting over and when a try for another agent comes first: saved without the
-   setup that adds it to the crew, it would make the agent look set up with its bot outside
-   the crew. The agent stays unfinished, and its name finishes it with another bot.
+   before the form's own reads. A kept bot that replaces the lost one of an agent that already
+   has its channel is let go unsaved, on starting over and when a try for another agent comes
+   first, and so is a kept bot for an agent the form hasn't read: saved without the setup that
+   adds it to the crew, it would make the agent look set up with its bot outside the crew. The
+   agent stays unfinished, and its name finishes it with another bot. Without a channel yet,
+   the kept bot is saved, and the agent's next setup adds it before making the channel.
 8. Done: the agent's status, as on the Agents tab, with the button that opens its channel,
    so a start that failed says why and can be tried again.
 

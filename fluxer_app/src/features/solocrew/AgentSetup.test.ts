@@ -17,6 +17,7 @@ import {
 	SPRITE_PERMISSIONS,
 	type SpritePost,
 	setUpAgent,
+	strandsBot,
 	switchSettings,
 } from '@app/features/solocrew/SpriteSetup';
 import {AgentSetupState} from '@app/features/solocrew/SpriteSetupState';
@@ -665,6 +666,19 @@ describe('AgentSetupState', () => {
 		assert.ok(server.requests.some(({path, body}) => path === '/oauth2/authorize/consent' && body.client_id === '202'));
 	});
 
+	it('saves a kept channel on starting over, even before the form has read the agents', async () => {
+		let failing = true;
+		const creation = new AgentSetupState();
+		const desktop = fakeDesktop({failSave: (update) => failing && update.channelId !== undefined});
+		const server = fakeServer();
+		assert.strictEqual(await creation.create(server.post, desktop, request), false);
+		failing = false;
+		creation.startOver(desktop, []);
+		const [made] = desktop.agents.values();
+		assert.partialDeepStrictEqual(made, {channelId: '400', hasToken: true});
+		assert.strictEqual(server.channels, 1);
+	});
+
 	it('lets go a kept bot that would replace the bot of an agent another try is for', async () => {
 		const desktop = fakeDesktop();
 		const server = fakeServer();
@@ -704,6 +718,19 @@ describe('AgentSetupState', () => {
 		assert.strictEqual(await first, true);
 		assert.strictEqual(server.bots, 1);
 		assert.strictEqual(desktop.agents.size, 1);
+	});
+});
+
+describe('strandsBot', () => {
+	const bot = {applicationId: '201', botId: '201', token: '201.bot-token.for-tests-only'};
+	const agent = (channelId: string | null) => ({applicationId: '200', botId: '200', channelId}) as SoloCrewAgent;
+
+	it('lets go only a new bot that nothing would add to the crew', () => {
+		assert.strictEqual(strandsBot(agent('400'), bot), true, 'another bot for an agent with its channel');
+		assert.strictEqual(strandsBot(undefined, bot), true, 'a bot for an agent the caller doesn’t know');
+		assert.strictEqual(strandsBot(agent(null), bot), false, 'its next setup adds it, then makes the channel');
+		assert.strictEqual(strandsBot(agent('400'), {...bot, applicationId: '200', botId: '200'}), false, 'its own bot');
+		assert.strictEqual(strandsBot(undefined, {channelId: '400'}), false, 'not a bot');
 	});
 });
 
