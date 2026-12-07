@@ -288,7 +288,7 @@ describe('AgentSetupState', () => {
 		});
 	}
 
-	it('starts again what a failed start left set up, without another request', async () => {
+	it('starts again what a failed start left set up, only adding its bot again', async () => {
 		let failing = true;
 		const creation = new AgentSetupState();
 		const desktop = fakeDesktop({failStart: () => failing});
@@ -297,9 +297,39 @@ describe('AgentSetupState', () => {
 		const requests = server.requests.length;
 		failing = false;
 		assert.strictEqual(await creation.create(server.post, desktop, request), true);
-		assert.strictEqual(server.requests.length, requests);
+		assert.deepStrictEqual(
+			server.requests.slice(requests).map((entry) => entry.path),
+			['/oauth2/authorize/consent'],
+		);
+		assert.strictEqual(server.bots, 1);
+		assert.strictEqual(server.channels, 1);
 		assert.strictEqual(desktop.agents.size, 1);
 		assert.strictEqual(desktop.started.length, 1);
+	});
+
+	it('adds a bot made for a lost token to the crew on the retry after adding it failed', async () => {
+		const desktop = fakeDesktop();
+		const server = fakeServer();
+		assert.strictEqual(await new AgentSetupState().create(server.post, desktop, request), true);
+		const [made] = desktop.agents.values();
+		desktop.agents.set(made.id, {...made, hasToken: false}); // Its .env went missing.
+		let failing = true;
+		const post: SpritePost = async <T>(path: string, body: Record<string, unknown>): Promise<T> => {
+			if (failing && path === '/oauth2/authorize/consent' && body.client_id === '201') {
+				failing = false;
+				throw new HttpError({method: 'POST', path, status: 500});
+			}
+			return server.post<T>(path, body);
+		};
+		const creation = new AgentSetupState();
+		assert.strictEqual(await creation.create(post, desktop, request), false);
+		assert.strictEqual(await creation.create(post, desktop, request), true);
+		assert.strictEqual(server.bots, 2);
+		assert.strictEqual(server.channels, 1);
+		assert.ok(
+			server.requests.some((entry) => entry.path === '/oauth2/authorize/consent' && entry.body.client_id === '201'),
+		);
+		assert.partialDeepStrictEqual(desktop.agents.get(made.id), {applicationId: '201', hasToken: true});
 	});
 
 	it('saves first what the Mac app could not save, then goes on without another bot', async () => {
@@ -371,6 +401,18 @@ describe('AgentSetupState', () => {
 		assert.strictEqual(await restarted.create(server.post, desktop, request), true);
 		assert.strictEqual(server.bots, 1);
 		assert.strictEqual(desktop.agents.size, 1);
+	});
+
+	it('leaves another account’s unfinished agent of the same name alone', async () => {
+		const desktop = fakeDesktop();
+		const server = fakeServer({failOnce: '/oauth2/applications'});
+		assert.strictEqual(await new AgentSetupState().create(server.post, desktop, request), false);
+		const other = new AgentSetupState();
+		const asked = {...request, ownerId: '101', ownerName: 'someone-else'};
+		assert.strictEqual(await other.create(server.post, desktop, asked), false);
+		assert.match(other.setup.error ?? '', /already has that name/);
+		assert.partialDeepStrictEqual([...desktop.agents.values()], [{name: 'Writer', ownerId: '100'}]);
+		assert.strictEqual(server.bots, 0);
 	});
 
 	it('leaves a set-up agent of the same name alone', async () => {

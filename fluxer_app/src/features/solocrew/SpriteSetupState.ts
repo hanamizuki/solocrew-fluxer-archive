@@ -98,11 +98,17 @@ export class AgentSetupState {
 		this.created = null;
 		return this.setup.run(
 			async (unsaved) => {
-				// Names are unique, so an agent of that name whose setup didn't finish, whether it stopped
-				// just now or before the app quit, is the one to continue; else the one the last try
-				// saved, which may have been given another name since.
+				// Names are unique, so this account's agent of that name whose setup didn't finish, whether
+				// it stopped just now or before the app quit, is the one to continue (another account's
+				// would be taken over before it has a bot); else the one the last try saved, maybe renamed.
 				const {agents} = await desktop.state();
-				const named = agents.find((agent) => agent.name === request.name && !isSetUp(agent));
+				const named = agents.find(
+					(agent) =>
+						agent.name === request.name &&
+						!isSetUp(agent) &&
+						agent.ownerId === request.ownerId &&
+						agent.apiUrl === request.apiUrl,
+				);
 				return setUpAgent(post, desktop, request, {
 					id: named?.id ?? this.agentId ?? undefined,
 					unsaved,

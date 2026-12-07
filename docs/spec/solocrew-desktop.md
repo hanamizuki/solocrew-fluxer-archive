@@ -319,21 +319,25 @@ The Add a crew dialog's Create an Agent makes an agent on this Mac in these step
    tell the channel is the bot's, and starts the agent. As for the Steward, each result is
    saved before the next request, so trying again continues where it stopped without a
    second bot or channel; as for the Steward, a request the server carried out whose answer
-   never arrived is made again. Trying again continues the agent whose setup didn't finish
-   under the name asked for, else the one the failed try saved, also after the user changed
-   its name or, until its channel exists, its crew (the bot stays in a crew it already
-   joined). So after the app quits, asking for the name of an unfinished agent continues it.
-   An agent with that name that is set up is left alone, and the Mac app refuses a second
-   one with its name.
+   never arrived is made again. Trying again continues the user's own agent on this server
+   whose setup didn't finish under the name asked for, else the one the failed try saved,
+   also after the user changed its name or, until its channel exists, its crew (the bot
+   stays in a crew it already joined; once the server has made the channel, even one whose
+   result the Mac app couldn't save yet, the agent stays in that channel's crew). So after
+   the app quits, asking for the name of an unfinished agent continues it. Another account's
+   agent, or one that is set up, is left alone, and the Mac app refuses a second agent with
+   its name. Each retry adds the bot to the crew again once the channel exists, a bot
+   already there counting as added.
 8. Done: the agent's status, as on the Agents tab, with the button that opens its channel,
    so a start that failed says why and can be tried again.
 
 One agent is created at a time. Its creation is bound to the account and server it started
 with, as the Steward's setup is, and keeps running when the dialog closes; opening Create an
 Agent again shows it while it runs or after it failed, with Try again, and the done step
-once. Another account or server doesn't see it, and its own creation starts afresh. A bot
-made because an agent's token was lost joins its crew but doesn't get the member overwrite
-on the agent's channel.
+once. Another account or server doesn't see it, and its own creation starts afresh; a result
+the Mac app couldn't save for the first account is still saved for that account first. A bot
+made because an agent's token was lost joins its crew, on a retry too if adding it failed,
+but doesn't get the member overwrite on the agent's channel.
 
 ### The Agents tab
 

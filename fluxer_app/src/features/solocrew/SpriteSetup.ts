@@ -216,6 +216,13 @@ interface BotPlan {
 	 * is the bot's whatever it is called.
 	 */
 	readonly ownOverwrite: boolean;
+	/**
+	 * Adds the bot to the community again whenever its channel already exists, a bot already there
+	 * counting as added: a bot made because the token was lost is saved before it is added, so a
+	 * retry after that add failed would otherwise leave it outside. The Steward's page runs no setup
+	 * once the Steward is set up, so only agents retry there.
+	 */
+	readonly addAgain: boolean;
 }
 
 /** The server calls the Steward and agents share: their bot, its community and its channel. */
@@ -274,7 +281,7 @@ async function setUpBot<R extends BotRecord>(
 				: {}),
 		});
 		record = await save({channelId: channel.id});
-	} else if (madeBot && record.applicationId !== null && record.guildId !== null) {
+	} else if ((madeBot || plan.addAgain) && record.applicationId !== null && record.guildId !== null) {
 		// A new bot for a recorded channel, made because the token was lost, has to join the community too.
 		// ponytail: an agent's channel keeps the lost bot's overwrite; the new one's would need a PUT, add it if it matters.
 		await addBot(record.applicationId, record.guildId);
@@ -314,6 +321,7 @@ export async function setUpSprite(
 			community: request.community,
 			channelName: SPRITE_CHANNEL_NAME,
 			ownOverwrite: false,
+			addAgain: false,
 		},
 	);
 }
@@ -372,6 +380,7 @@ export async function setUpAgent(
 			community: {kind: 'existing', guildId: request.guildId},
 			channelName: request.name,
 			ownOverwrite: true,
+			addAgain: true,
 		},
 	);
 }
