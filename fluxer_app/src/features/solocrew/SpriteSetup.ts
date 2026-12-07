@@ -243,7 +243,8 @@ export function isSetUp<R extends BotRecord>(record: R | null): record is R & {g
  * Whether someone with these permissions in a community may create an agent there: add a bot with
  * the Steward's permissions, as the server checks it (the same function and mask as its consent
  * handler: Manage Community or Administrator, and every permission the bot gets), and make the bot's
- * channel with its overwrite, which takes Manage Channels and Manage Roles.
+ * channel with its overwrite, which takes Manage Channels, Manage Roles and, since the server refuses
+ * an overwrite allowing what its maker lacks, Create Public Threads and Send Messages in Threads.
  */
 export function canAddAgent(guildPermissions: bigint): boolean {
 	// Administrator implies every permission, as it does for the server.

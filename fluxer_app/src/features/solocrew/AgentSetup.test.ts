@@ -557,7 +557,7 @@ describe('AgentSetupState', () => {
 		const desktop = fakeDesktop({failSave: (update) => failing && update.token !== undefined});
 		const server = fakeServer();
 		assert.strictEqual(await creation.create(server.post, desktop, request), false);
-		// What the name step locks the name to.
+		// What the name field locks the name to.
 		const {agents} = await desktop.state();
 		assert.partialDeepStrictEqual(creation.saved(agents, request), {name: 'Writer', applicationId: '200'});
 		assert.strictEqual(creation.saved(agents, {...request, ownerId: '101'}), undefined);
@@ -572,7 +572,7 @@ describe('AgentSetupState', () => {
 		assert.partialDeepStrictEqual(creation.created, {name: 'Writer', applicationId: '200'});
 	});
 
-	it('reports the crew of the channel the agent continued has, saved or not, for the confirm step', async () => {
+	it('reports the crew of the channel the agent continued has, saved or not, for the form', async () => {
 		const failing = {save: true, start: true};
 		const creation = new AgentSetupState();
 		const desktop = fakeDesktop({

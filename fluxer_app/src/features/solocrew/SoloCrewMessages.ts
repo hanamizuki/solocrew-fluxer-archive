@@ -395,14 +395,14 @@ export const FABLE_INCLUDED_DESCRIPTOR = msg({
 		'Under the model field in Create an Agent when the chosen Claude config’s plan counts the Fable model toward the plan, up to half of its weekly usage limit. Fable is a model name.',
 });
 export const FABLE_EXTRA_USAGE_DESCRIPTOR = msg({
-	message: 'This account’s plan bills Fable as extra usage, so it can’t be chosen.',
+	message: 'This account’s plan may bill Fable as extra usage, so it can’t be chosen.',
 	comment:
-		'Under the model field in Create an Agent when the chosen Claude config’s plan bills the Fable model as extra usage, or may; the Fable option is unavailable. Fable is a model name.',
+		'Under the model field in Create an Agent when the chosen Claude config is signed in on a plan that bills the Fable model as extra usage, may (a Team or Enterprise seat), or can’t be named; the Fable option is unavailable. Fable is a model name.',
 });
 export const FABLE_SIGN_IN_DESCRIPTOR = msg({
 	message: 'Sign in to check whether this plan includes Fable.',
 	comment:
-		'Under the model field in Create an Agent while the chosen Claude config’s plan isn’t known, for example before it is signed in; the Fable option is unavailable until then. Fable is a model name.',
+		'Under the model field in Create an Agent while the chosen Claude config isn’t signed in, so its plan isn’t known; the Fable option is unavailable until then. Fable is a model name.',
 });
 export const EFFORT_DESCRIPTOR = msg({
 	message: 'Effort',

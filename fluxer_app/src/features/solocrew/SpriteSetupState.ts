@@ -88,7 +88,7 @@ export class AgentSetupState {
 	request: AgentSetupRequest | null = null;
 	/** The agent the last try saved, which the next one continues for the same account and server. */
 	agentId: string | null = null;
-	/** The agent once it is set up and started, until the flow's last step is left. */
+	/** The agent once it is set up and started, until the form that shows it is left. */
 	created: SoloCrewAgent | null = null;
 	/** Each agent as the last try read or saved it, which tells starting over what a kept result does. */
 	private readonly seen = new Map<string, SoloCrewAgent>();

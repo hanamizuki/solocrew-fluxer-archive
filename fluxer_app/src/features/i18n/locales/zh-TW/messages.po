@@ -665,7 +665,7 @@ msgstr "這台 Mac 透過 Tailscale 以 SSH 連線的其他 Mac。每台都要�
 #. Under the effort field in Create an Agent, whose levels are low, medium, high, xhigh and max.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "A model that doesn’t support a level uses its highest one."
-msgstr "模型不支援的深度，會改用它支援的最高一級。"
+msgstr "Model 不支援的深度，會改用它支援的最高一級。"
 
 #. Under the main folder field in Create an Agent when the agent’s name has a / or starts with a period, so no folder can be made with it.
 #: src/features/solocrew/SoloCrewMessages.ts
@@ -691,7 +691,7 @@ msgstr "不指定"
 #. Under the model field in Create an Agent. Default is the first option; the others are the Claude models Opus, Sonnet, Haiku and Fable.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "Default uses the Claude config’s own model. The others are always their latest version."
-msgstr "不指定就用 Claude 設定檔自己的 model，其他選項一律用最新版。"
+msgstr "不指定就用 Claude 設定檔本身的 Model，其他選項一律用最新版。"
 
 #. Chat mode option in Create an Agent: the agent replies right in its channel.
 #: src/features/solocrew/SoloCrewMessages.ts
@@ -734,7 +734,7 @@ msgstr "Model"
 msgid "Replies right in its channel."
 msgstr "直接在它的頻道裡回覆。"
 
-#. Under the model field in Create an Agent while the chosen Claude config’s plan isn’t known, for example before it is signed in; the Fable option is unavailable until then. Fable is a model name.
+#. Under the model field in Create an Agent while the chosen Claude config isn’t signed in, so its plan isn’t known; the Fable option is unavailable until then. Fable is a model name.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "Sign in to check whether this plan includes Fable."
 msgstr "登入後才能確認這個方案包不包含 Fable。"
@@ -744,10 +744,10 @@ msgstr "登入後才能確認這個方案包不包含 Fable。"
 msgid "Starts a thread on each message in its channel and answers there."
 msgstr "在它的頻道替每則訊息開一個討論串，在串裡回覆。"
 
-#. Under the model field in Create an Agent when the chosen Claude config’s plan bills the Fable model as extra usage, or may; the Fable option is unavailable. Fable is a model name.
+#. Under the model field in Create an Agent when the chosen Claude config is signed in on a plan that bills the Fable model as extra usage, may (a Team or Enterprise seat), or can’t be named; the Fable option is unavailable. Fable is a model name.
 #: src/features/solocrew/SoloCrewMessages.ts
-msgid "This account’s plan bills Fable as extra usage, so it can’t be chosen."
-msgstr "這個帳號的方案用 Fable 要另外付費，所以不能選。"
+msgid "This account’s plan may bill Fable as extra usage, so it can’t be chosen."
+msgstr "這個帳號的方案用 Fable 可能要另外付費，所以不能選。"
 
 #. placeholder {0}: guild.member_count
 #: src/features/discovery/discovery/DiscoveryGuildCard.tsx

@@ -56,6 +56,7 @@ import {
 	SOLOCREW_EFFORTS,
 	SOLOCREW_MODELS,
 	type SoloCrewChatMode,
+	type SoloCrewCheck,
 	type SoloCrewDesktopAPI,
 	type SoloCrewEffort,
 	type SoloCrewModel,
@@ -71,7 +72,7 @@ import {useContext, useEffect, useMemo, useRef, useState} from 'react';
 const NEW_FOLDER = '';
 const FILTER_DELAY_MS = 250;
 
-const CHAT_MODES: Readonly<Record<SoloCrewChatMode, {name: MessageDescriptor; desc: MessageDescriptor}>> = {
+const CHAT_MODE_LABELS: Readonly<Record<SoloCrewChatMode, {name: MessageDescriptor; desc: MessageDescriptor}>> = {
 	direct: {name: M.CHAT_MODE_DIRECT_DESCRIPTOR, desc: M.CHAT_MODE_DIRECT_DESCRIPTION_DESCRIPTOR},
 	thread: {name: M.CHAT_MODE_THREAD_DESCRIPTOR, desc: M.CHAT_MODE_THREAD_DESCRIPTION_DESCRIPTOR},
 	forum: {name: M.CHAT_MODE_FORUM_DESCRIPTOR, desc: M.CHAT_MODE_FORUM_DESCRIPTION_DESCRIPTOR},
@@ -94,10 +95,12 @@ function permissionNames(i18n: I18n): string {
 	return formatList(names, {locale: i18n.locale, style: 'long', type: 'conjunction'});
 }
 
-/** What the model field says about Fable for a config on this plan. */
-function fableNote(subscription: string | null): MessageDescriptor {
-	if (fableIncluded(subscription)) return M.FABLE_INCLUDED_DESCRIPTOR;
-	return subscription === null ? M.FABLE_SIGN_IN_DESCRIPTOR : M.FABLE_EXTRA_USAGE_DESCRIPTOR;
+/** What the model field says about Fable once the chosen config's check is done, if anything. */
+function fableNote(checked: SoloCrewCheck | null): MessageDescriptor | null {
+	if (fableIncluded(checked?.subscription ?? null)) return M.FABLE_INCLUDED_DESCRIPTOR;
+	if (checked?.loggedIn === false) return M.FABLE_SIGN_IN_DESCRIPTOR;
+	// Signed in on a plan that doesn't count Fable, or one the check can't name (an API key, say).
+	return checked?.loggedIn === true ? M.FABLE_EXTRA_USAGE_DESCRIPTOR : null;
 }
 
 /** Whether the account and server signed in now are those `record` was made by. */
@@ -203,18 +206,18 @@ const AgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktopAPI
 	const fold = (value: string) => value.normalize('NFC').toLowerCase();
 	const nameTaken =
 		trimmed === 'steward' || agents.some((agent) => agent.id !== continued?.id && fold(agent.name) === fold(trimmed));
-	const chatModes = chatModeChoices(continued);
+	const offeredModes = chatModeChoices(continued);
 	// Each field says what keeps Create from going ahead under it; Create waits for all of them.
 	const valid = {
-		crew: guildId !== null && crews.some((guild) => guild.id === guildId),
+		// The crew the setup uses: the one picked, or the channel's once it has one, whichever is picked.
+		crew: crewAllowed,
 		name: trimmed !== '' && usableName && !nameTaken,
-		chatMode: chatModes.includes(settings.chatMode),
+		chatMode: offeredModes.includes(settings.chatMode),
 		config: claudeConfig !== null && check.passed,
 		model: modelProblem(settings.model, subscription) === null,
 		folder: settings.mainFolder !== null || canMakeFolder(trimmed),
-		// Create also waits for the folder list, whose root gives the new folder's path, and for the
-		// crew the setup uses to still let the user add the bot.
-		create: folders !== null && ownerId !== null && crewAllowed,
+		// Create also waits for the folder list, whose root gives the new folder's path.
+		create: folders !== null && ownerId !== null,
 	};
 	const ready = Object.values(valid).every(Boolean);
 
@@ -236,6 +239,8 @@ const AgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktopAPI
 
 	const create = async () => {
 		if (!ready || claudeConfig === null || ownerId === null || crewId === null) return;
+		// Field by field: the settings may be a kept request or an agent, whose other fields the Mac
+		// app would refuse in an update.
 		const {chatMode, model, effort, mainFolder, extraFolders, skipPermissions} = settings;
 		await withSignedInPost(ownerId, (post, apiUrl) =>
 			agentSetup.create(post, desktop, {
@@ -267,6 +272,13 @@ const AgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktopAPI
 		const chosen = await desktop.chooseExtraFolder().catch(() => null);
 		if (chosen !== null) change({mainFolder: chosen});
 	};
+
+	// A failure is said at the end of the page, which is long; bring it into view, by the footer's
+	// Try again.
+	const failure = useRef<HTMLParagraphElement>(null);
+	useEffect(() => {
+		if (error !== null && !creating) failure.current?.scrollIntoView({block: 'nearest'});
+	}, [error, creating]);
 
 	// The footer's buttons outlive renders; Create calls the latest form.
 	const latestCreate = useRef(create);
@@ -314,6 +326,7 @@ const AgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktopAPI
 	}
 
 	const root = folders?.root ?? null;
+	const note = fableNote(check.checked);
 	const relative = (folder: string) =>
 		root !== null && folder.startsWith(`${root}/`) ? folder.slice(root.length + 1) : folder;
 	const listed = folders === null ? [] : folders.folders.map((folder) => `${folders.root}/${folder}`);
@@ -397,10 +410,10 @@ const AgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktopAPI
 				aria-label={i18n._(M.CHAT_MODE_DESCRIPTOR)}
 				options={SOLOCREW_CHAT_MODES.map((mode) => ({
 					value: mode,
-					name: i18n._(CHAT_MODES[mode].name),
+					name: i18n._(CHAT_MODE_LABELS[mode].name),
 					// Once its channel is made, the agent keeps that channel's kind.
-					desc: i18n._(chatModes.includes(mode) ? CHAT_MODES[mode].desc : M.CHANNEL_KIND_FIXED_DESCRIPTOR),
-					disabled: !chatModes.includes(mode),
+					desc: i18n._(offeredModes.includes(mode) ? CHAT_MODE_LABELS[mode].desc : M.CHANNEL_KIND_FIXED_DESCRIPTOR),
+					disabled: !offeredModes.includes(mode),
 				}))}
 				value={settings.chatMode}
 				onChange={(chatMode) => change({chatMode})}
@@ -414,7 +427,23 @@ const AgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktopAPI
 			)}
 
 			{state === null ? (
-				<Spinner data-flx="solocrew.create-agent-form.spinner" />
+				stateFailed ? (
+					<div className={styles.row} data-flx="solocrew.create-agent-form.agent-form.row--2">
+						<p className={styles.problem} data-flx="solocrew.create-agent-form.agent-form.problem--4">
+							{i18n._(M.STATE_FAILED_DESCRIPTOR)}
+						</p>
+						<Button
+							variant="secondary"
+							small
+							onClick={() => setStateTry((current) => current + 1)}
+							data-flx="solocrew.create-agent-form.agent-form.button.set-state-try"
+						>
+							{i18n._(TRY_AGAIN_DESCRIPTOR)}
+						</Button>
+					</div>
+				) : (
+					<Spinner data-flx="solocrew.create-agent-form.spinner" />
+				)
 			) : (
 				<ClaudeConfigChoice
 					desktop={desktop}
@@ -447,13 +476,15 @@ const AgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktopAPI
 				description={i18n._(M.MODEL_DESCRIPTION_DESCRIPTOR)}
 				data-flx="solocrew.create-agent-form.combobox.change"
 			/>
-			{/* A problem once the check found the plan doesn't include a Fable kept from an earlier choice. */}
-			<p
-				className={!valid.model && check.checked !== null ? styles.problem : styles.description}
-				data-flx="solocrew.create-agent-form.problem--4"
-			>
-				{i18n._(fableNote(subscription))}
-			</p>
+			{/* The field's problem when a Fable kept from an earlier choice isn't included in the plan. */}
+			{note !== null && (
+				<p
+					className={valid.model ? styles.description : styles.problem}
+					data-flx="solocrew.create-agent-form.problem--4"
+				>
+					{i18n._(note)}
+				</p>
+			)}
 			<Combobox<SoloCrewEffort>
 				label={i18n._(M.EFFORT_DESCRIPTOR)}
 				value={settings.effort}
@@ -490,7 +521,7 @@ const AgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktopAPI
 				options={[
 					{
 						value: NEW_FOLDER,
-						name: i18n._(M.NEW_FOLDER_DESCRIPTOR, {folder: `workspace/${trimmed}/`}),
+						name: i18n._(M.NEW_FOLDER_DESCRIPTOR, {folder: `workspace/${trimmed || '…'}/`}),
 						disabled: !canMakeFolder(trimmed),
 					},
 					...offered.map((folder) => ({value: folder, name: relative(folder)})),
@@ -554,7 +585,12 @@ const AgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktopAPI
 						small
 						disabled={creating}
 						aria-label={i18n._(M.REMOVE_FOLDER_LABEL_DESCRIPTOR, {folder})}
-						onClick={() => change({extraFolders: settings.extraFolders.filter((other) => other !== folder)})}
+						onClick={() =>
+							setSettings((current) => ({
+								...current,
+								extraFolders: current.extraFolders.filter((other) => other !== folder),
+							}))
+						}
 						data-flx="solocrew.create-agent-form.button.change"
 					>
 						{i18n._(M.REMOVE_FOLDER_DESCRIPTOR)}
@@ -587,7 +623,7 @@ const AgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktopAPI
 			)}
 			{error !== null && !creating && (
 				<>
-					<p className={styles.problem} data-flx="solocrew.create-agent-form.problem--6">
+					<p ref={failure} className={styles.problem} data-flx="solocrew.create-agent-form.problem--6">
 						{i18n._(M.SETUP_FAILED_DESCRIPTOR, {error})}
 					</p>
 					<div className={styles.actions} data-flx="solocrew.create-agent-form.agent-form.actions">
@@ -601,21 +637,6 @@ const AgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktopAPI
 						</Button>
 					</div>
 				</>
-			)}
-			{stateFailed && state === null && (
-				<div className={styles.row} data-flx="solocrew.create-agent-form.agent-form.row--2">
-					<p className={styles.problem} data-flx="solocrew.create-agent-form.agent-form.problem--4">
-						{i18n._(M.STATE_FAILED_DESCRIPTOR)}
-					</p>
-					<Button
-						variant="secondary"
-						small
-						onClick={() => setStateTry((current) => current + 1)}
-						data-flx="solocrew.create-agent-form.agent-form.button.set-state-try"
-					>
-						{i18n._(TRY_AGAIN_DESCRIPTOR)}
-					</Button>
-				</div>
 			)}
 		</section>
 	);

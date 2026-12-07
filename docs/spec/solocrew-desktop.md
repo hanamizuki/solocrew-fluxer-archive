@@ -405,9 +405,9 @@ dialog's menu.
    refuses an overwrite allowing what its maker lacks, Create Public Threads and Send Messages
    in Threads (Administrator implies them all), so a crew without them isn't offered either.
    With no such crew, the field says so and names those permissions. For an agent whose
-   channel already exists the crew is the channel's, whichever crew is picked, and the field
-   names that crew and says so; Create then needs the crew the setup uses to still pass this
-   check, and the field names it and says when it doesn't.
+   channel already exists the crew is the channel's, whether or not another is picked, and
+   the field names that crew and says so. Create needs the crew the setup uses to pass this
+   check, and the field names it and says when it no longer does.
 2. Name: one the Mac app takes for an agent (trimmed, not empty, at most 80 characters,
    no control characters and no `#[`, which tmux would read as a style in the window's
    name), checked before anything is made; not the Steward's window name (`steward`) nor
@@ -417,8 +417,8 @@ dialog's menu.
    which can make it too long; a forum's name follows the same rules). The bot, its channel
    and its window are named after the agent, so once a try has made the bot, even one whose
    result the Mac app couldn't save yet, the name can't change, and a try asking for another
-   name is refused before any request. If the Mac app can't give its state, the page says so,
-   with Try again.
+   name is refused before any request. If the Mac app can't give its state, the page says so
+   where the Claude config waits for it, with Try again.
 3. Chat mode: Direct (it replies right in its channel), A thread for each message (it starts
    a thread on each message in its channel and answers there) or Forum (its channel is a
    forum, one post per piece of work); Forum by default. A channel is a text channel or a
@@ -432,12 +432,13 @@ dialog's menu.
    Fable, Claude Code's aliases for each one's latest version. It comes after the Claude
    config because Fable is offered only when the check of the chosen config says its plan is
    Max or Ultra, which count Fable toward the plan up to half of the weekly limit, and the
-   field says so. On any other plan it isn't offered, and the field says the plan bills Fable
-   as extra usage: Pro does from the first message, and a Team or Enterprise seat may, which
-   the check can't tell apart. While the config's plan isn't known, the field says to sign in
-   to find out. A Fable that a kept try or an unfinished agent brings back, with a config whose
-   plan doesn't include it, is shown as the field's problem, and Create waits for another model
-   or config.
+   field says so. On any other plan, and on one the check can't name (an API key, say), it
+   isn't offered, and the field says the plan may bill Fable as extra usage: Pro does from the
+   first message, and a Team or Enterprise seat may, which the check can't tell apart. While
+   the config isn't signed in, the field says to sign in to find out; while it is being
+   checked, it says nothing about Fable. A Fable that a kept try or an unfinished agent brings
+   back, with a config whose plan doesn't include it, is shown as the field's problem, and
+   Create waits for another model or config.
 6. Effort: low, medium, high, xhigh or max, max by default; a model that doesn't support a
    level uses its highest one.
 7. Main folder: by default a new folder named after the agent, `workspace/<name>/`, made
@@ -480,18 +481,18 @@ gets an old one's settings, and only a change of name switches them, so reopenin
 keeps what it asked for. A switch of account or server starts the form afresh. Another
 account's agent, or one that is set up, is left alone, and the Mac app refuses a second agent
 with its name. Each retry adds the bot to the crew again once the channel exists, a bot
-already there counting as added. After a failure the page also offers Create a different
-agent, which starts the form afresh: the agent that failed stays unfinished, and asking for
-its name again finishes it. A server result the Mac app couldn't save is kept until it is
-saved, its agent is gone, or the user starts over, which tries it once more and then lets it
-go, as quitting the app would, so a save the Mac app keeps refusing can't hold up another
-agent; the new form doesn't wait for that try, which the Mac app still handles before the
-form's own reads. A kept bot that replaces the lost one of an agent that already has its
-channel, as the tries saw the agent last, is let go unsaved, on starting over and when a try
-for another agent comes first: saved without the setup that adds it to the crew, it would make
-the agent look set up with its bot outside the crew. The agent stays unfinished, and its name
-finishes it with another bot. Without a channel yet, the kept bot is saved, and the agent's
-next setup adds it before making the channel.
+already there counting as added. After a failure the page says why at its end, which it brings
+into view, and also offers Create a different agent, which starts the form afresh: the agent
+that failed stays unfinished, and asking for its name again finishes it. A server result the
+Mac app couldn't save is kept until it is saved, its agent is gone, or the user starts over,
+which tries it once more and then lets it go, as quitting the app would, so a save the Mac app
+keeps refusing can't hold up another agent; the new form doesn't wait for that try, which the
+Mac app still handles before the form's own reads. A kept bot that replaces the lost one of an
+agent that already has its channel, as the tries saw the agent last, is let go unsaved, on
+starting over and when a try for another agent comes first: saved without the setup that adds
+it to the crew, it would make the agent look set up with its bot outside the crew. The agent
+stays unfinished, and its name finishes it with another bot. Without a channel yet, the kept
+bot is saved, and the agent's next setup adds it before making the channel.
 
 Once the agent is made, the page shows its status, as on the Agents tab but without its
 permission choice, with the button that opens its channel, so a start that failed says why
@@ -499,18 +500,18 @@ and can be tried again.
 
 One agent is created at a time. Its creation is bound to the account and server it started
 with, as the Steward's setup is, and keeps running when the dialog closes; opening Create an
-Agent again shows it while it runs or after it failed, with Try again, and its status once
-it is made. Another account or server doesn't see it, and its own creation starts afresh; a result
-the Mac app couldn't save for the first account is still saved for that account first. A bot
-made because an agent's token was lost joins its crew, on a retry too if adding it failed.
-The Mac app doesn't give a running agent another bot, so a window still open on the lost bot
-is stopped once the server has made the new one, right before it is saved: a failure before
-then leaves the agent running, and a stop that fails keeps the new bot to save on the next
-try. A kept result whose bot the agent already has stops nothing.
-If the agent's channel isn't made yet, the channel is made with that bot's member overwrite;
-a channel already made keeps the lost bot's overwrite and doesn't get one for the new bot. A
-server result the Mac app couldn't save stays in the window's memory, not on disk, since it may
-hold the bot's token; quitting before a retry saves it makes the next try repeat that request.
+Agent again shows it while it runs or after it failed, with Try again, and its status once it
+is made. Another account or server doesn't see it, and its own creation starts afresh; a
+result the Mac app couldn't save for the first account is still saved for that account first.
+A bot made because an agent's token was lost joins its crew, on a retry too if adding it
+failed. The Mac app doesn't give a running agent another bot, so a window still open on the
+lost bot is stopped once the server has made the new one, right before it is saved: a failure
+before then leaves the agent running, and a stop that fails keeps the new bot to save on the
+next try. A kept result whose bot the agent already has stops nothing. If the agent's channel
+isn't made yet, the channel is made with that bot's member overwrite; a channel already made
+keeps the lost bot's overwrite and doesn't get one for the new bot. A server result the Mac
+app couldn't save stays in the window's memory, not on disk, since it may hold the bot's
+token; quitting before a retry saves it makes the next try repeat that request.
 
 ### The Agents tab
 

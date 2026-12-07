@@ -734,7 +734,7 @@ msgstr "Model"
 msgid "Replies right in its channel."
 msgstr "Replies right in its channel."
 
-#. Under the model field in Create an Agent while the chosen Claude config’s plan isn’t known, for example before it is signed in; the Fable option is unavailable until then. Fable is a model name.
+#. Under the model field in Create an Agent while the chosen Claude config isn’t signed in, so its plan isn’t known; the Fable option is unavailable until then. Fable is a model name.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "Sign in to check whether this plan includes Fable."
 msgstr "Sign in to check whether this plan includes Fable."
@@ -744,10 +744,10 @@ msgstr "Sign in to check whether this plan includes Fable."
 msgid "Starts a thread on each message in its channel and answers there."
 msgstr "Starts a thread on each message in its channel and answers there."
 
-#. Under the model field in Create an Agent when the chosen Claude config’s plan bills the Fable model as extra usage, or may; the Fable option is unavailable. Fable is a model name.
+#. Under the model field in Create an Agent when the chosen Claude config is signed in on a plan that bills the Fable model as extra usage, may (a Team or Enterprise seat), or can’t be named; the Fable option is unavailable. Fable is a model name.
 #: src/features/solocrew/SoloCrewMessages.ts
-msgid "This account’s plan bills Fable as extra usage, so it can’t be chosen."
-msgstr "This account’s plan bills Fable as extra usage, so it can’t be chosen."
+msgid "This account’s plan may bill Fable as extra usage, so it can’t be chosen."
+msgstr "This account’s plan may bill Fable as extra usage, so it can’t be chosen."
 
 #. placeholder {0}: guild.member_count
 #: src/features/discovery/discovery/DiscoveryGuildCard.tsx
