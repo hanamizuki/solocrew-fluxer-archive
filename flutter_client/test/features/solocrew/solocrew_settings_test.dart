@@ -379,6 +379,10 @@ void main() {
     );
     expect(find.text('在 Mac 上的「SoloCrew 設定」設定好小精靈，它就會出現在這裡。'), findsOneWidget);
     expect(lookupSoloCrewLocalizations(zhHant).soloCrewSettings, 'SoloCrew 設定');
+    expect(
+      lookupSoloCrewLocalizations(zhHant).soloCrewBotNotInCrew,
+      '不在你的任何團隊裡',
+    );
   });
 
   testWidgets('tapping a bot opens its channel', (WidgetTester tester) async {
