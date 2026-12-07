@@ -15,6 +15,7 @@ import {
 	type SoloCrewFolders,
 	type SoloCrewPairing,
 	type SoloCrewPairRequest,
+	type SoloCrewRemoval,
 	type SoloCrewSpriteUpdate,
 	type SoloCrewState,
 	type SoloCrewStatus,
@@ -60,8 +61,7 @@ export function createSoloCrewPreloadAPI(
 			pairDevice: (request: SoloCrewPairRequest) =>
 				renderer.invoke(SOLOCREW_CHANNELS.pairDevice, request) as Promise<SoloCrewPairing>,
 			checkDevice: (id: string) => renderer.invoke(SOLOCREW_CHANNELS.checkDevice, id) as Promise<SoloCrewDeviceReach>,
-			removeDevice: (id: string) =>
-				renderer.invoke(SOLOCREW_CHANNELS.removeDevice, id) as Promise<ReadonlyArray<SoloCrewDeviceRecord>>,
+			removeDevice: (id: string) => renderer.invoke(SOLOCREW_CHANNELS.removeDevice, id) as Promise<SoloCrewRemoval>,
 		}),
 	});
 }

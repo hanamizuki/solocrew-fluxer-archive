@@ -819,7 +819,7 @@ describe.skipIf(!DEVICE_SCRIPTS)('paired devices', () => {
 			'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAAA a comment with \0 in it',
 		];
 		writeFileSync(authorizedKeysOf(STUDIO), `${others[0]}\n${ours}\n${others.slice(1).join('\n')}`);
-		await expect(call(SOLOCREW_CHANNELS.removeDevice, device.id)).resolves.toEqual([]);
+		await expect(call(SOLOCREW_CHANNELS.removeDevice, device.id)).resolves.toEqual({devices: [], keyLeft: null});
 		expect(readFileSync(authorizedKeysOf(STUDIO), 'utf8')).toBe(`${others.join('\n')}\n`);
 		expect(existsSync(path.dirname(deviceKey(paths, device.id)))).toBe(false);
 		expect(readFileSync(path.join(paths.home, 'ssh', 'known_hosts'), 'utf8')).not.toContain(STUDIO);
@@ -832,12 +832,46 @@ describe.skipIf(!DEVICE_SCRIPTS)('paired devices', () => {
 		const device = await paired();
 		const line = readFileSync(authorizedKeysOf(STUDIO), 'utf8');
 		setDevice(STUDIO, {offline: true});
-		await expect(call(SOLOCREW_CHANNELS.removeDevice, device.id)).resolves.toEqual([]);
+		await expect(call(SOLOCREW_CHANNELS.removeDevice, device.id)).resolves.toEqual({
+			devices: [],
+			keyLeft: {problem: 'offline', reason: `ssh: connect to host ${STUDIO} port 22: Operation timed out`},
+		});
 		expect(existsSync(path.dirname(deviceKey(paths, device.id)))).toBe(false);
 		expect(await devices()).toEqual([]);
 		// The device still lists it, but nothing on this Mac can sign in with it any more.
 		expect(readFileSync(authorizedKeysOf(STUDIO), 'utf8')).toBe(line);
 		expect(fake.logs.join('\n')).toContain('"problem":"offline"');
+	});
+
+	it('says why the line stayed when the device answers but can’t take it off, and still forgets it', async () => {
+		const device = await paired();
+		const line = readFileSync(authorizedKeysOf(STUDIO), 'utf8');
+		// No new file can be made in ~/.ssh, so the one without our line can't be written beside it.
+		const folder = path.dirname(authorizedKeysOf(STUDIO));
+		chmodSync(folder, 0o500);
+		const removal = await call(SOLOCREW_CHANNELS.removeDevice, device.id).finally(() => chmodSync(folder, 0o700));
+		expect(removal).toEqual({
+			devices: [],
+			keyLeft: {problem: 'failed', reason: expect.stringMatching(/authorized_keys\.\w+: Permission denied$/)},
+		});
+		expect(readFileSync(authorizedKeysOf(STUDIO), 'utf8')).toBe(line);
+		expect(existsSync(path.dirname(deviceKey(paths, device.id)))).toBe(false);
+		expect(await devices()).toEqual([]);
+	});
+
+	it('says the line stayed when this Mac no longer has the key’s public half, and signs in nowhere', async () => {
+		const device = await paired();
+		const line = readFileSync(authorizedKeysOf(STUDIO), 'utf8');
+		rmSync(`${deviceKey(paths, device.id)}.pub`);
+		const logins = calls('ssh').length;
+		await expect(call(SOLOCREW_CHANNELS.removeDevice, device.id)).resolves.toEqual({
+			devices: [],
+			keyLeft: {problem: 'failed', reason: 'This Mac no longer has the key’s public half'},
+		});
+		expect(calls('ssh')).toHaveLength(logins);
+		expect(readFileSync(authorizedKeysOf(STUDIO), 'utf8')).toBe(line);
+		expect(existsSync(path.dirname(deviceKey(paths, device.id)))).toBe(false);
+		expect(await devices()).toEqual([]);
 	});
 
 	it('keeps one record per address in config.json, and keeps the devices when settings save', async () => {
@@ -1132,7 +1166,7 @@ describe.skipIf(!DEVICE_SCRIPTS || !existsSync(SSHD) || !existsSync('/usr/bin/nc
 		writeFileSync(knownHosts, known.replace(/ssh-ed25519 \S+/, `ssh-ed25519 ${keyBlob()}`));
 		await expect(reachDevice(tools, ownPaths, device)).resolves.toBe('host-key-changed');
 		writeFileSync(knownHosts, known);
-		await unpairDevice(tools, ownPaths, device);
+		await expect(unpairDevice(tools, ownPaths, device)).resolves.toBeNull();
 		expect(readFileSync(authorized, 'utf8')).toBe(`${OTHER_KEY}\n`);
 		expect(existsSync(path.dirname(key))).toBe(false);
 		expect(readFileSync(knownHosts, 'utf8')).not.toContain('127.0.0.1');

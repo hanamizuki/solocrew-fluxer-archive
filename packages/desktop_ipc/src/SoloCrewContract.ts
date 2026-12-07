@@ -239,6 +239,14 @@ export type SoloCrewPairing =
 /** Whether this Mac can reach the device with its key right now. */
 export type SoloCrewDeviceReach = 'reachable' | Exclude<SoloCrewDeviceProblem, 'key-refused'>;
 
+/** What removing a device did. */
+export interface SoloCrewRemoval {
+	/** The devices left. */
+	readonly devices: ReadonlyArray<SoloCrewDeviceRecord>;
+	/** Why this Mac's key line is still on the device, null when it came off or wasn't there. */
+	readonly keyLeft: {readonly problem: SoloCrewDeviceProblem; readonly reason: string | null} | null;
+}
+
 export interface SoloCrewDesktopAPI {
 	state(): Promise<SoloCrewState>;
 	chooseWorkspace(): Promise<SoloCrewState>;
@@ -274,6 +282,9 @@ export interface SoloCrewDesktopAPI {
 	pairDevice(request: SoloCrewPairRequest): Promise<SoloCrewPairing>;
 	/** A key-only SSH check with a short timeout. */
 	checkDevice(id: string): Promise<SoloCrewDeviceReach>;
-	/** Takes this Mac's key off the device when it is reachable, then forgets it; returns the devices left. */
-	removeDevice(id: string): Promise<ReadonlyArray<SoloCrewDeviceRecord>>;
+	/**
+	 * Takes this Mac's key off the device when it answers, then forgets the device either way; says
+	 * why when the key line stayed on it.
+	 */
+	removeDevice(id: string): Promise<SoloCrewRemoval>;
 }

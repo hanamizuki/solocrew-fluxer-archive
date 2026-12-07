@@ -25,6 +25,7 @@ import type {
 	SoloCrewPairing,
 	SoloCrewPairRequest,
 	SoloCrewPeer,
+	SoloCrewRemoval,
 } from '@fluxer/desktop_ipc/src/SoloCrewContract';
 import {isRecord} from '@fluxer/record_utils/src/RecordGuards';
 
@@ -434,24 +435,27 @@ export async function reachDevice(
 
 /**
  * Takes this Mac's key line off the device when it answers, then deletes the key pair and the host
- * key known for it. Whether the line came off or not, the device no longer lets this Mac in.
+ * key known for it. Whether the line came off or not, the device no longer lets this Mac in; the
+ * result says why the line stayed, null when it came off or wasn't there.
  */
 export async function unpairDevice(
 	tools: DeviceTools,
 	paths: SoloCrewPaths,
 	device: SoloCrewDeviceRecord,
-): Promise<void> {
+): Promise<SoloCrewRemoval['keyLeft']> {
 	const key = deviceKey(paths, device.id);
 	const publicKey = await fs.readFile(`${key}.pub`, 'utf8').then(
 		(text) => text.trim(),
 		() => '',
 	);
-	if (PUBLIC_KEY.test(publicKey)) {
-		const {problem} = await onDevice(tools, paths, device, {key}, removeKeyCommand(publicKey));
-		if (problem !== null) logger.info('Removed a device without taking its key off it', {problem});
-	}
+	// Without the public half, the line can't be named, so it stays and nothing is sent.
+	const {problem, reason}: DeviceRun = PUBLIC_KEY.test(publicKey)
+		? await onDevice(tools, paths, device, {key}, removeKeyCommand(publicKey))
+		: {problem: 'failed', reason: 'This Mac no longer has the key’s public half'};
+	if (problem !== null) logger.info('Removed a device without taking its key off it', {problem});
 	await deleteDeviceKey(paths, device.id);
 	await forgetHostKey(paths, device.address);
+	return problem === null ? null : {problem, reason};
 }
 
 /** Tailscale's CLI on the login shell's PATH, then the one in Tailscale's app: each that is there. */

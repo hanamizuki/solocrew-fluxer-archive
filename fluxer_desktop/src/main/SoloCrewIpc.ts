@@ -68,6 +68,7 @@ import {
 	type SoloCrewDiscovery,
 	type SoloCrewPairing,
 	type SoloCrewProblem,
+	type SoloCrewRemoval,
 	type SoloCrewSpriteRecord,
 	type SoloCrewState,
 	type SoloCrewStatus,
@@ -751,13 +752,14 @@ function registerDeviceHandlers(): void {
 	handle(
 		SOLOCREW_CHANNELS.removeDevice,
 		(_event, value) =>
-			inAgentOrder(DEVICES, async () => {
+			inAgentOrder(DEVICES, async (): Promise<SoloCrewRemoval> => {
 				const paths = soloCrewPaths();
 				const device = await findDevice(paths, value);
 				// The key goes first: a record left without its key can be removed again, while a key left
 				// without its record would still open the device.
-				await unpairDevice(SYSTEM_OPENSSH, paths, device);
-				return writeDevices(paths, (devices) => devices.filter((other) => other.id !== device.id));
+				const keyLeft = await unpairDevice(SYSTEM_OPENSSH, paths, device);
+				const left = await writeDevices(paths, (devices) => devices.filter((other) => other.id !== device.id));
+				return {devices: left, keyLeft};
 			}),
 		false,
 	);

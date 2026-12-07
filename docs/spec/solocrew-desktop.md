@@ -567,8 +567,13 @@ devices yet; the window reaches them through the settings API.
   device answers (the file without it is written beside it and moved over it, so it ends up
   0600; a link is followed to its file, through eight links at most, and that file is
   replaced the same way, so the link stays), then deletes the key pair, the host key it knew
-  and the record. A device that doesn't answer keeps the line, but without the private key
-  nothing on this Mac can sign in there; using it again takes pairing again.
+  and the record. The call returns the devices left and, when this Mac's line stays on the
+  device, why, so the window can say so: the device couldn't be reached or the edit failed
+  there (`offline`, `remote-login-off`, `denied`, `host-key-changed` or `failed`, with ssh's
+  or the script's last error line), or this Mac no longer has the key's public half to name
+  the line by (`failed`; nothing is sent then). The device is forgotten here either way: a
+  line left there opens nothing without the private key, and using the device again takes
+  pairing again.
 - Pairings and removals go one at a time, apart from the Steward's and the agents' queue,
   in which their records are written.
 
