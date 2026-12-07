@@ -1,0 +1,343 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// fork: SoloCrew settings on the phone. On the Mac they set up and run agents
+// on that Mac; the phone only shows what the server knows, so the screen works
+// while the Mac is off: the bots the user owns, the crew and channel each one
+// is in, and whether it is online. Nothing here changes the Mac or the bots.
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:fluxer_app/core/api/dio_error_message.dart';
+import 'package:fluxer_app/core/api/fluxer_client_provider.dart';
+import 'package:fluxer_app/core/database/fluxer_database.dart' as db;
+import 'package:fluxer_app/core/media/fluxer_media_url.dart';
+import 'package:fluxer_app/core/permissions/channel_permission_resolver.dart';
+import 'package:fluxer_app/core/permissions/permission.dart';
+import 'package:fluxer_app/core/providers/database_provider.dart';
+import 'package:fluxer_app/core/providers/gateway/gateway_connection_provider.dart';
+import 'package:fluxer_app/core/providers/gateway/gateway_session_recovery_provider.dart';
+import 'package:fluxer_app/core/router/navigate_to_content.dart';
+import 'package:fluxer_app/core/router/route_names.dart';
+import 'package:fluxer_app/core/talker.dart';
+import 'package:fluxer_app/core/theme/fluxer_theme_extension.dart';
+import 'package:fluxer_app/features/channels/domain/channel.dart'
+    show ChannelType;
+import 'package:fluxer_app/features/profile/domain/presence_status_labels.dart';
+import 'package:fluxer_app/features/profile/providers/user_presence_provider.dart';
+import 'package:fluxer_app/features/shell/utils/shell_popup_navigation.dart';
+import 'package:fluxer_app/features/ui/avatar/fluxer_avatar.dart';
+import 'package:fluxer_app/features/ui/button/fluxer_button.dart';
+import 'package:fluxer_app/features/ui/fullscreen_flow/fluxer_fullscreen_flow.dart';
+import 'package:fluxer_app/features/ui/list/fluxer_list_row.dart';
+import 'package:fluxer_app/features/ui/spinner/fluxer_loading_spinner.dart';
+import 'package:fluxer_app/l10n/generated/fluxer_localizations.dart';
+import 'package:fluxer_app/l10n/solocrew_localizations.dart';
+import 'package:fluxer_app/material_ui.dart';
+import 'package:fluxer_dart/export.dart' hide ChannelType;
+import 'package:fluxer_dart/gateway.dart';
+
+/// A bot the user owns: its account, its application's name, and the crew and
+/// channel it is in, if any.
+typedef SoloCrewBot = ({
+  ApplicationResponseBot user,
+  String name,
+  db.Server? crew,
+  db.Channel? channel,
+});
+
+// The screen offers Retry instead of spinning through automatic retries.
+Duration? _noRetry(int retryCount, Object error) => null;
+
+/// The bots the signed-in user owns, located among the user's crews.
+final FutureProvider<List<SoloCrewBot>> soloCrewBotsProvider =
+    FutureProvider.autoDispose<List<SoloCrewBot>>((Ref ref) async {
+      final FluxerClient client = ref.watch(fluxerClientProvider);
+      final db.FluxerDatabase database = ref.watch(fluxerDatabaseProvider);
+      final List<SoloCrewBot> bots;
+      try {
+        // GET /users/@me/applications: for a user session the same list as
+        // GET /oauth2/applications/@me, which the SDK can't decode from there.
+        final List<ApplicationResponse> applications = await client.oAuth2
+            .listUserApplications();
+        bots = await Future.wait(<Future<SoloCrewBot>>[
+          for (final ApplicationResponse application in applications)
+            if (application.bot case final ApplicationResponseBot bot)
+              _locate(client, database, application.name, bot),
+        ]);
+      } on Object catch (e, st) {
+        // The screen only says it couldn't load them.
+        talker.error('[SoloCrew] Failed to load the bots', e, st);
+        rethrow;
+      }
+      if (ref.mounted) {
+        _watchPresence(ref, bots);
+      }
+      return bots;
+    }, retry: _noRetry);
+
+Future<SoloCrewBot> _locate(
+  FluxerClient client,
+  db.FluxerDatabase database,
+  String name,
+  ApplicationResponseBot bot,
+) async {
+  // The crews the user and the bot share, among those this device knows.
+  final UserProfileFullResponse profile = await client.users.getUserProfile(
+    targetId: bot.id,
+    withMutualGuilds: 'true',
+  );
+  final List<db.Server> crews = await database.guildDao
+      .getServersByIds(<String>[
+        for (final UserProfileFullResponseMutualGuilds crew
+            in profile.mutualGuilds ??
+                const <UserProfileFullResponseMutualGuilds>[])
+          crew.id,
+      ]);
+  for (final db.Server crew in crews) {
+    final List<db.Channel> channels = await database.channelDao.getChannels(
+      crew.id,
+    );
+    final db.Channel? channel =
+        _namedChannel(channels, <String>[name, bot.username]) ??
+        _grantedChannel(
+          channels,
+          botId: bot.id,
+          roleIds: await _roleIds(client, crew.id, bot.id),
+        );
+    if (channel != null) {
+      return (user: bot, name: name, crew: crew, channel: channel);
+    }
+  }
+  return (user: bot, name: name, crew: crews.firstOrNull, channel: null);
+}
+
+// A bot's roles in a crew. A crew that can't say, as while it is unavailable,
+// gives none, so there only the bot's own overwrites count.
+Future<Set<String>> _roleIds(
+  FluxerClient client,
+  String crewId,
+  String botId,
+) async {
+  try {
+    final GuildMemberResponse member = await client.guilds.getGuildMember(
+      guildId: crewId,
+      userId: botId,
+    );
+    return member.roles.toSet();
+  } on Object catch (e) {
+    talker.warning('[SoloCrew] Roles of bot $botId in $crewId failed: $e');
+    return const <String>{};
+  }
+}
+
+final RegExp _notLetterOrDigit = RegExp(r'[^\p{L}\p{N}]', unicode: true);
+
+/// The text channel named after a bot, the way SoloCrew names the Steward's
+/// (`steward`) and an agent's channels. Names compare by their letters and
+/// digits only, so case, spaces and punctuation don't matter.
+db.Channel? _namedChannel(
+  Iterable<db.Channel> channels,
+  Iterable<String> names,
+) {
+  String letters(String name) =>
+      name.toLowerCase().replaceAll(_notLetterOrDigit, '');
+  final Set<String> wanted = <String>{
+    for (final String name in names) letters(name),
+  }..remove('');
+  return channels
+      .where(_isText)
+      .where((db.Channel channel) => wanted.contains(letters(channel.name)))
+      .firstOrNull;
+}
+
+/// The text channel whose permission overwrites let a bot, or one of its
+/// roles, see it: a private channel made for the bot. They apply as on the
+/// server, the bot's own last, leaving out everyone's.
+db.Channel? _grantedChannel(
+  Iterable<db.Channel> channels, {
+  required String botId,
+  required Set<String> roleIds,
+}) {
+  final BigInt view = BigInt.from(Permission.viewChannel.value);
+  return channels.where(_isText).where((db.Channel channel) {
+    final BigInt granted = applyChannelOverwriteStage(
+      BigInt.zero,
+      <ChannelOverwriteEntry>[
+        for (final ChannelOverwriteEntry overwrite
+            in parseChannelPermissionOverwritesJson(
+              channel.permissionOverwritesJson,
+            ))
+          if (overwrite.id != channel.guildId) overwrite,
+      ],
+      guildId: channel.guildId,
+      userId: botId,
+      memberRoleIds: roleIds,
+      memberRecordPresent: true,
+    );
+    return (granted & view) != BigInt.zero;
+  }).firstOrNull;
+}
+
+bool _isText(db.Channel channel) =>
+    channel.type == ChannelType.guildText.wireValue;
+
+// The app hears about the presence of friends and of the member list rows on
+// screen, so the list asks the gateway for its bots' as well, and asks again
+// whenever the session comes back while it is open (a request sent while
+// disconnected is dropped). The subscription outlives the screen until the
+// session ends: the gateway tells only subscribers about presence changes, a
+// new subscription usually isn't told that a bot is offline, and a presence
+// it already sent isn't sent again, so dropping it on close would show a bot
+// that went offline meanwhile as online on the next visit. A new session
+// starts afresh on both ends.
+void _watchPresence(Ref ref, List<SoloCrewBot> bots) {
+  final Map<String, List<String>> botIdsByCrew = <String, List<String>>{};
+  for (final SoloCrewBot bot in bots) {
+    if (bot.crew case final db.Server crew) {
+      botIdsByCrew.putIfAbsent(crew.id, () => <String>[]).add(bot.user.id);
+    }
+  }
+  if (botIdsByCrew.isEmpty) {
+    return;
+  }
+  void subscribe() {
+    if (!ref.read(gatewayHasAuthTokenProvider)) {
+      return;
+    }
+    try {
+      // Read each time: a new session may come with a new connection.
+      ref
+          .read(gatewayConnectionProvider)
+          .sendLazyRequest(
+            subscriptions: <String, LazyRequestSubscription>{
+              for (final MapEntry<String, List<String>> crew
+                  in botIdsByCrew.entries)
+                crew.key: LazyRequestSubscription(members: crew.value),
+            },
+          );
+    } on Object catch (e) {
+      talker.warning('[SoloCrew] Bot presence request failed: $e');
+    }
+  }
+
+  subscribe();
+  ref.listen<int>(gatewaySessionRecoveryProvider, (_, _) => subscribe());
+}
+
+/// Opens SoloCrew settings over the app.
+Future<void> showSoloCrewSettings(BuildContext context) =>
+    FluxerFullscreenFlow.push<void>(
+      context,
+      builder: (BuildContext pageContext) => FluxerPushPage(
+        title: FluxerLocalizations.of(pageContext).soloCrewSettings,
+        useHostedAppBar: false,
+        body: const SoloCrewSettingsList(),
+      ),
+    );
+
+/// SoloCrew settings' content: the user's bots.
+class SoloCrewSettingsList extends ConsumerWidget {
+  const SoloCrewSettingsList({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final FluxerLocalizations l10n = FluxerLocalizations.of(context);
+    return ref
+        .watch(soloCrewBotsProvider)
+        .when(
+          skipLoadingOnRefresh: false,
+          data: (List<SoloCrewBot> bots) => bots.isEmpty
+              ? _Notice(text: l10n.soloCrewSettingsNoBots)
+              : ListView(
+                  children: <Widget>[
+                    for (final SoloCrewBot bot in bots) _BotRow(bot: bot),
+                  ],
+                ),
+          error: (Object error, StackTrace _) => _Notice(
+            text: userFacingErrorMessage(error, l10n.networkErrorMessage),
+            action: FluxerButton.primary(
+              label: l10n.retry,
+              onPressed: () => ref.invalidate(soloCrewBotsProvider),
+            ),
+          ),
+          loading: () => const Center(child: FluxerLoadingSpinner()),
+        );
+  }
+}
+
+class _BotRow extends ConsumerWidget {
+  const _BotRow({required this.bot});
+
+  final SoloCrewBot bot;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final FluxerLocalizations l10n = FluxerLocalizations.of(context);
+    final String id = bot.user.id;
+    final db.Server? crew = bot.crew;
+    final db.Channel? channel = bot.channel;
+    final String status =
+        ref.watch(userPresenceProvider(id))?.status ?? 'offline';
+    return FluxerListRow(
+      leading: FluxerAvatar.userPresence(
+        userId: id,
+        imageUrl: FluxerMediaUrl.userAvatar(userId: id, hash: bot.user.avatar),
+        fallbackText: bot.name,
+        // Outside the user's crews the gateway doesn't say if it's online.
+        showStatus: crew != null,
+      ),
+      title: bot.name,
+      // The status leads the one-line subtitle, so a long crew name doesn't cut
+      // it off, and a screen reader says it too.
+      subtitle: crew == null
+          ? l10n.soloCrewBotNotInCrew
+          : <String>[
+              presenceStatusLabel(status, l10n),
+              crew.name,
+              if (channel != null) '#${channel.name}',
+            ].join(' · '),
+      onTap: channel == null
+          ? null
+          : () {
+              final ProviderContainer container = ref.container;
+              popShellCoveringPages();
+              navigateToContentViaContainer(
+                container,
+                RoutePaths.guildChannel(channel.guildId, channel.id),
+              );
+            },
+    );
+  }
+}
+
+class _Notice extends StatelessWidget {
+  const _Notice({required this.text, this.action});
+
+  final String text;
+  final Widget? action;
+
+  @override
+  Widget build(BuildContext context) {
+    final Widget? action = this.action;
+    return Center(
+      child: Padding(
+        padding: EdgeInsets.all(context.layout.s4),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Text(
+              text,
+              textAlign: TextAlign.center,
+              style: context.textStyles.bodyMedium.copyWith(
+                color: context.colors.textSecondary,
+              ),
+            ),
+            if (action != null) ...<Widget>[
+              SizedBox(height: context.layout.s4),
+              action,
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}

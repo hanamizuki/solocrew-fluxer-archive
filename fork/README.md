@@ -96,6 +96,10 @@ upstream merges stay clean. Today they are:
     the app icon picker hidden, since its icons are Fluxer artwork, and an
     alternate icon a phone still shows replaced on start
     (`resetAlternateAppIcon`); the same name and icons on Android.
+  - SoloCrew settings on the phone ([spec](../docs/spec/solocrew-mobile.md)):
+    a gear in the community rail lists the bots the account owns, from the
+    server. The code is new files (`lib/features/solocrew/`,
+    `lib/l10n/solocrew_messages.dart`); `guild_navbar.dart` only wires it in.
 
 Host names, addresses and paths of our machines never go into this public
 repository. The scripts read them from a private env file (`FLUXER_FORK_ENV`,

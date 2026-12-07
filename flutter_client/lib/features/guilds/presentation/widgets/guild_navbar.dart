@@ -105,10 +105,12 @@ import 'package:fluxer_app/features/settings/providers/view_models/user_settings
 import 'package:fluxer_app/features/shell/navigation/drawer_navigation_coordinator.dart';
 import 'package:fluxer_app/features/shell/navigation/root_overlay_navigation.dart';
 import 'package:fluxer_app/features/shell/presentation/responsive_layout.dart';
+import 'package:fluxer_app/features/solocrew/solocrew_settings.dart';
 import 'package:fluxer_app/features/ui/avatar/fluxer_guild_acronym.dart';
 import 'package:fluxer_app/features/ui/keybind_hint/fluxer_keybind_hint.dart';
 import 'package:fluxer_app/features/ui/ui.dart';
 import 'package:fluxer_app/l10n/generated/fluxer_localizations.dart';
+import 'package:fluxer_app/l10n/solocrew_localizations.dart';
 import 'package:fluxer_app/material_ui.dart';
 import 'package:fluxer_app/shared/external_links/external_link_handler.dart';
 import 'package:fluxer_app/shared/icons/phosphor.dart';
@@ -141,6 +143,9 @@ enum _NavbarListEntryKind {
   organizedFolder,
   exploreCommunities,
   addCommunity,
+  // fork: SoloCrew settings (lib/features/solocrew/), after add-a-crew as on
+  // the Mac.
+  soloCrewSettings,
   help,
 }
 
@@ -350,6 +355,10 @@ class _GuildNavbarState extends ConsumerState<GuildNavbar> {
         const _NavbarListEntry(kind: _NavbarListEntryKind.addCommunity),
       );
     }
+    // fork: also where crews can't be added, since it's about the user's bots.
+    entries.add(
+      const _NavbarListEntry(kind: _NavbarListEntryKind.soloCrewSettings),
+    );
     if (showHelp) {
       entries.add(const _NavbarListEntry(kind: _NavbarListEntryKind.help));
     }
@@ -721,6 +730,13 @@ class _GuildNavbarState extends ConsumerState<GuildNavbar> {
           label: l10n.guildNavbarAddCommunity,
           icon: PhosphorIconsBold.plus,
           onTap: () => unawaited(showAddGuildModal(context, ref)),
+        );
+      // fork: the gear, as on the Mac (fluxer_app's SoloCrewSettingsButton).
+      case _NavbarListEntryKind.soloCrewSettings:
+        return _DashedGuildIcon(
+          label: l10n.soloCrewSettings,
+          icon: PhosphorIconsBold.gearSix,
+          onTap: () => unawaited(showSoloCrewSettings(context)),
         );
       case _NavbarListEntryKind.help:
         return _DashedGuildIcon(

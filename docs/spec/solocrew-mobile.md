@@ -33,6 +33,22 @@ The app calls its guild spaces crews in English and 團隊 or 团队 in Chinese.
 Creation, invitations, settings and errors use the same terminology. Siri
 and Shortcuts also ask which crew and voice channel to join.
 
+The community rail has a gear right after the add-a-crew button (in its place
+where crews can't be added), labelled "SoloCrew settings" as on the Mac. It
+opens SoloCrew settings, which lists the bots the signed-in account owns. The
+list comes from the server, so it is the same while the Mac that runs them is
+off: each bot's name and avatar, the crew it is in among the user's crews, its
+channel there and whether it is online. A bot's channel is the text channel
+named after it, like the Steward's `#steward`, or else one whose permission
+overwrites let the bot or one of its roles see it. The Mac names the Steward's
+channel `#steward` whatever the Steward is called, so a Steward set up under
+another name is shown in its crew without a channel unless another channel
+matches it one of those ways. Tapping a bot opens its channel. A bot in none of
+the user's crews is listed without a crew or status, and an account without
+bots is told to set up the Steward in SoloCrew settings on a Mac. Nothing on
+the screen changes the Mac or the bots. Its messages are in English and
+Traditional Chinese, as on the Mac.
+
 In builds from `fork/ios-ota.sh`, Settings → App licenses starts with
 "SoloCrew source code", marked "Built on Fluxer", which opens the source
 revision the build came from; the licenses of everything the app bundles
