@@ -22,6 +22,7 @@ import type {
 	SoloCrewDeviceReach,
 	SoloCrewDeviceRecord,
 	SoloCrewDiscovery,
+	SoloCrewKeyLeft,
 	SoloCrewPairing,
 	SoloCrewPairRequest,
 	SoloCrewPeer,
@@ -407,18 +408,31 @@ async function pairWithNewKey(
 		// It took the password but not the key (its home folder writable by others, say): the line
 		// comes off again while the password is at hand, over a login that requires the host key the
 		// first one recorded. With none recorded it stays, and opens nothing once the key pair is deleted.
-		if ((await hostKeyFingerprint(paths, peer.address)) === null) {
-			logger.info('Left the key line on a device with no host key recorded');
-		} else {
-			await onDevice(tools, paths, overTailscale, {password, pinned: true}, removeKeyCommand(publicKey));
-		}
 		const problem = checked.problem === 'denied' ? 'key-refused' : checked.problem;
-		return {outcome: 'failed', problem, reason: checked.reason};
+		const keyLeft = await takeOffAgain(tools, paths, overTailscale, password, publicKey);
+		if (keyLeft !== null) logger.info('Left the new key line on a device', {problem: keyLeft.problem});
+		return {outcome: 'failed', problem, reason: checked.reason, ...(keyLeft !== null && {keyLeft})};
 	}
 	const hostKey = await hostKeyFingerprint(paths, peer.address);
 	if (hostKey === null) return {outcome: 'failed', problem: 'failed', reason: 'ssh recorded no host key'};
 	const pairedAt = new Date().toISOString();
 	return {outcome: 'paired', device: {id, name: peer.name, address: peer.address, user, hostKey, pairedAt}};
+}
+
+/** Takes a new key's line off again over the password login; why it stays there when it does. */
+async function takeOffAgain(
+	tools: DeviceTools,
+	paths: SoloCrewPaths,
+	target: DeviceTarget,
+	password: string,
+	publicKey: string,
+): Promise<SoloCrewKeyLeft | null> {
+	if ((await hostKeyFingerprint(paths, target.address)) === null) {
+		return {problem: 'failed', reason: 'No host key was recorded to take the line off again'};
+	}
+	const ran = await onDevice(tools, paths, target, {password, pinned: true}, removeKeyCommand(publicKey));
+	if (ran.problem !== null) return {problem: ran.problem, reason: ran.reason};
+	return ran.done ? null : {problem: 'failed', reason: NOT_RUN};
 }
 
 /**

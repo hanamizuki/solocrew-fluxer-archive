@@ -693,7 +693,10 @@ describe.skipIf(!DEVICE_SCRIPTS)('pairing', () => {
 
 	it('takes the line off again when the device takes the password but not the key', async () => {
 		setDevice(STUDIO, {refusesKeys: true}, `${OTHER_KEY}\n`);
-		await expect(pair(STUDIO)).resolves.toMatchObject({outcome: 'failed', problem: 'key-refused'});
+		// Taken off again, so nothing is left to say.
+		const pairing = await pair(STUDIO);
+		expect(pairing).toMatchObject({outcome: 'failed', problem: 'key-refused'});
+		expect(pairing).not.toHaveProperty('keyLeft');
 		expect(readFileSync(authorizedKeysOf(STUDIO), 'utf8')).toBe(`${OTHER_KEY}\n`);
 		expect(readdirSync(path.join(paths.home, 'ssh')).sort()).toEqual(['askpass', 'known_hosts']);
 		// The second password login goes the way the first did, but requires the host key that one recorded.
@@ -712,11 +715,33 @@ describe.skipIf(!DEVICE_SCRIPTS)('pairing', () => {
 		mkdirSync(path.join(paths.home, 'ssh'), {recursive: true});
 		writeFileSync(path.join(paths.home, 'ssh', 'known_hosts'), '', {mode: 0o400});
 		// So the key login fails on the host key, and the line would come off over the password.
-		await expect(pair(STUDIO)).resolves.toMatchObject({outcome: 'failed', problem: 'host-key-changed'});
+		await expect(pair(STUDIO)).resolves.toMatchObject({
+			outcome: 'failed',
+			problem: 'host-key-changed',
+			keyLeft: {problem: 'failed', reason: 'No host key was recorded to take the line off again'},
+		});
 		expect(calls('ssh').map((ran) => ran.passwordInEnvironment)).toEqual([true, false]);
-		expect(fake.logs.join('\n')).toContain('Left the key line on a device with no host key recorded');
+		expect(fake.logs.join('\n')).toContain('Left the new key line on a device');
 		// The line stays on the device, but no key pair here opens it.
 		expect(readFileSync(authorizedKeysOf(STUDIO), 'utf8')).toMatch(/^ssh-ed25519 \S+ solocrew@\S+\n$/);
+		expect(readdirSync(path.join(paths.home, 'ssh')).sort()).toEqual(['askpass', 'known_hosts']);
+		expect(await devices()).toEqual([]);
+	});
+
+	it('says when the line it added can’t be taken off again', async () => {
+		// The add appends to the file there; taking the line off needs a temp file beside it, which a
+		// folder that can't be written to refuses.
+		setDevice(STUDIO, {refusesKeys: true}, `${OTHER_KEY}\n`);
+		const ssh = path.dirname(authorizedKeysOf(STUDIO));
+		writeFileSync(path.join(ssh, '.solocrew-lock'), '');
+		chmodSync(ssh, 0o500);
+		const pairing = pair(STUDIO).finally(() => chmodSync(ssh, 0o700));
+		await expect(pairing).resolves.toMatchObject({
+			outcome: 'failed',
+			problem: 'key-refused',
+			keyLeft: {problem: 'failed', reason: expect.stringContaining('Permission denied')},
+		});
+		expect(readFileSync(authorizedKeysOf(STUDIO), 'utf8')).toMatch(/solocrew@/);
 		expect(readdirSync(path.join(paths.home, 'ssh')).sort()).toEqual(['askpass', 'known_hosts']);
 		expect(await devices()).toEqual([]);
 	});

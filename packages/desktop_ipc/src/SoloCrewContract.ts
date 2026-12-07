@@ -232,9 +232,21 @@ export type SoloCrewDeviceProblem =
 	| 'host-key-changed'
 	| 'failed';
 
+/** Why this Mac's key line is still on a device. */
+export interface SoloCrewKeyLeft {
+	readonly problem: SoloCrewDeviceProblem;
+	readonly reason: string | null;
+}
+
 export type SoloCrewPairing =
 	| {readonly outcome: 'paired' | 'already-paired'; readonly device: SoloCrewDeviceRecord}
-	| {readonly outcome: 'failed'; readonly problem: SoloCrewDeviceProblem; readonly reason: string | null};
+	| {
+			readonly outcome: 'failed';
+			readonly problem: SoloCrewDeviceProblem;
+			readonly reason: string | null;
+			/** The device took the new key's line but not the key, and the line couldn't be taken off again. */
+			readonly keyLeft?: SoloCrewKeyLeft;
+	  };
 
 /** Whether this Mac can reach the device with its key right now. */
 export type SoloCrewDeviceReach = 'reachable' | Exclude<SoloCrewDeviceProblem, 'key-refused'>;
@@ -244,7 +256,7 @@ export interface SoloCrewRemoval {
 	/** The devices left. */
 	readonly devices: ReadonlyArray<SoloCrewDeviceRecord>;
 	/** Why this Mac's key line is still on the device, null when it came off or wasn't there. */
-	readonly keyLeft: {readonly problem: SoloCrewDeviceProblem; readonly reason: string | null} | null;
+	readonly keyLeft: SoloCrewKeyLeft | null;
 }
 
 export interface SoloCrewDesktopAPI {

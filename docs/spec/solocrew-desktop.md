@@ -492,7 +492,8 @@ devices yet; the window reaches them through the settings API.
   another program adds meanwhile stays) when they are missing, and ending a last line that
   has no newline first. It then signs in with the key alone; when the device refuses the key
   (a home folder others can write to, say), the line comes off again over a second password
-  login and nothing is paired. Whatever fails removes the new key pair, and the outcome
+  login and nothing is paired; when it can't be taken off (the Mac went away, the edit failed
+  there, or no host key was recorded to log in under), the outcome's `keyLeft` says why. Whatever fails removes the new key pair, and the outcome
   says why: `remote-login-off` (the connection was refused), `denied` (wrong account or
   password), `offline` (the Mac isn't reachable, or Tailscale isn't up on this Mac),
   `key-refused`, `host-key-changed` or `failed`, with ssh's or the script's last error line
