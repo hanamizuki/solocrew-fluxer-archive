@@ -178,7 +178,8 @@ if (known === undefined && options.StrictHostKeyChecking === 'accept-new') {
 } else if (known !== host + ' ' + device.hostKey) {
 	fail('Host key verification failed.');
 }
-const denied = () => fail(user + '@' + host + ': Permission denied (publickey,password,keyboard-interactive).');
+// ssh names the host as it was given, not its HostKeyAlias.
+const denied = () => fail(user + '@' + args[index] + ': Permission denied (publickey,password,keyboard-interactive).');
 if (user !== device.user) denied();
 const home = path.join(world, 'devices', host);
 if (options.BatchMode === 'yes') {
@@ -828,7 +829,11 @@ describe.skipIf(!DEVICE_SCRIPTS)('pairing', () => {
 	});
 
 	it('takes the line off again when the account’s shell files said “Permission denied” before the drop', async () => {
-		setDevice(STUDIO, {complaint: 'bash: /etc/motd.local: Permission denied', losesOutput: true}, `${OTHER_KEY}\n`);
+		setDevice(
+			STUDIO,
+			{complaint: 'git@github.com: Permission denied (publickey).', losesOutput: true},
+			`${OTHER_KEY}\n`,
+		);
 		await expect(pair(STUDIO)).resolves.toMatchObject({
 			outcome: 'failed',
 			problem: 'failed',
@@ -1171,6 +1176,10 @@ describe.skipIf(!DEVICE_SCRIPTS)('commands run on a device', () => {
 		} finally {
 			chmodSync(path.dirname(target), 0o700);
 		}
+		// Nor is a link to nothing one to make: the add fails, and makes no file where it points.
+		rmSync(target);
+		expect(() => run(addKeyCommand(key))).toThrow();
+		expect(existsSync(target)).toBe(false);
 	});
 
 	it('wait while another Mac edits the file, and not for a lock file left behind', async () => {

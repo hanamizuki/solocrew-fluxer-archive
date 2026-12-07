@@ -518,8 +518,10 @@ devices yet; the window reaches them through the settings API.
   login and nothing is paired; when it can't be taken off (the Mac went away, the edit failed
   there, or no host key was recorded to log in under), the outcome's `keyLeft` says why.
   Whatever fails removes the new key pair (should deleting it fail, the call rejects with
-  that error instead, and the key pair can stay in `ssh/`), and the outcome says why: `remote-login-off` (the connection was refused), `denied` (wrong account or
-  password), `offline` (the Mac isn't reachable, or Tailscale isn't up on this Mac),
+  that error instead, and the key pair can stay in `ssh/`), and the outcome says why:
+  `remote-login-off` (the connection was refused), `denied` (wrong account or password:
+  ssh's own refusal for that account and the host it was given, not the same words from
+  the account's shell files), `offline` (the Mac isn't reachable, or Tailscale isn't up on this Mac),
   `key-refused`, `host-key-changed` or `failed`, with ssh's or the script's last error line
   as its reason. A paired outcome carries the device's record, whose host key fingerprint
   is for the user to confirm. While Tailscale isn't connected on this Mac, a request fails
@@ -587,7 +589,8 @@ devices yet; the window reaches them through the settings API.
   the file as text
   (`grep -a`), so every other line, one with a NUL byte in it included, is kept as it is. A
   file grep can't read is an error, never taken for one without the line, and so is a
-  link to a file that can't be reached: only no file at all is nothing to take off. Each
+  link to a file that can't be reached: only no file at all is nothing to take off, and
+  the add makes the file only where nothing is, never through a link to nothing. Each
   script prints `solocrew-done` on a line of its own, after an empty line (so what the
   account's shell files print without a newline can't run into it), once it has done its
   part; a login that ends well

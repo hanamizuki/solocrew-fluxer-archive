@@ -114,7 +114,8 @@ const ADD_KEY_SCRIPT = deviceScript(
 	[
 		'f="$HOME/.ssh/authorized_keys"',
 		// Made by appending, which never cuts a line another program adds meanwhile.
-		'[ -e "$f" ] || : >> "$f" || exit 1',
+		// Not over a link, even one to nothing: grep fails on that below, as a removal would.
+		'[ -e "$f" ] || [ -L "$f" ] || : >> "$f" || exit 1',
 		// -a: a NUL byte anywhere makes grep take the file for binary and stop printing its lines.
 		// In it already: nothing to add. A file grep can't read is an error, never "not in it".
 		`grep -a -qxF -e "$1" "$f"; r=$?; [ $r -eq 0 ] && { ${SAY_DONE}; exit 0; }; [ $r -eq 1 ] || exit 1`,
@@ -266,7 +267,7 @@ function throughTailscale(target: DeviceTarget, via: string | undefined, connect
 type SshProblem = Exclude<SoloCrewDeviceReach, 'reachable'>;
 
 /** Why ssh failed, from what it, or nc for it, said on its way out; null when the command worked. */
-function sshProblem(result: RunResult): SshProblem | null {
+function sshProblem(result: RunResult, refusal: string): SshProblem | null {
 	if (result.code === 0) return null;
 	// Killed by the timeout: no answer in time.
 	if (result.code === null) return 'offline';
@@ -275,8 +276,9 @@ function sshProblem(result: RunResult): SshProblem | null {
 	const said = result.stderr;
 	if (said.includes('Connection refused')) return 'remote-login-off';
 	if (/Host key verification failed|REMOTE HOST IDENTIFICATION HAS CHANGED/.test(said)) return 'host-key-changed';
-	// ssh's own refusal names the methods it tried; the account's shell files can say the words too.
-	if (said.includes('Permission denied (')) return 'denied';
+	// ssh's own refusal names the account and host it was given; the account's shell files can say
+	// "Permission denied (publickey)" for another login (a git fetch, say).
+	if (said.toLowerCase().includes(refusal.toLowerCase())) return 'denied';
 	// The last two are nc's when Tailscale's interface is gone or doesn't reach the address.
 	const unreachable =
 		/timed out|No route to host|Could not resolve hostname|Network is unreachable|Host is down|bad interface name|Can't assign requested address/;
@@ -340,7 +342,7 @@ export async function onDevice(
 				);
 		}
 	}
-	const problem = sshProblem(result);
+	const problem = sshProblem(result, `${target.user}@${target.tailnet?.ip ?? target.address}: Permission denied (`);
 	// Killed by the timeout, its last line can be nc's word that it connected.
 	const said = result.code === null ? 'No answer in time' : result.stderr.trim().split('\n').at(-1)?.trim();
 	const done = result.stdout.split('\n').some((line) => line.trim() === DONE);
