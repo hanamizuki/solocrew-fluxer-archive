@@ -565,6 +565,9 @@ describe.skipIf(!DEVICE_SCRIPTS)('pairing', () => {
 		expect(() => answer('Enter new UNIX password:')).toThrow();
 		expect(() => answer('Retype new UNIX password:')).toThrow();
 		expect(() => answer('Verification code:')).toThrow();
+		// A second check in the same exchange doesn't get the account's password.
+		expect(() => answer('(someone@studio) One-time password:')).toThrow();
+		expect(() => answer('Password:')).toThrow();
 		expect(readFileSync(askpass, 'utf8')).not.toContain(PASSWORD);
 	});
 

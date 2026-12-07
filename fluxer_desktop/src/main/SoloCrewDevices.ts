@@ -42,14 +42,18 @@ export const SYSTEM_OPENSSH: DeviceTools = {ssh: '/usr/bin/ssh', sshKeygen: '/us
 const TAILSCALE_APP_CLI = '/Applications/Tailscale.app/Contents/MacOS/Tailscale';
 const KEY_FILE = 'id_ed25519';
 const PASSWORD_VARIABLE = 'SOLOCREW_SSH_PASSWORD';
-// ssh runs it with its prompt and reads the answer from its output. Only a password prompt gets the
-// password, which only the pairing's ssh has in its environment; one asking for a new password
-// ("Enter …'s new password:", PAM's "New password:" or "Retype new UNIX password:") gets none.
+// ssh runs it with its prompt and reads the answer from its output. Only the account's password
+// prompt, as OpenSSH words it for keyboard-interactive ("(user@host) Password:") and for password
+// ("user@host's password: "), gets the password, which only the pairing's ssh has in its
+// environment. One asking for a new password ("Enter …'s new password:", PAM's "New password:" or
+// "Retype new UNIX password:"), or anything else a second check asks in the same exchange
+// ("One-time password:", say), gets none.
 const ASKPASS_SCRIPT = [
 	'#!/bin/sh',
 	'case "$1" in',
 	'*[Nn]ew[[:space:]]*[Pp]assword:*) exit 1 ;;',
-	`*[Pp]assword:*) printf '%s\\n' "$${PASSWORD_VARIABLE}" ;;`,
+	`"("*"@"*") Password:" | "("*"@"*") Password: " | *"@"*"'s password:" | *"@"*"'s password: ")`,
+	`\tprintf '%s\\n' "$${PASSWORD_VARIABLE}" ;;`,
 	'*) exit 1 ;;',
 	'esac',
 	'',
@@ -130,7 +134,9 @@ const REMOVE_KEY_SCRIPT = deviceScript(
 		'[ -L "$f" ] && exit 1',
 		't=$(mktemp "$f.XXXXXX") || exit 1',
 		// Without -a, a NUL byte in any line would make grep write "Binary file … matches" instead.
-		'grep -a -vxF -e "$1" "$f" > "$t"; [ $? -le 1 ] || { rm -f "$t"; exit 1; }',
+		// The temp file is opened apart from grep's status: one the shell can't open isn't "no lines".
+		'{ grep -a -vxF -e "$1" "$f"; r=$?; } > "$t" || { rm -f "$t"; exit 1; }',
+		'[ $r -le 1 ] || { rm -f "$t"; exit 1; }',
 		'mv -f "$t" "$f" || { rm -f "$t"; exit 1; }',
 	],
 );
