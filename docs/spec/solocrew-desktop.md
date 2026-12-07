@@ -335,7 +335,8 @@ The Add a crew dialog's Create an Agent makes an agent on this Mac in these step
    permissions, checked with the server's own rule (Manage Crew or Administrator, and every
    permission the bot gets) on the permissions the app has worked out for the user there.
    Making the bot's channel also takes Manage Channels and Manage Roles, so a crew without
-   them isn't offered either. With no such crew, the step says so.
+   them isn't offered either. With no such crew, the step says so and names those permissions,
+   as the confirm step does when the user has lost them in the crew a failed try used.
 2. Name: one the Mac app takes for an agent (trimmed, not empty, at most 80 characters,
    no control characters and no `#[`, which tmux would read as a style in the window's
    name), checked before anything is made; not the Steward's window name (`steward`) nor
