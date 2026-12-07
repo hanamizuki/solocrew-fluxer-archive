@@ -1,0 +1,837 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import assert from 'node:assert/strict';
+import {describe, it} from 'node:test';
+import {HttpError} from '@app/features/platform/types/EndpointError';
+import {soloCrewDesktop} from '@app/features/solocrew/SoloCrewDesktop';
+import {
+	AGENT_PERMISSIONS,
+	type AgentSetupRequest,
+	agentMainFolder,
+	canAddAgent,
+	canMakeFolder,
+	isAgentName,
+	isChannelName,
+	NEW_AGENT_SETTINGS,
+	postWhile,
+	SPRITE_PERMISSIONS,
+	type SpritePost,
+	setUpAgent,
+	strandsBot,
+	switchSettings,
+} from '@app/features/solocrew/SpriteSetup';
+import {AgentSetupState} from '@app/features/solocrew/SpriteSetupState';
+import {Permissions} from '@fluxer/constants/src/ChannelConstants';
+import type {
+	SoloCrewAgent,
+	SoloCrewAgentUpdate,
+	SoloCrewDesktopAPI,
+	SoloCrewState,
+	SoloCrewStatus,
+} from '@fluxer/desktop_ipc/src/SoloCrewContract';
+
+const WORKSPACE = '/Users/someone/SoloCrew/workspace';
+// What the Mac app accepts in an agent update; any other key, or one set to undefined, fails it.
+const AGENT_UPDATE_KEYS: Readonly<Record<keyof SoloCrewAgentUpdate, true>> = {
+	id: true,
+	name: true,
+	claudeConfig: true,
+	mainFolder: true,
+	extraFolders: true,
+	applicationId: true,
+	botId: true,
+	token: true,
+	guildId: true,
+	channelId: true,
+	ownerId: true,
+	ownerName: true,
+	apiUrl: true,
+	skipPermissions: true,
+};
+const API_URL = 'https://chat.example.com/api/v10';
+
+const request: AgentSetupRequest = {
+	name: 'Writer',
+	claudeConfig: '/Users/someone/.claude',
+	mainFolder: null,
+	extraFolders: ['/Users/someone/Notes'],
+	guildId: '300',
+	ownerId: '100',
+	ownerName: 'someone',
+	apiUrl: API_URL,
+	skipPermissions: true,
+};
+
+/**
+ * Records agents the way the Mac app merges them: a token only flips hasToken, and an unknown key, an
+ * unknown ID, another agent's name, or another owner or server for a recorded bot is refused.
+ */
+function fakeDesktop(
+	options: {
+		failSave?: (update: SoloCrewAgentUpdate) => boolean;
+		failStart?: () => boolean;
+		failStop?: () => boolean;
+	} = {},
+) {
+	const agents = new Map<string, SoloCrewAgent>();
+	const saved: Array<SoloCrewAgentUpdate> = [];
+	const started: Array<string> = [];
+	const created: Array<string> = [];
+	const removed: Array<string> = [];
+	// Windows the fake has started and not stopped: the Mac app won't give their agents another bot.
+	const running = new Set<string>();
+	let ids = 0;
+	const desktop = {
+		agents,
+		saved,
+		started,
+		created,
+		removed,
+		running,
+		state: async (): Promise<SoloCrewState> => ({
+			workspace: '/Users/someone/SoloCrew',
+			claudeConfigs: [],
+			sprite: null,
+			agents: [...agents.values()],
+		}),
+		createFolder: async (name: string): Promise<string> => {
+			created.push(name);
+			return `${WORKSPACE}/${name}`;
+		},
+		removeFolder: async (name: string): Promise<void> => {
+			removed.push(name);
+		},
+		saveAgent: async (update: SoloCrewAgentUpdate): Promise<SoloCrewAgent> => {
+			// The Mac app gets a copy, as IPC makes one; a MobX proxy can't be copied.
+			structuredClone(update);
+			for (const [key, value] of Object.entries(update)) {
+				if (!Object.hasOwn(AGENT_UPDATE_KEYS, key) || value === undefined) throw new Error('Invalid agent update');
+			}
+			if (options.failSave?.(update)) throw new Error('disk full');
+			const {id = `agent-${++ids}`, token, ...fields} = update;
+			const current = agents.get(id);
+			if (update.id !== undefined && current === undefined) throw new Error('Unknown agent');
+			const hasBot = current !== undefined && (current.applicationId !== null || current.botId !== null);
+			const otherOwner =
+				(update.ownerId !== undefined && update.ownerId !== current?.ownerId) ||
+				(update.apiUrl !== undefined && update.apiUrl !== current?.apiUrl);
+			if (hasBot && otherOwner) throw new Error('This agent was set up by another account or on another server');
+			const name = fields.name ?? current?.name;
+			if ([...agents.values()].some((other) => other.id !== id && other.name === name)) {
+				throw new Error('Another agent, or the Steward’s window, already has that name');
+			}
+			const newBot =
+				current?.applicationId != null &&
+				fields.applicationId !== undefined &&
+				fields.applicationId !== current.applicationId;
+			if (newBot && running.has(id)) throw new Error('Stop the agent before giving it another bot');
+			saved.push(update);
+			const base: SoloCrewAgent = current ?? {
+				id,
+				name: '',
+				harness: 'claude',
+				claudeConfig: '',
+				mainFolder: '',
+				extraFolders: [],
+				device: 'local',
+				applicationId: null,
+				botId: null,
+				guildId: null,
+				channelId: null,
+				ownerId: null,
+				ownerName: null,
+				apiUrl: null,
+				skipPermissions: false,
+				hasToken: false,
+			};
+			const agent: SoloCrewAgent = {...base, ...fields, id, hasToken: base.hasToken || token !== undefined};
+			agents.set(id, agent);
+			return agent;
+		},
+		startAgent: async (id: string): Promise<SoloCrewStatus> => {
+			if (options.failStart?.()) throw new Error('Unknown agent');
+			started.push(id);
+			running.add(id);
+			return {
+				state: 'running',
+				lastLines: null,
+				attachCommand: 'tmux attach -t solocrew:@1',
+				problem: null,
+				reason: null,
+				runningWithoutAsking: true,
+				loginCommand: null,
+			};
+		},
+		stopAgent: async (id: string): Promise<SoloCrewStatus> => {
+			if (options.failStop?.()) throw new Error('tmux failed');
+			running.delete(id);
+			return {
+				state: 'stopped',
+				lastLines: null,
+				attachCommand: 'tmux attach -t solocrew:',
+				problem: null,
+				reason: null,
+				runningWithoutAsking: null,
+				loginCommand: null,
+			};
+		},
+	};
+	return desktop;
+}
+
+/**
+ * Answers like the API and remembers what it made: a bot already in a community can't be added
+ * again. `failOnce` fails the first request to that path.
+ */
+function fakeServer(options: {failOnce?: string} = {}) {
+	const requests: Array<{path: string; body: Record<string, unknown>}> = [];
+	const members = new Set<string>();
+	let failing = options.failOnce;
+	let bots = 0;
+	let channels = 0;
+	const post: SpritePost = async <T>(path: string, body: Record<string, unknown>): Promise<T> => {
+		requests.push({path, body});
+		if (path === failing) {
+			failing = undefined;
+			throw new HttpError({method: 'POST', path, status: 500});
+		}
+		if (path === '/oauth2/applications') {
+			const id = String(200 + bots++);
+			return {id, bot: {id, token: `${id}.bot-token.for-tests-only`}} as T;
+		}
+		if (path === '/oauth2/authorize/consent') {
+			const member = `${body.client_id}@${body.guild_id}`;
+			if (members.has(member)) {
+				throw new HttpError({method: 'POST', path, status: 400, body: {code: 'BOT_ALREADY_IN_GUILD'}});
+			}
+			members.add(member);
+			return {redirect_to: 'https://chat.example.com/oauth2/authorized'} as T;
+		}
+		if (path === '/guilds/300/channels' || path === '/guilds/301/channels') {
+			return {id: String(400 + channels++)} as T;
+		}
+		throw new Error(`unexpected request ${path}`);
+	};
+	return {
+		post,
+		requests,
+		get bots() {
+			return bots;
+		},
+		get channels() {
+			return channels;
+		},
+	};
+}
+
+describe('setUpAgent', () => {
+	it('makes the bot, adds it to the crew and gives it a channel with its own overwrite', async () => {
+		const desktop = fakeDesktop();
+		const server = fakeServer();
+		const agent = await setUpAgent(server.post, desktop, request);
+		assert.deepStrictEqual(server.requests, [
+			{path: '/oauth2/applications', body: {name: 'Writer', redirect_uris: []}},
+			{
+				path: '/oauth2/authorize/consent',
+				body: {client_id: '200', scope: 'bot', guild_id: '300', permissions: SPRITE_PERMISSIONS},
+			},
+			{
+				path: '/guilds/300/channels',
+				body: {
+					name: 'Writer',
+					type: 0,
+					permission_overwrites: [{id: '200', type: 1, allow: SPRITE_PERMISSIONS}],
+				},
+			},
+		]);
+		assert.partialDeepStrictEqual(agent, {applicationId: '200', botId: '200', guildId: '300', channelId: '400'});
+		assert.strictEqual(agent.hasToken, true);
+		// Each server result is saved to this agent with its owner, before the next request.
+		assert.deepStrictEqual(desktop.saved.slice(1), [
+			{
+				id: agent.id,
+				applicationId: '200',
+				botId: '200',
+				token: '200.bot-token.for-tests-only',
+				ownerId: '100',
+				apiUrl: API_URL,
+			},
+			{id: agent.id, guildId: '300', ownerId: '100', apiUrl: API_URL},
+			{id: agent.id, channelId: '400', ownerId: '100', apiUrl: API_URL},
+		]);
+	});
+
+	it('saves the values the confirm step shows', async () => {
+		for (const mainFolder of [null, `${WORKSPACE}/projects/blog`]) {
+			const desktop = fakeDesktop();
+			const asked = {...request, mainFolder};
+			const agent = await setUpAgent(fakeServer().post, desktop, asked);
+			assert.deepStrictEqual(desktop.saved[0], {
+				name: asked.name,
+				claudeConfig: asked.claudeConfig,
+				mainFolder: agentMainFolder(asked, WORKSPACE),
+				extraFolders: asked.extraFolders,
+				ownerId: asked.ownerId,
+				ownerName: asked.ownerName,
+				apiUrl: asked.apiUrl,
+				skipPermissions: asked.skipPermissions,
+			});
+			assert.strictEqual(agent.guildId, asked.guildId);
+			assert.deepStrictEqual(desktop.created, mainFolder === null ? ['Writer'] : []);
+		}
+	});
+
+	it('takes back the folder it made when the Mac app refuses the agent, and makes nothing for a bad name', async () => {
+		const desktop = fakeDesktop({failSave: (update) => update.name !== undefined && update.id === undefined});
+		const server = fakeServer();
+		await assert.rejects(setUpAgent(server.post, desktop, request), /disk full/);
+		assert.deepStrictEqual([desktop.created, desktop.removed], [['Writer'], ['Writer']]);
+		// A folder the user chose is theirs.
+		await assert.rejects(setUpAgent(server.post, desktop, {...request, mainFolder: `${WORKSPACE}/notes`}), /disk full/);
+		assert.deepStrictEqual(desktop.removed, ['Writer']);
+		await assert.rejects(setUpAgent(server.post, desktop, {...request, name: '#[x]a'}), /doesn’t take that name/);
+		assert.deepStrictEqual(desktop.created, ['Writer']);
+		assert.strictEqual(server.requests.length, 0);
+	});
+
+	it('stops before the next request once the account changes, keeping the bot for the first owner', async () => {
+		const desktop = fakeDesktop();
+		const server = fakeServer();
+		let signedIn = true;
+		const post: SpritePost = async <T>(path: string, body: Record<string, unknown>): Promise<T> => {
+			const answer = await server.post<T>(path, body);
+			signedIn = false; // The user switched accounts while this answer was on its way.
+			return answer;
+		};
+		await assert.rejects(
+			setUpAgent(
+				postWhile(post, () => signedIn),
+				desktop,
+				request,
+			),
+			/account or server changed/,
+		);
+		assert.deepStrictEqual(
+			server.requests.map((entry) => entry.path),
+			['/oauth2/applications'],
+		);
+		const [agent] = desktop.agents.values();
+		assert.partialDeepStrictEqual(agent, {applicationId: '200', ownerId: '100', apiUrl: API_URL, channelId: null});
+		assert.strictEqual(agent.hasToken, true);
+	});
+});
+
+describe('AgentSetupState', () => {
+	for (const path of ['/oauth2/applications', '/oauth2/authorize/consent', '/guilds/300/channels']) {
+		it(`continues after ${path} failed without a second bot, channel or agent`, async () => {
+			const creation = new AgentSetupState();
+			const desktop = fakeDesktop();
+			const server = fakeServer({failOnce: path});
+			assert.strictEqual(await creation.create(server.post, desktop, request), false);
+			assert.notStrictEqual(creation.setup.error, null);
+			assert.strictEqual(creation.created, null);
+			assert.strictEqual(await creation.create(server.post, desktop, request), true);
+			assert.strictEqual(server.bots, 1);
+			assert.strictEqual(server.channels, 1);
+			assert.strictEqual(desktop.agents.size, 1);
+			const [agent] = desktop.agents.values();
+			assert.deepStrictEqual(desktop.started, [agent.id]);
+			assert.partialDeepStrictEqual(creation.created, {id: agent.id, channelId: '400'});
+		});
+	}
+
+	it('starts again what a failed start left set up, only adding its bot again', async () => {
+		let failing = true;
+		const creation = new AgentSetupState();
+		const desktop = fakeDesktop({failStart: () => failing});
+		const server = fakeServer();
+		assert.strictEqual(await creation.create(server.post, desktop, request), false);
+		const requests = server.requests.length;
+		failing = false;
+		assert.strictEqual(await creation.create(server.post, desktop, request), true);
+		assert.deepStrictEqual(
+			server.requests.slice(requests).map((entry) => entry.path),
+			['/oauth2/authorize/consent'],
+		);
+		assert.strictEqual(server.bots, 1);
+		assert.strictEqual(server.channels, 1);
+		assert.strictEqual(desktop.agents.size, 1);
+		assert.strictEqual(desktop.started.length, 1);
+	});
+
+	it('stops a running agent whose token was lost before giving it another bot', async () => {
+		const desktop = fakeDesktop();
+		const server = fakeServer();
+		assert.strictEqual(await new AgentSetupState().create(server.post, desktop, request), true);
+		const [made] = desktop.agents.values();
+		desktop.agents.set(made.id, {...made, hasToken: false}); // Its .env went missing while it ran.
+		assert.strictEqual(await new AgentSetupState().create(server.post, desktop, request), true);
+		assert.partialDeepStrictEqual(desktop.agents.get(made.id), {applicationId: '201', hasToken: true});
+		assert.strictEqual(server.channels, 1);
+	});
+
+	it('leaves an agent whose token was lost running when its new bot isn’t made', async () => {
+		const desktop = fakeDesktop();
+		assert.strictEqual(await new AgentSetupState().create(fakeServer().post, desktop, request), true);
+		const [made] = desktop.agents.values();
+		desktop.agents.set(made.id, {...made, hasToken: false});
+		const server = fakeServer({failOnce: '/oauth2/applications'});
+		assert.strictEqual(await new AgentSetupState().create(server.post, desktop, request), false);
+		assert.ok(desktop.running.has(made.id));
+	});
+
+	it('doesn’t stop an agent for a kept result whose bot it already has', async () => {
+		const desktop = fakeDesktop();
+		const creation = new AgentSetupState();
+		assert.strictEqual(await creation.create(fakeServer().post, desktop, request), true);
+		const [made] = desktop.agents.values();
+		// The Mac app saved the bot but answered with an error, and the agent was started since.
+		creation.setup.unsaved = {
+			id: made.id,
+			applicationId: '200',
+			botId: '200',
+			token: '200.bot-token.for-tests-only',
+			ownerId: request.ownerId,
+			apiUrl: request.apiUrl,
+		};
+		assert.strictEqual(await creation.create(fakeServer().post, desktop, {...request, name: 'Editor'}), true);
+		assert.ok(desktop.running.has(made.id));
+		assert.strictEqual(creation.setup.unsaved, undefined);
+	});
+
+	it('adds a bot made for a lost token to the crew on the retry after adding it failed', async () => {
+		const desktop = fakeDesktop();
+		const server = fakeServer();
+		assert.strictEqual(await new AgentSetupState().create(server.post, desktop, request), true);
+		const [made] = desktop.agents.values();
+		desktop.agents.set(made.id, {...made, hasToken: false}); // Its .env went missing.
+		let failing = true;
+		const post: SpritePost = async <T>(path: string, body: Record<string, unknown>): Promise<T> => {
+			if (failing && path === '/oauth2/authorize/consent' && body.client_id === '201') {
+				failing = false;
+				throw new HttpError({method: 'POST', path, status: 500});
+			}
+			return server.post<T>(path, body);
+		};
+		const creation = new AgentSetupState();
+		assert.strictEqual(await creation.create(post, desktop, request), false);
+		assert.strictEqual(await creation.create(post, desktop, request), true);
+		assert.strictEqual(server.bots, 2);
+		assert.strictEqual(server.channels, 1);
+		assert.ok(
+			server.requests.some((entry) => entry.path === '/oauth2/authorize/consent' && entry.body.client_id === '201'),
+		);
+		assert.partialDeepStrictEqual(desktop.agents.get(made.id), {applicationId: '201', hasToken: true});
+	});
+
+	it('saves first what the Mac app could not save, then goes on without another bot', async () => {
+		let failing = true;
+		const creation = new AgentSetupState();
+		const desktop = fakeDesktop({failSave: (update) => failing && update.token !== undefined});
+		const server = fakeServer();
+		assert.strictEqual(await creation.create(server.post, desktop, request), false);
+		assert.match(creation.setup.error ?? '', /^Could not save the agent on this Mac: disk full\.$/);
+		// Nothing more was asked of the server once its answer couldn't be saved.
+		assert.deepStrictEqual(
+			server.requests.map(({path}) => path),
+			['/oauth2/applications'],
+		);
+		failing = false;
+		assert.strictEqual(await creation.create(server.post, desktop, request), true);
+		assert.strictEqual(server.bots, 1);
+		assert.partialDeepStrictEqual(creation.created, {applicationId: '200', hasToken: true, channelId: '400'});
+	});
+
+	it('continues the agent it saved after the user changed its name before its bot was made', async () => {
+		const creation = new AgentSetupState();
+		const desktop = fakeDesktop();
+		const server = fakeServer({failOnce: '/oauth2/applications'});
+		assert.strictEqual(await creation.create(server.post, desktop, request), false);
+		assert.strictEqual(await creation.create(server.post, desktop, {...request, name: 'Editor'}), true);
+		assert.strictEqual(server.bots, 1);
+		assert.strictEqual(desktop.agents.size, 1);
+		assert.partialDeepStrictEqual(creation.created, {name: 'Editor', channelId: '400'});
+	});
+
+	it('keeps the name a try made the bot with, saved or not', async () => {
+		let failing = true;
+		const creation = new AgentSetupState();
+		const desktop = fakeDesktop({failSave: (update) => failing && update.token !== undefined});
+		const server = fakeServer();
+		assert.strictEqual(await creation.create(server.post, desktop, request), false);
+		// What the name step locks the name to.
+		const {agents} = await desktop.state();
+		assert.partialDeepStrictEqual(creation.saved(agents, request), {name: 'Writer', applicationId: '200'});
+		assert.strictEqual(creation.saved(agents, {...request, ownerId: '101'}), undefined);
+		failing = false;
+		// A form that hadn't seen the bot yet is refused before any request.
+		const requests = server.requests.length;
+		assert.strictEqual(await creation.create(server.post, desktop, {...request, name: 'Editor'}), false);
+		assert.match(creation.setup.error ?? '', /already made as Writer/u);
+		assert.strictEqual(server.requests.length, requests);
+		assert.strictEqual(await creation.create(server.post, desktop, request), true);
+		assert.strictEqual(server.bots, 1);
+		assert.partialDeepStrictEqual(creation.created, {name: 'Writer', applicationId: '200'});
+	});
+
+	it('reports the crew of the channel the agent continued has, saved or not, for the confirm step', async () => {
+		const failing = {save: true, start: true};
+		const creation = new AgentSetupState();
+		const desktop = fakeDesktop({
+			failSave: (update) => failing.save && update.channelId !== undefined,
+			failStart: () => failing.start,
+		});
+		const server = fakeServer();
+		// After each failure the user picks another crew; the channel keeps the agent in its own.
+		const picked = {...request, guildId: '301'};
+		const pinned = {guildId: '300', channelId: '400'};
+		assert.strictEqual(await creation.create(server.post, desktop, request), false);
+		assert.partialDeepStrictEqual(creation.continued((await desktop.state()).agents, picked), pinned);
+		failing.save = false;
+		assert.strictEqual(await creation.create(server.post, desktop, request), false);
+		assert.partialDeepStrictEqual(creation.continued((await desktop.state()).agents, picked), pinned);
+		failing.start = false;
+		assert.strictEqual(await creation.create(server.post, desktop, request), true);
+		// After the app quit, an agent whose token went missing is found by its name.
+		const [agent] = desktop.agents.values();
+		desktop.agents.set(agent.id, {...agent, hasToken: false});
+		assert.partialDeepStrictEqual(new AgentSetupState().continued((await desktop.state()).agents, picked), pinned);
+		assert.strictEqual(server.channels, 1);
+	});
+
+	it('leaves the agent another account saved to it', async () => {
+		const creation = new AgentSetupState();
+		const desktop = fakeDesktop();
+		const server = fakeServer({failOnce: '/oauth2/authorize/consent'});
+		assert.strictEqual(await creation.create(server.post, desktop, request), false);
+		const other = {...request, name: 'Editor', ownerId: '101', ownerName: 'someone-else'};
+		assert.strictEqual(await creation.create(server.post, desktop, other), true);
+		assert.deepStrictEqual(
+			[...desktop.agents.values()].map((agent) => [agent.name, agent.ownerId, agent.channelId]),
+			[
+				['Writer', '100', null],
+				['Editor', '101', '400'],
+			],
+		);
+	});
+
+	it('saves a result kept from another account for that account, then makes this one its own agent', async () => {
+		const creation = new AgentSetupState();
+		let failing: ((update: SoloCrewAgentUpdate) => boolean) | null = (update) => update.token !== undefined;
+		const desktop = fakeDesktop({failSave: (update) => failing?.(update) ?? false});
+		const server = fakeServer();
+		assert.strictEqual(await creation.create(server.post, desktop, request), false);
+		// The other account's first save fails, after the kept result was saved for its owner.
+		failing = (update) => update.ownerId === '101' && update.id === undefined;
+		const other = {...request, name: 'Editor', ownerId: '101', ownerName: 'someone-else'};
+		assert.strictEqual(await creation.create(server.post, desktop, other), false);
+		failing = null;
+		assert.strictEqual(await creation.create(server.post, desktop, other), true);
+		assert.deepStrictEqual(
+			[...desktop.agents.values()].map((agent) => [agent.name, agent.ownerId, agent.hasToken, agent.channelId]),
+			[
+				['Writer', '100', true, null],
+				['Editor', '101', true, '400'],
+			],
+		);
+	});
+
+	it('continues, by its name, an agent whose setup stopped before the app quit', async () => {
+		const desktop = fakeDesktop();
+		const server = fakeServer({failOnce: '/guilds/300/channels'});
+		assert.strictEqual(await new AgentSetupState().create(server.post, desktop, request), false);
+		const restarted = new AgentSetupState();
+		// What the form starts from when the name is asked for again.
+		assert.partialDeepStrictEqual(restarted.continued((await desktop.state()).agents, request), {
+			claudeConfig: request.claudeConfig,
+			mainFolder: `${WORKSPACE}/Writer`,
+			extraFolders: request.extraFolders,
+			skipPermissions: true,
+		});
+		assert.strictEqual(await restarted.create(server.post, desktop, request), true);
+		assert.strictEqual(server.bots, 1);
+		assert.strictEqual(desktop.agents.size, 1);
+	});
+
+	it('leaves another account’s unfinished agent of the same name alone', async () => {
+		const desktop = fakeDesktop();
+		const server = fakeServer({failOnce: '/oauth2/applications'});
+		assert.strictEqual(await new AgentSetupState().create(server.post, desktop, request), false);
+		const other = new AgentSetupState();
+		const asked = {...request, ownerId: '101', ownerName: 'someone-else'};
+		assert.strictEqual(await other.create(server.post, desktop, asked), false);
+		assert.match(other.setup.error ?? '', /already has that name/);
+		assert.partialDeepStrictEqual([...desktop.agents.values()], [{name: 'Writer', ownerId: '100'}]);
+		assert.strictEqual(server.bots, 0);
+	});
+
+	it('leaves a set-up agent of the same name alone', async () => {
+		const desktop = fakeDesktop();
+		const server = fakeServer();
+		assert.strictEqual(await new AgentSetupState().create(server.post, desktop, request), true);
+		const again = new AgentSetupState();
+		assert.strictEqual(await again.create(server.post, desktop, {...request, guildId: '301'}), false);
+		assert.match(again.setup.error ?? '', /already has that name/);
+		assert.strictEqual(server.bots, 1);
+		assert.partialDeepStrictEqual([...desktop.agents.values()], [{guildId: '300', channelId: '400'}]);
+	});
+
+	it('starts over without continuing the agent that failed, which its name still finishes', async () => {
+		const failing = {token: true, editor: true};
+		const creation = new AgentSetupState();
+		const desktop = fakeDesktop({
+			failSave: (update) =>
+				(failing.token && update.token !== undefined) || (failing.editor && update.name === 'Editor'),
+		});
+		const server = fakeServer();
+		assert.strictEqual(await creation.create(server.post, desktop, request), false);
+		creation.reset(); // Create a different agent.
+		failing.token = false;
+		// The Writer's bot is saved to the Writer, then the Editor's first save fails.
+		assert.strictEqual(await creation.create(server.post, desktop, {...request, name: 'Editor'}), false);
+		failing.editor = false;
+		assert.strictEqual(await creation.create(server.post, desktop, {...request, name: 'Editor'}), true);
+		assert.deepStrictEqual(
+			[...desktop.agents.values()].map((agent) => [agent.name, agent.applicationId, agent.channelId]),
+			[
+				['Writer', '200', null],
+				['Editor', '201', '400'],
+			],
+		);
+		assert.partialDeepStrictEqual(creation.continued((await desktop.state()).agents, request), {name: 'Writer'});
+	});
+
+	it('keeps a result the Mac app couldn’t save only until it is saved, or its agent is gone', async () => {
+		let failing = true;
+		const creation = new AgentSetupState();
+		const desktop = fakeDesktop({failSave: (update) => failing && update.token !== undefined});
+		const server = fakeServer({failOnce: '/oauth2/authorize/consent'});
+		assert.strictEqual(await creation.create(server.post, desktop, request), false);
+		assert.notStrictEqual(creation.setup.unsaved, undefined);
+		failing = false;
+		// Saved on the retry, it isn't kept any more although the retry then fails on the server.
+		assert.strictEqual(await creation.create(server.post, desktop, request), false);
+		assert.strictEqual(creation.setup.unsaved, undefined);
+		// A result kept for an agent removed since is let go rather than refused on every try.
+		failing = true;
+		const other = new AgentSetupState();
+		assert.strictEqual(await other.create(server.post, desktop, {...request, name: 'Editor'}), false);
+		const editor = [...desktop.agents.values()].find((agent) => agent.name === 'Editor');
+		desktop.agents.delete(editor?.id ?? '');
+		failing = false;
+		assert.strictEqual(await other.create(server.post, desktop, {...request, name: 'Reader'}), true);
+	});
+
+	it('lets a kept result go on starting over once the Mac app still refuses it', async () => {
+		// Writer's bot is the first one the server makes; the Mac app keeps refusing to save it.
+		const refused: Array<string | undefined> = [];
+		const creation = new AgentSetupState();
+		const desktop = fakeDesktop({
+			failSave: (update) => update.applicationId === '200' && refused.push(update.id) > 0,
+		});
+		const server = fakeServer();
+		assert.strictEqual(await creation.create(server.post, desktop, request), false);
+		creation.startOver(desktop);
+		assert.strictEqual(creation.setup.unsaved, undefined);
+		assert.strictEqual(await creation.create(server.post, desktop, {...request, name: 'Reader'}), true);
+		const writer = [...desktop.agents.values()].find((agent) => agent.name === 'Writer');
+		assert.deepStrictEqual(refused, [writer?.id, writer?.id], 'tried by the failed try, then by starting over');
+		assert.partialDeepStrictEqual(
+			[...desktop.agents.values()].map((agent) => ({name: agent.name, hasToken: agent.hasToken})),
+			[
+				{name: 'Writer', hasToken: false},
+				{name: 'Reader', hasToken: true},
+			],
+		);
+	});
+
+	it('lets go, on starting over, a kept bot that replaces its agent’s lost one', async () => {
+		let stopFails = false;
+		const creation = new AgentSetupState();
+		const desktop = fakeDesktop({failStop: () => stopFails});
+		const server = fakeServer();
+		assert.strictEqual(await creation.create(server.post, desktop, request), true);
+		const [made] = desktop.agents.values();
+		desktop.agents.set(made.id, {...made, hasToken: false});
+		stopFails = true;
+		assert.strictEqual(await creation.create(server.post, desktop, request), false);
+		stopFails = false;
+		desktop.running.delete(made.id); // Its window has closed since, so nothing would refuse the save.
+		creation.startOver(desktop);
+		assert.strictEqual(creation.setup.unsaved, undefined);
+		// Saved alone it would look set up with its bot outside the crew; it stays unfinished instead.
+		assert.partialDeepStrictEqual(desktop.agents.get(made.id), {applicationId: '200', hasToken: false});
+		assert.strictEqual(await creation.create(server.post, desktop, request), true);
+		assert.partialDeepStrictEqual(desktop.agents.get(made.id), {applicationId: '202', hasToken: true});
+		assert.ok(server.requests.some(({path, body}) => path === '/oauth2/authorize/consent' && body.client_id === '202'));
+	});
+
+	it('saves a kept channel on starting over', async () => {
+		let failing = true;
+		const creation = new AgentSetupState();
+		const desktop = fakeDesktop({failSave: (update) => failing && update.channelId !== undefined});
+		const server = fakeServer();
+		assert.strictEqual(await creation.create(server.post, desktop, request), false);
+		failing = false;
+		creation.startOver(desktop);
+		const [made] = desktop.agents.values();
+		assert.partialDeepStrictEqual(made, {channelId: '400', hasToken: true});
+		assert.strictEqual(server.channels, 1);
+	});
+
+	it('lets go a kept bot that would replace the bot of an agent another try is for', async () => {
+		const desktop = fakeDesktop();
+		const server = fakeServer();
+		const creation = new AgentSetupState();
+		assert.strictEqual(await creation.create(server.post, desktop, request), true);
+		const [made] = desktop.agents.values();
+		creation.setup.unsaved = {
+			id: made.id,
+			applicationId: '299',
+			botId: '299',
+			token: '299.bot-token.for-tests-only',
+			ownerId: request.ownerId,
+			apiUrl: request.apiUrl,
+		};
+		assert.strictEqual(await creation.create(server.post, desktop, {...request, name: 'Editor'}), true);
+		assert.partialDeepStrictEqual(desktop.agents.get(made.id), {applicationId: '200', hasToken: true});
+		assert.ok(desktop.running.has(made.id));
+		assert.strictEqual(creation.setup.unsaved, undefined);
+	});
+
+	it('creates one agent at a time', async () => {
+		const creation = new AgentSetupState();
+		const desktop = fakeDesktop();
+		const server = fakeServer();
+		let release: () => void = () => undefined;
+		const gate = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		const slow: SpritePost = async <T>(path: string, body: Record<string, unknown>): Promise<T> => {
+			await gate;
+			return server.post<T>(path, body);
+		};
+		const first = creation.create(slow, desktop, request);
+		assert.strictEqual(creation.setup.running, true);
+		assert.strictEqual(await creation.create(server.post, desktop, request), false);
+		release();
+		assert.strictEqual(await first, true);
+		assert.strictEqual(server.bots, 1);
+		assert.strictEqual(desktop.agents.size, 1);
+	});
+});
+
+describe('strandsBot', () => {
+	const bot = {applicationId: '201', botId: '201', token: '201.bot-token.for-tests-only'};
+	const agent = (channelId: string | null) => ({applicationId: '200', botId: '200', channelId}) as SoloCrewAgent;
+
+	it('lets go only a new bot that nothing would add to the crew', () => {
+		assert.strictEqual(strandsBot(agent('400'), bot), true, 'another bot for an agent with its channel');
+		assert.strictEqual(strandsBot(undefined, bot), true, 'a bot for an agent the caller doesn’t know');
+		assert.strictEqual(strandsBot(agent(null), bot), false, 'its next setup adds it, then makes the channel');
+		assert.strictEqual(strandsBot(agent('400'), {...bot, applicationId: '200', botId: '200'}), false, 'its own bot');
+		assert.strictEqual(strandsBot(undefined, {channelId: '400'}), false, 'not a bot');
+	});
+});
+
+describe('canAddAgent', () => {
+	const bot = BigInt(SPRITE_PERMISSIONS);
+	const channel = Permissions.MANAGE_CHANNELS | Permissions.MANAGE_ROLES;
+
+	it('offers a crew where the server lets the user add the bot and make its channel', () => {
+		assert.strictEqual(canAddAgent(Permissions.ADMINISTRATOR), true);
+		assert.strictEqual(canAddAgent(Permissions.MANAGE_GUILD | bot | channel), true);
+	});
+
+	it('leaves out a crew where adding the bot or making its channel would be refused', () => {
+		assert.strictEqual(canAddAgent(bot | channel), false, 'no Manage Community');
+		assert.strictEqual(
+			canAddAgent((Permissions.MANAGE_GUILD | bot | channel) & ~Permissions.ATTACH_FILES),
+			false,
+			'a permission the bot gets that the user lacks',
+		);
+		assert.strictEqual(canAddAgent(Permissions.MANAGE_GUILD | bot | Permissions.MANAGE_CHANNELS), false);
+		assert.strictEqual(canAddAgent(Permissions.MANAGE_GUILD | bot | Permissions.MANAGE_ROLES), false);
+		assert.strictEqual(canAddAgent(0n), false);
+	});
+
+	it('names, for the messages, exactly the permissions it needs', () => {
+		const all = AGENT_PERMISSIONS.reduce((mask, permission) => mask | permission, 0n);
+		assert.strictEqual(canAddAgent(all), true);
+		for (const permission of AGENT_PERMISSIONS) assert.strictEqual(canAddAgent(all & ~permission), false);
+	});
+});
+
+describe('switchSettings', () => {
+	it('keeps the settings after the name with the agent the name picks', () => {
+		const own = {
+			claudeConfig: '/Users/someone/.claude-work',
+			mainFolder: null,
+			extraFolders: [],
+			skipPermissions: false,
+		};
+		const writer = {
+			claudeConfig: '/Users/someone/.claude',
+			mainFolder: `${WORKSPACE}/Writer`,
+			extraFolders: ['/Users/someone/Notes'],
+			skipPermissions: true,
+		};
+		const drafts = new Map();
+		// A new agent's, then an unfinished agent's saved ones, changed, then the new agent's again.
+		assert.deepStrictEqual(switchSettings(drafts, '', own, 'writer', writer), writer);
+		const changed = {...writer, skipPermissions: false};
+		assert.deepStrictEqual(switchSettings(drafts, 'writer', changed, '', undefined), own);
+		assert.deepStrictEqual(switchSettings(drafts, '', own, 'writer', writer), changed);
+		// A form opened on a kept try for the Writer gives a new name a new agent's settings.
+		assert.deepStrictEqual(switchSettings(new Map(), 'writer', writer, '', undefined), NEW_AGENT_SETTINGS);
+	});
+});
+
+describe('isAgentName', () => {
+	it('takes what the Mac app takes as an agent’s name', () => {
+		assert.strictEqual(isAgentName('Writer'), true);
+		assert.strictEqual(isAgentName('x'.repeat(80)), true);
+		for (const name of ['', ' Writer', 'x'.repeat(81), 'Wri\tter', '#[x]a']) {
+			assert.strictEqual(isAgentName(name), false, name);
+		}
+	});
+});
+
+describe('isChannelName', () => {
+	it('accepts what the server makes a channel of, by the crew’s rules', () => {
+		assert.strictEqual(isChannelName('Writer', false), true);
+		// Lowercased, 51 of these are 102 UTF-16 units, over the server's 100.
+		assert.strictEqual(isChannelName('İ'.repeat(51), false), false);
+		assert.strictEqual(isChannelName('İ'.repeat(51), true), true);
+		// Nothing is left once invisible characters go.
+		assert.strictEqual(isChannelName('\u2060', true), false);
+	});
+});
+
+describe('canMakeFolder', () => {
+	it('allows a name the Mac app accepts as a folder under workspace/', () => {
+		assert.strictEqual(canMakeFolder('Writer'), true);
+		assert.strictEqual(canMakeFolder('寫手 2'), true);
+		assert.strictEqual(canMakeFolder('a/b'), false);
+		assert.strictEqual(canMakeFolder('.hidden'), false);
+		assert.strictEqual(canMakeFolder(''), false);
+	});
+});
+
+describe('soloCrewDesktop', () => {
+	it('is there only when the macOS app exposes SoloCrew, so Create an Agent is hidden elsewhere', () => {
+		const global = globalThis as {window?: unknown};
+		try {
+			assert.strictEqual(soloCrewDesktop(), null);
+			global.window = {};
+			assert.strictEqual(soloCrewDesktop(), null, 'the web app');
+			global.window = {electron: {}};
+			assert.strictEqual(soloCrewDesktop(), null, 'the Windows or Linux app');
+			const api = {} as SoloCrewDesktopAPI;
+			global.window = {electron: {soloCrew: api}};
+			assert.strictEqual(soloCrewDesktop(), api);
+		} finally {
+			delete global.window;
+		}
+	});
+});

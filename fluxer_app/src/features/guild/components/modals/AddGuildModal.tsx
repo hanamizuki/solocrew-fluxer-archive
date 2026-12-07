@@ -16,6 +16,9 @@ import {
 	ModalFooterContext,
 } from '@app/features/guild/components/modals/add_guild_modal/shared';
 import {TemplateImportForm} from '@app/features/guild/components/modals/add_guild_modal/TemplateImportForm';
+import {CreateAgentForm} from '@app/features/solocrew/components/CreateAgentForm';
+import {soloCrewDesktop} from '@app/features/solocrew/SoloCrewDesktop';
+import {CREATE_AGENT_DESCRIPTOR} from '@app/features/solocrew/SoloCrewMessages';
 import {SteppedCarousel} from '@app/features/ui/stepped_carousel/SteppedCarousel';
 import {THE_OTHER_PLATFORM} from '@fluxer/constants/src/ExternalPlatformConstants';
 import {useLingui} from '@lingui/react/macro';
@@ -51,6 +54,8 @@ export const AddGuildModal = observer(({initialView = 'landing'}: {initialView?:
 				return i18n._(JOIN_A_COMMUNITY_DESCRIPTOR);
 			case 'import_template':
 				return i18n._(IMPORT_THE_OTHER_PLATFORM_TEMPLATE_DESCRIPTOR, {theOtherPlatform: THE_OTHER_PLATFORM});
+			case 'create_agent':
+				return i18n._(CREATE_AGENT_DESCRIPTOR);
 			default:
 				return i18n._(ADD_A_COMMUNITY_DESCRIPTOR);
 		}
@@ -70,6 +75,15 @@ export const AddGuildModal = observer(({initialView = 'landing'}: {initialView?:
 				return <GuildJoinForm data-flx="guild.add-guild-modal.render-view.guild-join-form" />;
 			case 'import_template':
 				return <TemplateImportForm data-flx="guild.add-guild-modal.render-view.template-import-form" />;
+			// fork: SoloCrew's Create an Agent needs the macOS app's half.
+			case 'create_agent': {
+				const desktop = soloCrewDesktop();
+				return (
+					desktop !== null && (
+						<CreateAgentForm desktop={desktop} data-flx="guild.add-guild-modal.render-view.create-agent-form" />
+					)
+				);
+			}
 		}
 	};
 	return (

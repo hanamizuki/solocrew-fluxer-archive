@@ -29,6 +29,7 @@ describe('createSoloCrewPreloadAPI', () => {
 		await api?.listFolders('ledger');
 		await api?.listFolders();
 		await api?.createFolder('Scout');
+		await api?.removeFolder('Scout');
 		await api?.chooseExtraFolder();
 		expect(calls).toEqual([
 			[SOLOCREW_CHANNELS.saveAgent, {name: 'Scout'}],
@@ -39,6 +40,7 @@ describe('createSoloCrewPreloadAPI', () => {
 			[SOLOCREW_CHANNELS.listFolders, 'ledger'],
 			[SOLOCREW_CHANNELS.listFolders, undefined],
 			[SOLOCREW_CHANNELS.createFolder, 'Scout'],
+			[SOLOCREW_CHANNELS.removeFolder, 'Scout'],
 			[SOLOCREW_CHANNELS.chooseExtraFolder],
 		]);
 	});

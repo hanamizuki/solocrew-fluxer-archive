@@ -142,3 +142,25 @@
 .stopped {
 	background-color: var(--text-tertiary);
 }
+
+.details {
+	display: grid;
+	grid-template-columns: max-content minmax(0, 1fr);
+	gap: 0.375rem 0.75rem;
+	margin: 0;
+	font-size: 0.875rem;
+	line-height: 1.4;
+}
+
+.details dt {
+	color: var(--text-primary-muted);
+}
+
+.details dd {
+	display: flex;
+	flex-direction: column;
+	gap: 0.25rem;
+	margin: 0;
+	overflow-wrap: anywhere;
+	color: var(--text-primary);
+}

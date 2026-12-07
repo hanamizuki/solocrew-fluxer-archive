@@ -18,8 +18,9 @@ previous installable bundle are staged under the private staging directory’s
 ## SoloCrew settings
 
 On macOS the crew rail has a settings button after the Add a crew button. It
-opens SoloCrew settings, with a Folder tab and a Steward tab. Windows, Linux and the web
-app don't show the button, because only the macOS app has the local half.
+opens SoloCrew settings, with a Folder tab, a Steward tab and an Agents tab. The Add a crew
+dialog also offers Create an Agent there (see Creating an agent). Windows, Linux and the web
+app show neither, because only the macOS app has the local half.
 
 ### Files
 
@@ -249,8 +250,8 @@ through Claude's official Discord channel plugin.
 ### Agents
 
 Besides the Steward, the macOS app runs other Claude Code agents on this Mac, each a bot of
-its own in a crew. Settings don't list them yet; the window reaches them through the
-settings API.
+its own in a crew. They are made with Create an Agent and listed on the Agents tab, both
+through the settings API.
 
 - Saving: like the Steward's setup, each save sends what the last step got and is merged
   into the agent's record, so a setup that stopped part way resumes where it stopped. The
@@ -326,6 +327,111 @@ settings API.
   nor that its name is taken by its own new window before the app marks it. A start asked for
   with a value that isn't an agent's ID is refused at once.
 
+### Creating an agent
+
+The Add a crew dialog's Create an Agent makes an agent on this Mac in these steps. An
+instance in single-community mode hides that dialog, so it offers no Create an Agent yet.
+
+1. Crew: the crews where the server lets the user add the agent's bot with the Steward's
+   permissions, checked with the server's own rule (Manage Crew or Administrator, and every
+   permission the bot gets) on the permissions the app has worked out for the user there.
+   Making the bot's channel also takes Manage Channels and Manage Roles, so a crew without
+   them isn't offered either. With no such crew, the step says so and names those permissions,
+   as the confirm step does when the user has lost them in the crew a failed try used.
+2. Name: one the Mac app takes for an agent (trimmed, not empty, at most 80 characters,
+   no control characters and no `#[`, which tmux would read as a style in the window's
+   name), checked before anything is made; not the Steward's window name (`steward`) nor
+   another agent's, ignoring case and Unicode form since such names share a folder on the
+   Mac's disk; and one the server accepts for a text channel in the chosen crew, by the
+   server's own rules (without the crew's flexible channel names it lowercases the name,
+   which can make it too long). The bot, its channel and its window are named after the
+   agent, so once a try has made the bot, even one whose result the Mac app couldn't save
+   yet, the name can't change, and a try asking for another name is refused before any
+   request. If the Mac app can't give its state, the step says so, with Try again.
+3. Claude config: chosen and checked as for the Steward, with the same list, folder picker,
+   missing tools and sign-in command; the plugin is turned on for the agent's main folder
+   only.
+4. Main folder: by default a new folder named after the agent, `workspace/<name>/`, made
+   when the agent is created and offered when the name has no `/` and doesn't start with
+   `.`. Otherwise a folder under `workspace/` from the Mac app's list, narrowed by typing
+   part of its path (a list cut short says so), or one chosen with the folder picker that
+   opens at `workspace/`, which saving refuses when it is elsewhere. An existing folder,
+   the new one included, keeps what is in it. When the Mac app then refuses the agent's
+   first save, the new folder goes again if that try made it, rather than found it, no agent
+   has it and it is still empty.
+5. Extra folders: optional, added with the folder picker and removable until the agent is
+   created.
+6. Confirm: the name, crew, device (This Mac), Claude config, main folder and extra folders
+   as they are saved, and "Don't ask before each action", off by default. For an agent
+   whose channel already exists the crew is the channel's, whichever the first step picked,
+   and the step says so; Create then needs that crew to still pass the first step's check,
+   and the step says when it doesn't.
+7. Create: the agent is saved before any request, with its name, Claude config, folders,
+   owner, server and permission choice. The app then makes a bot application named after
+   it, adds the bot to the crew with the Steward's permissions, makes a text channel named
+   after the agent (the server turns the name into a channel name, as for any channel) in
+   which the bot also gets a member overwrite allowing those permissions, so clients can
+   tell the channel is the bot's, and starts the agent. As for the Steward, each result is
+   saved before the next request, so trying again continues where it stopped without a
+   second bot or channel; as for the Steward, a request the server carried out whose answer
+   never arrived is made again. Trying again continues the user's own agent on this server
+   whose setup didn't finish under the name asked for, else the one the failed try saved,
+   also after the user changed its name before its bot was made or, until its channel
+   exists, its crew (the bot stays in a crew it already joined; once the server has made the
+   channel, even one whose result the Mac app couldn't save yet, the agent stays in that
+   channel's crew). So after the app quits, asking for the name of an unfinished agent
+   continues it, and the later steps start from its saved Claude config, folders and
+   permission choice, which can still be changed. Those settings belong to the agent the
+   name picks: another name puts back what the form had for it, a new agent never gets an
+   old one's folders or permission choice, and only a change of name switches them, so
+   reopening a failed try keeps what it asked for. A switch of account or server starts the
+   form afresh. Another account's
+   agent, or one that is set up, is left alone, and the Mac app refuses a second agent with
+   its name. Each retry adds the bot to the crew again once the channel exists, a bot
+   already there counting as added. After a failure the step also offers Create a different
+   agent, which starts the flow afresh: the agent that failed stays unfinished, and asking
+   for its name again finishes it. A server result the Mac app couldn't save is kept until it
+   is saved, its agent is gone, or the user starts over, which tries it once more and then
+   lets it go, as quitting the app would, so a save the Mac app keeps refusing can't hold up
+   another agent; the new form doesn't wait for that try, which the Mac app still handles
+   before the form's own reads. A kept bot that replaces the lost one of an agent that already
+   has its channel, as the tries saw the agent last, is let go unsaved, on starting over and
+   when a try for another agent comes first: saved without the setup that adds it to the crew,
+   it would make the agent look set up with its bot outside the crew. The agent stays
+   unfinished, and its name finishes it with another bot. Without a channel yet, the kept bot
+   is saved, and the agent's next setup adds it before making the channel.
+8. Done: the agent's status, as on the Agents tab, with the button that opens its channel,
+   so a start that failed says why and can be tried again.
+
+One agent is created at a time. Its creation is bound to the account and server it started
+with, as the Steward's setup is, and keeps running when the dialog closes; opening Create an
+Agent again shows it while it runs or after it failed, with Try again, and the done step
+once. Another account or server doesn't see it, and its own creation starts afresh; a result
+the Mac app couldn't save for the first account is still saved for that account first. A bot
+made because an agent's token was lost joins its crew, on a retry too if adding it failed.
+The Mac app doesn't give a running agent another bot, so a window still open on the lost bot
+is stopped once the server has made the new one, right before it is saved: a failure before
+then leaves the agent running, and a stop that fails keeps the new bot to save on the next
+try. A kept result whose bot the agent already has stops nothing.
+If the agent's channel isn't made yet, the channel is made with that bot's member overwrite;
+a channel already made keeps the lost bot's overwrite and doesn't get one for the new bot. A
+server result the Mac app couldn't save stays in the window's memory, not on disk, since it may
+hold the bot's token; quitting before a retry saves it makes the next try repeat that request.
+
+### The Agents tab
+
+The Agents tab lists the agents in `config.json`. Each shows its name and status, its crew,
+why it didn't start (the Steward's problems, naming the agent; an agent of this account whose
+setup didn't finish, and isn't being created right now, says so, and how to finish it,
+before Start is tried; another account's says whose it is from its first save), why the
+Mac app refused a Start, Stop or Restart, the sign-in command when its config isn't signed
+in, Start, or Stop and Restart (only Stop while it is Starting…, before it has a window;
+Stop is offered as soon as a Start is pressed and can be pressed while a Start or Restart is
+under way, and the Mac app runs it after them), the window's last lines when it isn't running, the command that opens its window once
+it has one, and a button that opens its channel once it has one. An agent made by another
+account or on another server shows whose it is instead of its crew and channel. Each
+agent's status is asked for every five seconds, never while a request is pending.
+
 ### Security
 
 - Only the app's own top-level document may call the settings API. A message's embed, an
@@ -348,4 +454,5 @@ settings API.
 
 The Steward doesn't start at login and can't be removed from these settings. The app
 doesn't create a Claude config or install tmux or Claude Code. Agents run only on this Mac
-and only with Claude Code; they don't start at login and can't be removed.
+and only with Claude Code; they don't start at login and can't be removed or edited from
+these settings.

@@ -399,6 +399,9 @@ function handle(
 }
 
 let registered = false;
+// The folders createFolder made, rather than found, since the app started: removeFolder takes back
+// only these, for a setup whose first save failed.
+const madeFolders = new Set<string>();
 
 export function registerSoloCrewHandlers(): void {
 	if (registered || process.platform !== 'darwin') return;
@@ -609,8 +612,21 @@ export function registerSoloCrewHandlers(): void {
 	);
 	handle(SOLOCREW_CHANNELS.createFolder, async (_event, value) => {
 		if (!isFolderName(value)) throw new Error('Invalid folder name');
+		const root = agentsWorkspace((await readSoloCrewConfig(soloCrewPaths())).workspace);
+		const there = await isDirectory(path.join(root, value));
+		const folder = await createWorkspaceFolder(root, value);
+		// One that was there already is never taken back, whoever made it.
+		if (there) madeFolders.delete(folder);
+		else madeFolders.add(folder);
+		return folder;
+	});
+	handle(SOLOCREW_CHANNELS.removeFolder, async (_event, value) => {
+		if (!isFolderName(value)) throw new Error('Invalid folder name');
 		const config = await readSoloCrewConfig(soloCrewPaths());
-		return createWorkspaceFolder(agentsWorkspace(config.workspace), value);
+		const folder = path.join(agentsWorkspace(config.workspace), value);
+		if (!madeFolders.delete(folder) || config.agents.some((agent) => agent.mainFolder === folder)) return;
+		// rmdir takes only an empty folder, so whatever was put there since stays.
+		await fs.rmdir(folder).catch(() => undefined);
 	});
 	handle(
 		SOLOCREW_CHANNELS.chooseExtraFolder,
