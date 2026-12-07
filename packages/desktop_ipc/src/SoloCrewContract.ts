@@ -245,8 +245,9 @@ export type SoloCrewPairing =
 			readonly problem: SoloCrewDeviceProblem;
 			readonly reason: string | null;
 			/**
-			 * The new key's line may still be on the device (it took the line but not the key, or ssh ended
-			 * badly around adding it), and taking it off again wasn't confirmed.
+			 * The new key's line may still be on the device (it took the line but not the key, ssh ended
+			 * badly around adding it, or this Mac couldn't save the device), and taking it off again wasn't
+			 * confirmed.
 			 */
 			readonly keyLeft?: SoloCrewKeyLeft;
 	  };

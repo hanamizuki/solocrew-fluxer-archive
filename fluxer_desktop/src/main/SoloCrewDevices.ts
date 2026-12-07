@@ -106,6 +106,8 @@ function deviceScript(prepare: ReadonlyArray<string>, steps: ReadonlyArray<strin
 // What each script prints, on a line of its own, once it has done its part: an account whose logins
 // run another command (sshd's ForceCommand, say) can end ssh with 0 without running it.
 const DONE = 'solocrew-done';
+// After an empty line, so what the account's shell files print without a newline can't run into it.
+const SAY_DONE = `echo; echo ${DONE}`;
 
 const ADD_KEY_SCRIPT = deviceScript(
 	// -p: another Mac making the same folder at the same moment isn't an error, so both reach the lock.
@@ -116,11 +118,11 @@ const ADD_KEY_SCRIPT = deviceScript(
 		'[ -e "$f" ] || : >> "$f" || exit 1',
 		// -a: a NUL byte anywhere makes grep take the file for binary and stop printing its lines.
 		// In it already: nothing to add. A file grep can't read is an error, never "not in it".
-		`grep -a -qxF -e "$1" "$f"; r=$?; [ $r -eq 0 ] && { echo ${DONE}; exit 0; }; [ $r -eq 1 ] || exit 1`,
+		`grep -a -qxF -e "$1" "$f"; r=$?; [ $r -eq 0 ] && { ${SAY_DONE}; exit 0; }; [ $r -eq 1 ] || exit 1`,
 		// A last line without its newline would run into ours.
 		// Read as a number: $(…) would drop a last byte that is a NUL.
 		'if [ -s "$f" ]; then [ "$(tail -c 1 "$f" | od -An -tu1 | tr -d " ")" = 10 ] || echo >> "$f" || exit 1; fi',
-		`echo "$1" >> "$f" && echo ${DONE}`,
+		`echo "$1" >> "$f" && { ${SAY_DONE}; }`,
 	],
 );
 // The file without our line is written beside it and moved over it, so a failure halfway never
@@ -130,13 +132,16 @@ const ADD_KEY_SCRIPT = deviceScript(
 // milliseconds between our read and our rename could lose its change; comparing the file again
 // before the rename would only move that window.
 const REMOVE_KEY_SCRIPT = deviceScript(
-	[
-		`[ -f "$HOME/.ssh/authorized_keys" ] || { echo ${DONE}; exit 0; }`,
-		// Not in it: nothing to take off. A file grep can't read is an error, never "not in it".
-		`grep -a -qxF -e "$2" "$HOME/.ssh/authorized_keys"; r=$?; [ $r -eq 1 ] && { echo ${DONE}; exit 0; }; [ $r -eq 0 ] || exit 1`,
-	],
+	// Made as the add makes it, for the lock: the file is looked at only while it is held, so an add
+	// still running (its connection dropped, say) is waited for, never raced.
+	['mkdir -p -m 700 "$HOME/.ssh" || exit 1'],
 	[
 		'f="$HOME/.ssh/authorized_keys"',
+		// Nothing there, not even a link: nothing to take off. A link that can't be followed goes on to
+		// grep, whose error it is.
+		`[ -e "$f" ] || [ -L "$f" ] || { ${SAY_DONE}; exit 0; }`,
+		// Not in it: nothing to take off. A file grep can't read is an error, never "not in it".
+		`grep -a -qxF -e "$1" "$f"; r=$?; [ $r -eq 1 ] && { ${SAY_DONE}; exit 0; }; [ $r -eq 0 ] || exit 1`,
 		'n=0; while [ -L "$f" ] && [ $n -lt 8 ]; do l=$(readlink "$f") || exit 1; case "$l" in /*) f="$l" ;; *) f="$(dirname "$f")/$l" ;; esac; n=$((n+1)); done',
 		// Still a link after eight, a loop most likely: give up rather than replace a link.
 		'[ -L "$f" ] && exit 1',
@@ -146,7 +151,7 @@ const REMOVE_KEY_SCRIPT = deviceScript(
 		'{ grep -a -vxF -e "$1" "$f"; r=$?; } > "$t" || { rm -f "$t"; exit 1; }',
 		'[ $r -le 1 ] || { rm -f "$t"; exit 1; }',
 		'mv -f "$t" "$f" || { rm -f "$t"; exit 1; }',
-		`echo ${DONE}`,
+		SAY_DONE,
 	],
 );
 
@@ -372,7 +377,7 @@ async function forgetHostKey(paths: SoloCrewPaths, address: string): Promise<voi
 }
 
 /** Deletes the device's key pair; this Mac can't sign in there again, whatever the device still lists. */
-export async function deleteDeviceKey(paths: SoloCrewPaths, id: string): Promise<void> {
+async function deleteDeviceKey(paths: SoloCrewPaths, id: string): Promise<void> {
 	await fs.rm(path.dirname(deviceKey(paths, id)), {recursive: true, force: true});
 }
 

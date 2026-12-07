@@ -194,6 +194,7 @@ if (options.BatchMode === 'yes') {
 	if (answer !== device.password + '\n') denied();
 }
 fs.mkdirSync(home, {recursive: true});
+if (device.greeting) fs.writeSync(1, device.greeting);
 if (device.forcedCommand) process.exit(0);
 const stdio = device.losesOutput ? ['inherit', 'ignore', 'inherit'] : 'inherit';
 const ran = spawnSync('/bin/sh', ['-c', command], {cwd: home, env: {HOME: home, PATH: '/usr/bin:/bin:/usr/sbin:/sbin'}, stdio});
@@ -231,6 +232,8 @@ interface FakeDevice {
 	readonly dropsAfter?: boolean;
 	/** As dropsAfter, and what the command printed is lost too. */
 	readonly losesOutput?: boolean;
+	/** What the account's shell files print before the command, a newline or not. */
+	readonly greeting?: string;
 }
 
 const hostBlobs = new Map<string, string>();
@@ -689,12 +692,15 @@ describe.skipIf(!DEVICE_SCRIPTS)('pairing', () => {
 		const realRename = fsPromises.rename.bind(fsPromises);
 		const rename = vi.spyOn(fsPromises, 'rename');
 		try {
-			// config.json not replaced: no record points to the new key, so it goes.
+			// config.json not replaced: no record points to the new key, so its line comes off the device
+			// with it, and then it goes.
 			rename.mockImplementation(async (from, to) => {
 				if (to === paths.configFile) throw new Error('disk full');
 				return realRename(from, to);
 			});
-			await expect(pair(STUDIO)).rejects.toThrow('failed to publish');
+			const unsaved = await pair(STUDIO);
+			expect(unsaved).toEqual({outcome: 'failed', problem: 'failed', reason: 'This Mac couldn’t save the device'});
+			expect(readFileSync(authorizedKeysOf(STUDIO), 'utf8')).toBe('');
 			expect(readdirSync(path.join(paths.home, 'ssh')).sort()).toEqual(['askpass', 'known_hosts']);
 			expect(await devices()).toEqual([]);
 			// Replaced, then failing (syncing its folder, say): the record names the key, so it stays.
@@ -791,6 +797,11 @@ describe.skipIf(!DEVICE_SCRIPTS)('pairing', () => {
 		expect(readFileSync(authorizedKeysOf(STUDIO), 'utf8')).toBe(`${OTHER_KEY}\n`);
 		expect(calls('ssh').map((ran) => option(ran, 'StrictHostKeyChecking'))).toEqual(['accept-new', 'yes']);
 		expect(await devices()).toEqual([]);
+	});
+
+	it('finds a script’s word after what the account’s shell files print without a newline', async () => {
+		setDevice(STUDIO, {greeting: 'Welcome back'});
+		await expect(pair(STUDIO)).resolves.toMatchObject({outcome: 'paired'});
 	});
 
 	it('tries a refused password once, though the host key is recorded', async () => {
@@ -1093,6 +1104,13 @@ describe.skipIf(!DEVICE_SCRIPTS)('commands run on a device', () => {
 			expect(readdirSync(path.dirname(target)), link).toEqual(['authorized_keys']);
 			expect(statSync(path.join(home, '.ssh', '.solocrew-lock')).mode & 0o777, link).toBe(0o600);
 		}
+		// A link to a file that can't be reached isn't a file without our line: the removal fails.
+		chmodSync(path.dirname(target), 0o000);
+		try {
+			expect(() => run(removeKeyCommand(key))).toThrow();
+		} finally {
+			chmodSync(path.dirname(target), 0o700);
+		}
 	});
 
 	it('wait while another Mac edits the file, and not for a lock file left behind', async () => {
@@ -1123,6 +1141,25 @@ describe.skipIf(!DEVICE_SCRIPTS)('commands run on a device', () => {
 		expect(readFileSync(file, 'utf8')).toBe(`${key}\n`);
 		// The lock file stays; nobody holding it, it holds nothing up.
 		execFileSync('/bin/sh', ['-c', removeKeyCommand(key)], {env, timeout: 5_000});
+		expect(readFileSync(file, 'utf8')).toBe('');
+	});
+
+	it('take a line off only once an add still running is done', async () => {
+		const home = mkdtempSync(path.join(root, 'racing-'));
+		const file = path.join(home, '.ssh', 'authorized_keys');
+		mkdirSync(path.dirname(file), {mode: 0o700});
+		const key = `ssh-ed25519 ${keyBlob()} solocrew@this-mac.local`;
+		// An add whose connection dropped holds the lock, and appends its line a second later.
+		const lock = path.join(home, '.ssh', '.solocrew-lock');
+		const add = spawn('/usr/bin/lockf', ['-k', lock, '/bin/sh', '-c', 'echo held; sleep 1; echo "$K" >> "$F"'], {
+			env: {K: key, F: file},
+			stdio: ['ignore', 'pipe', 'ignore'],
+		});
+		const added = new Promise((resolve) => add.once('exit', resolve));
+		await new Promise<void>((resolve) => add.stdout?.once('data', () => resolve()));
+		const env = {HOME: home, PATH: '/usr/bin:/bin:/usr/sbin:/sbin'};
+		execFileSync('/bin/sh', ['-c', removeKeyCommand(key)], {env, timeout: 5_000});
+		await added;
 		expect(readFileSync(file, 'utf8')).toBe('');
 	});
 

@@ -548,14 +548,20 @@ devices yet; the window reaches them through the settings API.
 - On the device, each change to `authorized_keys` holds `~/.ssh/.solocrew-lock` with
   `/usr/bin/lockf`, so another Mac changing the same account's file at the same moment
   waits its turn, for 10 seconds at most. The lock goes with the process holding it, so a
-  change cut short never leaves the file locked; the empty lock file stays. Other programs
+  change cut short never leaves the file locked; the empty lock file stays. Both scripts
+  make `~/.ssh` (0700) when it is missing and look at the file only while they hold the
+  lock, so a removal waits for an add still running (its connection dropped, say) rather
+  than find the file without its line a moment too early. Other programs
   don't take that lock: one editing `authorized_keys` in the few milliseconds between a
   removal's read of the file and its rename can lose that edit. The scripts use the system's
   tools (`PATH` set to `/usr/bin:/bin:/usr/sbin:/sbin`, whatever the account's shell files
   say), without `GREP_OPTIONS` (macOS grep still reads it), and read the file as text
   (`grep -a`), so every other line, one with a NUL byte in it included, is kept as it is. A
-  file grep can't read is an error, never taken for one without the line. Each script prints
-  `solocrew-done` on a line of its own once it has done its part; a login that ends well
+  file grep can't read is an error, never taken for one without the line, and so is a
+  link to a file that can't be reached: only no file at all is nothing to take off. Each
+  script prints `solocrew-done` on a line of its own, after an empty line (so what the
+  account's shell files print without a newline can't run into it), once it has done its
+  part; a login that ends well
   without it (the account's logins run another command, sshd's `ForceCommand`, say) counts
   as `failed`, for pairing and for removal alike, while one that said it is taken at its word
   however ssh ends (the connection can drop after it). A pairing whose add login ended badly
@@ -571,8 +577,11 @@ devices yet; the window reaches them through the settings API.
   back, and its first check fails on the pinned host key (`host-key-changed`), so it is
   removed and paired again. A Mac renamed in Tailscale has a new address, so it is offered
   as a new one, and a Mac that doesn't use Tailscale's DNS (`--accept-dns=false`) can't
-  reach devices by their MagicDNS names. When writing a new record fails, its key pair is deleted unless
-  `config.json` was written with the record before the error, or can't be read to tell.
+  reach devices by their MagicDNS names. When writing a new record fails, the device comes
+  off as a removal takes it (its line taken off with its key, then the key pair and host key
+  deleted) and the outcome is `failed`, with `keyLeft` when the line stays; unless
+  `config.json` was written with the record before the error, or can't be read to tell,
+  when the key pair stays and the call rejects with the error.
   Quitting the app during a pairing can leave that pairing's key pair in `ssh/` with no
   record naming it, and its line on the device.
 - Status: a key-only login with a 5-second connect timeout says whether the device is

@@ -11,7 +11,6 @@ import path from 'node:path';
 import {createChildLogger} from '@electron/common/Logger';
 import {requirePrivilegedRendererDocumentSender} from '@electron/main/PrivilegedRendererDocuments';
 import {
-	deleteDeviceKey,
 	discoverDevices,
 	pairDevice,
 	reachDevice,
@@ -729,18 +728,23 @@ function registerDeviceHandlers(): void {
 				const pairing = await pairDevice(SYSTEM_OPENSSH, paths, peer, request.user, request.password);
 				if (pairing.outcome !== 'paired') return pairing;
 				const {device} = pairing;
-				await writeDevices(paths, (devices) => [...devices, device]).catch(async (error: unknown) => {
-					// Unless config.json was replaced before the error (syncing its folder failed, say), nothing
-					// points to the new key, and without it the line on the device opens nothing. When that
-					// can't be told, the key stays.
-					const recorded = await readSoloCrewConfig(paths).then(
-						(config) => config.devices?.some((other) => other.id === device.id) ?? false,
-						() => true,
-					);
-					if (!recorded) await deleteDeviceKey(paths, device.id);
-					throw error;
-				});
-				return pairing;
+				return writeDevices(paths, (devices) => [...devices, device]).then(
+					() => pairing,
+					async (error: unknown): Promise<SoloCrewPairing> => {
+						// Unless config.json was replaced before the error (syncing its folder failed, say), nothing
+						// points to the new key. When that can't be told, the key stays.
+						const recorded = await readSoloCrewConfig(paths).then(
+							(config) => config.devices?.some((other) => other.id === device.id) ?? false,
+							() => true,
+						);
+						if (recorded) throw error;
+						// Unrecorded, the device comes off as a removal takes it, with the key still here to log in.
+						logger.warn('Could not record a paired device', {code: (error as NodeJS.ErrnoException).code});
+						const keyLeft = await unpairDevice(SYSTEM_OPENSSH, paths, device);
+						const reason = 'This Mac couldn’t save the device';
+						return {outcome: 'failed', problem: 'failed', reason, ...(keyLeft !== null && {keyLeft})};
+					},
+				);
 			}),
 		false,
 	);
