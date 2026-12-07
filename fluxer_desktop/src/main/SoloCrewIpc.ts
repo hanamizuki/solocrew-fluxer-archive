@@ -713,7 +713,10 @@ function registerDeviceHandlers(): void {
 					return {outcome: 'failed', problem: 'offline', reason: 'Tailscale isn’t connected on this Mac'};
 				}
 				const peer = peers.find((candidate) => candidate.address === request.address);
-				if (peer === undefined) throw new Error('That Mac isn’t on this Mac’s tailnet');
+				// Renamed or gone since the window listed it, or never listed: nothing is made or sent.
+				if (peer === undefined) {
+					return {outcome: 'failed', problem: 'failed', reason: 'That Mac isn’t on this Mac’s tailnet now'};
+				}
 				// Another Mac can have taken the address since the window listed it: the password goes only
 				// to the node the window was shown.
 				if (peer.node !== request.node) {

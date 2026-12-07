@@ -103,7 +103,8 @@ const ADD_KEY_SCRIPT = deviceScript(
 		// Made by appending, which never cuts a line another program adds meanwhile.
 		'[ -e "$f" ] || : >> "$f" || exit 1',
 		// -a: a NUL byte anywhere makes grep take the file for binary and stop printing its lines.
-		'grep -a -qxF -e "$1" "$f" && exit 0',
+		// In it already: nothing to add. A file grep can't read is an error, never "not in it".
+		'grep -a -qxF -e "$1" "$f"; r=$?; [ $r -eq 0 ] && exit 0; [ $r -eq 1 ] || exit 1',
 		// A last line without its newline would run into ours.
 		// Read as a number: $(…) would drop a last byte that is a NUL.
 		'if [ -s "$f" ]; then [ "$(tail -c 1 "$f" | od -An -tu1 | tr -d " ")" = 10 ] || echo >> "$f" || exit 1; fi',

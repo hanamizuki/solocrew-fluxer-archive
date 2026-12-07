@@ -501,7 +501,8 @@ devices yet; the window reaches them through the settings API.
   as `offline` before anything is made or sent. When the address now belongs to another
   node than the one named (another Mac took that name since discovery), it fails as
   `failed`, also before anything is made or sent; looking for Macs again shows the Mac that
-  has the address now.
+  has the address now. So does a request whose address Tailscale doesn't list now (the Mac
+  was renamed or left the tailnet since).
 - The password login goes to the Mac's Tailscale IP, so the host key the password is sent
   under comes over Tailscale and never from a DNS answer, and only from this Mac's own
   Tailscale address of that family, out of the network interface that has it: ssh connects

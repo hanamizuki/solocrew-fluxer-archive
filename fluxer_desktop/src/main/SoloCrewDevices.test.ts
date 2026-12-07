@@ -771,7 +771,11 @@ describe.skipIf(!DEVICE_SCRIPTS)('pairing', () => {
 		}
 		// Only a Mac Tailscale lists now: not an iPhone, not an address the window made up.
 		for (const address of ['phone.tailnet.example', '127.0.0.1', '-oProxyCommand=x', 'elsewhere.example']) {
-			await expect(pair(address)).rejects.toThrow('isn’t on this Mac’s tailnet');
+			await expect(pair(address)).resolves.toEqual({
+				outcome: 'failed',
+				problem: 'failed',
+				reason: 'That Mac isn’t on this Mac’s tailnet now',
+			});
 		}
 		expect(calls('ssh')).toEqual([]);
 		for (const id of ['x', 7, null, randomUUID().toUpperCase()]) {
@@ -946,6 +950,15 @@ describe.skipIf(!DEVICE_SCRIPTS)('commands run on a device', () => {
 		chmodSync(file, 0o000);
 		try {
 			expect(() => run(removeKeyCommand(key))).toThrow();
+		} finally {
+			chmodSync(file, 0o600);
+		}
+		expect(readFileSync(file, 'utf8')).toBe(`${OTHER_KEY}\n${key}\n`);
+		// Nor is one it can write but not read: the add fails rather than append blind.
+		const other = `ssh-ed25519 ${keyBlob()} solocrew@this-mac.local`;
+		chmodSync(file, 0o200);
+		try {
+			expect(() => run(addKeyCommand(other))).toThrow();
 		} finally {
 			chmodSync(file, 0o600);
 		}
