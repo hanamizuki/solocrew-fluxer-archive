@@ -152,13 +152,16 @@ export function openChannel(guildId: string, channelId: string): void {
 
 function Command({value}: {value: string}) {
 	return (
-		<div className={styles.command}>
-			<code className={styles.commandText}>{value}</code>
+		<div className={styles.command} data-flx="solocrew.solo-crew-settings-modal.command.command">
+			<code className={styles.commandText} data-flx="solocrew.solo-crew-settings-modal.command.command-text">
+				{value}
+			</code>
 			<CopyButton
 				value={value}
 				label={COPY_TEXT_DESCRIPTOR}
 				buttonClassName={styles.copyButton}
 				iconClassName={styles.copyIcon}
+				data-flx="solocrew.solo-crew-settings-modal.command.copy-button"
 			/>
 		</div>
 	);
@@ -176,11 +179,21 @@ export function SkipPermissionsChoice({
 }) {
 	const {i18n} = useLingui();
 	return (
-		<div className={styles.choice}>
-			<Checkbox checked={checked} disabled={disabled} onChange={onChange}>
+		<div className={styles.choice} data-flx="solocrew.solo-crew-settings-modal.skip-permissions-choice.choice">
+			<Checkbox
+				checked={checked}
+				disabled={disabled}
+				onChange={onChange}
+				data-flx="solocrew.solo-crew-settings-modal.skip-permissions-choice.checkbox.change"
+			>
 				{i18n._(M.SKIP_PERMISSIONS_LABEL_DESCRIPTOR)}
 			</Checkbox>
-			<p className={styles.description}>{i18n._(M.SKIP_PERMISSIONS_DESCRIPTION_DESCRIPTOR)}</p>
+			<p
+				className={styles.description}
+				data-flx="solocrew.solo-crew-settings-modal.skip-permissions-choice.description"
+			>
+				{i18n._(M.SKIP_PERMISSIONS_DESCRIPTION_DESCRIPTOR)}
+			</p>
 		</div>
 	);
 }
@@ -253,9 +266,13 @@ export function ClaudeConfigChoice({
 	};
 	return (
 		<>
-			<h3 className={styles.heading}>{i18n._(M.CLAUDE_CONFIG_DESCRIPTOR)}</h3>
+			<h3 className={styles.heading} data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.heading">
+				{i18n._(M.CLAUDE_CONFIG_DESCRIPTOR)}
+			</h3>
 			{state.claudeConfigs.length === 0 ? (
-				<p className={styles.description}>{i18n._(M.NO_CLAUDE_CONFIG_DESCRIPTOR)}</p>
+				<p className={styles.description} data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.description">
+					{i18n._(M.NO_CLAUDE_CONFIG_DESCRIPTOR)}
+				</p>
 			) : (
 				<RadioGroup
 					aria-label={i18n._(M.CLAUDE_CONFIG_DESCRIPTOR)}
@@ -263,10 +280,17 @@ export function ClaudeConfigChoice({
 					value={claudeConfig}
 					onChange={onPick}
 					disabled={disabled}
+					data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.radio-group.pick"
 				/>
 			)}
-			<div className={styles.actions}>
-				<Button variant="secondary" small disabled={disabled} onClick={addClaudeConfig}>
+			<div className={styles.actions} data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.actions">
+				<Button
+					variant="secondary"
+					small
+					disabled={disabled}
+					onClick={addClaudeConfig}
+					data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.button.add-claude-config"
+				>
 					{i18n._(M.ADD_CLAUDE_CONFIG_DESCRIPTOR)}
 				</Button>
 				{claudeConfig !== null && (
@@ -276,30 +300,52 @@ export function ClaudeConfigChoice({
 						submitting={checkingFolder === claudeConfig}
 						disabled={disabled}
 						onClick={() => runCheck(claudeConfig)}
+						data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.button.run-check"
 					>
 						{i18n._(M.CHECK_AGAIN_DESCRIPTOR)}
 					</Button>
 				)}
 			</div>
 			{checked === null && claudeConfig !== null && checkingFolder !== null && (
-				<p className={styles.description}>{i18n._(M.CHECKING_DESCRIPTOR)}</p>
+				<p
+					className={styles.description}
+					data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.description--2"
+				>
+					{i18n._(M.CHECKING_DESCRIPTOR)}
+				</p>
 			)}
 			{checked !== null && checked.missing.length > 0 && (
 				<>
-					<p className={styles.problem}>{i18n._(M.MISSING_TOOLS_DESCRIPTOR, {tools: checked.missing.join(', ')})}</p>
+					<p className={styles.problem} data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.problem">
+						{i18n._(M.MISSING_TOOLS_DESCRIPTOR, {tools: checked.missing.join(', ')})}
+					</p>
 					{checked.missing.map((tool) => (
-						<Command key={tool} value={INSTALL_COMMANDS[tool]} />
+						<Command
+							key={tool}
+							value={INSTALL_COMMANDS[tool]}
+							data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.command"
+						/>
 					))}
 				</>
 			)}
 			{checked !== null && checked.loggedIn === false && (
 				<>
-					<p className={styles.problem}>{i18n._(M.NOT_SIGNED_IN_DESCRIPTOR)}</p>
-					<Command value={checked.loginCommand} />
+					<p className={styles.problem} data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.problem--2">
+						{i18n._(M.NOT_SIGNED_IN_DESCRIPTOR)}
+					</p>
+					<Command
+						value={checked.loginCommand}
+						data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.command--2"
+					/>
 				</>
 			)}
 			{checked?.pluginInstalled === false && checked.loggedIn === true && (
-				<p className={styles.description}>{i18n._(pluginNote)}</p>
+				<p
+					className={styles.description}
+					data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.description--3"
+				>
+					{i18n._(pluginNote)}
+				</p>
 			)}
 		</>
 	);
@@ -314,12 +360,23 @@ interface PageProps {
 const FolderPage = observer(({desktop, state, onState}: PageProps) => {
 	const {i18n} = useLingui();
 	return (
-		<section className={styles.section}>
-			<h3 className={styles.heading}>{i18n._(M.FOLDER_HEADING_DESCRIPTOR)}</h3>
-			<p className={styles.description}>{i18n._(M.FOLDER_DESCRIPTION_DESCRIPTOR)}</p>
-			<div className={styles.row}>
-				<code className={styles.path}>{state.workspace}</code>
-				<Button variant="secondary" small onClick={async () => onState(await desktop.chooseWorkspace())}>
+		<section className={styles.section} data-flx="solocrew.solo-crew-settings-modal.folder-page.section">
+			<h3 className={styles.heading} data-flx="solocrew.solo-crew-settings-modal.folder-page.heading">
+				{i18n._(M.FOLDER_HEADING_DESCRIPTOR)}
+			</h3>
+			<p className={styles.description} data-flx="solocrew.solo-crew-settings-modal.folder-page.description">
+				{i18n._(M.FOLDER_DESCRIPTION_DESCRIPTOR)}
+			</p>
+			<div className={styles.row} data-flx="solocrew.solo-crew-settings-modal.folder-page.row">
+				<code className={styles.path} data-flx="solocrew.solo-crew-settings-modal.folder-page.path">
+					{state.workspace}
+				</code>
+				<Button
+					variant="secondary"
+					small
+					onClick={async () => onState(await desktop.chooseWorkspace())}
+					data-flx="solocrew.solo-crew-settings-modal.folder-page.button.state"
+				>
 					{i18n._(M.CHANGE_FOLDER_DESCRIPTOR)}
 				</Button>
 			</div>
@@ -354,61 +411,103 @@ const BotStatusView = observer(({record, actions, problems, ownedElsewhere, extr
 			setBusy(false);
 		}
 	};
-	if (status === null) return <Spinner />;
+	if (status === null) return <Spinner data-flx="solocrew.solo-crew-settings-modal.bot-status-view.spinner" />;
 	const live = status.state === 'running' || status.state === 'waiting';
 	const {guildId, channelId} = record;
 	// A setup that stopped part way is said before Start is tried, which would only say the same.
 	const problem = status.problem ?? (isSetUp(record) ? null : 'not-set-up');
 	return (
-		<section className={styles.section}>
-			<div className={styles.row}>
-				<span className={clsx(styles.dot, styles[status.state])} />
-				<h3 className={styles.heading}>
+		<section className={styles.section} data-flx="solocrew.solo-crew-settings-modal.bot-status-view.section">
+			<div className={styles.row} data-flx="solocrew.solo-crew-settings-modal.bot-status-view.row">
+				<span
+					className={clsx(styles.dot, styles[status.state])}
+					data-flx="solocrew.solo-crew-settings-modal.bot-status-view.dot"
+				/>
+				<h3 className={styles.heading} data-flx="solocrew.solo-crew-settings-modal.bot-status-view.heading">
 					{record.name} · {i18n._(STATE_LABELS[status.state])}
 				</h3>
 			</div>
 			{elsewhere ? (
-				<p className={styles.description}>{i18n._(ownedElsewhere, {...ownerAndServer(record), name: record.name})}</p>
+				<p className={styles.description} data-flx="solocrew.solo-crew-settings-modal.bot-status-view.description">
+					{i18n._(ownedElsewhere, {...ownerAndServer(record), name: record.name})}
+				</p>
 			) : (
 				guildId !== null && (
-					<p className={styles.description}>
-						<strong>{i18n._(M.COMMUNITY_DESCRIPTOR)}</strong> <span>{Guilds.getGuild(guildId)?.name ?? guildId}</span>
+					<p className={styles.description} data-flx="solocrew.solo-crew-settings-modal.bot-status-view.description--2">
+						<strong data-flx="solocrew.solo-crew-settings-modal.bot-status-view.strong">
+							{i18n._(M.COMMUNITY_DESCRIPTOR)}
+						</strong>{' '}
+						<span data-flx="solocrew.solo-crew-settings-modal.bot-status-view.span">
+							{Guilds.getGuild(guildId)?.name ?? guildId}
+						</span>
 					</p>
 				)
 			)}
 			{problem !== null && (
-				<p className={styles.problem}>{i18n._(problems[problem], {reason: status.reason ?? '', name: record.name})}</p>
+				<p className={styles.problem} data-flx="solocrew.solo-crew-settings-modal.bot-status-view.problem">
+					{i18n._(problems[problem], {reason: status.reason ?? '', name: record.name})}
+				</p>
 			)}
-			{status.loginCommand !== null && <Command value={status.loginCommand} />}
-			<div className={styles.actions}>
+			{status.loginCommand !== null && (
+				<Command value={status.loginCommand} data-flx="solocrew.solo-crew-settings-modal.bot-status-view.command" />
+			)}
+			<div className={styles.actions} data-flx="solocrew.solo-crew-settings-modal.bot-status-view.actions">
 				{live ? (
 					<>
-						<Button variant="secondary" small submitting={busy} onClick={() => run(actions.stop)}>
+						<Button
+							variant="secondary"
+							small
+							submitting={busy}
+							onClick={() => run(actions.stop)}
+							data-flx="solocrew.solo-crew-settings-modal.bot-status-view.button.run"
+						>
 							{i18n._(M.STOP_DESCRIPTOR)}
 						</Button>
-						<Button variant="secondary" small submitting={busy} onClick={() => run(actions.restart)}>
+						<Button
+							variant="secondary"
+							small
+							submitting={busy}
+							onClick={() => run(actions.restart)}
+							data-flx="solocrew.solo-crew-settings-modal.bot-status-view.button.run--2"
+						>
 							{i18n._(M.RESTART_DESCRIPTOR)}
 						</Button>
 					</>
 				) : (
-					<Button small submitting={busy} onClick={() => run(actions.start)}>
+					<Button
+						small
+						submitting={busy}
+						onClick={() => run(actions.start)}
+						data-flx="solocrew.solo-crew-settings-modal.bot-status-view.button.run--3"
+					>
 						{i18n._(M.START_DESCRIPTOR)}
 					</Button>
 				)}
 				{!elsewhere && guildId !== null && channelId !== null && (
-					<Button variant="secondary" small onClick={() => openChannel(guildId, channelId)}>
+					<Button
+						variant="secondary"
+						small
+						onClick={() => openChannel(guildId, channelId)}
+						data-flx="solocrew.solo-crew-settings-modal.bot-status-view.button.open-channel"
+					>
 						{i18n._(M.OPEN_CHANNEL_DESCRIPTOR)}
 					</Button>
 				)}
 			</div>
 			{status.lastLines !== null && status.lastLines !== '' && (
 				<>
-					<p className={styles.description}>{i18n._(M.LAST_LINES_DESCRIPTOR)}</p>
-					<pre className={styles.lastLines}>{status.lastLines}</pre>
+					<p className={styles.description} data-flx="solocrew.solo-crew-settings-modal.bot-status-view.description--3">
+						{i18n._(M.LAST_LINES_DESCRIPTOR)}
+					</p>
+					<pre className={styles.lastLines} data-flx="solocrew.solo-crew-settings-modal.bot-status-view.last-lines">
+						{status.lastLines}
+					</pre>
 				</>
 			)}
-			<p className={styles.description}>{i18n._(M.ATTACH_DESCRIPTOR)}</p>
-			<Command value={status.attachCommand} />
+			<p className={styles.description} data-flx="solocrew.solo-crew-settings-modal.bot-status-view.description--4">
+				{i18n._(M.ATTACH_DESCRIPTOR)}
+			</p>
+			<Command value={status.attachCommand} data-flx="solocrew.solo-crew-settings-modal.bot-status-view.command--2" />
 			{extra?.(status, busy)}
 		</section>
 	);
@@ -436,14 +535,24 @@ const SpriteStatusView = observer(
 				ownedElsewhere={M.OWNED_ELSEWHERE_DESCRIPTOR}
 				extra={(status, busy) => (
 					<>
-						<SkipPermissionsChoice checked={sprite.skipPermissions} disabled={busy} onChange={changePermissions} />
+						<SkipPermissionsChoice
+							checked={sprite.skipPermissions}
+							disabled={busy}
+							onChange={changePermissions}
+							data-flx="solocrew.solo-crew-settings-modal.sprite-status-view.skip-permissions-choice.change-permissions"
+						/>
 						{permissionNotes(sprite.skipPermissions, status.runningWithoutAsking).map((note) => (
-							<p key={note} className={PERMISSION_NOTES[note].warning ? styles.problem : styles.description}>
+							<p
+								key={note}
+								className={PERMISSION_NOTES[note].warning ? styles.problem : styles.description}
+								data-flx="solocrew.solo-crew-settings-modal.sprite-status-view.problem"
+							>
 								{i18n._(PERMISSION_NOTES[note].text)}
 							</p>
 						))}
 					</>
 				)}
+				data-flx="solocrew.solo-crew-settings-modal.sprite-status-view.bot-status-view"
 			/>
 		);
 	},
@@ -466,6 +575,7 @@ export function AgentStatusView({desktop, agent}: {desktop: SoloCrewDesktopAPI; 
 			actions={actions}
 			problems={AGENT_PROBLEMS}
 			ownedElsewhere={M.AGENT_OWNED_ELSEWHERE_DESCRIPTOR}
+			data-flx="solocrew.solo-crew-settings-modal.agent-status-view.bot-status-view"
 		/>
 	);
 }
@@ -473,12 +583,21 @@ export function AgentStatusView({desktop, agent}: {desktop: SoloCrewDesktopAPI; 
 const AgentsPage = observer(({desktop, state}: Omit<PageProps, 'onState'>) => {
 	const {i18n} = useLingui();
 	if (state.agents.length === 0) {
-		return <p className={styles.description}>{i18n._(M.NO_AGENTS_DESCRIPTOR)}</p>;
+		return (
+			<p className={styles.description} data-flx="solocrew.solo-crew-settings-modal.agents-page.description">
+				{i18n._(M.NO_AGENTS_DESCRIPTOR)}
+			</p>
+		);
 	}
 	return (
 		<>
 			{state.agents.map((agent) => (
-				<AgentStatusView key={agent.id} desktop={desktop} agent={agent} />
+				<AgentStatusView
+					key={agent.id}
+					desktop={desktop}
+					agent={agent}
+					data-flx="solocrew.solo-crew-settings-modal.agents-page.agent-status-view"
+				/>
 			))}
 		</>
 	);
@@ -541,15 +660,19 @@ const SpriteSetupView = observer(({desktop, state, onState, picked, onPick}: Set
 	// Only the account that made the bot, on its server, may finish the setup.
 	if (state.sprite !== null && belongsElsewhere(state.sprite, ownerId, currentApiUrl())) {
 		return (
-			<section className={styles.section}>
-				<p className={styles.problem}>{i18n._(M.SET_UP_ELSEWHERE_DESCRIPTOR, ownerAndServer(state.sprite))}</p>
+			<section className={styles.section} data-flx="solocrew.solo-crew-settings-modal.sprite-setup-view.section">
+				<p className={styles.problem} data-flx="solocrew.solo-crew-settings-modal.sprite-setup-view.problem">
+					{i18n._(M.SET_UP_ELSEWHERE_DESCRIPTOR, ownerAndServer(state.sprite))}
+				</p>
 			</section>
 		);
 	}
 
 	return (
-		<section className={styles.section}>
-			<p className={styles.description}>{i18n._(M.SPRITE_INTRO_DESCRIPTOR)}</p>
+		<section className={styles.section} data-flx="solocrew.solo-crew-settings-modal.sprite-setup-view.section--2">
+			<p className={styles.description} data-flx="solocrew.solo-crew-settings-modal.sprite-setup-view.description">
+				{i18n._(M.SPRITE_INTRO_DESCRIPTOR)}
+			</p>
 
 			<ClaudeConfigChoice
 				desktop={desktop}
@@ -560,9 +683,12 @@ const SpriteSetupView = observer(({desktop, state, onState, picked, onPick}: Set
 				check={check}
 				disabled={settingUp}
 				pluginNote={M.PLUGIN_WILL_INSTALL_DESCRIPTOR}
+				data-flx="solocrew.solo-crew-settings-modal.sprite-setup-view.claude-config-choice"
 			/>
 
-			<h3 className={styles.heading}>{i18n._(M.COMMUNITY_DESCRIPTOR)}</h3>
+			<h3 className={styles.heading} data-flx="solocrew.solo-crew-settings-modal.sprite-setup-view.heading">
+				{i18n._(M.COMMUNITY_DESCRIPTOR)}
+			</h3>
 			<RadioGroup
 				options={[
 					{value: NEW_COMMUNITY, name: i18n._(M.NEW_COMMUNITY_DESCRIPTOR)},
@@ -571,6 +697,7 @@ const SpriteSetupView = observer(({desktop, state, onState, picked, onPick}: Set
 				value={community}
 				onChange={setCommunity}
 				disabled={settingUp}
+				data-flx="solocrew.solo-crew-settings-modal.sprite-setup-view.radio-group.set-community"
 			/>
 			{community === NEW_COMMUNITY && (
 				<Input
@@ -579,6 +706,7 @@ const SpriteSetupView = observer(({desktop, state, onState, picked, onPick}: Set
 					maxLength={100}
 					disabled={settingUp}
 					onChange={(event: React.ChangeEvent<HTMLInputElement>) => setCommunityName(event.target.value)}
+					data-flx="solocrew.solo-crew-settings-modal.sprite-setup-view.input.set-community-name"
 				/>
 			)}
 			<Input
@@ -587,15 +715,32 @@ const SpriteSetupView = observer(({desktop, state, onState, picked, onPick}: Set
 				maxLength={80}
 				disabled={settingUp}
 				onChange={(event: React.ChangeEvent<HTMLInputElement>) => setName(event.target.value)}
+				data-flx="solocrew.solo-crew-settings-modal.sprite-setup-view.input.set-name"
 			/>
-			<SkipPermissionsChoice checked={skipPermissions} disabled={settingUp} onChange={setSkipPermissions} />
+			<SkipPermissionsChoice
+				checked={skipPermissions}
+				disabled={settingUp}
+				onChange={setSkipPermissions}
+				data-flx="solocrew.solo-crew-settings-modal.sprite-setup-view.skip-permissions-choice.set-skip-permissions"
+			/>
 
-			{settingUp && <p className={styles.description}>{i18n._(M.SETTING_UP_DESCRIPTOR)}</p>}
-			{spriteSetup.error !== null && !settingUp && (
-				<p className={styles.problem}>{i18n._(M.SETUP_FAILED_DESCRIPTOR, {error: spriteSetup.error})}</p>
+			{settingUp && (
+				<p className={styles.description} data-flx="solocrew.solo-crew-settings-modal.sprite-setup-view.description--2">
+					{i18n._(M.SETTING_UP_DESCRIPTOR)}
+				</p>
 			)}
-			<div className={styles.actions}>
-				<Button disabled={!ready || settingUp} submitting={settingUp} onClick={create}>
+			{spriteSetup.error !== null && !settingUp && (
+				<p className={styles.problem} data-flx="solocrew.solo-crew-settings-modal.sprite-setup-view.problem--2">
+					{i18n._(M.SETUP_FAILED_DESCRIPTOR, {error: spriteSetup.error})}
+				</p>
+			)}
+			<div className={styles.actions} data-flx="solocrew.solo-crew-settings-modal.sprite-setup-view.actions">
+				<Button
+					disabled={!ready || settingUp}
+					submitting={settingUp}
+					onClick={create}
+					data-flx="solocrew.solo-crew-settings-modal.sprite-setup-view.button.create"
+				>
 					{i18n._(spriteSetup.error === null ? CREATE_DESCRIPTOR : TRY_AGAIN_DESCRIPTOR)}
 				</Button>
 			</div>
@@ -614,13 +759,27 @@ export const SoloCrewSettingsModal = observer(({desktop}: {desktop: SoloCrewDesk
 	useEffect(() => {
 		void desktop.state().then(setState, () => undefined);
 	}, [desktop, settingUp, creatingAgent]);
-	let page: React.ReactNode = <Spinner />;
+	let page: React.ReactNode = <Spinner data-flx="solocrew.solo-crew-settings-modal.spinner" />;
 	if (state !== null && tab === 'folder') {
-		page = <FolderPage desktop={desktop} state={state} onState={setState} />;
+		page = (
+			<FolderPage
+				desktop={desktop}
+				state={state}
+				onState={setState}
+				data-flx="solocrew.solo-crew-settings-modal.folder-page"
+			/>
+		);
 	} else if (state !== null && tab === 'agents') {
-		page = <AgentsPage desktop={desktop} state={state} />;
+		page = <AgentsPage desktop={desktop} state={state} data-flx="solocrew.solo-crew-settings-modal.agents-page" />;
 	} else if (state !== null && isSetUp(state.sprite) && !settingUp) {
-		page = <SpriteStatusView desktop={desktop} sprite={state.sprite} onState={setState} />;
+		page = (
+			<SpriteStatusView
+				desktop={desktop}
+				sprite={state.sprite}
+				onState={setState}
+				data-flx="solocrew.solo-crew-settings-modal.sprite-status-view"
+			/>
+		);
 	} else if (state !== null) {
 		page = (
 			<SpriteSetupView
@@ -629,6 +788,7 @@ export const SoloCrewSettingsModal = observer(({desktop}: {desktop: SoloCrewDesk
 				onState={setState}
 				picked={pickedConfig}
 				onPick={setPickedConfig}
+				data-flx="solocrew.solo-crew-settings-modal.sprite-setup-view"
 			/>
 		);
 	}
@@ -646,6 +806,7 @@ export const SoloCrewSettingsModal = observer(({desktop}: {desktop: SoloCrewDesk
 						selectedTab={tab}
 						onTabChange={setTab}
 						ariaLabel={i18n._(M.SOLOCREW_SETTINGS_DESCRIPTOR)}
+						data-flx="solocrew.solo-crew-settings-modal.segmented-tabs"
 					/>
 					{page}
 				</Modal.ContentLayout>

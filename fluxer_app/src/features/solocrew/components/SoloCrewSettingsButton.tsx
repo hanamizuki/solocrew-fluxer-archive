@@ -30,7 +30,16 @@ export const SoloCrewSettingsButton = observer(() => {
 			label={label}
 			tooltip={() => <TooltipWithKeybind label={label} data-flx="solocrew.settings-button.tooltip-with-keybind" />}
 			icon={<GearSixIcon weight="bold" className={styles.iconText} data-flx="solocrew.settings-button.icon-text" />}
-			onClick={() => ModalCommands.push(modal(() => <SoloCrewSettingsModal desktop={desktop} />))}
+			onClick={() =>
+				ModalCommands.push(
+					modal(() => (
+						<SoloCrewSettingsModal
+							desktop={desktop}
+							data-flx="solocrew.solo-crew-settings-button.solo-crew-settings-modal"
+						/>
+					)),
+				)
+			}
 			onContextMenu={(event: React.MouseEvent) => event.preventDefault()}
 			hasDialogPopup
 			buttonDataFlx="solocrew.settings-button.button"

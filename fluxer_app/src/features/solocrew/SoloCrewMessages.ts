@@ -299,6 +299,12 @@ export const CONFIRM_AGENT_DESCRIPTOR = msg({
 	message: 'Check these details, then create the agent.',
 	comment: 'Introduction of the confirm step of Create an Agent.',
 });
+export const AGENT_COMMUNITY_NOT_ALLOWED_DESCRIPTOR = msg({
+	message:
+		'{name} already has its channel in this community, where you can no longer add bots, so it can’t be finished.',
+	comment:
+		'On Create an Agent’s confirm step, when the agent being finished has its channel in a community where the user lost the permissions to add bots or make channels. {name} is the agent’s name.',
+});
 export const AGENT_COMMUNITY_FIXED_DESCRIPTOR = msg({
 	message: '{name} already has its channel in this community, so it stays there.',
 	comment:

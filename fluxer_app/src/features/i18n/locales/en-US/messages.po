@@ -94,6 +94,11 @@ msgstr "Change…"
 msgid "Check these details, then create the agent."
 msgstr "Check these details, then create the agent."
 
+#. On Create an Agent’s confirm step, when the agent being finished has its channel in a community where the user lost the permissions to add bots or make channels. {name} is the agent’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "{name} already has its channel in this community, where you can no longer add bots, so it can’t be finished."
+msgstr "{name} already has its channel in this community, where you can no longer add bots, so it can’t be finished."
+
 #. On Create an Agent’s confirm step, when the agent being finished already has its channel in another community than the one picked. {name} is the agent’s name.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "{name} already has its channel in this community, so it stays there."

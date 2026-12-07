@@ -445,6 +445,13 @@ describe('AgentSetupState', () => {
 		const server = fakeServer({failOnce: '/guilds/300/channels'});
 		assert.strictEqual(await new AgentSetupState().create(server.post, desktop, request), false);
 		const restarted = new AgentSetupState();
+		// What the form starts from when the name is asked for again.
+		assert.partialDeepStrictEqual(restarted.continued((await desktop.state()).agents, request), {
+			claudeConfig: request.claudeConfig,
+			mainFolder: `${WORKSPACE}/Writer`,
+			extraFolders: request.extraFolders,
+			skipPermissions: true,
+		});
 		assert.strictEqual(await restarted.create(server.post, desktop, request), true);
 		assert.strictEqual(server.bots, 1);
 		assert.strictEqual(desktop.agents.size, 1);

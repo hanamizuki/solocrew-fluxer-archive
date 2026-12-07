@@ -316,7 +316,7 @@ The Add a crew dialog's Create an Agent makes an agent on this Mac in these step
 6. Confirm: the name, crew, device (This Mac), Claude config, main folder and extra folders
    as they are saved, and "Don't ask before each action", off by default. For an agent
    whose channel already exists the crew is the channel's, whichever the first step picked,
-   and the step says so.
+   and the step says so; Create then needs that crew to still pass the first step's check.
 7. Create: the agent is saved before any request, with its name, Claude config, folders,
    owner, server and permission choice. The app then makes a bot application named after
    it, adds the bot to the crew with the Steward's permissions, makes a text channel named
@@ -331,9 +331,11 @@ The Add a crew dialog's Create an Agent makes an agent on this Mac in these step
    exists, its crew (the bot stays in a crew it already joined; once the server has made the
    channel, even one whose result the Mac app couldn't save yet, the agent stays in that
    channel's crew). So after the app quits, asking for the name of an unfinished agent
-   continues it. Another account's agent, or one that is set up, is left alone, and the Mac
-   app refuses a second agent with its name. Each retry adds the bot to the crew again once
-   the channel exists, a bot already there counting as added.
+   continues it, and the later steps start from its saved Claude config, folders and
+   permission choice, which can still be changed. Another account's agent, or one that is
+   set up, is left alone, and the Mac app refuses a second agent with its name. Each retry
+   adds the bot to the crew again once the channel exists, a bot already there counting as
+   added.
 8. Done: the agent's status, as on the Agents tab, with the button that opens its channel,
    so a start that failed says why and can be tried again.
 

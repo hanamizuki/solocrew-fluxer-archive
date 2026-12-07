@@ -110,6 +110,8 @@ export const CreateAgentForm = observer(({desktop}: {desktop: SoloCrewDesktopAPI
 	const continued = account === null ? undefined : agentSetup.continued(agents, {...account, name: trimmed});
 	const crewId = (continued?.channelId == null ? null : continued.guildId) ?? guildId;
 	const crew = crewId === null ? undefined : Guilds.getGuild(crewId);
+	// The crew the setup uses, the channel's when it has one, must still let the user add the bot.
+	const crewAllowed = crews.some((guild) => guild.id === crewId);
 	// The server has to accept the name for the channel, by the crew's rules, unless it is made already.
 	const channelName =
 		continued?.channelId != null ||
@@ -120,9 +122,21 @@ export const CreateAgentForm = observer(({desktop}: {desktop: SoloCrewDesktopAPI
 		config: claudeConfig !== null && check.passed,
 		folder: mainFolder !== null || canMakeFolder(trimmed),
 		extras: true,
-		confirm: folders !== null && ownerId !== null,
+		confirm: folders !== null && ownerId !== null && crewAllowed,
 	};
 	const ready = STEPS.every((each) => valid[each]);
+
+	// Asking for the name of an unfinished agent from before continues it, so the form starts from
+	// what it has instead of overwriting it, and can still be changed. A try kept from this session
+	// already shows what it asked for.
+	const resumedId = kept === null ? continued?.id : undefined;
+	useEffect(() => {
+		if (resumedId === undefined || continued === undefined) return;
+		setPicked(continued.claudeConfig);
+		setMainFolder(continued.mainFolder);
+		setExtraFolders(continued.extraFolders);
+		setSkipPermissions(continued.skipPermissions);
+	}, [resumedId]);
 	const index = STEPS.indexOf(step);
 
 	const create = async () => {
@@ -169,10 +183,20 @@ export const CreateAgentForm = observer(({desktop}: {desktop: SoloCrewDesktopAPI
 		if (done) return;
 		footer?.setFooterContent(
 			<>
-				<Button variant="secondary" disabled={waiting} onClick={() => handlers.current.back()}>
+				<Button
+					variant="secondary"
+					disabled={waiting}
+					onClick={() => handlers.current.back()}
+					data-flx="solocrew.create-agent-form.button.back"
+				>
 					{backLabel}
 				</Button>
-				<Button submitting={waiting} disabled={primaryDisabled} onClick={() => handlers.current.primary()}>
+				<Button
+					submitting={waiting}
+					disabled={primaryDisabled}
+					onClick={() => handlers.current.primary()}
+					data-flx="solocrew.create-agent-form.button.primary"
+				>
 					{primaryLabel}
 				</Button>
 			</>,
@@ -183,9 +207,11 @@ export const CreateAgentForm = observer(({desktop}: {desktop: SoloCrewDesktopAPI
 	if (created !== null) {
 		// The agent's live status, so a start that failed says why and can be tried again.
 		return (
-			<section className={styles.section}>
-				<p className={styles.description}>{i18n._(M.AGENT_CREATED_DESCRIPTOR, {name: created.name})}</p>
-				<AgentStatusView desktop={desktop} agent={created} />
+			<section className={styles.section} data-flx="solocrew.create-agent-form.section">
+				<p className={styles.description} data-flx="solocrew.create-agent-form.description">
+					{i18n._(M.AGENT_CREATED_DESCRIPTOR, {name: created.name})}
+				</p>
+				<AgentStatusView desktop={desktop} agent={created} data-flx="solocrew.create-agent-form.agent-status-view" />
 			</section>
 		);
 	}
@@ -198,16 +224,23 @@ export const CreateAgentForm = observer(({desktop}: {desktop: SoloCrewDesktopAPI
 		case 'crew':
 			content = (
 				<>
-					<h3 className={styles.heading}>{i18n._(M.COMMUNITY_DESCRIPTOR)}</h3>
-					<p className={styles.description}>{i18n._(M.AGENT_COMMUNITY_DESCRIPTION_DESCRIPTOR)}</p>
+					<h3 className={styles.heading} data-flx="solocrew.create-agent-form.heading">
+						{i18n._(M.COMMUNITY_DESCRIPTOR)}
+					</h3>
+					<p className={styles.description} data-flx="solocrew.create-agent-form.description--2">
+						{i18n._(M.AGENT_COMMUNITY_DESCRIPTION_DESCRIPTOR)}
+					</p>
 					{crews.length === 0 ? (
-						<p className={styles.problem}>{i18n._(M.NO_AGENT_COMMUNITIES_DESCRIPTOR)}</p>
+						<p className={styles.problem} data-flx="solocrew.create-agent-form.problem">
+							{i18n._(M.NO_AGENT_COMMUNITIES_DESCRIPTOR)}
+						</p>
 					) : (
 						<RadioGroup
 							aria-label={i18n._(M.COMMUNITY_DESCRIPTOR)}
 							options={crews.map((guild) => ({value: guild.id, name: guild.name}))}
 							value={guildId}
 							onChange={setGuildId}
+							data-flx="solocrew.create-agent-form.radio-group.set-guild-id"
 						/>
 					)}
 				</>
@@ -223,12 +256,15 @@ export const CreateAgentForm = observer(({desktop}: {desktop: SoloCrewDesktopAPI
 						autoFocus
 						disabled={fixedName !== null}
 						onChange={(event: React.ChangeEvent<HTMLInputElement>) => setName(event.target.value)}
+						data-flx="solocrew.create-agent-form.input.set-name"
 					/>
-					<p className={styles.description}>
+					<p className={styles.description} data-flx="solocrew.create-agent-form.description--3">
 						{i18n._(fixedName === null ? M.AGENT_NAME_DESCRIPTION_DESCRIPTOR : M.AGENT_NAME_FIXED_DESCRIPTOR)}
 					</p>
 					{trimmed !== '' && !channelName && (
-						<p className={styles.problem}>{i18n._(M.AGENT_NAME_NOT_CHANNEL_NAME_DESCRIPTOR)}</p>
+						<p className={styles.problem} data-flx="solocrew.create-agent-form.problem--2">
+							{i18n._(M.AGENT_NAME_NOT_CHANNEL_NAME_DESCRIPTOR)}
+						</p>
 					)}
 				</>
 			);
@@ -236,7 +272,7 @@ export const CreateAgentForm = observer(({desktop}: {desktop: SoloCrewDesktopAPI
 		case 'config':
 			content =
 				state === null ? (
-					<Spinner />
+					<Spinner data-flx="solocrew.create-agent-form.spinner" />
 				) : (
 					<ClaudeConfigChoice
 						desktop={desktop}
@@ -247,6 +283,7 @@ export const CreateAgentForm = observer(({desktop}: {desktop: SoloCrewDesktopAPI
 						check={check}
 						disabled={false}
 						pluginNote={M.AGENT_PLUGIN_WILL_INSTALL_DESCRIPTOR}
+						data-flx="solocrew.create-agent-form.claude-config-choice"
 					/>
 				);
 			break;
@@ -256,13 +293,18 @@ export const CreateAgentForm = observer(({desktop}: {desktop: SoloCrewDesktopAPI
 			const offered = mainFolder !== null && !listed.includes(mainFolder) ? [mainFolder, ...listed] : listed;
 			content = (
 				<>
-					<h3 className={styles.heading}>{i18n._(M.MAIN_FOLDER_DESCRIPTOR)}</h3>
-					<p className={styles.description}>{i18n._(M.MAIN_FOLDER_DESCRIPTION_DESCRIPTOR)}</p>
+					<h3 className={styles.heading} data-flx="solocrew.create-agent-form.heading--2">
+						{i18n._(M.MAIN_FOLDER_DESCRIPTOR)}
+					</h3>
+					<p className={styles.description} data-flx="solocrew.create-agent-form.description--4">
+						{i18n._(M.MAIN_FOLDER_DESCRIPTION_DESCRIPTOR)}
+					</p>
 					<Input
 						label={i18n._(M.SEARCH_FOLDERS_DESCRIPTOR)}
 						value={filter}
 						maxLength={1024}
 						onChange={(event: React.ChangeEvent<HTMLInputElement>) => setFilter(event.target.value)}
+						data-flx="solocrew.create-agent-form.input.set-filter"
 					/>
 					<RadioGroup
 						aria-label={i18n._(M.MAIN_FOLDER_DESCRIPTOR)}
@@ -276,12 +318,20 @@ export const CreateAgentForm = observer(({desktop}: {desktop: SoloCrewDesktopAPI
 						]}
 						value={mainFolder ?? NEW_FOLDER}
 						onChange={(value) => setMainFolder(value === NEW_FOLDER ? null : value)}
+						data-flx="solocrew.create-agent-form.radio-group.set-main-folder"
 					/>
 					{folders?.truncated === true && (
-						<p className={styles.description}>{i18n._(M.FOLDERS_TRUNCATED_DESCRIPTOR)}</p>
+						<p className={styles.description} data-flx="solocrew.create-agent-form.description--5">
+							{i18n._(M.FOLDERS_TRUNCATED_DESCRIPTOR)}
+						</p>
 					)}
-					<div className={styles.actions}>
-						<Button variant="secondary" small onClick={chooseMainFolder}>
+					<div className={styles.actions} data-flx="solocrew.create-agent-form.actions">
+						<Button
+							variant="secondary"
+							small
+							onClick={chooseMainFolder}
+							data-flx="solocrew.create-agent-form.button.choose-main-folder"
+						>
 							{i18n._(M.CHOOSE_FOLDER_DESCRIPTOR)}
 						</Button>
 					</div>
@@ -292,23 +342,35 @@ export const CreateAgentForm = observer(({desktop}: {desktop: SoloCrewDesktopAPI
 		case 'extras':
 			content = (
 				<>
-					<h3 className={styles.heading}>{i18n._(M.EXTRA_FOLDERS_DESCRIPTOR)}</h3>
-					<p className={styles.description}>{i18n._(M.EXTRA_FOLDERS_DESCRIPTION_DESCRIPTOR)}</p>
+					<h3 className={styles.heading} data-flx="solocrew.create-agent-form.heading--3">
+						{i18n._(M.EXTRA_FOLDERS_DESCRIPTOR)}
+					</h3>
+					<p className={styles.description} data-flx="solocrew.create-agent-form.description--6">
+						{i18n._(M.EXTRA_FOLDERS_DESCRIPTION_DESCRIPTOR)}
+					</p>
 					{extraFolders.map((folder) => (
-						<div key={folder} className={styles.row}>
-							<code className={styles.path}>{folder}</code>
+						<div key={folder} className={styles.row} data-flx="solocrew.create-agent-form.row">
+							<code className={styles.path} data-flx="solocrew.create-agent-form.path">
+								{folder}
+							</code>
 							<Button
 								variant="secondary"
 								small
 								aria-label={i18n._(M.REMOVE_FOLDER_LABEL_DESCRIPTOR, {folder})}
 								onClick={() => setExtraFolders((current) => current.filter((other) => other !== folder))}
+								data-flx="solocrew.create-agent-form.button.set-extra-folders"
 							>
 								{i18n._(M.REMOVE_FOLDER_DESCRIPTOR)}
 							</Button>
 						</div>
 					))}
-					<div className={styles.actions}>
-						<Button variant="secondary" small onClick={addExtraFolder}>
+					<div className={styles.actions} data-flx="solocrew.create-agent-form.actions--2">
+						<Button
+							variant="secondary"
+							small
+							onClick={addExtraFolder}
+							data-flx="solocrew.create-agent-form.button.add-extra-folder"
+						>
 							{i18n._(M.ADD_FOLDER_DESCRIPTOR)}
 						</Button>
 					</div>
@@ -318,50 +380,76 @@ export const CreateAgentForm = observer(({desktop}: {desktop: SoloCrewDesktopAPI
 		case 'confirm':
 			content = (
 				<>
-					<p className={styles.description}>{i18n._(M.CONFIRM_AGENT_DESCRIPTOR)}</p>
-					<dl className={styles.details}>
-						<dt>{i18n._(M.AGENT_NAME_DESCRIPTOR)}</dt>
-						<dd>{trimmed}</dd>
-						<dt>{i18n._(M.COMMUNITY_DESCRIPTOR)}</dt>
-						<dd>{crew?.name ?? crewId}</dd>
-						<dt>{i18n._(M.DEVICE_DESCRIPTOR)}</dt>
-						<dd>{i18n._(M.THIS_MAC_DESCRIPTOR)}</dd>
-						<dt>{i18n._(M.CLAUDE_CONFIG_DESCRIPTOR)}</dt>
-						<dd>
-							<code className={styles.path}>{claudeConfig}</code>
+					<p className={styles.description} data-flx="solocrew.create-agent-form.description--7">
+						{i18n._(M.CONFIRM_AGENT_DESCRIPTOR)}
+					</p>
+					<dl className={styles.details} data-flx="solocrew.create-agent-form.details">
+						<dt data-flx="solocrew.create-agent-form.dt">{i18n._(M.AGENT_NAME_DESCRIPTOR)}</dt>
+						<dd data-flx="solocrew.create-agent-form.dd">{trimmed}</dd>
+						<dt data-flx="solocrew.create-agent-form.dt--2">{i18n._(M.COMMUNITY_DESCRIPTOR)}</dt>
+						<dd data-flx="solocrew.create-agent-form.dd--2">{crew?.name ?? crewId}</dd>
+						<dt data-flx="solocrew.create-agent-form.dt--3">{i18n._(M.DEVICE_DESCRIPTOR)}</dt>
+						<dd data-flx="solocrew.create-agent-form.dd--3">{i18n._(M.THIS_MAC_DESCRIPTOR)}</dd>
+						<dt data-flx="solocrew.create-agent-form.dt--4">{i18n._(M.CLAUDE_CONFIG_DESCRIPTOR)}</dt>
+						<dd data-flx="solocrew.create-agent-form.dd--4">
+							<code className={styles.path} data-flx="solocrew.create-agent-form.path--2">
+								{claudeConfig}
+							</code>
 						</dd>
-						<dt>{i18n._(M.MAIN_FOLDER_DESCRIPTOR)}</dt>
-						<dd>
+						<dt data-flx="solocrew.create-agent-form.dt--5">{i18n._(M.MAIN_FOLDER_DESCRIPTOR)}</dt>
+						<dd data-flx="solocrew.create-agent-form.dd--5">
 							{root === null ? (
-								<Spinner />
+								<Spinner data-flx="solocrew.create-agent-form.spinner--2" />
 							) : (
-								<code className={styles.path}>{agentMainFolder({mainFolder, name: trimmed}, root)}</code>
+								<code className={styles.path} data-flx="solocrew.create-agent-form.path--3">
+									{agentMainFolder({mainFolder, name: trimmed}, root)}
+								</code>
 							)}
 						</dd>
-						<dt>{i18n._(M.EXTRA_FOLDERS_DESCRIPTOR)}</dt>
-						<dd>
+						<dt data-flx="solocrew.create-agent-form.dt--6">{i18n._(M.EXTRA_FOLDERS_DESCRIPTOR)}</dt>
+						<dd data-flx="solocrew.create-agent-form.dd--6">
 							{extraFolders.length === 0
 								? i18n._(M.NO_EXTRA_FOLDERS_DESCRIPTOR)
 								: extraFolders.map((folder) => (
-										<code key={folder} className={styles.path}>
+										<code key={folder} className={styles.path} data-flx="solocrew.create-agent-form.path--4">
 											{folder}
 										</code>
 									))}
 						</dd>
 					</dl>
 					{crewId !== guildId && (
-						<p className={styles.description}>{i18n._(M.AGENT_COMMUNITY_FIXED_DESCRIPTOR, {name: trimmed})}</p>
+						<p
+							className={crewAllowed ? styles.description : styles.problem}
+							data-flx="solocrew.create-agent-form.description--8"
+						>
+							{i18n._(crewAllowed ? M.AGENT_COMMUNITY_FIXED_DESCRIPTOR : M.AGENT_COMMUNITY_NOT_ALLOWED_DESCRIPTOR, {
+								name: trimmed,
+							})}
+						</p>
 					)}
-					<SkipPermissionsChoice checked={skipPermissions} disabled={creating} onChange={setSkipPermissions} />
+					<SkipPermissionsChoice
+						checked={skipPermissions}
+						disabled={creating}
+						onChange={setSkipPermissions}
+						data-flx="solocrew.create-agent-form.skip-permissions-choice.set-skip-permissions"
+					/>
 					{creating && kept !== null && (
-						<p className={styles.description}>{i18n._(M.CREATING_AGENT_DESCRIPTOR, {name: kept.name})}</p>
+						<p className={styles.description} data-flx="solocrew.create-agent-form.description--9">
+							{i18n._(M.CREATING_AGENT_DESCRIPTOR, {name: kept.name})}
+						</p>
 					)}
 					{error !== null && !creating && (
-						<p className={styles.problem}>{i18n._(M.SETUP_FAILED_DESCRIPTOR, {error})}</p>
+						<p className={styles.problem} data-flx="solocrew.create-agent-form.problem--3">
+							{i18n._(M.SETUP_FAILED_DESCRIPTOR, {error})}
+						</p>
 					)}
 				</>
 			);
 			break;
 	}
-	return <section className={styles.section}>{content}</section>;
+	return (
+		<section className={styles.section} data-flx="solocrew.create-agent-form.section--2">
+			{content}
+		</section>
+	);
 });

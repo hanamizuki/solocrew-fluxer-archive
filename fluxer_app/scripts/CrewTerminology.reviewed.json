@@ -104,6 +104,7 @@
 	"Dn128F": "Animated banners require the {animatedBannerFeature} community feature.",
 	"E8u2hG": "Only {count, plural, one {# community} other {# communities}}",
 	"EBOC6T": "You have been banned from this community.",
+	"EYRj0i": "{name} already has its channel in this community, where you can no longer add bots, so it can’t be finished.",
 	"EZj0S2": "{actor} set their community profile bio to {text}",
 	"F-8_45": "Select a community where you can grant the requested permissions, or a group DM you belong to.",
 	"F0YfWE": "{actor} set their community profile accent color to {color}",
