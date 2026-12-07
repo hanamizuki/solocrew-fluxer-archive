@@ -5,8 +5,13 @@ import {describe, it} from 'node:test';
 import {HttpError} from '@app/features/platform/types/EndpointError';
 import {
 	belongsElsewhere,
+	canAddAgent,
+	chatModeChoices,
 	chosenClaudeConfig,
+	fableIncluded,
+	modelProblem,
 	postWhile,
+	SPRITE_PERMISSIONS,
 	type SpritePost,
 	SpriteSaveError,
 	type SpriteSetupRequest,
@@ -14,6 +19,8 @@ import {
 	spriteApiUrl,
 } from '@app/features/solocrew/SpriteSetup';
 import {SetupState} from '@app/features/solocrew/SpriteSetupState';
+import {Permissions} from '@fluxer/constants/src/ChannelConstants';
+import {ThreadPermissionFlags} from '@fluxer/constants/src/ThreadPermissionUtils';
 import type {SoloCrewSprite, SoloCrewSpriteUpdate, SoloCrewState} from '@fluxer/desktop_ipc/src/SoloCrewContract';
 
 const request: SpriteSetupRequest = {
@@ -390,5 +397,46 @@ describe('SetupState', () => {
 		assert.ok(!retry.requests.some((entry) => entry.path === '/oauth2/applications'));
 		assert.strictEqual(state.error, null);
 		assert.partialDeepStrictEqual(desktop.sprite, {applicationId: '200', hasToken: true, channelId: '400'});
+	});
+});
+
+describe('canAddAgent', () => {
+	it('needs Create Public Threads and Send Messages in Threads besides the bot’s permissions', () => {
+		const {CREATE_PUBLIC_THREADS, SEND_MESSAGES_IN_THREADS} = ThreadPermissionFlags;
+		const rest =
+			Permissions.MANAGE_GUILD | BigInt(SPRITE_PERMISSIONS) | Permissions.MANAGE_CHANNELS | Permissions.MANAGE_ROLES;
+		assert.strictEqual(canAddAgent(rest | SEND_MESSAGES_IN_THREADS), false, 'without Create Public Threads');
+		assert.strictEqual(canAddAgent(rest | CREATE_PUBLIC_THREADS), false, 'without Send Messages in Threads');
+		assert.strictEqual(canAddAgent(rest | CREATE_PUBLIC_THREADS | SEND_MESSAGES_IN_THREADS), true);
+		assert.strictEqual(canAddAgent(Permissions.ADMINISTRATOR), true, 'Administrator implies both');
+	});
+});
+
+describe('fableIncluded', () => {
+	it('counts Fable toward the plan only on Max and Ultra', () => {
+		for (const plan of ['max', 'ultra']) assert.strictEqual(fableIncluded(plan), true, plan);
+		// Pro bills it as extra usage; a Team or Enterprise seat may, and the check can't tell which.
+		for (const plan of ['pro', 'team', 'enterprise', null])
+			assert.strictEqual(fableIncluded(plan), false, String(plan));
+	});
+});
+
+describe('modelProblem', () => {
+	it('refuses Fable on a plan that doesn’t include it, and nothing else', () => {
+		assert.strictEqual(modelProblem('fable', 'pro'), 'fable-not-included');
+		assert.strictEqual(modelProblem('fable', null), 'fable-not-included', 'a plan not known yet');
+		assert.strictEqual(modelProblem('fable', 'max'), null);
+		for (const model of [null, 'opus', 'sonnet', 'haiku'] as const) assert.strictEqual(modelProblem(model, null), null);
+	});
+});
+
+describe('chatModeChoices', () => {
+	it('offers every mode until a channel is made, then only the modes of its kind', () => {
+		assert.deepStrictEqual(chatModeChoices(undefined), ['direct', 'thread', 'forum'], 'a new agent');
+		assert.deepStrictEqual(chatModeChoices({channelId: null, chatMode: 'forum'}), ['direct', 'thread', 'forum']);
+		for (const chatMode of ['direct', 'thread'] as const) {
+			assert.deepStrictEqual(chatModeChoices({channelId: '400', chatMode}), ['direct', 'thread'], chatMode);
+		}
+		assert.deepStrictEqual(chatModeChoices({channelId: '400', chatMode: 'forum'}), ['forum']);
 	});
 });

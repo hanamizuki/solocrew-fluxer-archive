@@ -222,7 +222,7 @@ export const CREATE_AGENT_DESCRIPTOR = msg({
 export const AGENT_COMMUNITY_DESCRIPTION_DESCRIPTOR = msg({
 	message:
 		'Choose the community the agent joins. Only communities where you can add its bot and make its channel are listed.',
-	comment: 'Explains the community step of Create an Agent.',
+	comment: 'Explains the community field of Create an Agent.',
 });
 export const NO_AGENT_COMMUNITIES_DESCRIPTOR = msg({
 	message:
@@ -232,7 +232,7 @@ export const NO_AGENT_COMMUNITIES_DESCRIPTOR = msg({
 });
 export const AGENT_NAME_DESCRIPTOR = msg({
 	message: 'Agent name',
-	comment: 'Label of the name field in Create an Agent, and of the name on its confirm step.',
+	comment: 'Label of the name field in Create an Agent.',
 });
 export const AGENT_NAME_DESCRIPTION_DESCRIPTOR = msg({
 	message: 'Its bot, its channel and its window on this Mac are named after it.',
@@ -260,12 +260,13 @@ export const AGENT_PLUGIN_WILL_INSTALL_DESCRIPTOR = msg({
 });
 export const MAIN_FOLDER_DESCRIPTOR = msg({
 	message: 'Main folder',
-	comment: 'Heading of the step in Create an Agent where the user picks the folder the agent works in.',
+	comment: 'Heading of the field in Create an Agent where the user picks the folder the agent works in.',
 });
 export const MAIN_FOLDER_DESCRIPTION_DESCRIPTOR = msg({
 	message:
 		'The agent works in this folder, inside workspace/ in your SoloCrew folder. An existing folder keeps what’s in it.',
-	comment: 'Explains the main folder step of Create an Agent. workspace/ is a folder name; keep it as is.',
+	comment:
+		'Explains the main folder field of Create an Agent; the folder’s full path follows. workspace/ is a folder name; keep it as is.',
 });
 export const NEW_FOLDER_DESCRIPTOR = msg({
 	message: 'New folder: {folder}',
@@ -274,7 +275,7 @@ export const NEW_FOLDER_DESCRIPTOR = msg({
 });
 export const SEARCH_FOLDERS_DESCRIPTOR = msg({
 	message: 'Search folders',
-	comment: 'Label of the field that filters the folders listed in Create an Agent’s main folder step.',
+	comment: 'Label of the field that filters the folders listed under Create an Agent’s main folder.',
 });
 export const FOLDERS_TRUNCATED_DESCRIPTOR = msg({
 	message: 'Not every folder is listed. Type more to narrow the list, or choose the folder yourself.',
@@ -295,11 +296,11 @@ export const CHOOSE_FOLDER_DESCRIPTOR = msg({
 });
 export const EXTRA_FOLDERS_DESCRIPTOR = msg({
 	message: 'Extra folders',
-	comment: 'Heading of the step in Create an Agent where the user adds more folders the agent may work in.',
+	comment: 'Heading of the field in Create an Agent where the user adds more folders the agent may work in.',
 });
 export const EXTRA_FOLDERS_DESCRIPTION_DESCRIPTOR = msg({
 	message: 'Optional: other folders on this Mac the agent can work in too.',
-	comment: 'Explains the extra folders step of Create an Agent.',
+	comment: 'Explains the extra folders field of Create an Agent.',
 });
 export const ADD_FOLDER_DESCRIPTOR = msg({
 	message: 'Add a folder…',
@@ -314,37 +315,108 @@ export const REMOVE_FOLDER_LABEL_DESCRIPTOR = msg({
 	comment:
 		'Accessible label of the Remove button next to an extra folder in Create an Agent. {folder} is the folder’s path.',
 });
-export const NO_EXTRA_FOLDERS_DESCRIPTOR = msg({
-	message: 'None',
-	comment: 'Shown on Create an Agent’s confirm step when the agent has no extra folders.',
-});
-export const CONFIRM_AGENT_DESCRIPTOR = msg({
-	message: 'Check these details, then create the agent.',
-	comment: 'Introduction of the confirm step of Create an Agent.',
-});
 export const COMMUNITY_NOT_ALLOWED_DESCRIPTOR = msg({
 	message: 'You can no longer create an agent in this community, which takes these permissions: {permissions}.',
 	comment:
-		'On Create an Agent’s confirm step, when the user lost the permissions to add the bot or make its channel in the community a failed try used. {permissions} lists the permissions’ names as the permission settings show them.',
+		'Under the community field of Create an Agent, when the user lost the permissions to add the bot or make its channel in the community a failed try used. {permissions} lists the permissions’ names as the permission settings show them.',
 });
 export const AGENT_COMMUNITY_NOT_ALLOWED_DESCRIPTOR = msg({
 	message:
 		'{name} already has its channel in this community, where you can no longer create an agent, so it can’t be finished. That takes these permissions: {permissions}.',
 	comment:
-		'On Create an Agent’s confirm step, when the agent being finished has its channel in a community where the user lost the permissions to add bots or make channels. {name} is the agent’s name; {permissions} lists the permissions’ names as the permission settings show them.',
+		'Under the community field of Create an Agent, when the agent being finished has its channel in a community where the user lost the permissions to add bots or make channels. {name} is the agent’s name; {permissions} lists the permissions’ names as the permission settings show them.',
 });
 export const AGENT_COMMUNITY_FIXED_DESCRIPTOR = msg({
 	message: '{name} already has its channel in this community, so it stays there.',
 	comment:
-		'On Create an Agent’s confirm step, when the agent being finished already has its channel in another community than the one picked. {name} is the agent’s name.',
+		'Under the community field of Create an Agent, when the agent being finished already has its channel in another community than the one picked. {name} is the agent’s name.',
 });
 export const DEVICE_DESCRIPTOR = msg({
 	message: 'Device',
-	comment: 'Label on Create an Agent’s confirm step for the computer the agent runs on.',
+	comment: 'Label at the top of Create an Agent for the computer the agent runs on.',
 });
 export const THIS_MAC_DESCRIPTOR = msg({
 	message: 'This Mac',
-	comment: 'The device an agent runs on, on Create an Agent’s confirm step.',
+	comment: 'The device an agent runs on, at the top of Create an Agent.',
+});
+export const CHAT_MODE_DESCRIPTOR = msg({
+	message: 'Chat mode',
+	comment:
+		'Heading of the field in Create an Agent where the user chooses how the agent chats in its channel: directly, with a thread for each message, or in a forum.',
+});
+export const CHAT_MODE_DIRECT_DESCRIPTOR = msg({
+	message: 'Direct',
+	comment: 'Chat mode option in Create an Agent: the agent replies right in its channel.',
+});
+export const CHAT_MODE_DIRECT_DESCRIPTION_DESCRIPTOR = msg({
+	message: 'Replies right in its channel.',
+	comment: 'Under the Direct chat mode option in Create an Agent.',
+});
+export const CHAT_MODE_THREAD_DESCRIPTOR = msg({
+	message: 'A thread for each message',
+	comment:
+		'Chat mode option in Create an Agent: the agent starts a thread on each message in its channel and answers there.',
+});
+export const CHAT_MODE_THREAD_DESCRIPTION_DESCRIPTOR = msg({
+	message: 'Starts a thread on each message in its channel and answers there.',
+	comment: 'Under the A thread for each message chat mode option in Create an Agent.',
+});
+export const CHAT_MODE_FORUM_DESCRIPTOR = msg({
+	message: 'Forum',
+	context: 'solocrew-chat-mode',
+	comment: 'Chat mode option in Create an Agent: the agent’s channel is a forum, where each piece of work is a post.',
+});
+export const CHAT_MODE_FORUM_DESCRIPTION_DESCRIPTOR = msg({
+	message: 'Its channel is a forum: one post per piece of work, easy to find again.',
+	comment: 'Under the Forum chat mode option in Create an Agent.',
+});
+export const CHANNEL_KIND_FIXED_DESCRIPTOR = msg({
+	message: 'Its channel is made already, and a channel can’t change between a text channel and a forum.',
+	comment:
+		'Under a chat mode option Create an Agent can’t offer, and under the chat mode field while such a mode is chosen: an earlier try already made the agent’s channel, as a text channel or as a forum.',
+});
+export const MODEL_DESCRIPTOR = msg({
+	message: 'Model',
+	comment: 'Label of the field in Create an Agent where the user chooses the Claude model the agent runs on.',
+});
+export const MODEL_DEFAULT_DESCRIPTOR = msg({
+	message: 'Default',
+	context: 'solocrew-model',
+	comment: 'Model option in Create an Agent: no model is set for the agent, so it uses its Claude config’s own model.',
+});
+export const MODEL_DESCRIPTION_DESCRIPTOR = msg({
+	message: 'Default uses the Claude config’s own model. The others are always their latest version.',
+	comment:
+		'Under the model field in Create an Agent. Default is the first option; the others are the Claude models Opus, Sonnet, Haiku and Fable.',
+});
+export const FABLE_INCLUDED_DESCRIPTOR = msg({
+	message: 'Fable is included in this plan, up to half of the weekly limit.',
+	comment:
+		'Under the model field in Create an Agent when the chosen Claude config’s plan counts the Fable model toward the plan, up to half of its weekly usage limit. Fable is a model name.',
+});
+export const FABLE_EXTRA_USAGE_DESCRIPTOR = msg({
+	message: 'This account’s plan may bill Fable as extra usage, so it can’t be chosen.',
+	comment:
+		'Under the model field in Create an Agent when the chosen Claude config is signed in on a plan that bills the Fable model as extra usage, may (a Team or Enterprise seat), or can’t be named; the Fable option is unavailable. Fable is a model name.',
+});
+export const FABLE_SIGN_IN_DESCRIPTOR = msg({
+	message: 'Sign in to check whether this plan includes Fable.',
+	comment:
+		'Under the model field in Create an Agent while the chosen Claude config isn’t signed in, so its plan isn’t known; the Fable option is unavailable until then. Fable is a model name.',
+});
+export const EFFORT_DESCRIPTOR = msg({
+	message: 'Effort',
+	comment:
+		'Label of the field in Create an Agent where the user chooses how hard the agent thinks, Claude Code’s effort level.',
+});
+export const EFFORT_DESCRIPTION_DESCRIPTOR = msg({
+	message: 'A model that doesn’t support a level uses its highest one.',
+	comment: 'Under the effort field in Create an Agent, whose levels are low, medium, high, xhigh and max.',
+});
+export const NEW_FOLDER_UNUSABLE_DESCRIPTOR = msg({
+	message: 'A new folder can’t be named after this agent. Choose a folder for it.',
+	comment:
+		'Under the main folder field in Create an Agent when the agent’s name has a / or starts with a period, so no folder can be made with it.',
 });
 export const CREATING_AGENT_DESCRIPTOR = msg({
 	message: 'Creating {name}…',
