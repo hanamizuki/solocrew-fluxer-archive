@@ -107,6 +107,13 @@ describe('Add a Device', () => {
 		assert.strictEqual(pairingForm(form, {type: 'choose', address: STUDIO}).password, PASSWORD);
 		// With two on offer, none is chosen for the user.
 		assert.strictEqual(chosenPeer(after({type: 'found', discovery})), null);
+		// A choice added since gives way to the only Mac left on offer.
+		const studioAdded = {
+			...discovery,
+			peers: discovery.peers.map((peer) => (peer.address === STUDIO ? {...peer, paired: true} : peer)),
+		};
+		const left = after(...typed(), {type: 'look'}, {type: 'found', discovery: studioAdded});
+		assert.strictEqual(chosenPeer(left)?.address, LAPTOP);
 	});
 
 	it('sends the account name without the spaces a paste brings along', () => {

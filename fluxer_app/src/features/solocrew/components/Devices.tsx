@@ -307,6 +307,7 @@ export function AddDeviceForm({desktop, onBack, onDone}: AddDeviceProps) {
 							data-flx="solocrew.devices.add-device-form.input.dispatch"
 						/>
 						<Input
+							key={peer.address}
 							ref={passwordField}
 							type="password"
 							label={i18n._(M.DEVICE_PASSWORD_DESCRIPTOR, {name: peer.name})}
@@ -375,10 +376,16 @@ function DeviceRow({
 	desktop,
 	device,
 	onRemove,
+	removing,
+	canRemove,
 }: {
 	desktop: SoloCrewDesktopAPI;
 	device: SoloCrewDeviceRecord;
 	onRemove: () => void;
+	/** Its removal is under way. */
+	removing: boolean;
+	/** No removal is under way: the Mac app does them one at a time. */
+	canRemove: boolean;
 }) {
 	const {i18n} = useLingui();
 	const [reach, setReach] = useState<SoloCrewDeviceReach | null>(null);
@@ -430,6 +437,8 @@ function DeviceRow({
 					variant="secondary"
 					small
 					aria-label={i18n._(M.REMOVE_DEVICE_LABEL_DESCRIPTOR, {name: device.name})}
+					submitting={removing}
+					disabled={!canRemove && !removing}
 					onClick={onRemove}
 					data-flx="solocrew.devices.device-row.button.remove"
 				>
@@ -459,6 +468,21 @@ function DeviceList({desktop, onAdd}: {desktop: SoloCrewDesktopAPI; onAdd: () =>
 		);
 	};
 	useEffect(load, [desktop]);
+	const [removing, setRemoving] = useState<string | null>(null);
+	const removeNow = async (device: SoloCrewDeviceRecord) => {
+		setRemoving(device.id);
+		const removal = await removeOnce(desktop, device);
+		setRemoving(null);
+		setNotice(removal);
+		// A refused removal may leave the record, to be removed again: the list shows what is recorded now.
+		if ('error' in removal) {
+			setChecks((current) => current + 1);
+			load();
+		} else {
+			reads.current++;
+			setDevices(removal.devices);
+		}
+	};
 	const remove = (device: SoloCrewDeviceRecord) =>
 		ModalCommands.push(
 			ModalCommands.modal(() => (
@@ -467,19 +491,9 @@ function DeviceList({desktop, onAdd}: {desktop: SoloCrewDesktopAPI; onAdd: () =>
 					description={i18n._(M.REMOVE_DEVICE_BODY_DESCRIPTOR, {name: device.name})}
 					primaryText={i18n._(M.REMOVE_DEVICE_DESCRIPTOR)}
 					primaryVariant="danger"
-					// Never throws, so the confirmation closes and the list says what happened.
-					onPrimary={async () => {
-						const removal = await removeOnce(desktop, device);
-						setNotice(removal);
-						// A refused removal may leave the record, to be removed again: the list shows what is recorded now.
-						if ('error' in removal) {
-							setChecks((current) => current + 1);
-							load();
-						} else {
-							reads.current++;
-							setDevices(removal.devices);
-						}
-					}}
+					// Closes at once and the device's row shows the removal, so the confirmation never offers a
+					// Cancel that wouldn't stop it.
+					onPrimary={() => void removeNow(device)}
 					data-flx="solocrew.devices.remove.confirm-modal"
 				/>
 			)),
@@ -511,6 +525,8 @@ function DeviceList({desktop, onAdd}: {desktop: SoloCrewDesktopAPI; onAdd: () =>
 				desktop={desktop}
 				device={device}
 				onRemove={() => remove(device)}
+				removing={removing === device.id}
+				canRemove={removing === null}
 				data-flx="solocrew.devices.device-list.device-row"
 			/>
 		));

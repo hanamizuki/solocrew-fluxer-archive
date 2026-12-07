@@ -100,10 +100,11 @@ export function offeredPeers(form: PairingForm): Array<SoloCrewPeer> {
 	return form.discovery?.peers.filter((peer) => !peer.paired) ?? [];
 }
 
-/** The chosen Mac's address: the one picked, else the only Mac on offer. */
+/** The chosen Mac's address: the one picked while it is on offer, else the only Mac on offer. */
 function chosenAddress(form: PairingForm): string | null {
 	const offered = offeredPeers(form);
-	return form.chosen ?? (offered.length === 1 ? offered[0].address : null);
+	if (offered.some((peer) => peer.address === form.chosen)) return form.chosen;
+	return offered.length === 1 ? offered[0].address : null;
 }
 
 /** The chosen Mac while the latest lookup offers it: listed, and not added already. */

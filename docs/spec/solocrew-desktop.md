@@ -688,9 +688,12 @@ there only the tab offers it); both open the same form.
   `config.json` or a message, and clears it as soon as it sends a try, whatever comes back, so each
   try asks for it again. It also clears it when another Mac is chosen or the Macs are looked up
   again, so a password typed for one Mac never goes to another, and when Back leaves the form.
-  Closing the form drops it.
+  Closing the form drops it. Each Mac gets its own password field, so one shown as text for one Mac
+  starts hidden for the next.
 - Removing: Remove asks first, naming the device and saying that any agents on it keep running there
-  and their data stays. The tab then shows the devices the Mac app has left and says the device is
+  and their data stays. Confirming closes the question at once, and the device's Remove shows it
+  working until the Mac app answers; meanwhile the other devices' Remove waits, since the Mac app
+  removes one at a time. The tab then shows the devices the Mac app has left and says the device is
   removed; with `keyLeft`, it says this Mac's key line stays on the device (it couldn't be reached,
   or the Mac app's reason), how to recognize the line, and that it opens nothing since this Mac
   deleted the private key. A removal the Mac app refuses says why, and the tab reads the devices
