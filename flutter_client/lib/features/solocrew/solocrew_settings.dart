@@ -184,10 +184,11 @@ bool _isText(db.Channel channel) =>
 // screen, so the list asks the gateway for its bots' as well, and asks again
 // whenever the session comes back while it is open (a request sent while
 // disconnected is dropped). The subscription outlives the screen until the
-// session ends: the gateway tells only subscribers about presence changes,
-// never sends an offline bot's, and doesn't repeat one it already sent, so
-// dropping it on close would show a bot that went offline meanwhile as online
-// on the next visit. A new session starts afresh on both ends.
+// session ends: the gateway tells only subscribers about presence changes, a
+// new subscription usually isn't told that a bot is offline, and a presence
+// it already sent isn't sent again, so dropping it on close would show a bot
+// that went offline meanwhile as online on the next visit. A new session
+// starts afresh on both ends.
 void _watchPresence(Ref ref, List<SoloCrewBot> bots) {
   final Map<String, List<String>> botIdsByCrew = <String, List<String>>{};
   for (final SoloCrewBot bot in bots) {
