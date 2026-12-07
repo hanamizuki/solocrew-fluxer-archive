@@ -227,8 +227,8 @@ through Claude's official Discord channel plugin.
   - Failed to start: a check before starting failed, starting threw before tmux (for
     example the plugin's `server.ts` is missing or the state folder can't be written; the
     error is shown), tmux couldn't open the window, or claude has exited. The reason a start
-    failed stays until a start succeeds, the user stops the Steward or a folder change moves
-    its config, also while an earlier
+    failed stays until a start succeeds, the user stops the Steward, saves it again or
+    changes the SoloCrew folder, any of which may have fixed it, also while an earlier
     window that failed is still there. When the config wasn't signed in, the page shows the
     command that signs it in, with a copy button.
 
@@ -300,16 +300,17 @@ settings API.
   the agent's name that isn't its own, whether the user's, the Steward's or another agent's,
   counts as taken: it is left alone, status says the name is taken and starting refuses.
   Until an agent's window has an ID, the command offered opens just the `solocrew` session,
-  `'=solocrew:'`, because tmux reads a window name in a target as a prefix, an index, a window
-  ID or a window and pane, even after `=`. Why an agent's last start failed is kept apart
+  `'=solocrew:'`, because tmux reads a window name in a target as a prefix or, even after `=`,
+  as an index, a window ID or a window and pane. Why an agent's last start failed is kept apart
   from the Steward's and every other agent's, and dropped when the agent is saved again or
   the SoloCrew folder changes, either of which may have fixed it. Saving and starting still
   go one at a time, the Steward's and every agent's. An agent's starts, restarts and stops
   run in the order they were asked for, so the latest wins, and another agent's or the
   Steward's start holds up neither its stop nor its status. From the moment a start or
   restart of an agent is asked for until it is over, waiting its turn included, its status
-  says it is waiting, with no problem: not why an earlier start failed, nor that its name is
-  taken by its own new window before the app marks it.
+  says it is waiting unless its window runs (a restart before its stop closes it), with no
+  problem and no last lines: not why an earlier start failed, nor an earlier window's last
+  lines, nor that its name is taken by its own new window before the app marks it.
 
 ### Security
 

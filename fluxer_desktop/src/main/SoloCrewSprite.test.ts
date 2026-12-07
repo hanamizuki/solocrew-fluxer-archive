@@ -118,9 +118,9 @@ const launch = {
 describe('tmux target', () => {
 	it('uses the default socket and the solocrew session unless told otherwise', () => {
 		expect(tmuxTarget({})).toEqual({socket: null, session: 'solocrew'});
-		expect(attachCommand(tmuxTarget({}))).toBe("tmux attach -t '=solocrew:=steward'");
+		expect(attachCommand(tmuxTarget({}), STEWARD_WINDOW.target)).toBe("tmux attach -t '=solocrew:=steward'");
 		const test = tmuxTarget({SOLOCREW_TMUX_SOCKET: 'test-socket', SOLOCREW_TMUX_SESSION: 'solocrew-test'});
-		expect(attachCommand(test)).toBe("tmux -L test-socket attach -t '=solocrew-test:=steward'");
+		expect(attachCommand(test, STEWARD_WINDOW.target)).toBe("tmux -L test-socket attach -t '=solocrew-test:=steward'");
 	});
 
 	it('attaches to the marked window by its ID, which still works after a rename', () => {
@@ -505,10 +505,7 @@ describe('findSpriteWindow', () => {
 	it.skipIf(tmuxBinary === undefined)('names the session and the Steward’s window exactly, never by a prefix', () => {
 		const scratch = mkdtempSync(path.join(os.tmpdir(), 'solocrew-tmux-'));
 		const socket = path.join(scratch, 'socket');
-		const env = {
-			...Object.fromEntries(Object.entries(process.env).filter(([key]) => key !== 'TMUX')),
-			TERM: 'xterm',
-		};
+		const env = {...process.env, TMUX: undefined, TERM: 'xterm'};
 		const tmux = (...args: Array<string>) =>
 			execFileSync(tmuxBinary as string, ['-u', '-f', '/dev/null', '-S', socket, ...args], {encoding: 'utf8', env});
 		// Where the command, pasted into the Mac's shell (zsh, with no startup files), would take the
@@ -1362,24 +1359,33 @@ describe('checking and starting the Steward, with every command answered by the 
 		const windows = new Map([['@3', {name: 'Scout', marks: `,,${AGENT}`}]]);
 		let stopping: Promise<SoloCrewStatus> | undefined;
 		let closed = () => {};
+		let listed = () => {};
+		const stopListed = new Promise<void>((resolve) => {
+			listed = resolve;
+		});
 		const reply = fake.reply;
 		fake.reply = (call) => {
 			if (path.basename(call.file) !== 'tmux') return reply(call);
 			// After -u -L <socket>.
 			const [command, ...rest] = call.args.slice(3);
 			if (command === 'list-panes') {
+				// Once the stop's look at the windows is answered, it asks to close Scout's within one turn
+				// of the event loop, unless it waits for the start to open its window first.
+				if (stopping !== undefined) setImmediate(listed);
 				const lines = [...windows].map(([id, window]) => `${id}\t${window.name}\t${window.marks}\t0\t70\n`);
 				return windows.size === 0 ? {code: 1} : {stdout: lines.join('')};
 			}
 			if (command === 'has-session') {
 				if (windows.size === 0) return {code: 1};
 				// Scout is stopped just as the start finds the session, which Scout's window alone keeps.
-				// The start goes on once the stop has closed that window, or after 100 ms.
+				// The start goes on once the stop has closed that window, or two turns after the stop's
+				// look at the windows was answered, by when it would have.
 				stopping = stopSprite(target, scout);
 				const close = new Promise<void>((resolve) => {
 					closed = resolve;
 				});
-				return Promise.race([close, new Promise((resolve) => setTimeout(resolve, 100))]).then(() => ({}));
+				const turns = stopListed.then(() => new Promise((resolve) => setImmediate(() => setImmediate(resolve))));
+				return Promise.race([close, turns]).then(() => ({}));
 			}
 			if (command === 'kill-window') {
 				windows.delete(rest[1]);
@@ -1409,12 +1415,8 @@ describe('checking and starting the Steward, with every command answered by the 
 	describe('the plugin copy an agent’s main folder loads', () => {
 		const alpha = () => path.join(root, 'SoloCrew', 'workspace', 'alpha');
 		const beta = () => path.join(root, 'SoloCrew', 'workspace', 'beta');
-		const startAlpha = (paths: SoloCrewPaths) =>
-			start(
-				paths,
-				{workspace: alpha(), stateDir: agentStateDir(paths, AGENT)},
-				agentWindow({id: AGENT, name: 'Alpha'}),
-			);
+		const startAlpha = (paths: SoloCrewPaths, workspace = alpha()) =>
+			start(paths, {workspace, stateDir: agentStateDir(paths, AGENT)}, agentWindow({id: AGENT, name: 'Alpha'}));
 
 		/** A copy of the plugin's source installed for `folder`, as claude lists it from any folder. */
 		function copyFor(folder: string, enabled: boolean) {
@@ -1477,27 +1479,25 @@ describe('checking and starting the Steward, with every command answered by the 
 			expect(readFileSync(path.join(own.installPath, 'server.ts'), 'utf8')).toBe(PLUGIN_SOURCE);
 		});
 
-		const turnedOn = () => ran('claude').filter((call) => ['install', 'enable'].includes(call.args[1] ?? ''));
+		const installsOrEnables = () => ran('claude').filter((call) => ['install', 'enable'].includes(call.args[1] ?? ''));
 		const listing = (rows: ReadonlyArray<unknown>) => {
 			const reply = fake.reply;
 			fake.reply = (call) =>
 				call.args.join(' ') === 'plugin list --json' ? {stdout: JSON.stringify(rows)} : reply(call);
 		};
-		const startIn = (paths: SoloCrewPaths, workspace: string) =>
-			start(paths, {workspace, stateDir: agentStateDir(paths, AGENT)}, agentWindow({id: AGENT, name: 'Alpha'}));
 		const patched = (copy: {installPath: string}) =>
 			readFileSync(path.join(copy.installPath, 'server.ts'), 'utf8') !== PLUGIN_SOURCE;
 
 		it('patches the copy installed for a main folder whose name the disk keeps decomposed', async () => {
 			const {paths} = fakeMac({tools: ['tmux', 'claude', 'bun']});
 			// As Finder and the app's New Folder store an accented name.
-			const cafe = path.join(root, 'SoloCrew', 'workspace', 'Café');
+			const cafe = path.join(root, 'SoloCrew', 'workspace', 'Cafe\u0301');
 			// Claude Code records the folder NFC-normalized, whatever the disk keeps.
 			const own = {...copyFor(cafe, true), projectPath: realpathSync(cafe).normalize('NFC')};
 			listing([own]);
-			await expect(startIn(paths, cafe)).resolves.toMatchObject({problem: null});
+			await expect(startAlpha(paths, cafe)).resolves.toMatchObject({problem: null});
 			expect(patched(own)).toBe(true);
-			expect(turnedOn()).toEqual([]);
+			expect(installsOrEnables()).toEqual([]);
 		});
 
 		it('patches the copy of another folder of the main folder’s git checkout that is listed first', async () => {
@@ -1509,9 +1509,9 @@ describe('checking and starting the Steward, with every command answered by the 
 			const own = copyFor(path.join(repo, 'notes'), true);
 			const later = copyFor(path.join(repo, 'docs'), true);
 			listing([sibling, own, later]);
-			await expect(startIn(paths, path.join(repo, 'notes'))).resolves.toMatchObject({problem: null});
+			await expect(startAlpha(paths, path.join(repo, 'notes'))).resolves.toMatchObject({problem: null});
 			expect([patched(sibling), patched(own), patched(later)]).toEqual([true, true, false]);
-			expect(turnedOn()).toEqual([]);
+			expect(installsOrEnables()).toEqual([]);
 		});
 
 		it('takes a copy of its git checkout for a main folder without one of its own, rather than install one', async () => {
@@ -1521,9 +1521,9 @@ describe('checking and starting the Steward, with every command answered by the 
 			mkdirSync(path.join(repo, 'notes'), {recursive: true});
 			const sibling = copyFor(path.join(repo, 'ledger'), true);
 			listing([sibling]);
-			await expect(startIn(paths, path.join(repo, 'notes'))).resolves.toMatchObject({problem: null});
+			await expect(startAlpha(paths, path.join(repo, 'notes'))).resolves.toMatchObject({problem: null});
 			expect(patched(sibling)).toBe(true);
-			expect(turnedOn()).toEqual([]);
+			expect(installsOrEnables()).toEqual([]);
 		});
 
 		it('also patches a copy from another worktree of the repository listed first, as claude may load it', async () => {
@@ -1541,7 +1541,7 @@ describe('checking and starting the Steward, with every command answered by the 
 			const inRepo = copyFor(path.join(repo, 'ledger'), true);
 			const own = copyFor(path.join(worktree, 'notes'), true);
 			listing([unrelated, inRepo, own]);
-			await expect(startIn(paths, path.join(worktree, 'notes'))).resolves.toMatchObject({problem: null});
+			await expect(startAlpha(paths, path.join(worktree, 'notes'))).resolves.toMatchObject({problem: null});
 			expect([patched(unrelated), patched(inRepo), patched(own)]).toEqual([false, true, true]);
 		});
 

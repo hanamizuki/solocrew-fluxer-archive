@@ -255,25 +255,16 @@ function startAgent(paths: SoloCrewPaths, agent: SoloCrewAgentRecord): Promise<S
 // request on: one may still wait its turn behind another agent's start.
 const startsAsked = new Map<unknown, number>();
 
-function asStart<T>(id: unknown, task: () => Promise<T>): Promise<T> {
-	startsAsked.set(id, (startsAsked.get(id) ?? 0) + 1);
-	return task().finally(() => {
-		const left = (startsAsked.get(id) ?? 1) - 1;
-		if (left === 0) startsAsked.delete(id);
-		else startsAsked.set(id, left);
-	});
-}
-
 async function status(owner: WindowOwner): Promise<SoloCrewStatus> {
 	const current = await spriteStatus(tmuxTarget(), owner);
-	// A start under way is what counts, not why an earlier one failed, and its new window has the
-	// owner's name before it is marked as the owner's: it isn't taken. The Steward's status waits
-	// for its start in the shared queue.
-	if (startsAsked.has(owner.value) && current.state !== 'running') {
-		return {...current, state: 'waiting', problem: null, reason: null, loginCommand: null};
+	const down = current.state === 'stopped' || current.state === 'failed';
+	// A start under way is what counts, not why an earlier one failed nor an old window's last lines,
+	// and its new window has the owner's name before it is marked as the owner's: it isn't taken. The
+	// Steward's status waits for its start in the shared queue.
+	if (startsAsked.has(owner.value) && down) {
+		return {...current, state: 'waiting', problem: null, reason: null, loginCommand: null, lastLines: null};
 	}
 	const last = lastStartFailures.get(owner.value);
-	const down = current.state === 'stopped' || current.state === 'failed';
 	// Also over an earlier window that failed: the latest start's reason is the one to act on.
 	if (last === undefined || !down || current.problem !== null) return current;
 	const {problem, reason, lastLines, loginCommand} = last;
@@ -327,6 +318,25 @@ function inAgentOrder<T>(id: unknown, task: () => Promise<T>): Promise<T> {
 	return next;
 }
 
+/** An agent's start or restart: counted as asked for from now, then run in its order and the shared queue. */
+function agentStart(
+	id: unknown,
+	task: (paths: SoloCrewPaths, agent: SoloCrewAgentRecord) => Promise<SoloCrewStatus>,
+): Promise<SoloCrewStatus> {
+	startsAsked.set(id, (startsAsked.get(id) ?? 0) + 1);
+	const started = inAgentOrder(id, () =>
+		serialized(async () => {
+			const paths = soloCrewPaths();
+			return task(paths, await findAgent(paths, id));
+		}),
+	);
+	return started.finally(() => {
+		const left = (startsAsked.get(id) ?? 1) - 1;
+		if (left === 0) startsAsked.delete(id);
+		else startsAsked.set(id, left);
+	});
+}
+
 /**
  * `serial` false is for calls that only read, so a start that takes minutes doesn't hold them up,
  * and for an agent's start, restart and stop, which keep their order as inAgentOrder says; its
@@ -364,17 +374,12 @@ export function registerSoloCrewHandlers(): void {
 				...config.sprite,
 				claudeConfig: await movedPath(config.sprite.claudeConfig, config.workspace, workspace),
 			};
-			// A failure kept from before, and its sign-in command, named the old config.
-			if (sprite?.claudeConfig !== config.sprite?.claudeConfig) lastStartFailures.delete(STEWARD_WINDOW.value);
 			const [from, to] = [agentsWorkspace(config.workspace), agentsWorkspace(workspace)];
 			const agents = await Promise.all(
 				config.agents.map(async (agent) => {
-					const claudeConfig = await movedPath(agent.claudeConfig, config.workspace, workspace);
-					// Its config or folders may move, which may fix why its last start failed.
-					lastStartFailures.delete(agent.id);
 					return {
 						...agent,
-						claudeConfig,
+						claudeConfig: await movedPath(agent.claudeConfig, config.workspace, workspace),
 						// Folders follow only from workspace/, itself or inside it: anywhere else is the user's own.
 						mainFolder: await movedMainFolder(agent.mainFolder, from, to),
 						extraFolders: await Promise.all(agent.extraFolders.map((folder) => movedPath(folder, from, to, true))),
@@ -382,6 +387,9 @@ export function registerSoloCrewHandlers(): void {
 				}),
 			);
 			await writeSoloCrewConfig(paths, {...config, workspace, sprite, agents});
+			// Where each runs, and maybe its config and folders, moved, which may fix why its last start
+			// failed; a sign-in command kept from before may name the old config.
+			lastStartFailures.clear();
 		}
 		return currentState(paths);
 	});
@@ -419,6 +427,8 @@ export function registerSoloCrewHandlers(): void {
 		// The token first: a recorded bot without its token would make a retried setup create another.
 		if (token !== undefined) await writeSpriteEnv(paths.spriteStateDir, token, sprite.apiUrl);
 		await writeSoloCrewConfig(paths, {...config, sprite});
+		// As for an agent: the save may have fixed why the last start failed.
+		lastStartFailures.delete(STEWARD_WINDOW.value);
 		return currentState(paths);
 	});
 	handle(SOLOCREW_CHANNELS.status, () => status(STEWARD_WINDOW));
@@ -464,9 +474,8 @@ export function registerSoloCrewHandlers(): void {
 			((current.applicationId !== null && agent.applicationId !== current.applicationId) ||
 				(current.botId !== null && agent.botId !== current.botId));
 		if (newBot && token === undefined) throw new Error('An agent’s new bot needs its token saved with it');
-		const others = config.agents.filter((other) => other.id !== id);
-		const taken = [...(config.sprite === null ? [] : [config.sprite]), ...others];
-		if (hasBot && taken.some((other) => sameBot(agent, other))) {
+		const others = [config.sprite, ...config.agents.filter((other) => other.id !== id)];
+		if (others.some((other) => other !== null && sameBot(agent, other))) {
 			throw new Error('Another agent, or the Steward, already has that bot');
 		}
 		// Its window is named after it, and a window with its name that isn't its own counts as taken.
@@ -484,8 +493,15 @@ export function registerSoloCrewHandlers(): void {
 		const agents =
 			current === null ? [...config.agents, agent] : config.agents.map((other) => (other.id === id ? agent : other));
 		await writeSoloCrewConfig(paths, {...config, agents}).catch(async (error: unknown) => {
-			// A new agent's ID reaches the window only when this works, so nothing would find its token again.
-			if (current === null) await fs.rm(agentStateDir(paths, id), {recursive: true, force: true}).catch(() => {});
+			// A new agent's ID reaches the window only when this works, so nothing would find its token
+			// again, unless config.json was replaced before the error (syncing its folder failed, say).
+			const recorded = await readSoloCrewConfig(paths).then(
+				(written) => written.agents.some((other) => other.id === id),
+				() => true,
+			);
+			if (current === null && !recorded) {
+				await fs.rm(agentStateDir(paths, id), {recursive: true, force: true}).catch(() => {});
+			}
 			throw error;
 		});
 		// A failure kept from before may be fixed now (another config, folder, name or bot), and its
@@ -501,19 +517,7 @@ export function registerSoloCrewHandlers(): void {
 		},
 		false,
 	);
-	handle(
-		SOLOCREW_CHANNELS.startAgent,
-		(_event, value) =>
-			asStart(value, () =>
-				inAgentOrder(value, () =>
-					serialized(async () => {
-						const paths = soloCrewPaths();
-						return startAgent(paths, await findAgent(paths, value));
-					}),
-				),
-			),
-		false,
-	);
+	handle(SOLOCREW_CHANNELS.startAgent, (_event, value) => agentStart(value, startAgent), false);
 	handle(
 		SOLOCREW_CHANNELS.stopAgent,
 		(_event, value) =>
@@ -526,16 +530,10 @@ export function registerSoloCrewHandlers(): void {
 	handle(
 		SOLOCREW_CHANNELS.restartAgent,
 		(_event, value) =>
-			asStart(value, () =>
-				inAgentOrder(value, () =>
-					serialized(async () => {
-						const paths = soloCrewPaths();
-						const agent = await findAgent(paths, value);
-						await stop(agentWindow(agent));
-						return startAgent(paths, agent);
-					}),
-				),
-			),
+			agentStart(value, async (paths, agent) => {
+				await stop(agentWindow(agent));
+				return startAgent(paths, agent);
+			}),
 		false,
 	);
 	handle(

@@ -129,7 +129,7 @@ function tmuxArgument(value: string): string {
  * starts with it. Never a name of the user's; the target is quoted only because zsh, the Mac's
  * shell, reads a word that starts with = as a command's path.
  */
-export function attachCommand(target: TmuxTarget, window: string = STEWARD_WINDOW.target): string {
+export function attachCommand(target: TmuxTarget, window: string): string {
 	const socket = target.socket === null ? '' : ` -L ${target.socket}`;
 	return `tmux${socket} attach -t '=${target.session}:${window}'`;
 }
@@ -323,11 +323,14 @@ interface InstalledPlugin {
 	readonly enabled: boolean;
 }
 
-/** The nearest folder at or above `folder` with a .git in it, as Claude Code finds a checkout; null outside one. */
-async function gitRoot(folder: string): Promise<string | null> {
+/**
+ * The repository `folder` is in: its checkout, the nearest folder at or above it with a .git in it,
+ * as Claude Code finds one, seen through mainCheckout. Null outside one.
+ */
+async function repositoryOf(folder: string): Promise<string | null> {
 	for (let current = folder; ; current = path.dirname(current)) {
 		const git = await fs.stat(path.join(current, '.git')).catch(() => null);
-		if (git?.isDirectory() || git?.isFile()) return current;
+		if (git?.isDirectory() || git?.isFile()) return mainCheckout(current);
 		if (path.dirname(current) === current) return null;
 	}
 }
@@ -388,8 +391,7 @@ async function installedDiscordPlugin(
 		// other folder's copy, maybe another version, claude never loads here, and turning the plugin
 		// on without a copy that applies loads nothing.
 		const here = await resolveRealPath(cwd);
-		const root = await gitRoot(here);
-		const repository = root === null ? null : await mainCheckout(root);
+		const repository = await repositoryOf(here);
 		const installPaths: Array<string> = [];
 		let enabled = true;
 		for (const candidate of entries) {
@@ -399,8 +401,7 @@ async function installedDiscordPlugin(
 			if (typeof folder !== 'string' || folder === here) {
 				return {installPaths: [...installPaths, installPath], enabled: candidate.enabled !== false};
 			}
-			const other = repository !== null && path.isAbsolute(folder) ? await gitRoot(folder) : null;
-			if (other !== null && (await mainCheckout(other)) === repository) {
+			if (repository !== null && path.isAbsolute(folder) && (await repositoryOf(folder)) === repository) {
 				installPaths.push(installPath);
 				enabled = candidate.enabled !== false;
 			}
