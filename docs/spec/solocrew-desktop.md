@@ -18,9 +18,10 @@ previous installable bundle are staged under the private staging directory’s
 ## SoloCrew settings
 
 On macOS the crew rail has a settings button after the Add a crew button. It
-opens SoloCrew settings, with a Folder tab, a Steward tab and an Agents tab. The Add a crew
-dialog also offers Create an Agent there (see Creating an agent). Windows, Linux and the web
-app show neither, because only the macOS app has the local half.
+opens SoloCrew settings, with a Folder tab, a Steward tab, an Agents tab and a Devices tab. The
+Add a crew dialog also offers Create an Agent and Add a Device there (see Creating an agent and
+The Devices tab). Windows, Linux and the web app show neither, because only the macOS app has the
+local half.
 
 ### Files
 
@@ -489,8 +490,8 @@ agent's status is asked for every five seconds, never while a request is pending
 
 Only this Mac runs SoloCrew. A device is another Mac it reaches over SSH through Tailscale:
 the device installs nothing, and its user turns on Remote Login once (System Settings →
-General → Sharing → Remote Login). Agents don't run on devices yet. Settings don't list
-devices yet; the window reaches them through the settings API.
+General → Sharing → Remote Login). Agents don't run on devices yet. The window reaches devices
+through the settings API, from the Devices tab and Add a Device (see The Devices tab).
 
 - Finding Macs: the app reads this Mac's Tailscale peers with `tailscale status --json`,
   from the `tailscale` on the login shell's PATH, else the one inside
@@ -645,10 +646,64 @@ devices yet; the window reaches them through the settings API.
   beside the installed app) pairing the same Mac at the same moment could both add a key
   line, with one record naming only one of them.
 
+### The Devices tab
+
+The Devices tab lists the paired devices, each with its name, `<account>@<address>`, its host key
+fingerprint (copyable, to compare with the Mac's own at any time) and whether this Mac reaches it now: the tab asks the Mac app's status check once for each device it shows, says
+Checking… until that answers (a check that fails counts as failed), and keeps a device it can't
+reach listed. Reachable and offline are said beside the address; anything else (Remote Login off,
+this Mac's key refused, another host key) on a line of its own with what to do, and a device that
+isn't reachable has Check again. Add a Device is there, also while there are none, and in the Add a
+crew dialog next to Create an Agent (an instance in single-community mode hides that dialog, so
+there only the tab offers it); both open the same form.
+
+- Finding Macs: Add a Device asks for the Macs on the tailnet. Without Tailscale, or while it isn't
+  running or connected, it says how to install or connect it and that agents on this Mac work
+  without it; with no other Mac, or none that isn't added already, it says so. Look again asks
+  again. Otherwise it lists the Macs by name, each Online or Offline, and those paired already as
+  Already added, which can't be chosen; when only one can be, it is chosen. A Mac paired since the
+  list was read drops out of the choice when the list is read again, and a pairing request for an
+  address already paired comes back as already added.
+- Pairing: for the chosen Mac the form asks the account name there, this Mac's own account name
+  until the user types another (without the spaces a paste can bring; a name the Mac app wouldn't
+  take is said before anything is sent), and that account's password, in a password field. Add,
+  or Return in either field, sends one pairing request, with the address and node of the latest
+  list, and says that adding can take up to a minute. It then shows the outcome: added, with the
+  Mac's host key fingerprint and the command to run on that Mac to compare it
+  (`cat /etc/ssh/ssh_host_*_key.pub | ssh-keygen -lf -`, which prints every host key the Mac has:
+  pairing recorded the one ssh settled on, ed25519 on a stock Mac),
+  both copyable, and what to do when they differ (remove the device and change that account's
+  password there); already added; or why it failed: Remote Login off, with where to turn it on, a
+  wrong account or password, the Mac out of reach, the Mac taking the password but not the key,
+  another host key showing up, or anything else, with the Mac app's reason under it, announced to
+  screen readers, and the keyboard back in the password field. A call that fails outright says the
+  form couldn't tell whether the Mac was added, with the error, since the Mac app can fail after it
+  recorded the device: looking again shows such a Mac as Already added. When a failure has
+  `keyLeft`, the form says the new key's line may stay in the Mac's `~/.ssh/authorized_keys`, how
+  to recognize it (it ends in `solocrew@` and this Mac's host name), and that it opens nothing since
+  this Mac deleted the private key. Try again sends a new request. Closing the form or leaving the
+  tab while a try runs doesn't stop it, and its outcome isn't shown; a Mac it added shows on the
+  Devices tab the next time the tab reads the list.
+- The password: the form keeps it in its own state in the window only, never in a store, a log,
+  `config.json` or a message, and clears it as soon as it sends a try, whatever comes back, so each
+  try asks for it again. It also clears it when another Mac is chosen or the Macs are looked up
+  again, so a password typed for one Mac never goes to another, and when Back leaves the form.
+  Closing the form drops it. Each Mac gets its own password field, so one shown as text for one Mac
+  starts hidden for the next.
+- Removing: Remove asks first, naming the device and saying that any agents on it keep running there
+  and their data stays. Confirming closes the question at once, and the device's Remove shows it
+  working until the Mac app answers; meanwhile the other devices' Remove waits, since the Mac app
+  removes one at a time. Opening Add a Device or another tab meanwhile doesn't stop it, and a list
+  shown before it ends reads the devices once it has. The tab then shows the devices the Mac app has
+  left and says the device is removed; with `keyLeft`, it says this Mac's key line may stay on the
+  device (it couldn't be reached, or the Mac app's reason), how to recognize the line, and that it
+  opens nothing since this Mac deleted the private key. A removal the Mac app refuses says why, and
+  the tab reads the devices again and checks each one again, since a removal that failed part way
+  can have deleted the key.
+
 ### Not yet
 
 The Steward doesn't start at login and can't be removed from these settings. The app
 doesn't create a Claude config or install tmux or Claude Code. Agents run only on this Mac
 and only with Claude Code; they don't start at login and can't be removed from these
-settings, where only their permission choice can be changed. Devices have no settings tab
-yet: the window reaches them only through the settings API.
+settings, where only their permission choice can be changed.

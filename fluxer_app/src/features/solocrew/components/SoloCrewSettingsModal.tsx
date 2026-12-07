@@ -1,22 +1,20 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // fork: SoloCrew's settings window on the Mac: the folder the agents work in, the Steward, set up
-// here with the user's sign-in and run by the Mac app (SoloCrewContract), and the agents made with
-// Create an Agent, which shares the setup parts exported here.
+// here with the user's sign-in and run by the Mac app (SoloCrewContract), the agents made with
+// Create an Agent, which shares the setup parts exported here, and the devices (Devices).
 
 import {Routes} from '@app/app/Routes';
 import * as Modal from '@app/features/app/components/dialogs/Modal';
 import RuntimeConfig from '@app/features/app/state/RuntimeConfig';
 import Authentication from '@app/features/auth/state/Authentication';
 import Guilds from '@app/features/guild/state/Guilds';
-import {
-	COPY_TEXT_DESCRIPTOR,
-	CREATE_DESCRIPTOR,
-	TRY_AGAIN_DESCRIPTOR,
-} from '@app/features/i18n/utils/CommonMessageDescriptors';
+import {CREATE_DESCRIPTOR, TRY_AGAIN_DESCRIPTOR} from '@app/features/i18n/utils/CommonMessageDescriptors';
 import * as RouterUtils from '@app/features/navigation/utils/RouterUtils';
 import {AccountScopedWork, type AccountScopedWorkTicket} from '@app/features/platform/state/AccountScopedWork';
 import {http} from '@app/features/platform/transport/RestTransport';
+import {Command} from '@app/features/solocrew/components/Command';
+import {DevicesPage} from '@app/features/solocrew/components/Devices';
 import styles from '@app/features/solocrew/components/SoloCrewSettingsModal.module.css';
 import * as M from '@app/features/solocrew/SoloCrewMessages';
 import {
@@ -34,7 +32,6 @@ import {type PermissionNote, permissionNotes, pollSequentially} from '@app/featu
 import {Button} from '@app/features/ui/button/Button';
 import {Checkbox} from '@app/features/ui/checkbox/Checkbox';
 import * as ModalCommands from '@app/features/ui/commands/ModalCommands';
-import {CopyButton} from '@app/features/ui/components/CopyButton';
 import {Input} from '@app/features/ui/components/form/FormInput';
 import {Spinner} from '@app/features/ui/components/Spinner';
 import {RadioGroup} from '@app/features/ui/radio_group/RadioGroup';
@@ -58,7 +55,7 @@ import {observer} from 'mobx-react-lite';
 import type React from 'react';
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 
-type SettingsTab = 'folder' | 'sprite' | 'agents';
+type SettingsTab = 'folder' | 'sprite' | 'agents' | 'devices';
 const NEW_COMMUNITY = 'new';
 const STATUS_POLL_MS = 5000;
 
@@ -159,23 +156,6 @@ export async function withSignedInPost(
 export function openChannel(guildId: string, channelId: string): void {
 	ModalCommands.pop();
 	RouterUtils.transitionTo(Routes.guildChannel(guildId, channelId));
-}
-
-function Command({value}: {value: string}) {
-	return (
-		<div className={styles.command} data-flx="solocrew.solo-crew-settings-modal.command.command">
-			<code className={styles.commandText} data-flx="solocrew.solo-crew-settings-modal.command.command-text">
-				{value}
-			</code>
-			<CopyButton
-				value={value}
-				label={COPY_TEXT_DESCRIPTOR}
-				buttonClassName={styles.copyButton}
-				iconClassName={styles.copyIcon}
-				data-flx="solocrew.solo-crew-settings-modal.command.copy-button"
-			/>
-		</div>
-	);
 }
 
 /** The "don't ask before each action" choice, with what it really means. */
@@ -852,7 +832,10 @@ export const SoloCrewSettingsModal = observer(({desktop}: {desktop: SoloCrewDesk
 		void desktop.state().then(setState, () => undefined);
 	}, [desktop, settingUp, creatingAgent]);
 	let page: React.ReactNode = <Spinner data-flx="solocrew.solo-crew-settings-modal.spinner" />;
-	if (state !== null && tab === 'folder') {
+	// The devices come from their own call, so their tab doesn't wait for the settings.
+	if (tab === 'devices') {
+		page = <DevicesPage desktop={desktop} data-flx="solocrew.solo-crew-settings-modal.devices-page" />;
+	} else if (state !== null && tab === 'folder') {
 		page = (
 			<FolderPage
 				desktop={desktop}
@@ -901,6 +884,7 @@ export const SoloCrewSettingsModal = observer(({desktop}: {desktop: SoloCrewDesk
 							{id: 'folder', label: i18n._(M.FOLDER_TAB_DESCRIPTOR)},
 							{id: 'sprite', label: i18n._(M.SPRITE_TAB_DESCRIPTOR)},
 							{id: 'agents', label: i18n._(M.AGENTS_TAB_DESCRIPTOR)},
+							{id: 'devices', label: i18n._(M.DEVICES_TAB_DESCRIPTOR)},
 						]}
 						selectedTab={tab}
 						onTabChange={setTab}
