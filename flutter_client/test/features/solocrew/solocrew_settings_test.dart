@@ -589,6 +589,33 @@ void main() {
     },
   );
 
+  testWidgets("prefers the bot's own channel to a forum with the same name", (
+    WidgetTester tester,
+  ) async {
+    final FluxerDatabase database = await _seed();
+    // Someone's forum came first; the Mac then made the scout's channel with
+    // the same name and the scout's own overwrite.
+    await _channel(database, _forumChannel, 'scout', type: _forum);
+    await _channel(
+      database,
+      '121',
+      'scout',
+      position: 1,
+      overwrites: _ownOverwrite(_scout),
+    );
+    final GoRouter router = await _pump(
+      tester,
+      database: database,
+      client: _soleBot(_scout, 'Scout'),
+    );
+    await tester.tap(find.text('Scout'));
+    await tester.pump();
+    expect(
+      router.routeInformationProvider.value.uri.path,
+      '/channels/$_crew/121',
+    );
+  });
+
   testWidgets('still skips a voice channel named after the bot', (
     WidgetTester tester,
   ) async {

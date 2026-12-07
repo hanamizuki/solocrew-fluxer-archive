@@ -41,7 +41,8 @@ off: each bot's name and avatar, the crew it is in among the user's crews, its
 channel there and whether it is online. A bot's channel is a text channel or
 forum named after it in any of the crews it shares with the user, like the
 Steward's `#steward` (a name equal but for case before one that also differs in
-spaces or punctuation), or else a text channel or forum where an overwrite for
+spaces or punctuation; of several so named in a crew, one with an overwrite for
+the bot itself first), or else a text channel or forum where an overwrite for
 the bot itself allows at least what the Mac's overwrite on an agent's channel
 allows (so an agent's channel is found after a rename even where everyone sees
 it, while a grant added by hand doesn't count), or else one kept from everyone

@@ -111,7 +111,7 @@ Future<SoloCrewBot> _locate(
   // equal but for case before one equal by letters and digits only.
   for (final String Function(String name) key in _nameKeys) {
     for (final (db.Server crew, List<db.Channel> channels) in channelsByCrew) {
-      if (_namedChannel(channels, <String>[name, bot.username], key)
+      if (_namedChannel(channels, <String>[name, bot.username], key, bot.id)
           case final db.Channel channel) {
         return (user: bot, name: name, crew: crew, channel: channel);
       }
@@ -176,18 +176,22 @@ final List<String Function(String name)> _nameKeys =
 
 /// The text channel or forum named after a bot, the way SoloCrew names the
 /// Steward's (`steward`) and an agent's channels, with names compared by [key].
+/// Of several with that name, the one with the bot's own overwrite, as the Mac
+/// makes an agent's, comes first.
 db.Channel? _namedChannel(
   Iterable<db.Channel> channels,
   Iterable<String> names,
   String Function(String name) key,
+  String botId,
 ) {
   final Set<String> wanted = <String>{
     for (final String name in names) key(name),
   }..remove('');
-  return channels
+  final List<db.Channel> named = channels
       .where(_isBotChannel)
       .where((db.Channel channel) => wanted.contains(key(channel.name)))
-      .firstOrNull;
+      .toList();
+  return _ownChannel(named, botId) ?? named.firstOrNull;
 }
 
 /// What the Mac's overwrite for an agent's bot allows on the agent's channel,
