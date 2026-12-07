@@ -312,7 +312,9 @@ through the settings API.
   creates `workspace/<name>/` for a name without `/` that doesn't start with `.` (otherwise
   like the Steward's name) and returns a folder already there untouched; for a link there, the
   folder inside `workspace/` it leads to. Extra folders come from a folder picker that opens
-  at `workspace/`.
+  at `workspace/`. It also says whether a folder is one a save takes as a main folder, a
+  folder inside `workspace/` now, so editing an agent can say its main folder is gone; a value
+  that isn't a path isn't one.
 - Chat mode, model and effort: each agent also records how it chats in its channel, which
   model it uses and how hard it thinks. The chat mode is `direct`, `thread` (a thread for
   each message in its channel) or `forum` (its channel is a forum); the model is one of
@@ -496,7 +498,7 @@ bot is saved, and the agent's next setup adds it before making the channel.
 
 Once the agent is made, the page shows its status, as on the Agents tab but without its
 permission choice, with the button that opens its channel, so a start that failed says why
-and can be tried again.
+and can be tried again. The same fields edit an agent once it is set up (The Agents tab).
 
 One agent is created at a time. Its creation is bound to the account and server it started
 with, as the Steward's setup is, and keeps running when the dialog closes; opening Create an
@@ -520,21 +522,49 @@ why it didn't start (the Steward's problems, naming the agent; an agent of this 
 setup didn't finish, and isn't being created right now, says so, and how to finish it,
 before Start is tried; another account's says whose it is from its first save), why the
 Mac app refused a Start, Stop, Restart or permission change, the sign-in command when its config isn't signed
-in, Start, or Stop and Restart (only Stop while it is Starting…, before it has a window;
+in, Start, or Stop and Restart (only Stop while it is Starting…, before it has a window,
+unless an edit asked for a restart, below;
 Stop is offered as soon as a Start is pressed and can be pressed while a Start or Restart is
 under way, and the Mac app runs it after them), the window's last lines when it isn't running, the command that opens its window once
 it has one, a button that opens its channel once it has one, and, once the agent is set up,
 its "Don't ask before each action" choice, the one Create an Agent asks for (an unfinished
 agent's is made when Create an Agent finishes it). The choice is saved as soon as it changes,
 and can't change while a Start, Stop or Restart pressed there is under way. While it is being
-saved, the tab shows the new choice, and the choice, Start and Restart can't be pressed until
-the save ends. As on the Steward
+saved, the tab shows the new choice, and the choice, Start, Restart and Edit can't be pressed
+until the save ends. As on the Steward
 page, a restart applies it, and until then the tab says the running agent still uses the
 other mode; while the agent asks before acting, the tab says that its permission requests
 come to its owner by direct message and, while it is running or waiting for you, that they
 can also be answered in its window. An agent made by another
 account or on another server shows whose it is instead of its crew and channel. Each
 agent's status is asked for every five seconds, never while a request is pending.
+
+An agent of the signed-in account on this server that is set up (its bot token, crew and
+channel saved) also has Edit, which puts its form in the tab's place, with Back; another
+account's agent, one on another server and one whose setup didn't finish, which Create an
+Agent finishes, have none. The form is Create an Agent's page for that agent: the device, its
+crew and name as text, since its bot and channel were made with them, then the same fields,
+filled with its settings, and Save at the end. The chat mode offers only its channel's kind,
+Direct and A thread for each message for a text channel and Forum alone for a forum; moving a
+text-channel agent to a forum isn't part of editing yet. The Claude config is checked when
+the form opens and whenever another is chosen, and Fable follows the chosen config's plan, as
+when creating; Save waits for both. The main folder starts as the agent's. When the Mac app
+says it isn't a folder inside `workspace/` any more (it was removed, or the SoloCrew folder
+moved without it), the field says so and Save waits for another; the new folder named after
+the agent is made when saving, and taken back if the Mac app then refuses the save, as when
+creating. Save is one save with the agent's ID and every setting on the page (Claude config,
+main folder, extra folders, permission choice, chat mode, model and effort), never its crew,
+name, bot or channel, and makes no request to the server. While it runs, Save shows progress
+and nothing on the page can change, Back included, since the save may wait behind another
+agent's start and only the form can say it was refused; a refused save says why above Save
+and keeps the form as it was. A save returns to the list, which shows what was saved, the permission choice
+included. When it changed anything else the agent starts with while the agent was starting,
+running or waiting for you, its status says to restart it for this to take effect, once when
+the permission note already says so (the permission choice has that note alone, which follows
+what the running window was started with), until it is started or restarted from the tab or seen
+stopped or failed. A save during a start may or may not reach that start, so the note shows
+then too, with Restart, which the Mac app runs after that start. The note is kept in the app's memory only: reloading the app forgets it, and a
+restart made outside the app doesn't clear it.
 
 ### Security
 

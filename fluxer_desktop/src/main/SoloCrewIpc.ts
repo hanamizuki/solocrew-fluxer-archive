@@ -644,6 +644,16 @@ export function registerSoloCrewHandlers(): void {
 		},
 		false,
 	);
+	handle(
+		SOLOCREW_CHANNELS.isMainFolder,
+		async (_event, value) => {
+			// As saving checks a main folder; a value that isn't a path isn't one.
+			if (!isAbsolutePathValue(value)) return false;
+			const config = await readSoloCrewConfig(soloCrewPaths());
+			return (await folderInside(agentsWorkspace(config.workspace), value)) !== null;
+		},
+		false,
+	);
 	handle(SOLOCREW_CHANNELS.createFolder, async (_event, value) => {
 		if (!isFolderName(value)) throw new Error('Invalid folder name');
 		const root = agentsWorkspace((await readSoloCrewConfig(soloCrewPaths())).workspace);

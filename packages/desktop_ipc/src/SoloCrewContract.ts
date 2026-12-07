@@ -22,6 +22,7 @@ export const SOLOCREW_CHANNELS = {
 	stopAgent: 'solocrew:stop-agent',
 	restartAgent: 'solocrew:restart-agent',
 	listFolders: 'solocrew:list-folders',
+	isMainFolder: 'solocrew:is-main-folder',
 	createFolder: 'solocrew:create-folder',
 	removeFolder: 'solocrew:remove-folder',
 	chooseExtraFolder: 'solocrew:choose-extra-folder',
@@ -299,6 +300,8 @@ export interface SoloCrewDesktopAPI {
 	restartAgent(id: string): Promise<SoloCrewStatus>;
 	/** Folders under workspace/ at any depth, those whose relative path contains `filter` (any case). */
 	listFolders(filter?: string): Promise<SoloCrewFolders>;
+	/** Whether saving takes this as an agent's main folder: a folder inside workspace/ now. */
+	isMainFolder(folder: string): Promise<boolean>;
 	/** Creates workspace/<name>/, or leaves the one already there untouched, and returns its path. */
 	createFolder(name: string): Promise<string>;
 	/**

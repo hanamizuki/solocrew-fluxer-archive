@@ -934,6 +934,27 @@ describe('agents', () => {
 		expect(state.agents).toMatchObject([{mainFolder}]);
 	});
 
+	it('says whether saving takes a folder as a main folder: one inside workspace/ now', async () => {
+		const isMainFolder = (value: unknown) => call(SOLOCREW_CHANNELS.isMainFolder, value);
+		await expect(isMainFolder(MAIN)).resolves.toBe(true);
+		const outside = path.join(home, 'outside-main');
+		mkdirSync(outside, {recursive: true});
+		await expect(isMainFolder(outside)).resolves.toBe(false);
+		// A link out of workspace/ leads elsewhere, as saving judges it.
+		symlinkSync(outside, path.join(ROOT, 'link-out'));
+		await expect(isMainFolder(path.join(ROOT, 'link-out'))).resolves.toBe(false);
+		// A main folder removed since it was saved is no longer one.
+		const removed = path.join(ROOT, 'removed');
+		mkdirSync(removed, {recursive: true});
+		await save({name: 'Scout', claudeConfig: OWN, mainFolder: removed});
+		rmSync(removed, {recursive: true});
+		await expect(isMainFolder(removed)).resolves.toBe(false);
+		await expect(save({name: 'Ledger', claudeConfig: OWN, mainFolder: removed})).rejects.toThrow(
+			'The main folder must be a folder inside',
+		);
+		for (const value of [7, 'relative/path', null]) await expect(isMainFolder(value)).resolves.toBe(false);
+	});
+
 	it('takes back a folder createFolder made only while no agent has it and it is empty', async () => {
 		mkdirSync(path.join(ROOT, 'Found'), {recursive: true});
 		await call(SOLOCREW_CHANNELS.createFolder, 'Found');

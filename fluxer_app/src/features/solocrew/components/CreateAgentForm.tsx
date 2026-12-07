@@ -4,7 +4,7 @@
 // crew, name, chat mode, Claude config, model, effort and folders of a Claude Code agent with a bot of
 // its own, sets it up with the user's sign-in and has the Mac app start it (SoloCrewContract). The
 // setup lives outside the view (SpriteSetupState), so closing the dialog doesn't stop it and opening
-// the view again shows it.
+// the view again shows it. The same fields edit a set-up agent, on SoloCrew settings' Agents tab.
 
 import Authentication from '@app/features/auth/state/Authentication';
 import {ModalFooterContext} from '@app/features/guild/components/modals/add_guild_modal/shared';
@@ -12,6 +12,7 @@ import Guilds from '@app/features/guild/state/Guilds';
 import {
 	BACK_DESCRIPTOR,
 	CREATE_DESCRIPTOR,
+	SAVE_DESCRIPTOR,
 	TRY_AGAIN_DESCRIPTOR,
 } from '@app/features/i18n/utils/CommonMessageDescriptors';
 import {formatList} from '@app/features/i18n/utils/IntlCache';
@@ -36,14 +37,17 @@ import {
 	canMakeFolder,
 	chatModeChoices,
 	chosenClaudeConfig,
+	errorReason,
 	fableIncluded,
 	isAgentName,
 	isChannelName,
 	modelProblem,
 	NEW_AGENT_SETTINGS,
+	needsRestart,
+	saveAgentEdit,
 	switchSettings,
 } from '@app/features/solocrew/SpriteSetup';
-import {agentSetup} from '@app/features/solocrew/SpriteSetupState';
+import {agentRestarts, agentSetup} from '@app/features/solocrew/SpriteSetupState';
 import {Button} from '@app/features/ui/button/Button';
 import {Combobox} from '@app/features/ui/components/form/FormCombobox';
 import {Input} from '@app/features/ui/components/form/FormInput';
@@ -55,6 +59,7 @@ import {
 	SOLOCREW_CHAT_MODES,
 	SOLOCREW_EFFORTS,
 	SOLOCREW_MODELS,
+	type SoloCrewAgent,
 	type SoloCrewChatMode,
 	type SoloCrewCheck,
 	type SoloCrewDesktopAPI,
@@ -109,7 +114,36 @@ function isMine(record: {ownerId: string | null; apiUrl: string | null} | null):
 	return record !== null && ownerId !== null && record.ownerId === ownerId && record.apiUrl === currentApiUrl();
 }
 
-export const CreateAgentForm = observer(({desktop}: {desktop: SoloCrewDesktopAPI}) => {
+/**
+ * Create an Agent, or the edit of a set-up agent of the signed-in account. Editing changes what the
+ * agent starts with and hands `onSaved` the agent as the Mac app saved it; its crew, name and
+ * channel's kind stay.
+ */
+export type AgentFormMode =
+	| {readonly kind: 'create'}
+	| {
+			readonly kind: 'edit';
+			readonly agent: SoloCrewAgent;
+			readonly onSaved: (agent: SoloCrewAgent) => void;
+			/** Back at the form's top, for a page the form takes the place of. It waits for a save. */
+			readonly onBack?: () => void;
+	  };
+
+export const AgentForm = observer(({desktop, mode}: {desktop: SoloCrewDesktopAPI; mode: AgentFormMode}) =>
+	mode.kind === 'create' ? (
+		<CreateAgentForm desktop={desktop} data-flx="solocrew.create-agent-form.agent-form.create-agent-form" />
+	) : (
+		<EditAgentForm
+			desktop={desktop}
+			agent={mode.agent}
+			onSaved={mode.onSaved}
+			onBack={mode.onBack}
+			data-flx="solocrew.create-agent-form.agent-form.edit-agent-form"
+		/>
+	),
+);
+
+const CreateAgentForm = observer(({desktop}: {desktop: SoloCrewDesktopAPI}) => {
 	// Starting over after a failure shows a fresh form. The agent that failed stays unfinished, and
 	// asking for its name again finishes it. Another account or server gets a form of its own too.
 	const [round, setRound] = useState(0);
@@ -118,7 +152,7 @@ export const CreateAgentForm = observer(({desktop}: {desktop: SoloCrewDesktopAPI
 		setRound((current) => current + 1);
 	};
 	return (
-		<AgentForm
+		<NewAgentForm
 			key={`${round}:${Authentication.currentUserId}:${currentApiUrl()}`}
 			desktop={desktop}
 			onStartOver={startOver}
@@ -127,7 +161,45 @@ export const CreateAgentForm = observer(({desktop}: {desktop: SoloCrewDesktopAPI
 	);
 });
 
-const AgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktopAPI; onStartOver: () => void}) => {
+/** The Mac app's SoloCrew state, read again whenever `trigger` changes and on `retry`. */
+function useSoloCrewState(desktop: SoloCrewDesktopAPI, trigger: unknown) {
+	const [state, setState] = useState<SoloCrewState | null>(null);
+	const [failed, setFailed] = useState(false);
+	const [attempt, setAttempt] = useState(0);
+	useEffect(() => {
+		desktop.state().then(
+			(read) => {
+				setState(read);
+				setFailed(false);
+			},
+			() => setFailed(true),
+		);
+	}, [desktop, trigger, attempt]);
+	return {state, setState, failed, retry: () => setAttempt((current) => current + 1)};
+}
+
+/**
+ * The folders under workspace/ whose path holds `filter`. The Mac app walks them for each filter, so
+ * it is asked once typing pauses, and again on `retry` after it couldn't.
+ */
+function useFolderList(desktop: SoloCrewDesktopAPI) {
+	const [filter, setFilter] = useState('');
+	const [attempt, setAttempt] = useState(0);
+	const request = useMemo(
+		() => ({input: filter, load: (input: string) => desktop.listFolders(input)}),
+		[desktop, filter, attempt],
+	);
+	const list = useDebouncedAsyncResource(request, FILTER_DELAY_MS, () => undefined);
+	return {
+		filter,
+		setFilter,
+		folders: list?.value ?? null,
+		failed: list?.status === 'failed',
+		retry: () => setAttempt((current) => current + 1),
+	};
+}
+
+const NewAgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktopAPI; onStartOver: () => void}) => {
 	const {i18n} = useLingui();
 	const footer = useContext(ModalFooterContext);
 	// What this account's last try asked for, while it runs or after it failed; another account's
@@ -138,35 +210,14 @@ const AgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktopAPI
 	const [name, setName] = useState(kept?.name ?? '');
 	// The settings after the name, a kept try's own when the form opens on one.
 	const [settings, setSettings] = useState<AgentSettings>(kept ?? NEW_AGENT_SETTINGS);
-	const change = (next: Partial<AgentSettings>) => setSettings((current) => ({...current, ...next}));
-	const [state, setState] = useState<SoloCrewState | null>(null);
-	const [stateFailed, setStateFailed] = useState(false);
-	const [stateTry, setStateTry] = useState(0);
-	const [filter, setFilter] = useState('');
-	const [folderTry, setFolderTry] = useState(0);
-	// The Mac app walks the folders for each filter, so it is asked once typing pauses, and again on
-	// Try again after it couldn't.
-	const folderRequest = useMemo(
-		() => ({input: filter, load: (input: string) => desktop.listFolders(input)}),
-		[desktop, filter, folderTry],
-	);
-	const folderList = useDebouncedAsyncResource(folderRequest, FILTER_DELAY_MS, () => undefined);
-	const folders = folderList?.value ?? null;
+	const folderList = useFolderList(desktop);
+	const {folders} = folderList;
 	// One agent is created at a time, so the form waits for one still running, whoever started it.
 	const creating = agentSetup.setup.running;
 	const error = kept === null ? null : agentSetup.setup.error;
-
 	// Read again whenever a try starts or ends, whichever window started it: what it saved decides
 	// what the next may change. One the Mac app couldn't give is said, with Try again.
-	useEffect(() => {
-		desktop.state().then(
-			(read) => {
-				setState(read);
-				setStateFailed(false);
-			},
-			() => setStateFailed(true),
-		);
-	}, [desktop, creating, stateTry]);
+	const {state, setState, failed: stateFailed, retry: retryState} = useSoloCrewState(desktop, creating);
 	// A made agent is shown once, then the next visit starts afresh; only by the form that showed it,
 	// which another account's form unmounting must not stand in for.
 	const showedCreated = useRef(false);
@@ -259,19 +310,6 @@ const AgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktopAPI
 			}),
 		);
 	};
-	// A picker the Mac app couldn't open counts as cancelled.
-	const addExtraFolder = async () => {
-		const chosen = await desktop.chooseExtraFolder().catch(() => null);
-		if (chosen === null) return;
-		setSettings((current) =>
-			current.extraFolders.includes(chosen) ? current : {...current, extraFolders: [...current.extraFolders, chosen]},
-		);
-	};
-	const chooseMainFolder = async () => {
-		// The picker opens at workspace/; saving refuses a folder outside it.
-		const chosen = await desktop.chooseExtraFolder().catch(() => null);
-		if (chosen !== null) change({mainFolder: chosen});
-	};
 
 	// A try's status leads the page, above fields that load and grow below it; a failure is brought
 	// into view, as the page is long and the footer's Try again may be pressed far down it.
@@ -325,14 +363,6 @@ const AgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktopAPI
 		);
 	}
 
-	const root = folders?.root ?? null;
-	const note = fableNote(check.checked);
-	const relative = (folder: string) =>
-		root !== null && folder.startsWith(`${root}/`) ? folder.slice(root.length + 1) : folder;
-	const listed = folders === null ? [] : folders.folders.map((folder) => `${folders.root}/${folder}`);
-	// A folder chosen before stays on offer while the filter hides it.
-	const offered =
-		settings.mainFolder !== null && !listed.includes(settings.mainFolder) ? [settings.mainFolder, ...listed] : listed;
 	return (
 		<section className={styles.section} data-flx="solocrew.create-agent-form.section--2">
 			<p className={styles.description} data-flx="solocrew.create-agent-form.description--2">
@@ -425,6 +455,99 @@ const AgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktopAPI
 				</p>
 			)}
 
+			<AgentSettingsFields
+				desktop={desktop}
+				name={trimmed}
+				settings={settings}
+				setSettings={setSettings}
+				offeredModes={offeredModes}
+				state={state}
+				stateFailed={stateFailed}
+				onRetryState={retryState}
+				onState={setState}
+				claudeConfig={claudeConfig}
+				check={check}
+				folderList={folderList}
+				valid={valid}
+				folderProblem={trimmed !== '' && !valid.folder ? i18n._(M.NEW_FOLDER_UNUSABLE_DESCRIPTOR) : null}
+				disabled={creating}
+				data-flx="solocrew.create-agent-form.new-agent-form.agent-settings-fields"
+			/>
+		</section>
+	);
+});
+
+interface AgentSettingsFieldsProps {
+	readonly desktop: SoloCrewDesktopAPI;
+	/** The agent's name, as typed or fixed, which a new main folder takes. */
+	readonly name: string;
+	readonly settings: AgentSettings;
+	readonly setSettings: React.Dispatch<React.SetStateAction<AgentSettings>>;
+	/** The chat modes the agent may take; the others say why not. */
+	readonly offeredModes: ReadonlyArray<SoloCrewChatMode>;
+	/** The Mac app's state, which the Claude config waits for. */
+	readonly state: SoloCrewState | null;
+	readonly stateFailed: boolean;
+	readonly onRetryState: () => void;
+	readonly onState: (state: SoloCrewState) => void;
+	readonly claudeConfig: string | null;
+	readonly check: ReturnType<typeof useClaudeConfigCheck>;
+	readonly folderList: ReturnType<typeof useFolderList>;
+	/** Which of these fields pass, as the form judges them. */
+	readonly valid: {readonly chatMode: boolean; readonly model: boolean; readonly folder: boolean};
+	/** What keeps the main folder from being used, said under it. */
+	readonly folderProblem: string | null;
+	readonly disabled: boolean;
+}
+
+/**
+ * The fields Create an Agent and an agent's edit share, from the chat mode to "Don't ask before each
+ * action". Each says under it what keeps the form from going ahead.
+ */
+function AgentSettingsFields({
+	desktop,
+	name,
+	settings,
+	setSettings,
+	offeredModes,
+	state,
+	stateFailed,
+	onRetryState,
+	onState,
+	claudeConfig,
+	check,
+	folderList,
+	valid,
+	folderProblem,
+	disabled,
+}: AgentSettingsFieldsProps) {
+	const {i18n} = useLingui();
+	const change = (next: Partial<AgentSettings>) => setSettings((current) => ({...current, ...next}));
+	const subscription = check.checked?.subscription ?? null;
+	const {filter, setFilter, folders} = folderList;
+	// A picker the Mac app couldn't open counts as cancelled.
+	const addExtraFolder = async () => {
+		const chosen = await desktop.chooseExtraFolder().catch(() => null);
+		if (chosen === null) return;
+		setSettings((current) =>
+			current.extraFolders.includes(chosen) ? current : {...current, extraFolders: [...current.extraFolders, chosen]},
+		);
+	};
+	const chooseMainFolder = async () => {
+		// The picker opens at workspace/; saving refuses a folder outside it.
+		const chosen = await desktop.chooseExtraFolder().catch(() => null);
+		if (chosen !== null) change({mainFolder: chosen});
+	};
+	const root = folders?.root ?? null;
+	const note = fableNote(check.checked);
+	const relative = (folder: string) =>
+		root !== null && folder.startsWith(`${root}/`) ? folder.slice(root.length + 1) : folder;
+	const listed = folders === null ? [] : folders.folders.map((folder) => `${folders.root}/${folder}`);
+	// A folder chosen before stays on offer while the filter hides it.
+	const offered =
+		settings.mainFolder !== null && !listed.includes(settings.mainFolder) ? [settings.mainFolder, ...listed] : listed;
+	return (
+		<>
 			<h3 className={styles.heading} data-flx="solocrew.create-agent-form.heading--2">
 				{i18n._(M.CHAT_MODE_DESCRIPTOR)}
 			</h3>
@@ -439,7 +562,7 @@ const AgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktopAPI
 				}))}
 				value={settings.chatMode}
 				onChange={(chatMode) => change({chatMode})}
-				disabled={creating}
+				disabled={disabled}
 				data-flx="solocrew.create-agent-form.radio-group.change"
 			/>
 			{!valid.chatMode && (
@@ -457,7 +580,7 @@ const AgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktopAPI
 					<Button
 						variant="secondary"
 						small
-						onClick={() => setStateTry((current) => current + 1)}
+						onClick={onRetryState}
 						data-flx="solocrew.create-agent-form.agent-form.button.set-state-try"
 					>
 						{i18n._(TRY_AGAIN_DESCRIPTOR)}
@@ -468,11 +591,11 @@ const AgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktopAPI
 				<ClaudeConfigChoice
 					desktop={desktop}
 					state={state}
-					onState={setState}
+					onState={onState}
 					claudeConfig={claudeConfig}
 					onPick={(picked) => change({claudeConfig: picked})}
 					check={check}
-					disabled={creating}
+					disabled={disabled}
 					pluginNote={M.AGENT_PLUGIN_WILL_INSTALL_DESCRIPTOR}
 					data-flx="solocrew.create-agent-form.claude-config-choice"
 				/>
@@ -492,7 +615,7 @@ const AgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktopAPI
 				]}
 				onChange={(model) => change({model})}
 				isSearchable={false}
-				disabled={creating}
+				disabled={disabled}
 				description={i18n._(M.MODEL_DESCRIPTION_DESCRIPTOR)}
 				data-flx="solocrew.create-agent-form.combobox.change"
 			/>
@@ -511,7 +634,7 @@ const AgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktopAPI
 				options={SOLOCREW_EFFORTS.map((effort) => ({value: effort, label: effort}))}
 				onChange={(effort) => change({effort})}
 				isSearchable={false}
-				disabled={creating}
+				disabled={disabled}
 				description={i18n._(M.EFFORT_DESCRIPTION_DESCRIPTOR)}
 				data-flx="solocrew.create-agent-form.combobox.change--2"
 			/>
@@ -525,14 +648,14 @@ const AgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktopAPI
 			{/* The folder as it is saved, the new one included once the list gives workspace/'s path. */}
 			{root !== null && valid.folder && (
 				<code className={styles.path} data-flx="solocrew.create-agent-form.path">
-					{agentMainFolder({mainFolder: settings.mainFolder, name: trimmed}, root)}
+					{agentMainFolder({mainFolder: settings.mainFolder, name}, root)}
 				</code>
 			)}
 			<Input
 				label={i18n._(M.SEARCH_FOLDERS_DESCRIPTOR)}
 				value={filter}
 				maxLength={1024}
-				disabled={creating}
+				disabled={disabled}
 				onChange={(event: React.ChangeEvent<HTMLInputElement>) => setFilter(event.target.value)}
 				data-flx="solocrew.create-agent-form.input.set-filter"
 			/>
@@ -541,19 +664,19 @@ const AgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktopAPI
 				options={[
 					{
 						value: NEW_FOLDER,
-						name: i18n._(M.NEW_FOLDER_DESCRIPTOR, {folder: `workspace/${trimmed || '…'}/`}),
-						disabled: !canMakeFolder(trimmed),
+						name: i18n._(M.NEW_FOLDER_DESCRIPTOR, {folder: `workspace/${name || '…'}/`}),
+						disabled: !canMakeFolder(name),
 					},
 					...offered.map((folder) => ({value: folder, name: relative(folder)})),
 				]}
 				value={settings.mainFolder ?? NEW_FOLDER}
 				onChange={(value) => change({mainFolder: value === NEW_FOLDER ? null : value})}
-				disabled={creating}
+				disabled={disabled}
 				data-flx="solocrew.create-agent-form.radio-group.change--2"
 			/>
-			{trimmed !== '' && !valid.folder && (
+			{folderProblem !== null && (
 				<p className={styles.problem} data-flx="solocrew.create-agent-form.problem--5">
-					{i18n._(M.NEW_FOLDER_UNUSABLE_DESCRIPTOR)}
+					{folderProblem}
 				</p>
 			)}
 			{folders?.truncated === true && (
@@ -562,7 +685,7 @@ const AgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktopAPI
 				</p>
 			)}
 			{/* Create waits for the list, so one the Mac app couldn't give says so, with a way to ask again. */}
-			{folderList?.status === 'failed' && (
+			{folderList.failed && (
 				<div className={styles.row} data-flx="solocrew.create-agent-form.agent-form.row">
 					<p className={styles.problem} data-flx="solocrew.create-agent-form.agent-form.problem--3">
 						{i18n._(M.FOLDERS_FAILED_DESCRIPTOR)}
@@ -570,7 +693,7 @@ const AgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktopAPI
 					<Button
 						variant="secondary"
 						small
-						onClick={() => setFolderTry((current) => current + 1)}
+						onClick={folderList.retry}
 						data-flx="solocrew.create-agent-form.agent-form.button.set-folder-try"
 					>
 						{i18n._(TRY_AGAIN_DESCRIPTOR)}
@@ -581,7 +704,7 @@ const AgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktopAPI
 				<Button
 					variant="secondary"
 					small
-					disabled={creating}
+					disabled={disabled}
 					onClick={chooseMainFolder}
 					data-flx="solocrew.create-agent-form.button.choose-main-folder"
 				>
@@ -603,7 +726,7 @@ const AgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktopAPI
 					<Button
 						variant="secondary"
 						small
-						disabled={creating}
+						disabled={disabled}
 						aria-label={i18n._(M.REMOVE_FOLDER_LABEL_DESCRIPTOR, {folder})}
 						onClick={() =>
 							setSettings((current) => ({
@@ -621,7 +744,7 @@ const AgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktopAPI
 				<Button
 					variant="secondary"
 					small
-					disabled={creating}
+					disabled={disabled}
 					onClick={addExtraFolder}
 					data-flx="solocrew.create-agent-form.button.add-extra-folder"
 				>
@@ -631,10 +754,145 @@ const AgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktopAPI
 
 			<SkipPermissionsChoice
 				checked={settings.skipPermissions}
-				disabled={creating}
+				disabled={disabled}
 				onChange={(skipPermissions) => change({skipPermissions})}
 				data-flx="solocrew.create-agent-form.skip-permissions-choice.change"
 			/>
+		</>
+	);
+}
+
+interface EditAgentFormProps {
+	readonly desktop: SoloCrewDesktopAPI;
+	readonly agent: SoloCrewAgent;
+	readonly onSaved: (agent: SoloCrewAgent) => void;
+	readonly onBack?: () => void;
+}
+
+/**
+ * The edit of a set-up agent: the shared fields, filled with its settings, and Save at the end, so
+ * the form fits any page. Its crew and name stay, as the bot and channel made with them do, and so
+ * does its channel's kind. Saving makes no server call.
+ */
+const EditAgentForm = observer(({desktop, agent, onSaved, onBack}: EditAgentFormProps) => {
+	const {i18n} = useLingui();
+	// The agent as the form opened it: the fields start from it, and a window started before runs with it.
+	const [opened] = useState(agent);
+	const [settings, setSettings] = useState<AgentSettings>(opened);
+	const {state, setState, failed: stateFailed, retry: retryState} = useSoloCrewState(desktop, null);
+	const folderList = useFolderList(desktop);
+	const claudeConfig = state === null ? null : chosenClaudeConfig(settings.claudeConfig, state);
+	const check = useClaudeConfigCheck(desktop, claudeConfig);
+	// Whether saving still takes the agent's own main folder, which may have been removed since: null
+	// until the Mac app says, or when it couldn't, and the save then says why it refuses.
+	const [folderThere, setFolderThere] = useState<boolean | null>(null);
+	useEffect(() => {
+		desktop.isMainFolder(opened.mainFolder).then(setFolderThere, () => setFolderThere(null));
+	}, [desktop, opened.mainFolder]);
+	const folderGone = folderThere === false && settings.mainFolder === opened.mainFolder;
+	const [saving, setSaving] = useState(false);
+	// Why the Mac app refused the last save; the form keeps what it was asked to save.
+	const [refused, setRefused] = useState<string | null>(null);
+	const offeredModes = chatModeChoices(opened);
+	const valid = {
+		chatMode: offeredModes.includes(settings.chatMode),
+		config: claudeConfig !== null && check.passed,
+		model: modelProblem(settings.model, check.checked?.subscription ?? null) === null,
+		folder: settings.mainFolder === null ? canMakeFolder(opened.name) : !folderGone,
+	};
+	const ready = Object.values(valid).every(Boolean);
+	let folderProblem: string | null = null;
+	if (folderGone) folderProblem = i18n._(M.MAIN_FOLDER_GONE_DESCRIPTOR, {folder: opened.mainFolder});
+	else if (!valid.folder) folderProblem = i18n._(M.NEW_FOLDER_UNUSABLE_DESCRIPTOR);
+
+	const save = async () => {
+		if (!ready || saving || claudeConfig === null) return;
+		setSaving(true);
+		setRefused(null);
+		try {
+			const saved = await saveAgentEdit(desktop, opened, {...settings, claudeConfig});
+			// A window that started before the save keeps what it started with until it starts again.
+			if (needsRestart(opened, saved)) agentRestarts.need(saved.id);
+			onSaved(saved);
+		} catch (error) {
+			setRefused(errorReason(error));
+		} finally {
+			setSaving(false);
+		}
+	};
+
+	const crew = opened.guildId === null ? undefined : Guilds.getGuild(opened.guildId);
+	return (
+		<section className={styles.section} data-flx="solocrew.create-agent-form.edit-agent-form.section">
+			{/* Held while a save runs: it may wait behind a start, and only this form can say it was refused. */}
+			{onBack !== undefined && (
+				<div className={styles.actions} data-flx="solocrew.create-agent-form.edit-agent-form.actions">
+					<Button
+						variant="secondary"
+						small
+						disabled={saving}
+						onClick={onBack}
+						data-flx="solocrew.create-agent-form.edit-agent-form.button.back"
+					>
+						{i18n._(BACK_DESCRIPTOR)}
+					</Button>
+				</div>
+			)}
+			<p className={styles.description} data-flx="solocrew.create-agent-form.edit-agent-form.description">
+				<strong data-flx="solocrew.create-agent-form.edit-agent-form.strong">{i18n._(M.DEVICE_DESCRIPTOR)}</strong>{' '}
+				<span data-flx="solocrew.create-agent-form.edit-agent-form.span">{i18n._(M.THIS_MAC_DESCRIPTOR)}</span>
+			</p>
+			<p className={styles.description} data-flx="solocrew.create-agent-form.edit-agent-form.description--2">
+				<strong data-flx="solocrew.create-agent-form.edit-agent-form.strong--2">
+					{i18n._(M.COMMUNITY_DESCRIPTOR)}
+				</strong>{' '}
+				<span data-flx="solocrew.create-agent-form.edit-agent-form.span--2">{crew?.name ?? opened.guildId}</span>
+			</p>
+			<p className={styles.description} data-flx="solocrew.create-agent-form.edit-agent-form.description--3">
+				{i18n._(M.AGENT_COMMUNITY_FIXED_DESCRIPTOR, {name: opened.name})}
+			</p>
+			<p className={styles.description} data-flx="solocrew.create-agent-form.edit-agent-form.description--4">
+				<strong data-flx="solocrew.create-agent-form.edit-agent-form.strong--3">
+					{i18n._(M.AGENT_NAME_DESCRIPTOR)}
+				</strong>{' '}
+				<span data-flx="solocrew.create-agent-form.edit-agent-form.span--3">{opened.name}</span>
+			</p>
+			<p className={styles.description} data-flx="solocrew.create-agent-form.edit-agent-form.description--5">
+				{i18n._(M.AGENT_NAME_FIXED_DESCRIPTOR)}
+			</p>
+			<AgentSettingsFields
+				desktop={desktop}
+				name={opened.name}
+				settings={settings}
+				setSettings={setSettings}
+				offeredModes={offeredModes}
+				state={state}
+				stateFailed={stateFailed}
+				onRetryState={retryState}
+				onState={setState}
+				claudeConfig={claudeConfig}
+				check={check}
+				folderList={folderList}
+				valid={valid}
+				folderProblem={folderProblem}
+				disabled={saving}
+				data-flx="solocrew.create-agent-form.edit-agent-form.agent-settings-fields"
+			/>
+			{refused !== null && (
+				<p className={styles.problem} data-flx="solocrew.create-agent-form.edit-agent-form.problem">
+					{i18n._(M.SAVE_AGENT_FAILED_DESCRIPTOR, {name: opened.name, reason: refused})}
+				</p>
+			)}
+			<div className={styles.actions} data-flx="solocrew.create-agent-form.edit-agent-form.actions">
+				<Button
+					submitting={saving}
+					disabled={!ready || saving}
+					onClick={save}
+					data-flx="solocrew.create-agent-form.edit-agent-form.button.save"
+				>
+					{i18n._(SAVE_DESCRIPTOR)}
+				</Button>
+			</div>
 		</section>
 	);
 });

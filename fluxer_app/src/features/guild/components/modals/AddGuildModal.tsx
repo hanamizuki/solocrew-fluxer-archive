@@ -16,7 +16,7 @@ import {
 	ModalFooterContext,
 } from '@app/features/guild/components/modals/add_guild_modal/shared';
 import {TemplateImportForm} from '@app/features/guild/components/modals/add_guild_modal/TemplateImportForm';
-import {CreateAgentForm} from '@app/features/solocrew/components/CreateAgentForm';
+import {AgentForm} from '@app/features/solocrew/components/CreateAgentForm';
 import {AddDeviceForm} from '@app/features/solocrew/components/Devices';
 import {soloCrewDesktop} from '@app/features/solocrew/SoloCrewDesktop';
 import {ADD_DEVICE_DESCRIPTOR, CREATE_AGENT_DESCRIPTOR} from '@app/features/solocrew/SoloCrewMessages';
@@ -84,7 +84,11 @@ export const AddGuildModal = observer(({initialView = 'landing'}: {initialView?:
 				const desktop = soloCrewDesktop();
 				return (
 					desktop !== null && (
-						<CreateAgentForm desktop={desktop} data-flx="guild.add-guild-modal.render-view.create-agent-form" />
+						<AgentForm
+							desktop={desktop}
+							mode={{kind: 'create'}}
+							data-flx="guild.add-guild-modal.render-view.create-agent-form"
+						/>
 					)
 				);
 			}

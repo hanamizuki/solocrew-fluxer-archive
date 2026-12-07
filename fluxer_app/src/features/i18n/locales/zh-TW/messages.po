@@ -99,7 +99,7 @@ msgstr "你已經無法在這個社群建立 Agent，這需要以下權限：{pe
 msgid "{name} already has its channel in this community, where you can no longer create an agent, so it can’t be finished. That takes these permissions: {permissions}."
 msgstr "{name} 的頻道已經在這個社群裡，但你已經無法在這裡建立 Agent，所以無法完成設定。這需要以下權限：{permissions}。"
 
-#. Under the community field of Create an Agent, when the agent being finished already has its channel in another community than the one picked. {name} is the agent’s name.
+#. Under the community field of Create an Agent, when the agent being finished already has its channel in another community than the one picked, and under the community of an agent being edited. {name} is the agent’s name.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "{name} already has its channel in this community, so it stays there."
 msgstr "{name} 的頻道已經在這個社群裡，所以會留在這個社群。"
@@ -184,7 +184,7 @@ msgstr "已經有其他 Agent 或 Steward 使用這個名稱。"
 msgid "This name can’t be used. Try a shorter or different one."
 msgstr "不能使用這個名稱，請改用較短或不同的名稱。"
 
-#. Under the agent name field in Create an Agent, which can’t be changed because an earlier try that failed already made the agent’s bot under this name.
+#. Under the agent name in Create an Agent, which can’t be changed because an earlier try that failed already made the agent’s bot under this name, and under the name of an agent being edited.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "Its bot was already made with this name, so the name stays."
 msgstr "它的機器人已經用這個名稱建立，所以名稱不能再改。"
@@ -274,7 +274,7 @@ msgstr "重新啟動"
 msgid "Restart the Steward for this to take effect."
 msgstr "重新啟動小精靈後才會生效。"
 
-#. Shown on the Agents tab after changing an agent’s permission choice. {name} is the agent’s name.
+#. Shown on the Agents tab after changing an agent’s permission choice, or saving an edit of its settings, while it runs. {name} is the agent’s name.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "Restart {name} for this to take effect."
 msgstr "重新啟動 {name} 後才會生效。"
@@ -719,7 +719,7 @@ msgstr "Forum"
 msgid "Its channel is a forum: one post per piece of work, easy to find again."
 msgstr "它的頻道是 Forum：一件事一篇貼文，之後容易找回來。"
 
-#. Under a chat mode option Create an Agent can’t offer, and under the chat mode field while such a mode is chosen: an earlier try already made the agent’s channel, as a text channel or as a forum.
+#. Under a chat mode option Create an Agent or an agent’s edit can’t offer, and under the chat mode field while such a mode is chosen: the agent’s channel is made already, as a text channel or as a forum.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "Its channel is made already, and a channel can’t change between a text channel and a forum."
 msgstr "它的頻道已經建好，頻道不能在文字頻道和 Forum 之間轉換。"
@@ -748,6 +748,22 @@ msgstr "在它的頻道替每則訊息開一個討論串，在串裡回覆。"
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "This account’s plan may bill Fable as extra usage, so it can’t be chosen."
 msgstr "這個帳號的方案用 Fable 可能要另外付費，所以不能選。"
+
+#. Above the Save button when editing an agent, when the Mac app refused the save. {name} is the agent’s name, {reason} the error, in English.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Couldn’t save {name}: {reason}"
+msgstr "無法儲存 {name}：{reason}"
+
+#. Button on the Agents tab of SoloCrew settings that opens the form to change an agent’s settings.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgctxt "solocrew-agent"
+msgid "Edit"
+msgstr "編輯"
+
+#. Under the main folder field when editing an agent whose main folder was removed, or isn’t inside workspace/ any more. {folder} is its path; workspace/ is a folder name: keep it as is.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "{folder} isn’t a folder in workspace/ any more. Choose another one."
+msgstr "{folder} 已經不是 workspace/ 裡的資料夾了，請改選別的資料夾。"
 
 #. placeholder {0}: guild.member_count
 #: src/features/discovery/discovery/DiscoveryGuildCard.tsx
