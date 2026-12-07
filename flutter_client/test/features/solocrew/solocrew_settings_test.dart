@@ -18,6 +18,8 @@ import 'package:fluxer_app/core/providers/database_provider.dart';
 import 'package:fluxer_app/core/providers/gateway/gateway_connection_provider.dart';
 import 'package:fluxer_app/core/providers/gateway/gateway_session_recovery_provider.dart';
 import 'package:fluxer_app/core/router/fluxer_router.dart';
+import 'package:fluxer_app/features/channels/domain/channel.dart'
+    show ChannelType;
 import 'package:fluxer_app/features/solocrew/solocrew_settings.dart';
 import 'package:fluxer_app/l10n/solocrew_localizations.dart';
 import 'package:fluxer_app/material_ui.dart';
@@ -33,17 +35,32 @@ const String _crew = '100';
 const String _stewardChannel = '101';
 const String _denChannel = '102';
 const String _annex = '110';
+const String _forumChannel = '120';
 const String _steward = '201';
 const String _writer = '202';
 const String _loner = '203';
 const String _scout = '204';
 const String _builder = '205';
+const String _owl = '206';
 const String _writerRole = '301';
 const int _viewChannel = 1 << 10;
 // What the Mac's overwrite lets an agent's bot do in its channel: react,
 // view, send, embed, attach and read history.
 const int _agentPermissions =
     1 << 6 | _viewChannel | 1 << 11 | 1 << 14 | 1 << 15 | 1 << 16;
+final int _forum = ChannelType.guildForum.wireValue;
+
+// An overwrite of the bot's own allowing the agent's permissions, plus
+// creating public threads and sending in them: more than the minimum still
+// counts.
+String _ownOverwrite(String botId) => jsonEncode(<Map<String, Object>>[
+  <String, Object>{
+    'id': botId,
+    'type': 1,
+    'allow': '${_agentPermissions | 1 << 35 | 1 << 38}',
+    'deny': '0',
+  },
+]);
 
 ApplicationResponse _application(String botId, String name) =>
     ApplicationResponse(
@@ -199,33 +216,39 @@ class _FakeGateway extends Fake implements GatewayConnection {
   }
 }
 
-_FakeClient _stewardOnly() => _FakeClient(
-  applications: <ApplicationResponse>[_application(_steward, 'Steward')],
+// The user owns just this bot, which is in Garden.
+_FakeClient _soleBot(String botId, String name) => _FakeClient(
+  applications: <ApplicationResponse>[_application(botId, name)],
   crewsByBot: <String, List<String>>{
-    _steward: <String>[_crew],
+    botId: <String>[_crew],
   },
+);
+
+_FakeClient _stewardOnly() => _soleBot(_steward, 'Steward');
+
+// A channel in Garden.
+Future<void> _channel(
+  FluxerDatabase database,
+  String id,
+  String name, {
+  int type = 0,
+  int position = 0,
+  String? overwrites,
+}) => database.channelDao.upsertChannel(
+  ChannelsCompanion.insert(
+    id: id,
+    guildId: _crew,
+    name: name,
+    type: Value<int>(type),
+    position: Value<int>(position),
+    permissionOverwritesJson: Value<String?>(overwrites),
+  ),
 );
 
 Future<FluxerDatabase> _seed() async {
   final FluxerDatabase database = openTestDatabase();
   await database.guildDao.upsertServer(
     ServersCompanion.insert(id: _crew, name: 'Garden'),
-  );
-  Future<void> channel(
-    String id,
-    String name, {
-    int type = 0,
-    int position = 0,
-    String? overwrites,
-  }) => database.channelDao.upsertChannel(
-    ChannelsCompanion.insert(
-      id: id,
-      guildId: _crew,
-      name: name,
-      type: Value<int>(type),
-      position: Value<int>(position),
-      permissionOverwritesJson: Value<String?>(overwrites),
-    ),
   );
   Map<String, Object> overwrite(
     String id, {
@@ -239,14 +262,16 @@ Future<FluxerDatabase> _seed() async {
   };
   // Everyone sees these two, so they are no bot's own though the writer's
   // role is let in too: by default, and by an overwrite.
-  await channel(
+  await _channel(
+    database,
     '103',
     'general',
     overwrites: jsonEncode(<Map<String, Object>>[
       overwrite(_writerRole, allow: true),
     ]),
   );
-  await channel(
+  await _channel(
+    database,
     '106',
     'lobby',
     overwrites: jsonEncode(<Map<String, Object>>[
@@ -254,11 +279,12 @@ Future<FluxerDatabase> _seed() async {
       overwrite(_writerRole, allow: true),
     ]),
   );
-  await channel(_stewardChannel, 'steward');
+  await _channel(database, _stewardChannel, 'steward');
   // A voice channel named after the writer isn't its channel.
-  await channel('104', 'writer', type: 2);
+  await _channel(database, '104', 'writer', type: 2);
   // Its role is let in, but the writer itself is shut out.
-  await channel(
+  await _channel(
+    database,
     '105',
     'cellar',
     position: 1,
@@ -269,7 +295,8 @@ Future<FluxerDatabase> _seed() async {
     ]),
   );
   // The writer's private channel: everyone is shut out, its role let in.
-  await channel(
+  await _channel(
+    database,
     _denChannel,
     'den',
     position: 2,
@@ -496,6 +523,87 @@ void main() {
     },
   );
 
+  // The scout has no roles here, so only a name or its own overwrite can make
+  // a channel its own.
+  testWidgets('finds a forum named after the bot', (WidgetTester tester) async {
+    final FluxerDatabase database = await _seed();
+    await _channel(database, _forumChannel, 'scout', type: _forum);
+    await _pump(tester, database: database, client: _soleBot(_scout, 'Scout'));
+
+    expect(
+      find.text('${testL10n.statusOffline} · Garden · #scout'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets("finds a forum with the bot's own overwrite", (
+    WidgetTester tester,
+  ) async {
+    final FluxerDatabase database = await _seed();
+    await _channel(
+      database,
+      _forumChannel,
+      'field-notes',
+      type: _forum,
+      overwrites: _ownOverwrite(_scout),
+    );
+    await _pump(tester, database: database, client: _soleBot(_scout, 'Scout'));
+
+    expect(
+      find.text('${testL10n.statusOffline} · Garden · #field-notes'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets(
+    'prefers the forum named after the bot over its renamed old channel',
+    (WidgetTester tester) async {
+      final FluxerDatabase database = await _seed();
+      // An agent moved to a forum: its old text channel, renamed and listed
+      // first, keeps the bot's overwrite; the forum has the overwrite and the
+      // name.
+      await _channel(
+        database,
+        '121',
+        'night-owl-old',
+        overwrites: _ownOverwrite(_owl),
+      );
+      await _channel(
+        database,
+        _forumChannel,
+        'Night Owl',
+        type: _forum,
+        position: 1,
+        overwrites: _ownOverwrite(_owl),
+      );
+      await _pump(
+        tester,
+        database: database,
+        client: _soleBot(_owl, 'Night Owl'),
+      );
+
+      expect(
+        find.text('${testL10n.statusOffline} · Garden · #Night Owl'),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets('still skips a voice channel named after the bot', (
+    WidgetTester tester,
+  ) async {
+    final FluxerDatabase database = await _seed();
+    await _channel(
+      database,
+      '121',
+      'scout',
+      type: ChannelType.guildVoice.wireValue,
+    );
+    await _pump(tester, database: database, client: _soleBot(_scout, 'Scout'));
+
+    expect(find.text('${testL10n.statusOffline} · Garden'), findsOneWidget);
+  });
+
   testWidgets('after an account switch it loads for the new account only', (
     WidgetTester tester,
   ) async {
@@ -555,6 +663,24 @@ void main() {
     expect(
       router.routeInformationProvider.value.uri.path,
       '/channels/$_crew/$_stewardChannel',
+    );
+  });
+
+  testWidgets('tapping a forum bot opens its channel route', (
+    WidgetTester tester,
+  ) async {
+    final FluxerDatabase database = await _seed();
+    await _channel(database, _forumChannel, 'scout', type: _forum);
+    final GoRouter router = await _pump(
+      tester,
+      database: database,
+      client: _soleBot(_scout, 'Scout'),
+    );
+    await tester.tap(find.text('Scout'));
+    await tester.pump();
+    expect(
+      router.routeInformationProvider.value.uri.path,
+      '/channels/$_crew/$_forumChannel',
     );
   });
 

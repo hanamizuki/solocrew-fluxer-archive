@@ -174,8 +174,8 @@ final List<String Function(String name)> _nameKeys =
       (String name) => name.toLowerCase().replaceAll(_notLetterOrDigit, ''),
     ];
 
-/// The text channel named after a bot, the way SoloCrew names the Steward's
-/// (`steward`) and an agent's channels, with names compared by [key].
+/// The text channel or forum named after a bot, the way SoloCrew names the
+/// Steward's (`steward`) and an agent's channels, with names compared by [key].
 db.Channel? _namedChannel(
   Iterable<db.Channel> channels,
   Iterable<String> names,
@@ -185,7 +185,7 @@ db.Channel? _namedChannel(
     for (final String name in names) key(name),
   }..remove('');
   return channels
-      .where(_isText)
+      .where(_isBotChannel)
       .where((db.Channel channel) => wanted.contains(key(channel.name)))
       .firstOrNull;
 }
@@ -202,13 +202,13 @@ final BigInt _agentChannelPermissions = BigInt.from(
       Permission.embedLinks.value,
 );
 
-/// A text channel with the overwrite the Mac gives an agent's bot there, even
-/// where everyone sees it: one for the bot itself allowing at least
-/// [_agentChannelPermissions], which a grant added by hand, such as letting
-/// the bot see one more channel, doesn't. That overwrite applies last on the
-/// server, so the bot sees the channel whatever else applies.
+/// A text channel or forum with the overwrite the Mac gives an agent's bot
+/// there, even where everyone sees it: one for the bot itself allowing at
+/// least [_agentChannelPermissions], which a grant added by hand, such as
+/// letting the bot see one more channel, doesn't. That overwrite applies last
+/// on the server, so the bot sees the channel whatever else applies.
 db.Channel? _ownChannel(Iterable<db.Channel> channels, String botId) => channels
-    .where(_isText)
+    .where(_isBotChannel)
     .where(
       (db.Channel channel) =>
           parseChannelPermissionOverwritesJson(
@@ -223,12 +223,12 @@ db.Channel? _ownChannel(Iterable<db.Channel> channels, String botId) => channels
     )
     .firstOrNull;
 
-/// A private channel made for a bot: a text channel everyone else is kept
-/// out of, which its permission overwrites let the bot, or one of its roles,
-/// see. They apply as on the server: on [everyone]'s permissions in the crew,
-/// everyone's overwrite first and the bot's own last. A channel everyone sees
-/// is no bot's own here, even if it also lets one of the bot's roles in; only
-/// [_ownChannel] takes one, by an overwrite for the bot itself.
+/// A private channel made for a bot: a text channel or forum everyone else is
+/// kept out of, which its permission overwrites let the bot, or one of its
+/// roles, see. They apply as on the server: on [everyone]'s permissions in the
+/// crew, everyone's overwrite first and the bot's own last. A channel everyone
+/// sees is no bot's own here, even if it also lets one of the bot's roles in;
+/// only [_ownChannel] takes one, by an overwrite for the bot itself.
 db.Channel? _grantedChannel(
   Iterable<db.Channel> channels, {
   required String botId,
@@ -236,7 +236,7 @@ db.Channel? _grantedChannel(
   required BigInt everyone,
 }) {
   final BigInt view = BigInt.from(Permission.viewChannel.value);
-  return channels.where(_isText).where((db.Channel channel) {
+  return channels.where(_isBotChannel).where((db.Channel channel) {
     final List<ChannelOverwriteEntry> overwrites =
         parseChannelPermissionOverwritesJson(channel.permissionOverwritesJson);
     bool sees(String userId, Set<String> userRoleIds) =>
@@ -255,8 +255,11 @@ db.Channel? _grantedChannel(
   }).firstOrNull;
 }
 
-bool _isText(db.Channel channel) =>
-    channel.type == ChannelType.guildText.wireValue;
+/// Whether [channel] can be a bot's: a text channel, or the forum an agent
+/// gets instead of one.
+bool _isBotChannel(db.Channel channel) =>
+    channel.type == ChannelType.guildText.wireValue ||
+    channel.type == ChannelType.guildForum.wireValue;
 
 // The app hears about the presence of friends and of the member list rows on
 // screen, so the list asks the gateway for its bots' as well, and asks again
