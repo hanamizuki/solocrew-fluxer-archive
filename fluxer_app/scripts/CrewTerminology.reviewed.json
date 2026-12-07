@@ -2,6 +2,7 @@
 	"-1rFOM": "You cannot delete your account while you own communities. Transfer ownership of the following communities first:",
 	"-2bsrF": "This is off until you turn it on. While it is on, members of other communities can use the in-app one-click \"Clone\" shortcut on your custom emojis. Turning it off does not prevent anyone from saving the image and uploading it themselves.",
 	"-Cx7Lm": "Stopped allowing others to clone this community's emojis",
+	"-DawOu": "{name} already has its channel in this community, so it stays there.",
 	"-H9gmO": "Choose the community the agent joins. Only communities where you can add bots are listed.",
 	"-KsRmR": "Communities with over 250 people are forced onto the \"mentions only\" setting. Your original setting is preserved and will be restored if the community drops below 250 members.",
 	"-S_EyL": "This community is no longer available",

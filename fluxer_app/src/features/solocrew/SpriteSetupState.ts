@@ -34,7 +34,8 @@ export function describeSetupError(error: unknown): string {
 export class SetupState<U extends SoloCrewSpriteUpdate | SoloCrewAgentUpdate> {
 	running = false;
 	error: string | null = null;
-	private unsaved: U | undefined = undefined;
+	/** What the last try got from the server but the Mac app couldn't save; the next try saves it first. */
+	unsaved: U | undefined = undefined;
 
 	constructor() {
 		// Shallow: a deep observable would turn what goes to the Mac app into a proxy, which IPC can't copy.
@@ -70,6 +71,13 @@ export class SetupState<U extends SoloCrewSpriteUpdate | SoloCrewAgentUpdate> {
 	}
 }
 
+type Account = Pick<AgentSetupRequest, 'ownerId' | 'apiUrl'>;
+
+/** Whether the agent was saved by this account on this server: another's would be refused. */
+function isOf(agent: SoloCrewAgent, account: Account): boolean {
+	return agent.ownerId === account.ownerId && agent.apiUrl === account.apiUrl;
+}
+
 /**
  * The agent Create an Agent is making. One at a time; what was asked for stays after a failure, so
  * the flow opened again shows it and Try again continues it.
@@ -92,30 +100,18 @@ export class AgentSetupState {
 		request: AgentSetupRequest,
 	): Promise<boolean> {
 		if (this.setup.running) return false;
-		// Another account's agent, or one on another server, would be refused; that one starts afresh.
-		if (this.request?.ownerId !== request.ownerId || this.request.apiUrl !== request.apiUrl) this.agentId = null;
 		this.request = request;
 		this.created = null;
 		return this.setup.run(
 			async (unsaved) => {
-				// Names are unique, so this account's agent of that name whose setup didn't finish, whether
-				// it stopped just now or before the app quit, is the one to continue (another account's
-				// would be taken over before it has a bot); else the one the last try saved, maybe renamed.
 				const {agents} = await desktop.state();
-				const named = agents.find(
-					(agent) =>
-						agent.name === request.name &&
-						!isSetUp(agent) &&
-						agent.ownerId === request.ownerId &&
-						agent.apiUrl === request.apiUrl,
-				);
 				return setUpAgent(post, desktop, request, {
-					id: named?.id ?? this.agentId ?? undefined,
+					id: this.continued(agents, request)?.id,
 					unsaved,
 					// A result kept from another account's try is saved for that one, not continued.
 					onSaved: (agent) =>
 						runInAction(() => {
-							if (agent.ownerId === request.ownerId && agent.apiUrl === request.apiUrl) this.agentId = agent.id;
+							if (isOf(agent, request)) this.agentId = agent.id;
 						}),
 				});
 			},
@@ -127,6 +123,32 @@ export class AgentSetupState {
 				});
 			},
 		);
+	}
+
+	/**
+	 * The agent a try asking for `request` continues, with what the last try made that the Mac app has
+	 * yet to save. Names are unique, so it is this account's agent of that name whose setup didn't
+	 * finish, whether it stopped just now or before the app quit (another account's would be taken over
+	 * before it has a bot), else the one the last try saved, maybe renamed since.
+	 */
+	continued(
+		agents: ReadonlyArray<SoloCrewAgent>,
+		request: Pick<AgentSetupRequest, 'name' | 'ownerId' | 'apiUrl'>,
+	): SoloCrewAgent | undefined {
+		const named = agents.find((agent) => agent.name === request.name && !isSetUp(agent) && isOf(agent, request));
+		return named === undefined ? this.saved(agents, request) : this.withUnsaved(named);
+	}
+
+	/** The agent the last try saved, if it is this account's on this server, as `continued` gives it. */
+	saved(agents: ReadonlyArray<SoloCrewAgent>, account: Account): SoloCrewAgent | undefined {
+		return this.withUnsaved(agents.find((agent) => agent.id === this.agentId && isOf(agent, account)));
+	}
+
+	private withUnsaved(agent: SoloCrewAgent | undefined): SoloCrewAgent | undefined {
+		const {unsaved} = this.setup;
+		if (agent === undefined || unsaved?.id !== agent.id) return agent;
+		const {token: _token, ...made} = unsaved;
+		return {...agent, ...made};
 	}
 
 	/** Forgets the agent made, once the flow has shown it. */

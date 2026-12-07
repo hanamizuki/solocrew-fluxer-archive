@@ -88,10 +88,18 @@ export const CreateAgentForm = observer(({desktop}: {desktop: SoloCrewDesktopAPI
 	);
 
 	const ownerId = Authentication.currentUserId;
+	const account = ownerId === null ? null : {ownerId, apiUrl: currentApiUrl()};
+	const agents = state?.agents ?? [];
 	const crews = Guilds.getGuilds().filter((guild) => canAddAgent(Permission.getGuildPermissions(guild.id) ?? 0n));
 	const claudeConfig = state === null ? null : chosenClaudeConfig(picked, state);
 	const check = useClaudeConfigCheck(desktop, claudeConfig);
-	const trimmed = name.trim();
+	// What a try made stays, so this shows what Create will do: once the bot is made, which is named
+	// after the agent, the name stays, and once its channel is, the crew it is in.
+	const saved = account === null ? undefined : agentSetup.saved(agents, account);
+	const fixedName = saved?.applicationId == null ? null : saved.name;
+	const trimmed = (fixedName ?? name).trim();
+	const continued = account === null ? undefined : agentSetup.continued(agents, {...account, name: trimmed});
+	const crewId = (continued?.channelId == null ? null : continued.guildId) ?? guildId;
 	const valid: Readonly<Record<Step, boolean>> = {
 		crew: guildId !== null && crews.some((guild) => guild.id === guildId),
 		name: trimmed !== '',
@@ -104,20 +112,22 @@ export const CreateAgentForm = observer(({desktop}: {desktop: SoloCrewDesktopAPI
 	const index = STEPS.indexOf(step);
 
 	const create = async () => {
-		if (!ready || claudeConfig === null || ownerId === null || guildId === null) return;
+		if (!ready || claudeConfig === null || ownerId === null || crewId === null) return;
 		await withSignedInPost(ownerId, (post, apiUrl) =>
 			agentSetup.create(post, desktop, {
 				name: trimmed,
 				claudeConfig,
 				mainFolder,
 				extraFolders,
-				guildId,
+				guildId: crewId,
 				ownerId,
 				ownerName: Users.getCurrentUser()?.tag ?? ownerId,
 				apiUrl,
 				skipPermissions,
 			}),
 		);
+		// What the try saved decides what the next may change.
+		void desktop.state().then(setState, () => undefined);
 	};
 	const addExtraFolder = async () => {
 		const chosen = await desktop.chooseExtraFolder();
@@ -196,12 +206,15 @@ export const CreateAgentForm = observer(({desktop}: {desktop: SoloCrewDesktopAPI
 				<>
 					<Input
 						label={i18n._(M.AGENT_NAME_DESCRIPTOR)}
-						value={name}
+						value={fixedName ?? name}
 						maxLength={80}
 						autoFocus
+						disabled={fixedName !== null}
 						onChange={(event: React.ChangeEvent<HTMLInputElement>) => setName(event.target.value)}
 					/>
-					<p className={styles.description}>{i18n._(M.AGENT_NAME_DESCRIPTION_DESCRIPTOR)}</p>
+					<p className={styles.description}>
+						{i18n._(fixedName === null ? M.AGENT_NAME_DESCRIPTION_DESCRIPTOR : M.AGENT_NAME_FIXED_DESCRIPTOR)}
+					</p>
 				</>
 			);
 			break;
@@ -295,7 +308,7 @@ export const CreateAgentForm = observer(({desktop}: {desktop: SoloCrewDesktopAPI
 						<dt>{i18n._(M.AGENT_NAME_DESCRIPTOR)}</dt>
 						<dd>{trimmed}</dd>
 						<dt>{i18n._(M.COMMUNITY_DESCRIPTOR)}</dt>
-						<dd>{guildId === null ? '' : (Guilds.getGuild(guildId)?.name ?? guildId)}</dd>
+						<dd>{crewId === null ? '' : (Guilds.getGuild(crewId)?.name ?? crewId)}</dd>
 						<dt>{i18n._(M.DEVICE_DESCRIPTOR)}</dt>
 						<dd>{i18n._(M.THIS_MAC_DESCRIPTOR)}</dd>
 						<dt>{i18n._(M.CLAUDE_CONFIG_DESCRIPTOR)}</dt>
@@ -321,6 +334,9 @@ export const CreateAgentForm = observer(({desktop}: {desktop: SoloCrewDesktopAPI
 									))}
 						</dd>
 					</dl>
+					{crewId !== guildId && (
+						<p className={styles.description}>{i18n._(M.AGENT_COMMUNITY_FIXED_DESCRIPTOR, {name: trimmed})}</p>
+					)}
 					<SkipPermissionsChoice checked={skipPermissions} disabled={creating} onChange={setSkipPermissions} />
 					{creating && kept !== null && (
 						<p className={styles.description}>{i18n._(M.CREATING_AGENT_DESCRIPTOR, {name: kept.name})}</p>

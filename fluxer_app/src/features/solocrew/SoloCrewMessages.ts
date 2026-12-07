@@ -229,6 +229,11 @@ export const AGENT_NAME_DESCRIPTION_DESCRIPTOR = msg({
 	message: 'Its bot, its channel and its window on this Mac are named after it.',
 	comment: 'Under the agent name field in Create an Agent.',
 });
+export const AGENT_NAME_FIXED_DESCRIPTOR = msg({
+	message: 'Its bot was already made with this name, so the name stays.',
+	comment:
+		'Under the agent name field in Create an Agent, which can’t be changed because an earlier try that failed already made the agent’s bot under this name.',
+});
 export const AGENT_PLUGIN_WILL_INSTALL_DESCRIPTOR = msg({
 	message:
 		'The Discord channel plugin will be installed in this config and turned on for the agent’s main folder only.',
@@ -288,6 +293,11 @@ export const NO_EXTRA_FOLDERS_DESCRIPTOR = msg({
 export const CONFIRM_AGENT_DESCRIPTOR = msg({
 	message: 'Check these details, then create the agent.',
 	comment: 'Introduction of the confirm step of Create an Agent.',
+});
+export const AGENT_COMMUNITY_FIXED_DESCRIPTOR = msg({
+	message: '{name} already has its channel in this community, so it stays there.',
+	comment:
+		'On Create an Agent’s confirm step, when the agent being finished already has its channel in another community than the one picked. {name} is the agent’s name.',
 });
 export const DEVICE_DESCRIPTOR = msg({
 	message: 'Device',

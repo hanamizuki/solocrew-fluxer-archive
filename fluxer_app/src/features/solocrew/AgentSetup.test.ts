@@ -345,15 +345,54 @@ describe('AgentSetupState', () => {
 		assert.partialDeepStrictEqual(creation.created, {applicationId: '200', hasToken: true, channelId: '400'});
 	});
 
-	it('continues the agent it saved after the user changed its name', async () => {
+	it('continues the agent it saved after the user changed its name before its bot was made', async () => {
 		const creation = new AgentSetupState();
 		const desktop = fakeDesktop();
-		const server = fakeServer({failOnce: '/guilds/300/channels'});
+		const server = fakeServer({failOnce: '/oauth2/applications'});
 		assert.strictEqual(await creation.create(server.post, desktop, request), false);
 		assert.strictEqual(await creation.create(server.post, desktop, {...request, name: 'Editor'}), true);
 		assert.strictEqual(server.bots, 1);
 		assert.strictEqual(desktop.agents.size, 1);
 		assert.partialDeepStrictEqual(creation.created, {name: 'Editor', channelId: '400'});
+	});
+
+	it('reports the bot a try made, saved or not, so the name step keeps the name', async () => {
+		let failing = true;
+		const creation = new AgentSetupState();
+		const desktop = fakeDesktop({failSave: (update) => failing && update.token !== undefined});
+		const server = fakeServer();
+		assert.strictEqual(await creation.create(server.post, desktop, request), false);
+		const {agents} = await desktop.state();
+		assert.partialDeepStrictEqual(creation.saved(agents, request), {name: 'Writer', applicationId: '200'});
+		assert.strictEqual(creation.saved(agents, {...request, ownerId: '101'}), undefined);
+		failing = false;
+		assert.strictEqual(await creation.create(server.post, desktop, request), true);
+		assert.strictEqual(server.bots, 1);
+	});
+
+	it('reports the crew of the channel the agent continued has, saved or not, for the confirm step', async () => {
+		const failing = {save: true, start: true};
+		const creation = new AgentSetupState();
+		const desktop = fakeDesktop({
+			failSave: (update) => failing.save && update.channelId !== undefined,
+			failStart: () => failing.start,
+		});
+		const server = fakeServer();
+		// After each failure the user picks another crew; the channel keeps the agent in its own.
+		const picked = {...request, guildId: '301'};
+		const pinned = {guildId: '300', channelId: '400'};
+		assert.strictEqual(await creation.create(server.post, desktop, request), false);
+		assert.partialDeepStrictEqual(creation.continued((await desktop.state()).agents, picked), pinned);
+		failing.save = false;
+		assert.strictEqual(await creation.create(server.post, desktop, request), false);
+		assert.partialDeepStrictEqual(creation.continued((await desktop.state()).agents, picked), pinned);
+		failing.start = false;
+		assert.strictEqual(await creation.create(server.post, desktop, request), true);
+		// After the app quit, an agent whose token went missing is found by its name.
+		const [agent] = desktop.agents.values();
+		desktop.agents.set(agent.id, {...agent, hasToken: false});
+		assert.partialDeepStrictEqual(new AgentSetupState().continued((await desktop.state()).agents, picked), pinned);
+		assert.strictEqual(server.channels, 1);
 	});
 
 	it('leaves the agent another account saved to it', async () => {
