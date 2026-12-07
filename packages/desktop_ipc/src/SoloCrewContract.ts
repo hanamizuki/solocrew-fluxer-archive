@@ -2,8 +2,9 @@
 
 // fork: SoloCrew's own settings, the workspace folder, the default Sprite (a Claude Code
 // session in tmux that talks to the server through Claude's Discord channel plugin) and the
-// agents, more such sessions, each with a bot of its own. Only the macOS app exposes this API;
-// the web app shows the settings button only when it exists.
+// agents, more such sessions, each with a bot of its own, and the devices, other Macs this one
+// reaches over SSH. Only the macOS app exposes this API; the web app shows the settings button only
+// when it exists.
 
 export const SOLOCREW_CHANNELS = {
 	state: 'solocrew:state',
@@ -24,6 +25,11 @@ export const SOLOCREW_CHANNELS = {
 	createFolder: 'solocrew:create-folder',
 	removeFolder: 'solocrew:remove-folder',
 	chooseExtraFolder: 'solocrew:choose-extra-folder',
+	devices: 'solocrew:devices',
+	discoverDevices: 'solocrew:discover-devices',
+	pairDevice: 'solocrew:pair-device',
+	checkDevice: 'solocrew:check-device',
+	removeDevice: 'solocrew:remove-device',
 } as const;
 
 /** What the user installs; the macOS app fetches bun itself when the Mac has none. */
@@ -166,6 +172,97 @@ export interface SoloCrewStatus {
 	readonly loginCommand: string | null;
 }
 
+/**
+ * Another Mac this one reaches over SSH through Tailscale, as config.json records it. The device
+ * installs nothing: it has Remote Login on and this Mac's public key in its authorized_keys.
+ */
+export interface SoloCrewDeviceRecord {
+	/** Made by the macOS app when the device is paired; it names the folder of its key pair. */
+	readonly id: string;
+	readonly name: string;
+	/** Its Tailscale MagicDNS name, or its Tailscale IP when the tailnet has no MagicDNS. */
+	readonly address: string;
+	/** The account on the device. */
+	readonly user: string;
+	/** The device's host key fingerprint (SHA256:…), recorded at pairing; later connections require it. */
+	readonly hostKey: string;
+	/** ISO 8601. */
+	readonly pairedAt: string;
+}
+
+/** A Mac on this Mac's tailnet, offered for pairing. */
+export interface SoloCrewPeer {
+	readonly name: string;
+	readonly address: string;
+	/** Tailscale's stable ID for that Mac; a pairing request names it so the address still means the same Mac. */
+	readonly node: string;
+	readonly online: boolean;
+	/** A device with this address is paired already. */
+	readonly paired: boolean;
+}
+
+export interface SoloCrewDiscovery {
+	/** missing: no Tailscale on this Mac; off: Tailscale isn't running or connected. */
+	readonly tailscale: 'missing' | 'off' | 'connected';
+	readonly peers: ReadonlyArray<SoloCrewPeer>;
+	/** This Mac's account name, the default for the account on the device. */
+	readonly user: string;
+}
+
+export interface SoloCrewPairRequest {
+	/** A peer's address from discovery. */
+	readonly address: string;
+	/** That peer's node from discovery: when another Mac has the address now, nothing is sent. */
+	readonly node: string;
+	readonly user: string;
+	/** Used for this one pairing, never kept. */
+	readonly password: string;
+}
+
+export type SoloCrewDeviceProblem =
+	/** Not reachable now: asleep, off Tailscale or out of the network. */
+	| 'offline'
+	/** The connection was refused: Remote Login is off on the device. */
+	| 'remote-login-off'
+	/** Pairing: wrong account or password. Afterwards: the device no longer takes this Mac's key. */
+	| 'denied'
+	/** Pairing: the password worked but the new key didn't, so nothing was paired. */
+	| 'key-refused'
+	/** The device doesn't show the host key recorded at pairing: another one, or none is recorded any more. */
+	| 'host-key-changed'
+	| 'failed';
+
+/** Why this Mac's key line is still on a device. */
+export interface SoloCrewKeyLeft {
+	readonly problem: SoloCrewDeviceProblem;
+	readonly reason: string | null;
+}
+
+export type SoloCrewPairing =
+	| {readonly outcome: 'paired' | 'already-paired'; readonly device: SoloCrewDeviceRecord}
+	| {
+			readonly outcome: 'failed';
+			readonly problem: SoloCrewDeviceProblem;
+			readonly reason: string | null;
+			/**
+			 * The new key's line may still be on the device (it took the line but not the key, ssh ended
+			 * badly around adding it, or this Mac couldn't save the device), and taking it off again wasn't
+			 * confirmed.
+			 */
+			readonly keyLeft?: SoloCrewKeyLeft;
+	  };
+
+/** Whether this Mac can reach the device with its key right now. */
+export type SoloCrewDeviceReach = 'reachable' | Exclude<SoloCrewDeviceProblem, 'key-refused'>;
+
+/** What removing a device did. */
+export interface SoloCrewRemoval {
+	/** The devices left. */
+	readonly devices: ReadonlyArray<SoloCrewDeviceRecord>;
+	/** Why this Mac's key line is still on the device, null when it came off or wasn't there. */
+	readonly keyLeft: SoloCrewKeyLeft | null;
+}
+
 export interface SoloCrewDesktopAPI {
 	state(): Promise<SoloCrewState>;
 	chooseWorkspace(): Promise<SoloCrewState>;
@@ -193,4 +290,17 @@ export interface SoloCrewDesktopAPI {
 	removeFolder(name: string): Promise<void>;
 	/** A folder picker for an extra folder, which may be anywhere; null when cancelled. */
 	chooseExtraFolder(): Promise<string | null>;
+	/** The paired devices. */
+	devices(): Promise<ReadonlyArray<SoloCrewDeviceRecord>>;
+	/** The Macs on this Mac's tailnet. */
+	discoverDevices(): Promise<SoloCrewDiscovery>;
+	/** Pairs a Mac from discovery with one password login; a paired address gives its device back. */
+	pairDevice(request: SoloCrewPairRequest): Promise<SoloCrewPairing>;
+	/** A key-only SSH check with a short timeout. */
+	checkDevice(id: string): Promise<SoloCrewDeviceReach>;
+	/**
+	 * Takes this Mac's key off the device when it answers, then forgets the device either way; says
+	 * why when the key line stayed on it.
+	 */
+	removeDevice(id: string): Promise<SoloCrewRemoval>;
 }

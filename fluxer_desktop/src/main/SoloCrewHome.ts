@@ -1,18 +1,21 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // fork: SoloCrew's files on this Mac. SOLOCREW_HOME (default ~/.solocrew) holds config.json,
-// with the workspace folder, the Claude configs the user added, the Steward and the agents,
-// data/steward/, the Discord channel plugin's state folder (.env with the bot token, access.json),
-// data/agents/<id>/, each agent's own, and bin/, where SoloCrew keeps the bun it downloads when
-// the Mac has none. Agents work in folders under the SoloCrew folder's workspace/.
+// with the workspace folder, the Claude configs the user added, the Steward, the agents and the
+// paired devices, data/steward/, the Discord channel plugin's state folder (.env with the bot token,
+// access.json), data/agents/<id>/, each agent's own, bin/, where SoloCrew keeps the bun it
+// downloads when the Mac has none, and ssh/, with a key pair for each device. Agents work in
+// folders under the SoloCrew folder's workspace/.
 
 import fs from 'node:fs/promises';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import {writeFileAtomically} from '@electron/main/AtomicFile';
 import type {
 	SoloCrewAgentRecord,
 	SoloCrewAgentUpdate,
+	SoloCrewDeviceRecord,
 	SoloCrewFolders,
 	SoloCrewSpriteRecord,
 	SoloCrewSpriteUpdate,
@@ -31,6 +34,8 @@ export interface SoloCrewConfig {
 	readonly claudeConfigs: ReadonlyArray<string>;
 	readonly sprite: SoloCrewSpriteRecord | null;
 	readonly agents: ReadonlyArray<SoloCrewAgentRecord>;
+	/** Read only when there is one, so the many configs written without a device still compare equal. */
+	readonly devices?: ReadonlyArray<SoloCrewDeviceRecord>;
 }
 
 const MAX_PATH_LENGTH = 1024;
@@ -46,6 +51,14 @@ const BOT_TOKEN = /^[A-Za-z0-9._-]{20,256}$/;
 const AGENT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 // tmux refuses a command over about 16 KB, and an agent's window gets these in one variable.
 const MAX_EXTRA_FOLDER_BYTES = 4096;
+// A portable POSIX user name: letters, digits, '.', '_' and '-', with no '-' first, so ssh can't
+// read it as an option.
+const DEVICE_USER = /^[A-Za-z0-9._][A-Za-z0-9._-]{0,254}$/;
+// A DNS name as MagicDNS gives one: dot-separated labels of letters, digits and inner hyphens.
+const DNS_NAME =
+	/^(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$/;
+// What OpenSSH prints for a host key: SHA256 of the key, in base64 without padding.
+const HOST_KEY_FINGERPRINT = /^SHA256:[A-Za-z0-9+/]{43}$/;
 
 function hasControlCharacter(value: string): boolean {
 	for (let index = 0; index < value.length; index += 1) {
@@ -95,6 +108,15 @@ export function isSpriteName(value: unknown): value is string {
 
 export function isAgentId(value: unknown): value is string {
 	return typeof value === 'string' && AGENT_ID.test(value);
+}
+
+export function isDeviceUser(value: unknown): value is string {
+	return typeof value === 'string' && DEVICE_USER.test(value);
+}
+
+/** An IP address or a DNS name, never anything ssh could read as an option. */
+export function isDeviceAddress(value: unknown): value is string {
+	return typeof value === 'string' && (net.isIP(value) !== 0 || DNS_NAME.test(value));
 }
 
 /** A folder name for workspace/: like a name, without '/', and not hidden ('.', '..' and '.x' alike). */
@@ -227,6 +249,15 @@ function readAgentRecord(record: unknown): SoloCrewAgentRecord | null {
 	return {id, name, harness: 'claude', claudeConfig, mainFolder, extraFolders, device: 'local', ...botFields(record)};
 }
 
+function readDeviceRecord(record: unknown): SoloCrewDeviceRecord | null {
+	if (!isRecord(record)) return null;
+	const {id, name, address, user, hostKey, pairedAt} = record;
+	if (!isAgentId(id) || !isSpriteName(name) || !isDeviceAddress(address) || !isDeviceUser(user)) return null;
+	if (typeof hostKey !== 'string' || !HOST_KEY_FINGERPRINT.test(hostKey)) return null;
+	if (typeof pairedAt !== 'string' || Number.isNaN(Date.parse(pairedAt))) return null;
+	return {id, name, address, user, hostKey, pairedAt};
+}
+
 /** Reads config.json, dropping anything that doesn't validate. A missing file is an empty config. */
 export async function readSoloCrewConfig(
 	paths: SoloCrewPaths,
@@ -246,12 +277,21 @@ export async function readSoloCrewConfig(
 		// A copy of a record would share the other's state folder, token and window.
 		if (agent !== null && !agents.some((other) => other.id === agent.id)) agents.push(agent);
 	}
+	const devices: Array<SoloCrewDeviceRecord> = [];
+	for (const value of Array.isArray(parsed.devices) ? parsed.devices : []) {
+		const device = readDeviceRecord(value);
+		// One record per address, and one per key pair, which the ID names.
+		if (device !== null && !devices.some((other) => other.id === device.id || other.address === device.address)) {
+			devices.push(device);
+		}
+	}
 	return {
 		workspace: isAbsolutePathValue(parsed.workspace) ? parsed.workspace : defaultWorkspace(homedir),
 		claudeConfigs: [...new Set(claudeConfigs)],
 		// Files written before the rename call the Steward `sprite`.
 		sprite: readSpriteRecord(parsed.steward ?? parsed.sprite),
 		agents,
+		...(devices.length > 0 && {devices}),
 	};
 }
 

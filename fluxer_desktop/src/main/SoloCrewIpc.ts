@@ -11,6 +11,15 @@ import path from 'node:path';
 import {createChildLogger} from '@electron/common/Logger';
 import {requirePrivilegedRendererDocumentSender} from '@electron/main/PrivilegedRendererDocuments';
 import {
+	discoverDevices,
+	pairDevice,
+	reachDevice,
+	readPairRequest,
+	SYSTEM_OPENSSH,
+	tailscaleClis,
+	unpairDevice,
+} from '@electron/main/SoloCrewDevices';
+import {
 	agentStateDir,
 	agentsWorkspace,
 	changesSpriteOwner,
@@ -54,7 +63,11 @@ import {
 	SOLOCREW_CHANNELS,
 	type SoloCrewAgent,
 	type SoloCrewAgentRecord,
+	type SoloCrewDeviceRecord,
+	type SoloCrewDiscovery,
+	type SoloCrewPairing,
 	type SoloCrewProblem,
+	type SoloCrewRemoval,
 	type SoloCrewSpriteRecord,
 	type SoloCrewState,
 	type SoloCrewStatus,
@@ -638,6 +651,127 @@ export function registerSoloCrewHandlers(): void {
 			};
 			return chooseFolder(event, options);
 		},
+		false,
+	);
+	registerDeviceHandlers();
+}
+
+// Pairings and removals go one at a time, in an order of their own, since their SSH logins take
+// seconds; the records they write take their turn in the shared queue.
+// ponytail: in this process only, as every config.json writer is. Two app processes on one
+// SOLOCREW_HOME (a portable launch beside the installed app) pairing one Mac at the same moment
+// could both add a key, and one record would name only one; a lock file in SOLOCREW_HOME around
+// all writers would cover it if that ever matters.
+const DEVICES = Symbol('devices');
+
+async function findDevice(paths: SoloCrewPaths, id: unknown): Promise<SoloCrewDeviceRecord> {
+	// Made like an agent's, with crypto.randomUUID.
+	if (!isAgentId(id)) throw new Error('Invalid device');
+	const device = (await readSoloCrewConfig(paths)).devices?.find((candidate) => candidate.id === id);
+	if (device === undefined) throw new Error('Unknown device');
+	return device;
+}
+
+function writeDevices(
+	paths: SoloCrewPaths,
+	change: (devices: ReadonlyArray<SoloCrewDeviceRecord>) => ReadonlyArray<SoloCrewDeviceRecord>,
+): Promise<ReadonlyArray<SoloCrewDeviceRecord>> {
+	return serialized(async () => {
+		const config = await readSoloCrewConfig(paths);
+		const devices = change(config.devices ?? []);
+		await writeSoloCrewConfig(paths, {...config, devices});
+		return devices;
+	});
+}
+
+function registerDeviceHandlers(): void {
+	handle(SOLOCREW_CHANNELS.devices, async () => (await readSoloCrewConfig(soloCrewPaths())).devices ?? [], false);
+	handle(
+		SOLOCREW_CHANNELS.discoverDevices,
+		async (): Promise<SoloCrewDiscovery> => {
+			const devices = (await readSoloCrewConfig(soloCrewPaths())).devices ?? [];
+			const {peers, ...discovery} = await discoverDevices(await tailscaleClis(), devices);
+			// The IPs stay here: pairing looks the Mac up again.
+			const offered = peers.map(({name, address, node, online, paired}) => ({name, address, node, online, paired}));
+			return {...discovery, peers: offered};
+		},
+		false,
+	);
+	handle(
+		SOLOCREW_CHANNELS.pairDevice,
+		(_event, value) =>
+			inAgentOrder(DEVICES, async (): Promise<SoloCrewPairing> => {
+				const request = readPairRequest(value);
+				if (request === null) throw new Error('Invalid pairing request');
+				const paths = soloCrewPaths();
+				// One record per address: one that is paired gives its device back, from any entry point.
+				// ponytail: by address, not Tailscale's node ID, which changes when the same Mac signs in to
+				// Tailscale again. Another Mac given a paired one's name gets that record back, and its first
+				// check fails on the host key pinned at pairing (host-key-changed: remove it, pair again).
+				const paired = (await readSoloCrewConfig(paths)).devices?.find((device) => device.address === request.address);
+				if (paired !== undefined) return {outcome: 'already-paired', device: paired};
+				// Only a Mac Tailscale lists right now is ever connected to.
+				const {tailscale, peers} = await discoverDevices(await tailscaleClis(), []);
+				if (tailscale !== 'connected') {
+					return {outcome: 'failed', problem: 'offline', reason: 'Tailscale isn’t connected on this Mac'};
+				}
+				const peer = peers.find((candidate) => candidate.address === request.address);
+				// Renamed or gone since the window listed it, or never listed: nothing is made or sent.
+				if (peer === undefined) {
+					return {outcome: 'failed', problem: 'failed', reason: 'That Mac isn’t on this Mac’s tailnet now'};
+				}
+				// Another Mac can have taken the address since the window listed it: the password goes only
+				// to the node the window was shown.
+				if (peer.node !== request.node) {
+					return {
+						outcome: 'failed',
+						problem: 'failed',
+						reason: 'That Mac changed since it was listed; look for Macs again',
+					};
+				}
+				const pairing = await pairDevice(SYSTEM_OPENSSH, paths, peer, request.user, request.password);
+				if (pairing.outcome !== 'paired') return pairing;
+				const {device} = pairing;
+				return writeDevices(paths, (devices) => [...devices, device]).then(
+					() => pairing,
+					async (error: unknown): Promise<SoloCrewPairing> => {
+						// Unless config.json was replaced before the error (syncing its folder failed, say), nothing
+						// points to the new key. When that can't be told, the key stays.
+						const recorded = await readSoloCrewConfig(paths).then(
+							(config) => config.devices?.some((other) => other.id === device.id) ?? false,
+							() => true,
+						);
+						if (recorded) throw error;
+						// Unrecorded, the device comes off as a removal takes it, with the key still here to log in.
+						logger.warn('Could not record a paired device', {code: (error as NodeJS.ErrnoException).code});
+						const keyLeft = await unpairDevice(SYSTEM_OPENSSH, paths, device);
+						const reason = 'This Mac couldn’t save the device';
+						return {outcome: 'failed', problem: 'failed', reason, ...(keyLeft !== null && {keyLeft})};
+					},
+				);
+			}),
+		false,
+	);
+	handle(
+		SOLOCREW_CHANNELS.checkDevice,
+		async (_event, value) => {
+			const paths = soloCrewPaths();
+			return reachDevice(SYSTEM_OPENSSH, paths, await findDevice(paths, value));
+		},
+		false,
+	);
+	handle(
+		SOLOCREW_CHANNELS.removeDevice,
+		(_event, value) =>
+			inAgentOrder(DEVICES, async (): Promise<SoloCrewRemoval> => {
+				const paths = soloCrewPaths();
+				const device = await findDevice(paths, value);
+				// The key goes first: a record left without its key can be removed again, while a key left
+				// without its record would still open the device.
+				const keyLeft = await unpairDevice(SYSTEM_OPENSSH, paths, device);
+				const left = await writeDevices(paths, (devices) => devices.filter((other) => other.id !== device.id));
+				return {devices: left, keyLeft};
+			}),
 		false,
 	);
 }
