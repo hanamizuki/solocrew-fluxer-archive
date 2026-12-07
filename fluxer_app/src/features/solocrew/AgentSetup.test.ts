@@ -631,7 +631,7 @@ describe('AgentSetupState', () => {
 		});
 		const server = fakeServer();
 		assert.strictEqual(await creation.create(server.post, desktop, request), false);
-		creation.startOver(desktop, [...desktop.agents.values()]);
+		creation.startOver(desktop);
 		assert.strictEqual(creation.setup.unsaved, undefined);
 		assert.strictEqual(await creation.create(server.post, desktop, {...request, name: 'Reader'}), true);
 		const writer = [...desktop.agents.values()].find((agent) => agent.name === 'Writer');
@@ -657,7 +657,7 @@ describe('AgentSetupState', () => {
 		assert.strictEqual(await creation.create(server.post, desktop, request), false);
 		stopFails = false;
 		desktop.running.delete(made.id); // Its window has closed since, so nothing would refuse the save.
-		creation.startOver(desktop, [...desktop.agents.values()]);
+		creation.startOver(desktop);
 		assert.strictEqual(creation.setup.unsaved, undefined);
 		// Saved alone it would look set up with its bot outside the crew; it stays unfinished instead.
 		assert.partialDeepStrictEqual(desktop.agents.get(made.id), {applicationId: '200', hasToken: false});
@@ -666,14 +666,14 @@ describe('AgentSetupState', () => {
 		assert.ok(server.requests.some(({path, body}) => path === '/oauth2/authorize/consent' && body.client_id === '202'));
 	});
 
-	it('saves a kept channel on starting over, even before the form has read the agents', async () => {
+	it('saves a kept channel on starting over', async () => {
 		let failing = true;
 		const creation = new AgentSetupState();
 		const desktop = fakeDesktop({failSave: (update) => failing && update.channelId !== undefined});
 		const server = fakeServer();
 		assert.strictEqual(await creation.create(server.post, desktop, request), false);
 		failing = false;
-		creation.startOver(desktop, []);
+		creation.startOver(desktop);
 		const [made] = desktop.agents.values();
 		assert.partialDeepStrictEqual(made, {channelId: '400', hasToken: true});
 		assert.strictEqual(server.channels, 1);

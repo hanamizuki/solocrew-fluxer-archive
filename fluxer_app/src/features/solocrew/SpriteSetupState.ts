@@ -90,6 +90,8 @@ export class AgentSetupState {
 	agentId: string | null = null;
 	/** The agent once it is set up and started, until the flow's last step is left. */
 	created: SoloCrewAgent | null = null;
+	/** Each agent as the last try read or saved it, which tells starting over what a kept result does. */
+	private readonly seen = new Map<string, SoloCrewAgent>();
 
 	constructor() {
 		makeAutoObservable(this, {}, {autoBind: true, deep: false});
@@ -109,6 +111,7 @@ export class AgentSetupState {
 		return this.setup.run(
 			async (unsaved) => {
 				const {agents} = await desktop.state();
+				for (const agent of agents) this.seen.set(agent.id, agent);
 				// A result kept for an agent that is gone can never be saved, so it is let go.
 				const kept = unsaved !== undefined && agents.some((agent) => agent.id === unsaved.id) ? unsaved : undefined;
 				if (kept === undefined) this.forgetUnsaved();
@@ -125,6 +128,7 @@ export class AgentSetupState {
 					// A result kept from another account's try is saved for that one, not continued.
 					onSaved: (agent) =>
 						runInAction(() => {
+							this.seen.set(agent.id, agent);
 							if (isOf(agent, request)) this.agentId = agent.id;
 						}),
 				});
@@ -179,13 +183,13 @@ export class AgentSetupState {
 	 * the Mac app couldn't save for it is tried once more and let go, as quitting the app would, so
 	 * a save the Mac app keeps refusing can't hold up every other agent. That try isn't waited for:
 	 * the Mac app saves one thing at a time, so the new form's reads and the next try's saves come
-	 * after it. A bot strandsBot says nothing would add to the crew is let go unsaved; `agents` are
-	 * the agents as the form last read them.
+	 * after it. A bot strandsBot says nothing would add to the crew is let go unsaved, judged from
+	 * the agent as the try that kept it saw it last, which no form's older read can contradict.
 	 */
-	startOver(desktop: Pick<SoloCrewDesktopAPI, 'saveAgent'>, agents: ReadonlyArray<SoloCrewAgent>): void {
+	startOver(desktop: Pick<SoloCrewDesktopAPI, 'saveAgent'>): void {
 		if (this.setup.running) return;
 		const {unsaved} = this.setup;
-		const agent = agents.find((candidate) => candidate.id === unsaved?.id);
+		const agent = unsaved?.id === undefined ? undefined : this.seen.get(unsaved.id);
 		if (unsaved !== undefined && !strandsBot(agent, unsaved)) void desktop.saveAgent(unsaved).catch(() => undefined);
 		this.forgetUnsaved();
 		this.reset();
