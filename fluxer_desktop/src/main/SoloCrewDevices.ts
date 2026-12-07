@@ -40,12 +40,13 @@ const TAILSCALE_APP_CLI = '/Applications/Tailscale.app/Contents/MacOS/Tailscale'
 const KEY_FILE = 'id_ed25519';
 const PASSWORD_VARIABLE = 'SOLOCREW_SSH_PASSWORD';
 // ssh runs it with its prompt and reads the answer from its output. Only a password prompt gets the
-// password, which only the pairing's ssh has in its environment; one asking for a new one gets none.
+// password, which only the pairing's ssh has in its environment; one asking for a new password
+// ("Enter …'s new password:", PAM's "New password:") gets none.
 const ASKPASS_SCRIPT = [
 	'#!/bin/sh',
 	'case "$1" in',
-	'*[Nn]ew*) exit 1 ;;',
-	`*assword:*) printf '%s\\n' "$${PASSWORD_VARIABLE}" ;;`,
+	'*[Nn]ew[[:space:]][Pp]assword:*) exit 1 ;;',
+	`*[Pp]assword:*) printf '%s\\n' "$${PASSWORD_VARIABLE}" ;;`,
 	'*) exit 1 ;;',
 	'esac',
 	'',
@@ -224,7 +225,7 @@ async function knownHostLines(paths: SoloCrewPaths): Promise<Array<string>> {
 	return (await fs.readFile(knownHostsFile(paths), 'utf8').catch(() => '')).split('\n');
 }
 
-// A line as ssh writes it without a config: the address it connected to, the key type and the key.
+// A line as ssh writes it without a config: the address (our HostKeyAlias), the key type and the key.
 function namesHost(line: string, address: string): boolean {
 	return line.split(/\s/)[0]?.split(',').includes(address) ?? false;
 }

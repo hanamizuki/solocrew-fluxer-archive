@@ -485,7 +485,9 @@ describe('pairing', () => {
 			execFileSync(askpass, [prompt], {encoding: 'utf8', env: {SOLOCREW_SSH_PASSWORD: PASSWORD}});
 		expect(answer('(someone@studio) Password:')).toBe(`${PASSWORD}\n`);
 		expect(answer("someone@studio's password: ")).toBe(`${PASSWORD}\n`);
-		expect(() => answer('Enter someone@studio’s new password: ')).toThrow();
+		expect(answer('(newton@192.0.2.10) Password:')).toBe(`${PASSWORD}\n`);
+		expect(() => answer("Enter someone@studio's new password: ")).toThrow();
+		expect(() => answer('New password:')).toThrow();
 		expect(() => answer('Verification code:')).toThrow();
 		expect(readFileSync(askpass, 'utf8')).not.toContain(PASSWORD);
 	});
