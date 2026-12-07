@@ -65,6 +65,7 @@ import {
 	type SoloCrewAgent,
 	type SoloCrewAgentRecord,
 	type SoloCrewDeviceRecord,
+	type SoloCrewDiscovery,
 	type SoloCrewPairing,
 	type SoloCrewProblem,
 	type SoloCrewSpriteRecord,
@@ -667,7 +668,12 @@ function registerDeviceHandlers(): void {
 	handle(SOLOCREW_CHANNELS.devices, async () => (await readSoloCrewConfig(soloCrewPaths())).devices ?? [], false);
 	handle(
 		SOLOCREW_CHANNELS.discoverDevices,
-		async () => discoverDevices(await tailscaleClis(), (await readSoloCrewConfig(soloCrewPaths())).devices ?? []),
+		async (): Promise<SoloCrewDiscovery> => {
+			const devices = (await readSoloCrewConfig(soloCrewPaths())).devices ?? [];
+			const {peers, ...discovery} = await discoverDevices(await tailscaleClis(), devices);
+			// The IPs stay here: pairing looks the Mac up again.
+			return {...discovery, peers: peers.map(({name, address, online, paired}) => ({name, address, online, paired}))};
+		},
 		false,
 	);
 	handle(
@@ -688,8 +694,14 @@ function registerDeviceHandlers(): void {
 				if (pairing.outcome !== 'paired') return pairing;
 				const {device} = pairing;
 				await writeDevices(paths, (devices) => [...devices, device]).catch(async (error: unknown) => {
-					// Nothing would point to the new key: without it, the line on the device opens nothing.
-					await deleteDeviceKey(paths, device.id);
+					// Unless config.json was replaced before the error (syncing its folder failed, say), nothing
+					// points to the new key, and without it the line on the device opens nothing. When that
+					// can't be told, the key stays.
+					const recorded = await readSoloCrewConfig(paths).then(
+						(config) => config.devices?.some((other) => other.id === device.id) ?? false,
+						() => true,
+					);
+					if (!recorded) await deleteDeviceKey(paths, device.id);
 					throw error;
 				});
 				return pairing;

@@ -281,8 +281,9 @@ export async function readSoloCrewConfig(
 	for (const value of Array.isArray(parsed.devices) ? parsed.devices : []) {
 		const device = readDeviceRecord(value);
 		// One record per address, and one per key pair, which the ID names.
-		const taken = (other: SoloCrewDeviceRecord) => other.id === device?.id || other.address === device?.address;
-		if (device !== null && !devices.some(taken)) devices.push(device);
+		if (device !== null && !devices.some((other) => other.id === device.id || other.address === device.address)) {
+			devices.push(device);
+		}
 	}
 	return {
 		workspace: isAbsolutePathValue(parsed.workspace) ? parsed.workspace : defaultWorkspace(homedir),

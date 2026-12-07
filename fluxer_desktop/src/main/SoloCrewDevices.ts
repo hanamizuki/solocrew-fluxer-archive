@@ -12,7 +12,9 @@ import fs from 'node:fs/promises';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import {errorMessage} from '@electron/common/ErrorMessage';
 import {createChildLogger} from '@electron/common/Logger';
+import {readExactPlainRecord} from '@electron/common/PlainRecord';
 import {writeFileAtomically} from '@electron/main/AtomicFile';
 import {isDeviceAddress, isDeviceUser, isSpriteName, type SoloCrewPaths} from '@electron/main/SoloCrewHome';
 import {findOnPath, type RunResult, recentToolchain, run} from '@electron/main/SoloCrewSprite';
@@ -41,11 +43,11 @@ const KEY_FILE = 'id_ed25519';
 const PASSWORD_VARIABLE = 'SOLOCREW_SSH_PASSWORD';
 // ssh runs it with its prompt and reads the answer from its output. Only a password prompt gets the
 // password, which only the pairing's ssh has in its environment; one asking for a new password
-// ("Enter …'s new password:", PAM's "New password:") gets none.
+// ("Enter …'s new password:", PAM's "New password:" or "Retype new UNIX password:") gets none.
 const ASKPASS_SCRIPT = [
 	'#!/bin/sh',
 	'case "$1" in',
-	'*[Nn]ew[[:space:]][Pp]assword:*) exit 1 ;;',
+	'*[Nn]ew[[:space:]]*[Pp]assword:*) exit 1 ;;',
 	`*[Pp]assword:*) printf '%s\\n' "$${PASSWORD_VARIABLE}" ;;`,
 	'*) exit 1 ;;',
 	'esac',
@@ -64,32 +66,59 @@ const LOGINS = {
 const PUBLIC_KEY = /^ssh-ed25519 [A-Za-z0-9+/]+={0,2} solocrew@[A-Za-z0-9.-]+$/;
 // ssh splits these paths at spaces and expands % and ${…} in them; ~/.solocrew has none of them.
 const SSH_UNSAFE_PATH = /[\s"'\\%$]/;
+// A network interface's name (lo0, utun4), as it goes into the ProxyCommand line.
+const INTERFACE_NAME = /^[A-Za-z0-9]+$/;
 
-// Run by /bin/sh on the device with our key line as $1. Each is one line without a ' or a \ (nor a
-// ! for csh), so it stays one quoted word whatever the account's login shell is. Paths start at
-// $HOME, never at the folder the session starts in.
-const ADD_KEY_SCRIPT = [
-	'f="$HOME/.ssh/authorized_keys"',
-	'[ -d "$HOME/.ssh" ] || mkdir -m 700 "$HOME/.ssh" || exit 1',
-	'[ -e "$f" ] || (umask 077 && : > "$f") || exit 1',
-	'grep -qxF -e "$1" "$f" && exit 0',
-	// A last line without its newline would run into ours.
-	'if [ -s "$f" ] && [ -n "$(tail -c 1 "$f")" ]; then echo >> "$f" || exit 1; fi',
-	'echo "$1" >> "$f"',
-].join('; ');
+/**
+ * What runs on the device: /bin/sh runs `prepare`, then `steps` while holding ~/.ssh/.solocrew-lock,
+ * so another Mac editing the same account's file at the same moment waits its turn (10 seconds at
+ * most). lockf holds a flock, which ends with its process, so an edit cut short never leaves the
+ * file locked. `prepare` gets the steps as $1 and our key line as $2; the steps get the key line as
+ * $1. Each part is one line without a ' or a \ (nor a ! for csh), so it stays one quoted word
+ * whatever the account's login shell is, and paths start at $HOME, never at the folder the session
+ * starts in.
+ */
+interface DeviceScript {
+	readonly prepare: string;
+	readonly steps: string;
+}
+
+function deviceScript(prepare: ReadonlyArray<string>, steps: ReadonlyArray<string>): DeviceScript {
+	const locked = '/usr/bin/lockf -k -t 10 "$HOME/.ssh/.solocrew-lock" /bin/sh -c "$1" solocrew "$2"';
+	// The lock file, and an authorized_keys a step makes, are for the owner only.
+	return {prepare: [...prepare, 'umask 077', `exec ${locked}`].join('; '), steps: steps.join('; ')};
+}
+
+const ADD_KEY_SCRIPT = deviceScript(
+	['[ -d "$HOME/.ssh" ] || mkdir -m 700 "$HOME/.ssh" || exit 1'],
+	[
+		'f="$HOME/.ssh/authorized_keys"',
+		// Made by appending, which never cuts a line another program adds meanwhile.
+		'[ -e "$f" ] || : >> "$f" || exit 1',
+		'grep -qxF -e "$1" "$f" && exit 0',
+		// A last line without its newline would run into ours.
+		'if [ -s "$f" ] && [ -n "$(tail -c 1 "$f")" ]; then echo >> "$f" || exit 1; fi',
+		'echo "$1" >> "$f"',
+	],
+);
 // The file without our line is written beside it and moved over it, so a failure halfway never
-// leaves a cut file. It is 0600 afterwards, and a link there becomes a file of its own.
-const REMOVE_KEY_SCRIPT = [
-	'f="$HOME/.ssh/authorized_keys"',
-	'[ -f "$f" ] && grep -qxF -e "$1" "$f" || exit 0',
-	't=$(mktemp "$f.XXXXXX") || exit 1',
-	'grep -vxF -e "$1" "$f" > "$t"; [ $? -le 1 ] && mv -f "$t" "$f" || { rm -f "$t"; exit 1; }',
-].join('; ');
+// leaves a cut file, and it is 0600 afterwards. A link is written through instead, so it keeps
+// pointing where it did.
+const REMOVE_KEY_SCRIPT = deviceScript(
+	['[ -f "$HOME/.ssh/authorized_keys" ] && grep -qxF -e "$2" "$HOME/.ssh/authorized_keys" || exit 0'],
+	[
+		'f="$HOME/.ssh/authorized_keys"',
+		't=$(mktemp "$f.XXXXXX") || exit 1',
+		'grep -vxF -e "$1" "$f" > "$t"; [ $? -le 1 ] || { rm -f "$t"; exit 1; }',
+		'if [ -L "$f" ]; then cat "$t" > "$f"; r=$?; rm -f "$t"; exit $r; fi',
+		'mv -f "$t" "$f" || { rm -f "$t"; exit 1; }',
+	],
+);
 
-/** What the device's login shell runs: /bin/sh with `script` and the key line as $1, each one quoted word. */
-function deviceCommand(script: string, publicKey: string): string {
+/** What the device's login shell runs: /bin/sh with the script and our key line, each one quoted word. */
+function deviceCommand(script: DeviceScript, publicKey: string): string {
 	if (!PUBLIC_KEY.test(publicKey)) throw new Error('Not a SoloCrew public key');
-	return `/bin/sh -c '${script}' solocrew '${publicKey}'`;
+	return `/bin/sh -c '${script.prepare}' solocrew '${script.steps}' '${publicKey}'`;
 }
 
 /** Adds the key line to the device's authorized_keys unless it is there, making ~/.ssh 0700 and the file 0600 when missing. */
@@ -115,15 +144,21 @@ function knownHostsFile(paths: SoloCrewPaths): string {
 	return path.join(sshFolder(paths), 'known_hosts');
 }
 
-export type DeviceLogin = {readonly password: string} | {readonly key: string};
+type DeviceLogin = {readonly password: string} | {readonly key: string};
 
-/** Whom to sign in as, and where. With `ip`, ssh connects there, the host key still kept under the address. */
-export interface DeviceTarget extends Pick<SoloCrewDeviceRecord, 'address' | 'user'> {
-	readonly ip?: string;
+const limitsOf = (login: DeviceLogin) => ('password' in login ? LOGINS.password : LOGINS.key);
+
+/**
+ * Whom to sign in as, and where: the address, or with `tailnet` the Tailscale IP behind it, reached
+ * only through `via`, the interface with this Mac's own Tailscale address. The host key is kept
+ * under the address either way.
+ */
+interface DeviceTarget extends Pick<SoloCrewDeviceRecord, 'address' | 'user'> {
+	readonly tailnet?: {readonly ip: string; readonly via: string};
 }
 
 /**
- * ssh's arguments: no ssh config file, the user's or the system's (no ProxyCommand, shared
+ * ssh's arguments: no ssh config file, the user's or the system's (no ProxyCommand of theirs, shared
  * connection or settings for other hosts), our known_hosts only, and no agent, which could offer
  * other keys or ask the user to approve each use.
  */
@@ -134,29 +169,42 @@ export function sshArgs(
 	command: string,
 ): Array<string> {
 	if (SSH_UNSAFE_PATH.test(sshFolder(paths))) throw new Error('SOLOCREW_HOME has a space, a quote, % or $ in it');
+	const {connectSeconds} = limitsOf(login);
 	const auth =
 		'password' in login
 			? [
 					// The host key ssh records here is the one every later connection requires.
 					...['-o', 'StrictHostKeyChecking=accept-new', '-o', 'PubkeyAuthentication=no'],
 					...['-o', 'PreferredAuthentications=keyboard-interactive,password', '-o', 'NumberOfPasswordPrompts=1'],
-					...['-o', `ConnectTimeout=${LOGINS.password.connectSeconds}`],
 				]
 			: [
-					...['-o', 'StrictHostKeyChecking=yes', '-o', 'BatchMode=yes', '-o', 'IdentitiesOnly=yes', '-i', login.key],
-					...['-o', `ConnectTimeout=${LOGINS.key.connectSeconds}`],
+					...['-o', 'StrictHostKeyChecking=yes', '-o', 'BatchMode=yes', '-o', 'IdentitiesOnly=yes'],
+					// Not -i: ssh skips a missing -i file and then tries ~/.ssh/id_* instead.
+					...['-o', `IdentityFile=${login.key}`],
 				];
 	return [
 		...['-F', '/dev/null', '-o', `UserKnownHostsFile=${knownHostsFile(paths)}`, '-o', 'GlobalKnownHostsFile=/dev/null'],
 		...['-o', `HostKeyAlias=${target.address}`, '-o', 'IdentityAgent=none', '-o', 'LogLevel=ERROR', ...auth],
-		...['-l', target.user, '--', target.ip ?? target.address, command],
+		...['-o', `ConnectTimeout=${connectSeconds}`, ...throughTailscale(target, connectSeconds)],
+		...['-l', target.user, '--', target.tailnet?.ip ?? target.address, command],
 	];
+}
+
+/**
+ * With `tailnet`, ssh connects through nc bound to that interface (IP_BOUND_IF), so its bytes leave
+ * only through Tailscale: while Tailscale is down, or another route claims the address, nothing is
+ * sent. ssh runs a ProxyCommand with $SHELL, which onDevice sets to /bin/sh.
+ */
+function throughTailscale(target: DeviceTarget, connectSeconds: number): Array<string> {
+	if (target.tailnet === undefined) return [];
+	if (!INTERFACE_NAME.test(target.tailnet.via)) throw new Error('Not a network interface');
+	return ['-o', `ProxyCommand=/usr/bin/nc -v -b ${target.tailnet.via} -G ${connectSeconds} %h %p`];
 }
 
 type SshProblem = Exclude<SoloCrewDeviceReach, 'reachable'>;
 
-/** Why ssh failed, from what it said on its way out; null when it ran the command and that worked. */
-export function sshProblem(result: RunResult): SshProblem | null {
+/** Why ssh failed, from what it, or nc for it, said on its way out; null when the command worked. */
+function sshProblem(result: RunResult): SshProblem | null {
 	if (result.code === 0) return null;
 	// Killed by the timeout: no answer in time.
 	if (result.code === null) return 'offline';
@@ -166,10 +214,10 @@ export function sshProblem(result: RunResult): SshProblem | null {
 	if (said.includes('Connection refused')) return 'remote-login-off';
 	if (/Host key verification failed|REMOTE HOST IDENTIFICATION HAS CHANGED/.test(said)) return 'host-key-changed';
 	if (said.includes('Permission denied')) return 'denied';
-	if (/timed out|No route to host|Could not resolve hostname|Network is unreachable|Host is down/.test(said)) {
-		return 'offline';
-	}
-	return 'failed';
+	// The last two are nc's when Tailscale's interface is gone or doesn't reach the address.
+	const unreachable =
+		/timed out|No route to host|Could not resolve hostname|Network is unreachable|Host is down|bad interface name|Can't assign requested address/;
+	return unreachable.test(said) ? 'offline' : 'failed';
 }
 
 interface DeviceRun {
@@ -188,21 +236,32 @@ export async function onDevice(
 ): Promise<DeviceRun> {
 	const env: NodeJS.ProcessEnv = {...process.env};
 	for (const name of ['SSH_ASKPASS', 'SSH_ASKPASS_REQUIRE', PASSWORD_VARIABLE]) delete env[name];
-	if ('password' in login) {
-		const askpass = path.join(sshFolder(paths), 'askpass');
-		await writeFileAtomically(askpass, ASKPASS_SCRIPT, 0o700);
-		Object.assign(env, {SSH_ASKPASS: askpass, SSH_ASKPASS_REQUIRE: 'force', [PASSWORD_VARIABLE]: login.password});
+	// The user's shell could read the ProxyCommand line differently.
+	if (target.tailnet !== undefined) env.SHELL = '/bin/sh';
+	let result: RunResult;
+	try {
+		if ('password' in login) {
+			const askpass = path.join(sshFolder(paths), 'askpass');
+			await writeFileAtomically(askpass, ASKPASS_SCRIPT, 0o700);
+			Object.assign(env, {SSH_ASKPASS: askpass, SSH_ASKPASS_REQUIRE: 'force', [PASSWORD_VARIABLE]: login.password});
+		}
+		result = await run(tools.ssh, sshArgs(paths, target, login, command), env, limitsOf(login).timeoutMs);
+	} catch (error) {
+		// ssh couldn't be run: a SOLOCREW_HOME it would misread, say, or no askpass written.
+		return {problem: 'failed', reason: errorMessage(error).slice(0, MAX_REASON_LENGTH)};
 	}
-	const timeout = 'password' in login ? LOGINS.password.timeoutMs : LOGINS.key.timeoutMs;
-	const result = await run(tools.ssh, sshArgs(paths, target, login, command), env, timeout);
 	const problem = sshProblem(result);
 	const said = result.stderr.trim().split('\n').at(-1)?.trim();
 	return {problem, reason: problem === null || !said ? null : said.slice(0, MAX_REASON_LENGTH)};
 }
 
 // Names SoloCrew and this Mac in the device's authorized_keys.
-function keyComment(hostname: string = os.hostname()): string {
-	return `solocrew@${hostname.replace(/[^A-Za-z0-9.-]+/g, '-').slice(0, 64) || 'mac'}`;
+function keyComment(): string {
+	const hostname = os
+		.hostname()
+		.replace(/[^A-Za-z0-9.-]+/g, '-')
+		.slice(0, 64);
+	return `solocrew@${hostname || 'mac'}`;
 }
 
 /** Makes the device's key pair in ssh/<id>/, a folder for the owner only, and returns its public line. */
@@ -231,7 +290,7 @@ function namesHost(line: string, address: string): boolean {
 }
 
 /** The fingerprint of the host key known for `address`, as `ssh-keygen -l` prints it. */
-export async function hostKeyFingerprint(paths: SoloCrewPaths, address: string): Promise<string | null> {
+async function hostKeyFingerprint(paths: SoloCrewPaths, address: string): Promise<string | null> {
 	const key = (await knownHostLines(paths))
 		.find((line) => namesHost(line, address))
 		?.trim()
@@ -251,6 +310,14 @@ export async function deleteDeviceKey(paths: SoloCrewPaths, id: string): Promise
 	await fs.rm(path.dirname(deviceKey(paths, id)), {recursive: true, force: true});
 }
 
+/** The network interface with this Mac's own Tailscale address on it; null while Tailscale isn't up. */
+function tailscaleInterface(ownIp: string): string | null {
+	const found = Object.entries(os.networkInterfaces()).find(
+		([name, addresses]) => INTERFACE_NAME.test(name) && addresses?.some((entry) => entry.address === ownIp),
+	);
+	return found?.[0] ?? null;
+}
+
 async function pairWithNewKey(
 	tools: DeviceTools,
 	paths: SoloCrewPaths,
@@ -259,13 +326,16 @@ async function pairWithNewKey(
 	user: string,
 	password: string,
 ): Promise<SoloCrewPairing> {
+	// The password goes to the peer's own Tailscale IP, so the host key it trusts never comes from a
+	// DNS answer, and only through Tailscale's interface, so it never takes another route there.
+	// Later logins use the address, and a spoofed answer fails on that host key.
+	const via = tailscaleInterface(peer.ownIp);
+	if (via === null) return {outcome: 'failed', problem: 'offline', reason: 'Tailscale isn’t up on this Mac'};
 	const publicKey = await makeDeviceKey(tools, paths, id);
 	// A host key known for an address no device has is from a pairing that didn't finish or a device
 	// removed since: the first login records the device's own.
 	await forgetHostKey(paths, peer.address);
-	// The password goes over Tailscale to the peer's own IP, so the host key it trusts never comes
-	// from a DNS answer. Later logins use the address, and a spoofed answer fails on that key.
-	const overTailscale = {address: peer.address, user, ip: peer.ip};
+	const overTailscale = {address: peer.address, user, tailnet: {ip: peer.ip, via}};
 	const added = await onDevice(tools, paths, overTailscale, {password}, addKeyCommand(publicKey));
 	if (added.problem !== null) return {outcome: 'failed', problem: added.problem, reason: added.reason};
 	const checked = await onDevice(tools, paths, {address: peer.address, user}, {key: deviceKey(paths, id)}, 'true');
@@ -285,7 +355,7 @@ async function pairWithNewKey(
 /**
  * Pairs a Mac no device has the address of: a new key pair, one password login that records the
  * host key and adds the public key, then a login with the key alone to be sure it works. Whatever
- * fails leaves no key pair behind.
+ * fails leaves no key pair behind; only quitting the app halfway can leave one that no record names.
  */
 export async function pairDevice(
 	tools: DeviceTools,
@@ -296,10 +366,11 @@ export async function pairDevice(
 ): Promise<SoloCrewPairing> {
 	const id = randomUUID();
 	const pairing = await pairWithNewKey(tools, paths, id, peer, user, password).catch(
-		(error: unknown): SoloCrewPairing => {
-			const reason = error instanceof Error ? error.message : String(error);
-			return {outcome: 'failed', problem: 'failed', reason: reason.slice(0, MAX_REASON_LENGTH)};
-		},
+		(error: unknown): SoloCrewPairing => ({
+			outcome: 'failed',
+			problem: 'failed',
+			reason: errorMessage(error).slice(0, MAX_REASON_LENGTH),
+		}),
 	);
 	if (pairing.outcome === 'failed') {
 		logger.info('Pairing a device failed', {problem: pairing.problem});
@@ -332,11 +403,7 @@ export async function unpairDevice(
 		() => '',
 	);
 	if (PUBLIC_KEY.test(publicKey)) {
-		// Whatever keeps the line there (ssh refusing a SOLOCREW_HOME it would misread, say), the
-		// device is still forgotten.
-		const {problem} = await onDevice(tools, paths, device, {key}, removeKeyCommand(publicKey)).catch(
-			() => ({problem: 'failed'}) as const,
-		);
+		const {problem} = await onDevice(tools, paths, device, {key}, removeKeyCommand(publicKey));
 		if (problem !== null) logger.info('Removed a device without taking its key off it', {problem});
 	}
 	await deleteDeviceKey(paths, device.id);
@@ -350,16 +417,24 @@ export async function tailscaleClis(searchPath?: string): Promise<Array<string>>
 	return [...new Set([onPath, inApp])].filter((cli): cli is string => cli !== null);
 }
 
-/** A Mac on the tailnet, with the Tailscale IP pairing connects to. */
-export interface TailscalePeer extends SoloCrewPeer {
+/**
+ * A Mac on the tailnet, with the Tailscale IP pairing connects to and `ownIp`, this Mac's own
+ * Tailscale address of the same family, whose interface that connection goes through.
+ */
+interface TailscalePeer extends SoloCrewPeer {
 	readonly ip: string;
+	readonly ownIp: string;
 }
+
+const ipsIn = (value: unknown): Array<string> =>
+	(Array.isArray(value) ? value : []).filter((ip): ip is string => typeof ip === 'string' && net.isIP(ip) !== 0);
 
 /**
  * The Macs in `tailscale status --json`, or null unless Tailscale is connected. A peer's address is
  * its MagicDNS name while the tailnet has MagicDNS, else its Tailscale IP, IPv4 first; its name is
  * the machine name Tailscale shows, the first part of its DNS name. Another user's Mac that this
- * one is shared with is left out, as `tailscale status` hides it.
+ * one is shared with is left out, as `tailscale status` hides it, and so is one whose IP is of a
+ * family this Mac has no Tailscale address of.
  */
 export function readTailscalePeers(
 	status: unknown,
@@ -367,21 +442,21 @@ export function readTailscalePeers(
 ): Array<TailscalePeer> | null {
 	if (!isRecord(status) || status.BackendState !== 'Running') return null;
 	const magicDns = isRecord(status.CurrentTailnet) && status.CurrentTailnet.MagicDNSEnabled === true;
+	const own = ipsIn(status.TailscaleIPs);
 	const peers: Array<TailscalePeer> = [];
 	for (const peer of Object.values(isRecord(status.Peer) ? status.Peer : {})) {
 		if (!isRecord(peer) || peer.OS !== 'macOS' || peer.ShareeNode === true) continue;
 		const dnsName = typeof peer.DNSName === 'string' ? peer.DNSName.replace(/\.$/, '') : '';
-		const ips = (Array.isArray(peer.TailscaleIPs) ? peer.TailscaleIPs : []).filter(
-			(ip): ip is string => typeof ip === 'string' && net.isIP(ip) !== 0,
-		);
+		const ips = ipsIn(peer.TailscaleIPs);
 		const ip = ips.find((candidate) => net.isIPv4(candidate)) ?? ips[0];
-		if (ip === undefined) continue;
+		const ownIp = own.find((candidate) => ip !== undefined && net.isIP(candidate) === net.isIP(ip));
+		if (ip === undefined || ownIp === undefined) continue;
 		const hasDnsName = isDeviceAddress(dnsName) && net.isIP(dnsName) === 0;
 		const address = magicDns && hasDnsName ? dnsName : ip;
 		const hostName = isSpriteName(peer.HostName) ? peer.HostName : address;
 		const name = hasDnsName ? dnsName.split('.')[0] : hostName;
 		const paired = devices.some((device) => device.address === address);
-		peers.push({name, address, ip, online: peer.Online === true, paired});
+		peers.push({name, address, ip, ownIp, online: peer.Online === true, paired});
 	}
 	return peers.sort((a, b) => a.name.localeCompare(b.name));
 }
@@ -411,8 +486,9 @@ export async function discoverDevices(
 
 /** A pairing request with exactly its three fields. The address is checked against discovery, not here. */
 export function readPairRequest(value: unknown): SoloCrewPairRequest | null {
-	if (!isRecord(value) || Object.keys(value).sort().join() !== 'address,password,user') return null;
-	const {address, user, password} = value;
+	const request = readExactPlainRecord({value, expectedKeys: ['address', 'user', 'password']});
+	if (request === null) return null;
+	const {address, user, password} = request;
 	// askpass hands ssh one line, and an environment variable can't carry a NUL.
 	const isPassword =
 		typeof password === 'string' &&

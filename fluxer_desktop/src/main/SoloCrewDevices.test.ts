@@ -9,14 +9,17 @@ import {createHash, randomBytes, randomUUID} from 'node:crypto';
 import {
 	chmodSync,
 	existsSync,
+	lstatSync,
 	mkdirSync,
 	mkdtempSync,
 	readdirSync,
 	readFileSync,
 	rmSync,
 	statSync,
+	symlinkSync,
 	writeFileSync,
 } from 'node:fs';
+import fsPromises from 'node:fs/promises';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -33,7 +36,13 @@ import {
 	sshArgs,
 	unpairDevice,
 } from '@electron/main/SoloCrewDevices';
-import {readSoloCrewConfig, type SoloCrewPaths, soloCrewPaths, writeSoloCrewConfig} from '@electron/main/SoloCrewHome';
+import {
+	isDeviceUser,
+	readSoloCrewConfig,
+	type SoloCrewPaths,
+	soloCrewPaths,
+	writeSoloCrewConfig,
+} from '@electron/main/SoloCrewHome';
 import {
 	SOLOCREW_CHANNELS,
 	type SoloCrewDeviceRecord,
@@ -84,6 +93,10 @@ const STUDIO = 'studio.tailnet.example';
 const LAPTOP = 'laptop.tailnet.example';
 const MINI = 'mini.tailnet.example';
 const OTHER_KEY = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBzSXK2u0bWbOSq8Bd5Q0jPZ7G7l0cN4n7t0YJ0rXq3W other@laptop';
+// The fakes' tailnet gives this Mac loopback addresses, so pairing finds an interface with one.
+const LOOPBACK = Object.entries(os.networkInterfaces()).find(([, addresses]) =>
+	addresses?.some((entry) => entry.address === '127.0.0.1'),
+)?.[0];
 
 // One program for the three fakes, told which it plays. Each call is logged with its arguments and
 // whether the password was in its environment, never the password itself.
@@ -101,6 +114,7 @@ fs.appendFileSync(path.join(world, 'calls.jsonl'), JSON.stringify({
 	beCli: env.TAILSCALE_BE_CLI ?? null,
 	askpassRequire: env.SSH_ASKPASS_REQUIRE ?? null,
 	passwordInEnvironment: 'SOLOCREW_SSH_PASSWORD' in env,
+	shell: env.SHELL ?? null,
 }) + '\n');
 const value = (flag) => args[args.indexOf(flag) + 1];
 if (tool === 'tailscale') {
@@ -121,7 +135,6 @@ if (tool === 'ssh-keygen') {
 	process.exit(0);
 }
 const options = {};
-let identity = null;
 let user = null;
 let index = 0;
 for (; index < args.length; index += 1) {
@@ -133,8 +146,7 @@ for (; index < args.length; index += 1) {
 	if (arg === '-o') {
 		const [key, ...rest] = args[++index].split('=');
 		options[key] = rest.join('=');
-	} else if (arg === '-i') identity = args[++index];
-	else if (arg === '-l') user = args[++index];
+	} else if (arg === '-l') user = args[++index];
 	else if (arg === '-F') index += 1;
 	else break;
 }
@@ -162,7 +174,7 @@ const denied = () => fail(user + '@' + host + ': Permission denied (publickey,pa
 if (user !== device.user) denied();
 const home = path.join(world, 'devices', host);
 if (options.BatchMode === 'yes') {
-	const pub = identity === null ? null : identity + '.pub';
+	const pub = options.IdentityFile === undefined ? null : options.IdentityFile + '.pub';
 	const key = pub !== null && fs.existsSync(pub) ? fs.readFileSync(pub, 'utf8').split(' ').slice(0, 2).join(' ') : null;
 	const authorized = path.join(home, '.ssh', 'authorized_keys');
 	const keys = fs.existsSync(authorized) ? fs.readFileSync(authorized, 'utf8').split('\n') : [];
@@ -207,19 +219,17 @@ interface FakeDevice {
 const hostBlobs = new Map<string, string>();
 
 /** A Mac at `address`, its home folder empty or with `authorizedKeys`. */
-function setDevice(address: string, changes: Partial<FakeDevice> = {}, authorizedKeys?: string): FakeDevice {
+function setDevice(address: string, changes: Partial<FakeDevice> = {}, authorizedKeys?: string): void {
 	const file = path.join(world, 'devices', `${address}.json`);
 	if (!hostBlobs.has(address)) hostBlobs.set(address, keyBlob());
 	const current: FakeDevice = existsSync(file)
 		? JSON.parse(readFileSync(file, 'utf8'))
 		: {user: USER, password: PASSWORD, hostKey: `ssh-ed25519 ${hostBlobs.get(address)}`};
-	const device = {...current, ...changes};
-	writeFileSync(file, JSON.stringify(device));
+	writeFileSync(file, JSON.stringify({...current, ...changes}));
 	if (authorizedKeys !== undefined) {
 		mkdirSync(path.join(world, 'devices', address, '.ssh'), {recursive: true});
 		writeFileSync(authorizedKeysOf(address), authorizedKeys);
 	}
-	return device;
 }
 
 const authorizedKeysOf = (address: string) => path.join(world, 'devices', address, '.ssh', 'authorized_keys');
@@ -236,6 +246,8 @@ function tailscaleStatus(changes: Record<string, unknown> = {}): Record<string, 
 	return {
 		BackendState: 'Running',
 		CurrentTailnet: {Name: 'example', MagicDNSSuffix: 'tailnet.example', MagicDNSEnabled: true},
+		// This Mac's own addresses, which pairing finds on a network interface here.
+		TailscaleIPs: ['127.0.0.1', '::1'],
 		Self: peer('this-mac', '192.0.2.1', 'macOS', true),
 		Peer: {
 			'nodekey:01': peer('studio', '192.0.2.10', 'macOS', true),
@@ -263,6 +275,7 @@ interface Call {
 	readonly askpassRequire: string | null;
 	readonly passwordInEnvironment: boolean;
 	readonly beCli: string | null;
+	readonly shell: string | null;
 }
 
 function calls(tool: string): Array<Call> {
@@ -333,11 +346,24 @@ describe('discovery', () => {
 			hostKey: fingerprint(keyBlob()),
 			pairedAt: new Date().toISOString(),
 		};
+		const ownIp = '127.0.0.1';
 		expect(readTailscalePeers(tailscaleStatus(), [paired])).toEqual([
-			{name: 'laptop', address: LAPTOP, ip: '192.0.2.11', online: false, paired: false},
-			{name: 'mini', address: MINI, ip: '192.0.2.12', online: true, paired: true},
-			{name: 'studio', address: STUDIO, ip: '192.0.2.10', online: true, paired: false},
+			{name: 'laptop', address: LAPTOP, ip: '192.0.2.11', ownIp, online: false, paired: false},
+			{name: 'mini', address: MINI, ip: '192.0.2.12', ownIp, online: true, paired: true},
+			{name: 'studio', address: STUDIO, ip: '192.0.2.10', ownIp, online: true, paired: false},
 		]);
+	});
+
+	it('leaves out a Mac whose IP is of a family this Mac has no Tailscale address of', () => {
+		const status = tailscaleStatus({
+			TailscaleIPs: ['127.0.0.1'],
+			Peer: {
+				a: peer('studio', '192.0.2.10', 'macOS', true),
+				b: {...peer('v6', '192.0.2.30', 'macOS', true), TailscaleIPs: ['2001:db8::30']},
+			},
+		});
+		expect(readTailscalePeers(status, [])?.map(({name}) => name)).toEqual(['studio']);
+		expect(readTailscalePeers(tailscaleStatus({TailscaleIPs: undefined}), [])).toEqual([]);
 	});
 
 	it('uses the Tailscale IP without MagicDNS, IPv4 first, and the host name without a DNS name', () => {
@@ -351,9 +377,9 @@ describe('discovery', () => {
 			},
 		});
 		expect(readTailscalePeers(status, [])).toEqual([
-			{name: 'Old iMac', address: '192.0.2.20', ip: '192.0.2.20', online: true, paired: false},
-			{name: 'studio', address: '192.0.2.10', ip: '192.0.2.10', online: true, paired: false},
-			{name: 'v6', address: '2001:db8::30', ip: '2001:db8::30', online: true, paired: false},
+			{name: 'Old iMac', address: '192.0.2.20', ip: '192.0.2.20', ownIp: '127.0.0.1', online: true, paired: false},
+			{name: 'studio', address: '192.0.2.10', ip: '192.0.2.10', ownIp: '127.0.0.1', online: true, paired: false},
+			{name: 'v6', address: '2001:db8::30', ip: '2001:db8::30', ownIp: '::1', online: true, paired: false},
 		]);
 	});
 
@@ -373,10 +399,7 @@ describe('discovery', () => {
 		const found = await discoverDevices([broken, ...fake.tailscale], []);
 		// Run as a CLI even from an app opened in Finder, which Tailscale's app would take for itself.
 		expect(calls('tailscale').map((ran) => ran.beCli)).toEqual(calls('tailscale').map(() => '1'));
-		expect(found).toMatchObject({
-			tailscale: 'connected',
-			user: /^[A-Za-z0-9._][A-Za-z0-9._-]*$/.test(user) ? user : '',
-		});
+		expect(found).toMatchObject({tailscale: 'connected', user: isDeviceUser(user) ? user : ''});
 		expect(found.peers.map((candidate) => candidate.name)).toEqual(['laptop', 'mini', 'studio']);
 	});
 
@@ -388,7 +411,7 @@ describe('discovery', () => {
 		expect(clis[0]).toBe(fake.tailscale[0]);
 	});
 
-	it('lists them through the IPC, with the paired ones marked', async () => {
+	it('lists them through the IPC, with the paired ones marked and no IPs', async () => {
 		expect((await pair(STUDIO)).outcome).toBe('paired');
 		const found = (await call(SOLOCREW_CHANNELS.discoverDevices)) as {peers: Array<{name: string; paired: boolean}>};
 		expect(found.peers.map(({name, paired}) => [name, paired])).toEqual([
@@ -396,6 +419,8 @@ describe('discovery', () => {
 			['mini', false],
 			['studio', true],
 		]);
+		for (const offered of found.peers)
+			expect(Object.keys(offered).sort()).toEqual(['address', 'name', 'online', 'paired']);
 	});
 });
 
@@ -453,15 +478,20 @@ describe('pairing', () => {
 		expect(option(login, 'StrictHostKeyChecking')).toBe('accept-new');
 		expect(option(login, 'PubkeyAuthentication')).toBe('no');
 		expect(option(login, 'NumberOfPasswordPrompts')).toBe('1');
-		// Over Tailscale to the peer's own IP, so the host key trusted with the password isn't a DNS answer's.
+		// To the peer's own Tailscale IP, so the host key trusted with the password isn't a DNS
+		// answer's, and only out of the interface with this Mac's Tailscale address, run by /bin/sh.
 		expect(login.args.slice(-3, -1)).toEqual(['--', '192.0.2.10']);
-		expect(login.args.at(-1)).toMatch(/^\/bin\/sh -c '[^']+' solocrew '[^']+'$/);
+		expect(option(login, 'ProxyCommand')).toBe(`/usr/bin/nc -v -b ${LOOPBACK} -G 10 %h %p`);
+		expect(login.shell).toBe('/bin/sh');
+		expect(login.args.at(-1)).toMatch(/^\/bin\/sh -c '[^']+' solocrew '[^']+' '[^']+'$/);
 		// Afterwards: the key alone, the recorded host key required.
 		expect(check).toMatchObject({askpass: null, askpassRequire: null, passwordInEnvironment: false});
 		expect(option(check, 'StrictHostKeyChecking')).toBe('yes');
 		expect(option(check, 'BatchMode')).toBe('yes');
 		expect(option(check, 'IdentitiesOnly')).toBe('yes');
-		expect(check.args[check.args.indexOf('-i') + 1]).toBe(key);
+		expect(option(check, 'IdentityFile')).toBe(key);
+		expect(check.args).not.toContain('-i');
+		expect(option(check, 'ProxyCommand')).toBeUndefined();
 		expect(check.args.slice(-3)).toEqual(['--', STUDIO, 'true']);
 	});
 
@@ -486,8 +516,11 @@ describe('pairing', () => {
 		expect(answer('(someone@studio) Password:')).toBe(`${PASSWORD}\n`);
 		expect(answer("someone@studio's password: ")).toBe(`${PASSWORD}\n`);
 		expect(answer('(newton@192.0.2.10) Password:')).toBe(`${PASSWORD}\n`);
+		expect(answer('(someone@newhost) Password:')).toBe(`${PASSWORD}\n`);
 		expect(() => answer("Enter someone@studio's new password: ")).toThrow();
 		expect(() => answer('New password:')).toThrow();
+		expect(() => answer('Enter new UNIX password:')).toThrow();
+		expect(() => answer('Retype new UNIX password:')).toThrow();
 		expect(() => answer('Verification code:')).toThrow();
 		expect(readFileSync(askpass, 'utf8')).not.toContain(PASSWORD);
 	});
@@ -511,7 +544,8 @@ describe('pairing', () => {
 		mkdirSync(path.join(world, 'devices', STUDIO, '.ssh'), {mode: 0o500});
 		const blocked = await pair(STUDIO);
 		expect(blocked).toMatchObject({outcome: 'failed', problem: 'failed'});
-		expect(blocked.outcome === 'failed' && blocked.reason).toMatch(/authorized_keys: Permission denied$/);
+		// Here the lock file is the first thing it can't write in ~/.ssh.
+		expect(blocked.outcome === 'failed' && blocked.reason).toMatch(/\.solocrew-lock: Permission denied$/);
 		chmodSync(path.join(world, 'devices', STUDIO, '.ssh'), 0o700);
 		expect(readdirSync(path.join(paths.home, 'ssh')).sort()).toEqual(['askpass', 'known_hosts']);
 		expect(await devices()).toEqual([]);
@@ -519,6 +553,42 @@ describe('pairing', () => {
 		// Remote Login turned on: trying again works.
 		setDevice(MINI, {remoteLoginOff: false});
 		await expect(pair(MINI)).resolves.toMatchObject({outcome: 'paired'});
+	});
+
+	it('sends nothing while no interface here has this Mac’s Tailscale address', async () => {
+		setTailscale(tailscaleStatus({TailscaleIPs: ['192.0.2.1']}));
+		await expect(pair(STUDIO)).resolves.toEqual({
+			outcome: 'failed',
+			problem: 'offline',
+			reason: 'Tailscale isn’t up on this Mac',
+		});
+		expect(calls('ssh')).toEqual([]);
+		expect(existsSync(path.join(paths.home, 'ssh'))).toBe(false);
+	});
+
+	it('keeps the new key only when config.json names it, if writing the record fails', async () => {
+		const realRename = fsPromises.rename.bind(fsPromises);
+		const rename = vi.spyOn(fsPromises, 'rename');
+		try {
+			// config.json not replaced: no record points to the new key, so it goes.
+			rename.mockImplementation(async (from, to) => {
+				if (to === paths.configFile) throw new Error('disk full');
+				return realRename(from, to);
+			});
+			await expect(pair(STUDIO)).rejects.toThrow('failed to publish');
+			expect(readdirSync(path.join(paths.home, 'ssh')).sort()).toEqual(['askpass', 'known_hosts']);
+			expect(await devices()).toEqual([]);
+			// Replaced, then failing (syncing its folder, say): the record names the key, so it stays.
+			rename.mockImplementation(async (from, to) => {
+				await realRename(from, to);
+				if (to === paths.configFile) throw new Error('sync failed');
+			});
+			await expect(pair(STUDIO)).rejects.toThrow('failed to publish');
+		} finally {
+			rename.mockRestore();
+		}
+		const [device] = await devices();
+		expect(existsSync(deviceKey(paths, device?.id ?? 'none'))).toBe(true);
 	});
 
 	it('takes the line off again when the device takes the password but not the key', async () => {
@@ -665,9 +735,10 @@ describe('commands run on a device', () => {
 	it('are fixed scripts with the key line as one quoted word', () => {
 		const key = `ssh-ed25519 ${keyBlob()} solocrew@this-mac.local`;
 		for (const command of [addKeyCommand(key), removeKeyCommand(key)]) {
-			const script = /^\/bin\/sh -c '([^']*)' solocrew '([^']*)'$/.exec(command);
-			expect(script?.[2]).toBe(key);
+			const script = /^\/bin\/sh -c '([^']*)' solocrew '([^']*)' '([^']*)'$/.exec(command);
+			expect(script?.[3]).toBe(key);
 			expect(script?.[1]).not.toMatch(/[\\!\n]/);
+			expect(script?.[2]).not.toMatch(/[\\!\n]/);
 		}
 		for (const bad of [`${key}'; rm -rf ~; '`, `${key} $(id)`, `ssh-rsa ${keyBlob()} solocrew@x`, `${key}\n`]) {
 			expect(() => addKeyCommand(bad)).toThrow('Not a SoloCrew public key');
@@ -694,6 +765,58 @@ describe('commands run on a device', () => {
 			run(removeKeyCommand(key));
 			expect(readFileSync(file, 'utf8'), shell).toBe(`${OTHER_KEY}\n${key} copied\n`);
 		}
+	});
+
+	it('keep a linked authorized_keys a link, editing the file it points to', () => {
+		const home = mkdtempSync(path.join(root, 'linked-'));
+		const target = path.join(home, 'dotfiles', 'authorized_keys');
+		const file = path.join(home, '.ssh', 'authorized_keys');
+		mkdirSync(path.dirname(target));
+		mkdirSync(path.dirname(file), {mode: 0o700});
+		writeFileSync(target, `${OTHER_KEY}\n`);
+		symlinkSync(target, file);
+		const key = `ssh-ed25519 ${keyBlob()} solocrew@this-mac.local`;
+		const run = (command: string) =>
+			execFileSync('/bin/sh', ['-c', command], {env: {HOME: home, PATH: '/usr/bin:/bin:/usr/sbin:/sbin'}});
+		run(addKeyCommand(key));
+		expect(readFileSync(target, 'utf8')).toBe(`${OTHER_KEY}\n${key}\n`);
+		run(removeKeyCommand(key));
+		expect(lstatSync(file).isSymbolicLink()).toBe(true);
+		expect(readFileSync(target, 'utf8')).toBe(`${OTHER_KEY}\n`);
+		// No copy left behind, and the lock file, which stays, is the owner's only.
+		expect(readdirSync(path.dirname(file)).sort()).toEqual(['.solocrew-lock', 'authorized_keys']);
+		expect(statSync(path.join(home, '.ssh', '.solocrew-lock')).mode & 0o777).toBe(0o600);
+	});
+
+	it('wait while another Mac edits the file, and not for a lock file left behind', async () => {
+		const home = mkdtempSync(path.join(root, 'locked-'));
+		const file = path.join(home, '.ssh', 'authorized_keys');
+		const lock = path.join(home, '.ssh', '.solocrew-lock');
+		mkdirSync(path.dirname(file), {mode: 0o700});
+		const env = {HOME: home, PATH: '/usr/bin:/bin:/usr/sbin:/sbin'};
+		const key = `ssh-ed25519 ${keyBlob()} solocrew@this-mac.local`;
+		const order: Array<string> = [];
+		// The other edit holds the lock for a second.
+		const other = spawn('/usr/bin/lockf', ['-k', lock, '/bin/sh', '-c', 'echo held; sleep 1'], {
+			stdio: ['ignore', 'pipe', 'ignore'],
+		});
+		other.once('exit', () => order.push('other'));
+		await new Promise<void>((resolve) => other.stdout?.once('data', () => resolve()));
+		const ours = spawn('/bin/sh', ['-c', addKeyCommand(key)], {env, stdio: 'ignore'});
+		const ourCode = new Promise<number | null>((resolve) =>
+			ours.once('exit', (code) => {
+				order.push('ours');
+				resolve(code);
+			}),
+		);
+		await new Promise((resolve) => setTimeout(resolve, 300));
+		expect(existsSync(file) ? readFileSync(file, 'utf8') : '').not.toContain(key);
+		expect(await ourCode).toBe(0);
+		expect(order).toEqual(['other', 'ours']);
+		expect(readFileSync(file, 'utf8')).toBe(`${key}\n`);
+		// The lock file stays; nobody holding it, it holds nothing up.
+		execFileSync('/bin/sh', ['-c', removeKeyCommand(key)], {env, timeout: 5_000});
+		expect(readFileSync(file, 'utf8')).toBe('');
 	});
 
 	it('refuses an ssh folder whose path ssh would split or expand', () => {
@@ -798,13 +921,36 @@ describe.skipIf(process.platform !== 'darwin' || !existsSync(SSHD))('against a t
 		sshd?.kill();
 	});
 
+	it('goes out of the given interface only, and never tries another key', async () => {
+		const key = deviceKey(ownPaths, device.id);
+		const through = (via: string) =>
+			onDevice(tools, ownPaths, {...device, tailnet: {ip: '127.0.0.1', via}}, {key}, 'true');
+		// The real ssh through the real nc, bound to the loopback interface.
+		await expect(through('lo0')).resolves.toEqual({problem: null, reason: null});
+		// An interface that isn't there, as when Tailscale is down: nothing is sent.
+		await expect(through('utun999')).resolves.toMatchObject({problem: 'offline'});
+		// ssh -G only prints its settings: with the key file missing, it still offers that file alone.
+		const missing = path.join(scratch, 'missing', 'id_ed25519');
+		const settings = execFileSync('/usr/bin/ssh', ['-G', ...sshArgs(ownPaths, device, {key: missing}, 'true')], {
+			encoding: 'utf8',
+		});
+		expect(settings.split('\n').filter((line) => line.startsWith('identityfile '))).toEqual([
+			`identityfile ${missing}`,
+		]);
+	});
+
 	it('reaches it with the key alone, adds its line once and removes only that line', async () => {
 		const key = deviceKey(ownPaths, device.id);
 		expect(statSync(path.dirname(key)).mode & 0o777).toBe(0o700);
 		expect(statSync(key).mode & 0o777).toBe(0o600);
 		await expect(reachDevice(tools, ownPaths, device)).resolves.toBe('reachable');
 		const lastArgs = readFileSync(path.join(scratch, 'last-args'), 'utf8').split('\n');
-		for (const expected of ['BatchMode=yes', 'IdentitiesOnly=yes', 'StrictHostKeyChecking=yes']) {
+		for (const expected of [
+			'BatchMode=yes',
+			'IdentitiesOnly=yes',
+			'StrictHostKeyChecking=yes',
+			`IdentityFile=${key}`,
+		]) {
 			expect(lastArgs).toContain(expected);
 		}
 		expect(lastArgs).toContain(`UserKnownHostsFile=${path.join(ownPaths.home, 'ssh', 'known_hosts')}`);

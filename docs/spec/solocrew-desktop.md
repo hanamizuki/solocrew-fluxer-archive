@@ -349,74 +349,92 @@ settings API.
   string, and the login shell is asked only for its PATH.
 - Devices: the address to pair is one Tailscale lists for a Mac at that moment, the account
   name a portable POSIX name (letters, digits, `.`, `_` and `-`, not starting with `-`), the
-  password at most 1,023 bytes without a line break or NUL, and device IDs
-  ones the Mac app made. What runs on a device is a fixed `/bin/sh` script whose one value,
-  this Mac's public key line for it, is checked (`ssh-ed25519`, base64, `solocrew@` and the
-  host name) and passed as an argument in single quotes, which hold it as it is in any login
-  shell.
+  password at most 1,023 bytes without a line break or NUL, and device IDs ones the Mac app
+  made. What runs on a device is a fixed `/bin/sh` script whose one value, this Mac's public
+  key line for it, is checked (`ssh-ed25519`, base64, `solocrew@` and the host name) and
+  passed as an argument in single quotes, which hold it as it is in any login shell.
 
 ### Devices
 
 Only this Mac runs SoloCrew. A device is another Mac it reaches over SSH through Tailscale:
 the device installs nothing, and its user turns on Remote Login once (System Settings →
-General → Sharing → Remote Login). Agents don't run on devices yet.
+General → Sharing → Remote Login). Agents don't run on devices yet. Settings don't list
+devices yet; the window reaches them through the settings API.
 
 - Finding Macs: the app reads this Mac's Tailscale peers with `tailscale status --json`,
   from the `tailscale` on the login shell's PATH, else the one inside
   `/Applications/Tailscale.app`, trying the other when one isn't connected, and with
   `TAILSCALE_BE_CLI=1`, without which the app's binary, run from an app opened in Finder,
-  would open Tailscale's app instead. It offers the peers whose system is macOS, named as
+  would open Tailscale's app instead. It returns the peers whose system is macOS, named as
   Tailscale shows them (the first part of the DNS name, else the host name), each online or
-  not as Tailscale sees it; one already paired is marked as added, and another user's Mac
-  this one is only shared with isn't offered. Without Tailscale, or while it isn't running or
-  connected, it says so, and agents on this Mac work as before.
-- Pairing: the user picks a Mac and enters the account name on it, this Mac's by default,
-  and its password, once. The app makes a new ed25519 key pair for the device with
-  `/usr/bin/ssh-keygen`, commented `solocrew@<this Mac's host name>`. With one password login,
-  made to the Mac's Tailscale IP so that the host key the password is sent under comes over
-  Tailscale and never from a DNS answer, it adds the public key to the device's
-  `~/.ssh/authorized_keys` as one line unless the
-  line is there, making `~/.ssh` (0700) and the file (0600) when they are missing and
-  ending a last line that has no newline first. It then signs in with the key alone; when
-  the device refuses the key (a home folder others can write to, say), the line comes off
-  again over the password login and nothing is paired. Whatever fails removes the new key
-  pair, and the outcome says why: Remote Login off (the connection was refused, with where
-  to turn it on, and the user can try again), the account or password wrong, the Mac not
-  reachable, or ssh's own last error line. Success shows the device's host key fingerprint.
+  not as Tailscale sees it, with `paired: true` when a device has its address. Another
+  user's Mac this one is only shared with isn't returned, nor is a Mac whose Tailscale IP is
+  of a family (IPv4 or IPv6) this Mac has no Tailscale address of. Without Tailscale, or
+  while it isn't running or connected, discovery says `missing` or `off`, and agents on this
+  Mac work as before. It also gives this Mac's account name, the default to offer for the
+  account on the device.
+- Pairing: a request names a Mac from discovery by its address, the account name on it and
+  its password, once. The app makes a new ed25519 key pair for the device with
+  `/usr/bin/ssh-keygen`, commented `solocrew@<this Mac's host name>`. With one password
+  login it adds the public key to the device's `~/.ssh/authorized_keys` as one line unless
+  the line is there, making `~/.ssh` (0700) and the file (0600, by appending, so a line
+  another program adds meanwhile stays) when they are missing, and ending a last line that
+  has no newline first. It then signs in with the key alone; when the device refuses the key
+  (a home folder others can write to, say), the line comes off again over the password
+  login and nothing is paired. Whatever fails removes the new key pair, and the outcome
+  says why: `remote-login-off` (the connection was refused), `denied` (wrong account or
+  password), `offline` (the Mac isn't reachable, or Tailscale isn't up on this Mac),
+  `key-refused`, `host-key-changed` or `failed`, with ssh's or the script's last error line
+  as its reason. A paired outcome carries the device's record, whose host key fingerprint
+  is for the user to confirm.
+- The password login goes to the Mac's Tailscale IP, so the host key the password is sent
+  under comes over Tailscale and never from a DNS answer, and only out of the network
+  interface that has this Mac's own Tailscale address of that family: ssh connects through
+  `/usr/bin/nc -b <interface>` (a `ProxyCommand`, run by `/bin/sh`), which binds its socket
+  to that interface. While Tailscale is down, or another route claims that address, nothing
+  is sent.
 - The password reaches ssh only through `SSH_ASKPASS` with `SSH_ASKPASS_REQUIRE=force`:
   `ssh/askpass` prints the variable `SOLOCREW_SSH_PASSWORD`, which only the pairing's ssh
-  gets in its environment, for a password prompt and no other (not one asking for a new
-  password). The password is never in an argument, a file, a log or `config.json`, and
-  nothing keeps it once the pairing ends. The login asks
+  gets in its environment, for a password prompt and no other (not one with "new" before
+  "password:", which asks for a new password). The password is never in an argument, a
+  file, a log or `config.json`, and nothing keeps it once the pairing ends. The login asks
   for it once per method (keyboard-interactive, then password) and offers no key.
 - Host keys: the pairing's login records the device's host key in `ssh/known_hosts` under
   its address (`HostKeyAlias`, `StrictHostKeyChecking=accept-new`), after dropping any key
-  recorded for that address,
-  which only a pairing that didn't finish or a device removed since can have left. Every
-  later login requires that key (`StrictHostKeyChecking=yes`); a changed one is an error,
-  never accepted.
+  recorded for that address, which only a pairing that didn't finish or a device removed
+  since can have left. Every later login requires that key (`StrictHostKeyChecking=yes`); a
+  changed one is an error, never accepted.
 - Every login runs `/usr/bin/ssh` with `-F /dev/null`, so neither the user's nor the
   system's ssh config applies, with `ssh/known_hosts` as the only known hosts file and no
-  agent (`IdentityAgent=none`). After pairing it connects to the address and uses the device's
-  key alone (`BatchMode=yes`,
-  `IdentitiesOnly=yes`, `-i`). ssh would split or expand a path with whitespace, a quote, `%`
-  or `$` in these options, so with such a `SOLOCREW_HOME` devices fail; `~/.solocrew` has none.
+  agent (`IdentityAgent=none`). After pairing it connects to the address and uses the
+  device's key alone (`BatchMode=yes`, `IdentitiesOnly=yes` and the key as `IdentityFile`,
+  which, unlike `-i`, keeps ssh from trying `~/.ssh/id_*` when the key file is missing).
+  ssh would split or expand a path with whitespace, a quote, `%` or `$` in these options,
+  so with such a `SOLOCREW_HOME` devices fail; `~/.solocrew` has none.
+- On the device, each change to `authorized_keys` holds `~/.ssh/.solocrew-lock` with
+  `/usr/bin/lockf`, so another Mac changing the same account's file at the same moment
+  waits its turn, for 10 seconds at most. The lock goes with the process holding it, so a
+  change cut short never leaves the file locked; the empty lock file stays.
 - Records: `config.json` keeps each device under `devices`: the ID the Mac app gave it, its
   name, its address (its MagicDNS name while the tailnet has MagicDNS, else its Tailscale IP,
   IPv4 first), the account, the host key fingerprint and when it was paired. There is one
   record per address: pairing an address already paired gives that device back without
   signing in. A Mac renamed in Tailscale has a new address, so it is offered as a new one,
   and a Mac that doesn't use Tailscale's DNS (`--accept-dns=false`) can't reach devices by
-  their MagicDNS names.
+  their MagicDNS names. When writing a new record fails, its key pair is deleted unless
+  `config.json` was written with the record before the error, or can't be read to tell.
+  Quitting the app during a pairing can leave that pairing's key pair in `ssh/` with no
+  record naming it, and its line on the device.
 - Status: a key-only login with a 5-second connect timeout says whether the device is
   reachable now, offline, has Remote Login off, no longer takes this Mac's key, or doesn't
   show the host key recorded at pairing (another one, or none recorded any more). A device
   that can't be reached stays listed.
 - Removing: the app takes exactly its line off the device's `authorized_keys` when the
   device answers (the file without it is written beside it and moved over it, so it ends up
-  0600), then deletes the key pair, the host key it knew and the record. A device that
-  doesn't answer keeps the line, but without the private key nothing on this Mac can sign in
-  there; using it again takes pairing again.
+  0600; a link is written through instead, so it keeps pointing where it did), then deletes
+  the key pair, the host key it knew and the record. A device that doesn't answer keeps the
+  line, but without the private key nothing on this Mac can sign in there; using it again
+  takes pairing again.
 - Pairings and removals go one at a time, apart from the Steward's and the agents' queue,
   in which their records are written.
 
@@ -424,4 +442,5 @@ General → Sharing → Remote Login). Agents don't run on devices yet.
 
 The Steward doesn't start at login and can't be removed from these settings. The app
 doesn't create a Claude config or install tmux or Claude Code. Agents run only on this Mac
-and only with Claude Code; they don't start at login and can't be removed.
+and only with Claude Code; they don't start at login and can't be removed. Devices have no
+settings tab yet: the window reaches them only through the settings API.
