@@ -11,7 +11,7 @@ import {Endpoints} from '@app/features/app/constants/Endpoints';
 import {HttpError} from '@app/features/platform/types/EndpointError';
 import {APIErrorCodes} from '@fluxer/constants/src/ApiErrorCodes';
 import {canAuthorizeBotInvite} from '@fluxer/constants/src/BotPermissionUtils';
-import {ChannelTypes, Permissions} from '@fluxer/constants/src/ChannelConstants';
+import {ChannelOverwriteTypes, ChannelTypes, Permissions} from '@fluxer/constants/src/ChannelConstants';
 import {THREAD_AWARE_ALL_PERMISSIONS, withImplicitThreadBits} from '@fluxer/constants/src/ThreadPermissionUtils';
 import type {
 	SoloCrewAgent,
@@ -33,9 +33,6 @@ export const SPRITE_PERMISSIONS = (
 	Permissions.ATTACH_FILES |
 	Permissions.EMBED_LINKS
 ).toString();
-
-/** A channel permission overwrite for a member, here the bot, rather than a role. */
-const MEMBER_OVERWRITE = 1;
 
 /** Making the agent's channel with the bot's overwrite takes these, besides adding the bot. */
 const AGENT_CHANNEL_PERMISSIONS = Permissions.MANAGE_CHANNELS | Permissions.MANAGE_ROLES;
@@ -70,7 +67,6 @@ export interface AgentSetupRequest {
 }
 
 export type SpritePost = <T>(path: string, body: Record<string, unknown>) => Promise<T>;
-export type SpriteSetupStep = 'bot' | 'community' | 'channel';
 
 /** What a setup reads from the Steward's or an agent's record. */
 interface BotRecord {
@@ -89,6 +85,14 @@ type BotResult = Pick<
 	'applicationId' | 'botId' | 'token' | 'guildId' | 'guildCreated' | 'channelId'
 >;
 
+/** An error's message, without the channel Electron prefixes to the main process's errors. */
+export function errorReason(cause: unknown): string {
+	return (cause instanceof Error ? cause.message : String(cause)).replace(
+		/^Error invoking remote method '[^']+': (Error: )?/,
+		'',
+	);
+}
+
 /**
  * The Mac app couldn't record something. When it was a server call's result, `update` holds it, with
  * the owner and server it belongs to, and retrying sends it again first.
@@ -97,17 +101,8 @@ export class SpriteSaveError extends Error {
 	readonly update: SoloCrewSpriteUpdate | SoloCrewAgentUpdate | undefined;
 
 	/** `action` says what failed, as in "Could not save the Steward on this Mac". */
-	constructor(
-		update: SoloCrewSpriteUpdate | SoloCrewAgentUpdate | undefined,
-		cause: unknown,
-		action = 'save the Steward',
-	) {
-		// Electron prefixes the main process's error with the channel it came through.
-		const reason = (cause instanceof Error ? cause.message : String(cause)).replace(
-			/^Error invoking remote method '[^']+': (Error: )?/,
-			'',
-		);
-		super(`Could not ${action} on this Mac: ${reason}.`, {cause});
+	constructor(update: SoloCrewSpriteUpdate | SoloCrewAgentUpdate | undefined, cause: unknown, action: string) {
+		super(`Could not ${action} on this Mac: ${errorReason(cause)}.`, {cause});
 		this.name = 'SpriteSaveError';
 		this.update = update;
 	}
@@ -221,8 +216,6 @@ interface BotPlan {
 	 * is the bot's whatever it is called.
 	 */
 	readonly ownOverwrite: boolean;
-	/** Who is being set up, for an error: "The Steward". */
-	readonly subject: string;
 }
 
 /** The server calls the Steward and agents share: their bot, its community and its channel. */
@@ -231,13 +224,11 @@ async function setUpBot<R extends BotRecord>(
 	recorded: R,
 	save: (result: BotResult) => Promise<R>,
 	plan: BotPlan,
-	onStep: ((step: SpriteSetupStep) => void) | undefined,
 ): Promise<R> {
 	let record = recorded;
 	let madeBot = false;
 	if (record.applicationId === null || !record.hasToken) {
 		madeBot = true;
-		onStep?.('bot');
 		const application = await post<{id: string; bot?: {id: string; token?: string}}>(Endpoints.OAUTH_APPLICATIONS, {
 			name: plan.name,
 			redirect_uris: [],
@@ -250,7 +241,6 @@ async function setUpBot<R extends BotRecord>(
 	// reuses the one this setup made, but not a community the user picked before.
 	const switching = community.kind === 'existing' ? community.guildId !== record.guildId : !record.guildCreated;
 	if (record.guildId === null || (record.channelId === null && switching)) {
-		onStep?.('community');
 		const guildId =
 			community.kind === 'existing'
 				? community.guildId
@@ -273,22 +263,20 @@ async function setUpBot<R extends BotRecord>(
 	if (record.channelId === null) {
 		const {applicationId, botId, guildId} = record;
 		if (applicationId === null || guildId === null || (plan.ownOverwrite && botId === null)) {
-			throw new Error(`${plan.subject} has no bot or community yet`);
+			throw new Error('The setup has no bot or community yet');
 		}
-		onStep?.('channel');
 		await addBot(applicationId, guildId);
 		const channel = await post<{id: string}>(Endpoints.GUILD_CHANNELS(guildId), {
 			name: plan.channelName,
 			type: ChannelTypes.GUILD_TEXT,
 			...(plan.ownOverwrite
-				? {permission_overwrites: [{id: botId, type: MEMBER_OVERWRITE, allow: SPRITE_PERMISSIONS}]}
+				? {permission_overwrites: [{id: botId, type: ChannelOverwriteTypes.MEMBER, allow: SPRITE_PERMISSIONS}]}
 				: {}),
 		});
 		record = await save({channelId: channel.id});
 	} else if (madeBot && record.applicationId !== null && record.guildId !== null) {
 		// A new bot for a recorded channel, made because the token was lost, has to join the community too.
 		// ponytail: an agent's channel keeps the lost bot's overwrite; the new one's would need a PUT, add it if it matters.
-		onStep?.('channel');
 		await addBot(record.applicationId, record.guildId);
 	}
 	return record;
@@ -298,7 +286,7 @@ export async function setUpSprite(
 	post: SpritePost,
 	desktop: Pick<SoloCrewDesktopAPI, 'saveSprite'>,
 	request: SpriteSetupRequest,
-	options: {readonly unsaved?: SoloCrewSpriteUpdate; readonly onStep?: (step: SpriteSetupStep) => void} = {},
+	options: {readonly unsaved?: SoloCrewSpriteUpdate} = {},
 ): Promise<SoloCrewSprite> {
 	const record = recorder(
 		async (update: SoloCrewSpriteUpdate) => requireSprite((await desktop.saveSprite(update)).sprite),
@@ -326,9 +314,7 @@ export async function setUpSprite(
 			community: request.community,
 			channelName: SPRITE_CHANNEL_NAME,
 			ownOverwrite: false,
-			subject: 'The Steward',
 		},
-		options.onStep,
 	);
 }
 
@@ -345,7 +331,6 @@ export async function setUpAgent(
 		readonly unsaved?: SoloCrewAgentUpdate;
 		/** After each save, with the agent as saved. */
 		readonly onSaved?: (agent: SoloCrewAgent) => void;
-		readonly onStep?: (step: SpriteSetupStep) => void;
 	} = {},
 ): Promise<SoloCrewAgent> {
 	const record = recorder(async (update: SoloCrewAgentUpdate) => {
@@ -387,8 +372,6 @@ export async function setUpAgent(
 			community: {kind: 'existing', guildId: request.guildId},
 			channelName: request.name,
 			ownOverwrite: true,
-			subject: 'The agent',
 		},
-		options.onStep,
 	);
 }

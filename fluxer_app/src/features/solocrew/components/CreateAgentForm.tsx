@@ -17,9 +17,9 @@ import {
 import Permission from '@app/features/permissions/state/Permission';
 import {useDebouncedAsyncResource} from '@app/features/platform/hooks/useDebouncedAsyncResource';
 import {
+	AgentStatusView,
 	ClaudeConfigChoice,
 	currentApiUrl,
-	openChannel,
 	SkipPermissionsChoice,
 	useClaudeConfigCheck,
 	withSignedInPost,
@@ -45,16 +45,10 @@ const STEPS: ReadonlyArray<Step> = ['crew', 'name', 'config', 'folder', 'extras'
 const NEW_FOLDER = '';
 const FILTER_DELAY_MS = 250;
 
-/** The account and server signed in now, or null while signed out. */
-function signedIn(): {ownerId: string; apiUrl: string} | null {
-	const ownerId = Authentication.currentUserId;
-	return ownerId === null ? null : {ownerId, apiUrl: currentApiUrl()};
-}
-
 /** Whether the account and server signed in now are those `record` was made by. */
 function isMine(record: {ownerId: string | null; apiUrl: string | null} | null): boolean {
-	const now = signedIn();
-	return record !== null && now !== null && record.ownerId === now.ownerId && record.apiUrl === now.apiUrl;
+	const ownerId = Authentication.currentUserId;
+	return record !== null && ownerId !== null && record.ownerId === ownerId && record.apiUrl === currentApiUrl();
 }
 
 export const CreateAgentForm = observer(({desktop}: {desktop: SoloCrewDesktopAPI}) => {
@@ -139,43 +133,37 @@ export const CreateAgentForm = observer(({desktop}: {desktop: SoloCrewDesktopAPI
 	const handlers = useRef({back: () => {}, primary: () => {}});
 	handlers.current = {
 		back: () => (index === 0 ? footer?.onBack() : setStep(STEPS[index - 1])),
-		primary: () => {
-			if (created !== null) {
-				if (created.guildId !== null && created.channelId !== null) openChannel(created.guildId, created.channelId);
-			} else if (step === 'confirm') {
-				void create();
-			} else {
-				setStep(STEPS[index + 1]);
-			}
-		},
+		primary: () => (step === 'confirm' ? void create() : setStep(STEPS[index + 1])),
 	};
 	// One agent is created at a time, so Create waits for one still running, whoever started it.
 	const waiting = step === 'confirm' && creating;
 	let primaryLabel = i18n._(NEXT_DESCRIPTOR);
-	if (created !== null) primaryLabel = i18n._(M.OPEN_CHANNEL_DESCRIPTOR);
-	else if (step === 'confirm') primaryLabel = i18n._(error === null ? CREATE_DESCRIPTOR : TRY_AGAIN_DESCRIPTOR);
-	const primaryDisabled = created === null && (waiting || !(step === 'confirm' ? ready : valid[step]));
+	if (step === 'confirm') primaryLabel = i18n._(error === null ? CREATE_DESCRIPTOR : TRY_AGAIN_DESCRIPTOR);
+	const primaryDisabled = waiting || !(step === 'confirm' ? ready : valid[step]);
 	const backLabel = i18n._(BACK_DESCRIPTOR);
+	const done = created !== null;
 	useEffect(() => {
+		// Once the agent is made, its status below has the button that opens its channel.
+		if (done) return;
 		footer?.setFooterContent(
 			<>
-				{created === null && (
-					<Button variant="secondary" disabled={waiting} onClick={() => handlers.current.back()}>
-						{backLabel}
-					</Button>
-				)}
+				<Button variant="secondary" disabled={waiting} onClick={() => handlers.current.back()}>
+					{backLabel}
+				</Button>
 				<Button submitting={waiting} disabled={primaryDisabled} onClick={() => handlers.current.primary()}>
 					{primaryLabel}
 				</Button>
 			</>,
 		);
 		return () => footer?.setFooterContent(null);
-	}, [footer, created, waiting, primaryDisabled, primaryLabel, backLabel]);
+	}, [footer, done, waiting, primaryDisabled, primaryLabel, backLabel]);
 
 	if (created !== null) {
+		// The agent's live status, so a start that failed says why and can be tried again.
 		return (
 			<section className={styles.section}>
 				<p className={styles.description}>{i18n._(M.AGENT_CREATED_DESCRIPTOR, {name: created.name})}</p>
+				<AgentStatusView desktop={desktop} agent={created} />
 			</section>
 		);
 	}
@@ -284,6 +272,7 @@ export const CreateAgentForm = observer(({desktop}: {desktop: SoloCrewDesktopAPI
 							<Button
 								variant="secondary"
 								small
+								aria-label={i18n._(M.REMOVE_FOLDER_LABEL_DESCRIPTOR, {folder})}
 								onClick={() => setExtraFolders((current) => current.filter((other) => other !== folder))}
 							>
 								{i18n._(M.REMOVE_FOLDER_DESCRIPTOR)}

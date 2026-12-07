@@ -276,6 +276,11 @@ export const REMOVE_FOLDER_DESCRIPTOR = msg({
 	message: 'Remove',
 	comment: 'Button in Create an Agent that removes an extra folder from the list.',
 });
+export const REMOVE_FOLDER_LABEL_DESCRIPTOR = msg({
+	message: 'Remove {folder}',
+	comment:
+		'Accessible label of the Remove button next to an extra folder in Create an Agent. {folder} is the folder’s path.',
+});
 export const NO_EXTRA_FOLDERS_DESCRIPTOR = msg({
 	message: 'None',
 	comment: 'Shown on Create an Agent’s confirm step when the agent has no extra folders.',
@@ -297,8 +302,9 @@ export const CREATING_AGENT_DESCRIPTOR = msg({
 	comment: 'Shown while the agent’s bot and channel are made and it starts. {name} is the agent’s name.',
 });
 export const AGENT_CREATED_DESCRIPTOR = msg({
-	message: '{name} is created and starting on this Mac. SoloCrew settings show how it’s doing.',
-	comment: 'Shown when Create an Agent has finished. {name} is the agent’s name.',
+	message: '{name} is set up.',
+	comment:
+		'Shown when Create an Agent has finished, above the agent’s status and the button that opens its channel. {name} is the agent’s name.',
 });
 export const AGENTS_TAB_DESCRIPTOR = msg({
 	message: 'Agents',

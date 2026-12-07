@@ -8,6 +8,7 @@
 import {HttpError} from '@app/features/platform/types/EndpointError';
 import {
 	type AgentSetupRequest,
+	errorReason,
 	isSetUp,
 	type SpritePost,
 	SpriteSaveError,
@@ -19,14 +20,14 @@ import type {
 	SoloCrewDesktopAPI,
 	SoloCrewSpriteUpdate,
 } from '@fluxer/desktop_ipc/src/SoloCrewContract';
-import {makeAutoObservable, observableRef, runInAction} from 'mobx';
+import {makeAutoObservable, runInAction} from 'mobx';
 
 export function describeSetupError(error: unknown): string {
 	if (error instanceof HttpError) {
 		const message = (error.body as {message?: unknown} | null)?.message;
 		return typeof message === 'string' ? message : error.message;
 	}
-	return error instanceof Error ? error.message : String(error);
+	return errorReason(error);
 }
 
 /** One setup's progress: whether it runs, why it last stopped, and what the Mac app has yet to save. */
@@ -36,8 +37,8 @@ export class SetupState<U extends SoloCrewSpriteUpdate | SoloCrewAgentUpdate> {
 	private unsaved: U | undefined = undefined;
 
 	constructor() {
-		// Not observable: MobX would turn it into a proxy, which can't be copied to the Mac app.
-		makeAutoObservable<this, 'unsaved'>(this, {unsaved: false}, {autoBind: true});
+		// Shallow: a deep observable would turn what goes to the Mac app into a proxy, which IPC can't copy.
+		makeAutoObservable(this, {}, {autoBind: true, deep: false});
 	}
 
 	/** Runs `setUp`, then `start` with its result. False when another setup is running or this one failed. */
@@ -82,7 +83,7 @@ export class AgentSetupState {
 	created: SoloCrewAgent | null = null;
 
 	constructor() {
-		makeAutoObservable(this, {setup: false, request: observableRef, created: observableRef}, {autoBind: true});
+		makeAutoObservable(this, {}, {autoBind: true, deep: false});
 	}
 
 	async create(
@@ -105,9 +106,10 @@ export class AgentSetupState {
 				return setUpAgent(post, desktop, request, {
 					id: named?.id ?? this.agentId ?? undefined,
 					unsaved,
+					// A result kept from another account's try is saved for that one, not continued.
 					onSaved: (agent) =>
 						runInAction(() => {
-							this.agentId = agent.id;
+							if (agent.ownerId === request.ownerId && agent.apiUrl === request.apiUrl) this.agentId = agent.id;
 						}),
 				});
 			},

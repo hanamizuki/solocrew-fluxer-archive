@@ -318,12 +318,15 @@ The Add a crew dialog's Create an Agent makes an agent on this Mac in these step
    which the bot also gets a member overwrite allowing those permissions, so clients can
    tell the channel is the bot's, and starts the agent. As for the Steward, each result is
    saved before the next request, so trying again continues where it stopped without a
-   second bot or channel. Trying again continues the agent the failed try saved, also after
-   the user changed its name or, until its channel exists, its crew. After the app quits,
-   creating an agent with the name of one whose setup didn't finish continues that one; an
-   agent with that name that is set up is left alone, and the Mac app refuses a second one
-   with its name.
-8. Done: a button opens the agent's channel.
+   second bot or channel; as for the Steward, a request the server carried out whose answer
+   never arrived is made again. Trying again continues the agent whose setup didn't finish
+   under the name asked for, else the one the failed try saved, also after the user changed
+   its name or, until its channel exists, its crew (the bot stays in a crew it already
+   joined). So after the app quits, asking for the name of an unfinished agent continues it.
+   An agent with that name that is set up is left alone, and the Mac app refuses a second
+   one with its name.
+8. Done: the agent's status, as on the Agents tab, with the button that opens its channel,
+   so a start that failed says why and can be tried again.
 
 One agent is created at a time. Its creation is bound to the account and server it started
 with, as the Steward's setup is, and keeps running when the dialog closes; opening Create an
@@ -336,7 +339,8 @@ on the agent's channel.
 
 The Agents tab lists the agents in `config.json`. Each shows its name and status, its crew,
 why it didn't start (the Steward's problems, naming the agent; an agent whose setup didn't
-finish also says how to finish it), the sign-in command when its config isn't signed in,
+finish says so, and how to finish it, before Start is tried), the sign-in command when its
+config isn't signed in,
 Start, or Stop and Restart, the window's last lines when it isn't running, the command that
 opens its window, and a button that opens its channel once it has one. An agent made by
 another account or on another server shows whose it is instead of its crew and channel. Each

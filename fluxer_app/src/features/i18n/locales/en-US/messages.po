@@ -34,10 +34,10 @@ msgstr "{name} belongs to {owner} on {server} and only listens to that account."
 msgid "{name} couldn’t start: {reason}"
 msgstr "{name} couldn’t start: {reason}"
 
-#. Shown when Create an Agent has finished. {name} is the agent’s name.
+#. Shown when Create an Agent has finished, above the agent’s status and the button that opens its channel. {name} is the agent’s name.
 #: src/features/solocrew/SoloCrewMessages.ts
-msgid "{name} is created and starting on this Mac. SoloCrew settings show how it’s doing."
-msgstr "{name} is created and starting on this Mac. SoloCrew settings show how it’s doing."
+msgid "{name} is set up."
+msgstr "{name} is set up."
 
 #. Why an agent didn’t start: its setup stopped part way. {name} is the agent’s name; Create an Agent is the add-a-community dialog’s option.
 #: src/features/solocrew/SoloCrewMessages.ts
@@ -208,6 +208,11 @@ msgstr "Open its channel"
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "Optional: other folders on this Mac the agent can work in too."
 msgstr "Optional: other folders on this Mac the agent can work in too."
+
+#. Accessible label of the Remove button next to an extra folder in Create an Agent. {folder} is the folder’s path.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Remove {folder}"
+msgstr "Remove {folder}"
 
 #. Button that restarts the Steward.
 #: src/features/solocrew/SoloCrewMessages.ts

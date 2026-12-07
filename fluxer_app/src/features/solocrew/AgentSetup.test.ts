@@ -26,22 +26,22 @@ import type {
 
 const WORKSPACE = '/Users/someone/SoloCrew/workspace';
 // What the Mac app accepts in an agent update; any other key, or one set to undefined, fails it.
-const AGENT_UPDATE_KEYS = new Set([
-	'id',
-	'name',
-	'claudeConfig',
-	'mainFolder',
-	'extraFolders',
-	'applicationId',
-	'botId',
-	'token',
-	'guildId',
-	'channelId',
-	'ownerId',
-	'ownerName',
-	'apiUrl',
-	'skipPermissions',
-]);
+const AGENT_UPDATE_KEYS: Readonly<Record<keyof SoloCrewAgentUpdate, true>> = {
+	id: true,
+	name: true,
+	claudeConfig: true,
+	mainFolder: true,
+	extraFolders: true,
+	applicationId: true,
+	botId: true,
+	token: true,
+	guildId: true,
+	channelId: true,
+	ownerId: true,
+	ownerName: true,
+	apiUrl: true,
+	skipPermissions: true,
+};
 const API_URL = 'https://chat.example.com/api/v10';
 
 const request: AgentSetupRequest = {
@@ -57,8 +57,8 @@ const request: AgentSetupRequest = {
 };
 
 /**
- * Records agents the way the Mac app merges them: a token only flips hasToken, an unknown key, an
- * unknown ID or another agent's name is refused.
+ * Records agents the way the Mac app merges them: a token only flips hasToken, and an unknown key, an
+ * unknown ID, another agent's name, or another owner or server for a recorded bot is refused.
  */
 function fakeDesktop(options: {failSave?: (update: SoloCrewAgentUpdate) => boolean; failStart?: () => boolean} = {}) {
 	const agents = new Map<string, SoloCrewAgent>();
@@ -85,12 +85,17 @@ function fakeDesktop(options: {failSave?: (update: SoloCrewAgentUpdate) => boole
 			// The Mac app gets a copy, as IPC makes one; a MobX proxy can't be copied.
 			structuredClone(update);
 			for (const [key, value] of Object.entries(update)) {
-				if (!AGENT_UPDATE_KEYS.has(key) || value === undefined) throw new Error('Invalid agent update');
+				if (!Object.hasOwn(AGENT_UPDATE_KEYS, key) || value === undefined) throw new Error('Invalid agent update');
 			}
 			if (options.failSave?.(update)) throw new Error('disk full');
 			const {id = `agent-${++ids}`, token, ...fields} = update;
 			const current = agents.get(id);
 			if (update.id !== undefined && current === undefined) throw new Error('Unknown agent');
+			const hasBot = current !== undefined && (current.applicationId !== null || current.botId !== null);
+			const otherOwner =
+				(update.ownerId !== undefined && update.ownerId !== current?.ownerId) ||
+				(update.apiUrl !== undefined && update.apiUrl !== current?.apiUrl);
+			if (hasBot && otherOwner) throw new Error('This agent was set up by another account or on another server');
 			const name = fields.name ?? current?.name;
 			if ([...agents.values()].some((other) => other.id !== id && other.name === name)) {
 				throw new Error('Another agent, or the Steward’s window, already has that name');
@@ -333,6 +338,27 @@ describe('AgentSetupState', () => {
 			[
 				['Writer', '100', null],
 				['Editor', '101', '400'],
+			],
+		);
+	});
+
+	it('saves a result kept from another account for that account, then makes this one its own agent', async () => {
+		const creation = new AgentSetupState();
+		let failing: ((update: SoloCrewAgentUpdate) => boolean) | null = (update) => update.token !== undefined;
+		const desktop = fakeDesktop({failSave: (update) => failing?.(update) ?? false});
+		const server = fakeServer();
+		assert.strictEqual(await creation.create(server.post, desktop, request), false);
+		// The other account's first save fails, after the kept result was saved for its owner.
+		failing = (update) => update.ownerId === '101' && update.id === undefined;
+		const other = {...request, name: 'Editor', ownerId: '101', ownerName: 'someone-else'};
+		assert.strictEqual(await creation.create(server.post, desktop, other), false);
+		failing = null;
+		assert.strictEqual(await creation.create(server.post, desktop, other), true);
+		assert.deepStrictEqual(
+			[...desktop.agents.values()].map((agent) => [agent.name, agent.ownerId, agent.hasToken, agent.channelId]),
+			[
+				['Writer', '100', true, null],
+				['Editor', '101', true, '400'],
 			],
 		);
 	});

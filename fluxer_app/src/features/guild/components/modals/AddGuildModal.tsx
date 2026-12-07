@@ -78,10 +78,10 @@ export const AddGuildModal = observer(({initialView = 'landing'}: {initialView?:
 			// fork: SoloCrew's Create an Agent needs the macOS app's half.
 			case 'create_agent': {
 				const desktop = soloCrewDesktop();
-				return desktop === null ? (
-					<LandingView onViewChange={setView} data-flx="guild.add-guild-modal.render-view.landing-view--2" />
-				) : (
-					<CreateAgentForm desktop={desktop} data-flx="guild.add-guild-modal.render-view.create-agent-form" />
+				return (
+					desktop !== null && (
+						<CreateAgentForm desktop={desktop} data-flx="guild.add-guild-modal.render-view.create-agent-form" />
+					)
 				);
 			}
 		}

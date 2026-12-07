@@ -55,7 +55,7 @@ import {useLingui} from '@lingui/react/macro';
 import {clsx} from 'clsx';
 import {observer} from 'mobx-react-lite';
 import type React from 'react';
-import {useCallback, useEffect, useMemo, useState} from 'react';
+import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 
 type SettingsTab = 'folder' | 'sprite' | 'agents';
 const NEW_COMMUNITY = 'new';
@@ -150,7 +150,7 @@ export function openChannel(guildId: string, channelId: string): void {
 	RouterUtils.transitionTo(Routes.guildChannel(guildId, channelId));
 }
 
-export function Command({value}: {value: string}) {
+function Command({value}: {value: string}) {
 	return (
 		<div className={styles.command}>
 			<code className={styles.commandText}>{value}</code>
@@ -195,15 +195,19 @@ interface FolderCheck {
 export function useClaudeConfigCheck(desktop: SoloCrewDesktopAPI, claudeConfig: string | null) {
 	const [check, setCheck] = useState<FolderCheck | null>(null);
 	const [checkingFolder, setCheckingFolder] = useState<string | null>(null);
+	// Only the latest check counts: an earlier one that answers last mustn't replace its result.
+	const latest = useRef<string | null>(null);
 	const runCheck = useCallback(
 		async (folder: string) => {
+			latest.current = folder;
 			setCheckingFolder(folder);
+			let result: FolderCheck | null = null;
 			try {
-				setCheck({folder, result: await desktop.check(folder)});
-			} catch {
-				setCheck(null);
-			} finally {
-				setCheckingFolder((current) => (current === folder ? null : current));
+				result = {folder, result: await desktop.check(folder)};
+			} catch {}
+			if (latest.current === folder) {
+				setCheck(result);
+				setCheckingFolder(null);
 			}
 		},
 		[desktop],
@@ -254,6 +258,7 @@ export function ClaudeConfigChoice({
 				<p className={styles.description}>{i18n._(M.NO_CLAUDE_CONFIG_DESCRIPTOR)}</p>
 			) : (
 				<RadioGroup
+					aria-label={i18n._(M.CLAUDE_CONFIG_DESCRIPTOR)}
 					options={state.claudeConfigs.map((folder) => ({value: folder, name: folder}))}
 					value={claudeConfig}
 					onChange={onPick}
@@ -323,12 +328,7 @@ const FolderPage = observer(({desktop, state, onState}: PageProps) => {
 });
 
 /** What the status page can ask of the Steward or an agent. */
-interface BotActions {
-	status(): Promise<SoloCrewStatus>;
-	start(): Promise<SoloCrewStatus>;
-	stop(): Promise<SoloCrewStatus>;
-	restart(): Promise<SoloCrewStatus>;
-}
+type BotActions = Pick<SoloCrewDesktopAPI, 'status' | 'start' | 'stop' | 'restart'>;
 
 interface BotStatusProps {
 	readonly record: SoloCrewSprite | SoloCrewAgent;
@@ -357,6 +357,8 @@ const BotStatusView = observer(({record, actions, problems, ownedElsewhere, extr
 	if (status === null) return <Spinner />;
 	const live = status.state === 'running' || status.state === 'waiting';
 	const {guildId, channelId} = record;
+	// A setup that stopped part way is said before Start is tried, which would only say the same.
+	const problem = status.problem ?? (isSetUp(record) ? null : 'not-set-up');
 	return (
 		<section className={styles.section}>
 			<div className={styles.row}>
@@ -374,10 +376,8 @@ const BotStatusView = observer(({record, actions, problems, ownedElsewhere, extr
 					</p>
 				)
 			)}
-			{status.problem !== null && (
-				<p className={styles.problem}>
-					{i18n._(problems[status.problem], {reason: status.reason ?? '', name: record.name})}
-				</p>
+			{problem !== null && (
+				<p className={styles.problem}>{i18n._(problems[problem], {reason: status.reason ?? '', name: record.name})}</p>
 			)}
 			{status.loginCommand !== null && <Command value={status.loginCommand} />}
 			<div className={styles.actions}>
@@ -449,7 +449,8 @@ const SpriteStatusView = observer(
 	},
 );
 
-function AgentStatusView({desktop, agent}: {desktop: SoloCrewDesktopAPI; agent: SoloCrewAgent}) {
+/** An agent's status page, on the Agents tab and when Create an Agent has made it. */
+export function AgentStatusView({desktop, agent}: {desktop: SoloCrewDesktopAPI; agent: SoloCrewAgent}) {
 	const actions = useMemo<BotActions>(
 		() => ({
 			status: () => desktop.agentStatus(agent.id),
