@@ -224,9 +224,9 @@ export const AGENT_COMMUNITY_DESCRIPTION_DESCRIPTOR = msg({
 });
 export const NO_AGENT_COMMUNITIES_DESCRIPTOR = msg({
 	message:
-		'None of your communities lets you create an agent: that takes Manage community, Manage channels, Manage roles and every permission the agent’s bot gets. Create a community of your own, or ask a community’s owner for these permissions.',
+		'None of your communities lets you create an agent, which takes these permissions: {permissions}. Create a community of your own, or ask a community’s owner for them.',
 	comment:
-		'Shown in Create an Agent when no community the user is in lets them add the agent’s bot and make its channel. The permission names are those of the permission settings.',
+		'Shown in Create an Agent when no community the user is in lets them add the agent’s bot and make its channel. {permissions} lists the permissions’ names as the permission settings show them.',
 });
 export const AGENT_NAME_DESCRIPTOR = msg({
 	message: 'Agent name',
@@ -321,16 +321,15 @@ export const CONFIRM_AGENT_DESCRIPTOR = msg({
 	comment: 'Introduction of the confirm step of Create an Agent.',
 });
 export const COMMUNITY_NOT_ALLOWED_DESCRIPTOR = msg({
-	message:
-		'You can no longer create an agent in this community: that takes Manage community, Manage channels, Manage roles and every permission the agent’s bot gets.',
+	message: 'You can no longer create an agent in this community, which takes these permissions: {permissions}.',
 	comment:
-		'On Create an Agent’s confirm step, when the user lost the permissions to add the bot or make its channel in the community a failed try used.',
+		'On Create an Agent’s confirm step, when the user lost the permissions to add the bot or make its channel in the community a failed try used. {permissions} lists the permissions’ names as the permission settings show them.',
 });
 export const AGENT_COMMUNITY_NOT_ALLOWED_DESCRIPTOR = msg({
 	message:
-		'{name} already has its channel in this community, where you can no longer create an agent, so it can’t be finished. That takes Manage community, Manage channels, Manage roles and every permission the agent’s bot gets.',
+		'{name} already has its channel in this community, where you can no longer create an agent, so it can’t be finished. That takes these permissions: {permissions}.',
 	comment:
-		'On Create an Agent’s confirm step, when the agent being finished has its channel in a community where the user lost the permissions to add bots or make channels. {name} is the agent’s name.',
+		'On Create an Agent’s confirm step, when the agent being finished has its channel in a community where the user lost the permissions to add bots or make channels. {name} is the agent’s name; {permissions} lists the permissions’ names as the permission settings show them.',
 });
 export const AGENT_COMMUNITY_FIXED_DESCRIPTOR = msg({
 	message: '{name} already has its channel in this community, so it stays there.',

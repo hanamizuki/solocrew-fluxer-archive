@@ -38,6 +38,22 @@ export const SPRITE_PERMISSIONS = (
 /** Making the agent's channel with the bot's overwrite takes these, besides adding the bot. */
 const AGENT_CHANNEL_PERMISSIONS = Permissions.MANAGE_CHANNELS | Permissions.MANAGE_ROLES;
 
+/**
+ * Every permission canAddAgent needs in a crew without Administrator, one by one in the order the
+ * user reads them: adding the bot (Manage Crew and each permission the bot gets), then its channel.
+ */
+export const AGENT_PERMISSIONS: ReadonlyArray<bigint> = [
+	Permissions.MANAGE_GUILD,
+	Permissions.MANAGE_CHANNELS,
+	Permissions.MANAGE_ROLES,
+	Permissions.VIEW_CHANNEL,
+	Permissions.SEND_MESSAGES,
+	Permissions.READ_MESSAGE_HISTORY,
+	Permissions.ADD_REACTIONS,
+	Permissions.ATTACH_FILES,
+	Permissions.EMBED_LINKS,
+];
+
 export type SpriteCommunity =
 	| {readonly kind: 'existing'; readonly guildId: string}
 	| {readonly kind: 'new'; readonly name: string};
@@ -250,6 +266,13 @@ function isBotAlreadyInGuild(error: unknown): boolean {
 	);
 }
 
+/** Whether saving `update` gives `agent` a bot in place of its own, as the Mac app judges it. */
+function givesAnotherBot(agent: SoloCrewAgent | undefined, update: SoloCrewAgentUpdate): boolean {
+	const replaced = (own: string | null | undefined, next: string | undefined) =>
+		own != null && next !== undefined && next !== own;
+	return replaced(agent?.applicationId, update.applicationId) || replaced(agent?.botId, update.botId);
+}
+
 /** `save`, with a failure as a SpriteSaveError; `keep`: the update holds a server result, to send again. */
 function recorder<U extends SoloCrewSpriteUpdate | SoloCrewAgentUpdate, R>(
 	save: (update: U) => Promise<R>,
@@ -395,25 +418,32 @@ export async function setUpAgent(
 	options: {
 		readonly id?: string;
 		readonly unsaved?: SoloCrewAgentUpdate;
+		/** The agents as the Mac app last gave them, to tell when a save gives one of them another bot. */
+		readonly agents?: ReadonlyArray<SoloCrewAgent>;
 		/** Once `unsaved` is saved, so it isn't kept for the next try any more. */
 		readonly onReplayed?: () => void;
 		/** After each save, with the agent as saved. */
 		readonly onSaved?: (agent: SoloCrewAgent) => void;
 	} = {},
 ): Promise<SoloCrewAgent> {
-	const save = recorder((update: SoloCrewAgentUpdate) => desktop.saveAgent(update), 'save the agent');
+	// The Mac app won't give a running agent another bot, so a save that does stops the agent's window
+	// first, the one still open on the bot whose token was lost. Only then: a failure before the
+	// server made the new bot leaves the agent running, and a stop that fails keeps the new bot to
+	// save on the next try, as a failed save does.
+	const known = new Map((options.agents ?? []).map((agent) => [agent.id, agent]));
+	const save = recorder(async (update: SoloCrewAgentUpdate) => {
+		if (update.id !== undefined && givesAnotherBot(known.get(update.id), update)) await desktop.stopAgent(update.id);
+		const agent = await desktop.saveAgent(update);
+		known.set(agent.id, agent);
+		return agent;
+	}, 'save the agent');
 	const record = async (update: SoloCrewAgentUpdate, keep: boolean): Promise<SoloCrewAgent> => {
 		const agent = await save(update, keep);
 		options.onSaved?.(agent);
 		return agent;
 	};
 	// What an earlier try couldn't save goes to its own agent first, which doesn't make it this try's.
-	// The Mac app won't give a running agent another bot: a window still open on the bot whose token
-	// was lost is stopped first, here for a bot an earlier try made and below for one this try makes.
 	if (options.unsaved !== undefined) {
-		if (options.unsaved.id !== undefined && options.unsaved.applicationId !== undefined) {
-			await desktop.stopAgent(options.unsaved.id);
-		}
 		await save(options.unsaved, true);
 		options.onReplayed?.();
 	}
@@ -449,7 +479,6 @@ export async function setUpAgent(
 		if (request.mainFolder === null) await desktop.removeFolder(request.name).catch(() => undefined);
 		throw error;
 	}
-	if (agent.applicationId !== null && !agent.hasToken) await desktop.stopAgent(agent.id);
 	return setUpBot(
 		post,
 		agent,

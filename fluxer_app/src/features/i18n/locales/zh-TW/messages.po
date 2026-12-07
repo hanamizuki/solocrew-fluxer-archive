@@ -94,15 +94,15 @@ msgstr "變更…"
 msgid "Check these details, then create the agent."
 msgstr "確認以下內容後建立 Agent。"
 
-#. On Create an Agent’s confirm step, when the user lost the permissions to add the bot or make its channel in the community a failed try used.
+#. On Create an Agent’s confirm step, when the user lost the permissions to add the bot or make its channel in the community a failed try used. {permissions} lists the permissions’ names as the permission settings show them.
 #: src/features/solocrew/SoloCrewMessages.ts
-msgid "You can no longer create an agent in this community: that takes Manage community, Manage channels, Manage roles and every permission the agent’s bot gets."
-msgstr "你已經無法在這個社群建立 Agent：這需要「管理社群」「管理頻道」「管理身分組」，以及 Agent 的機器人會得到的每項權限。"
+msgid "You can no longer create an agent in this community, which takes these permissions: {permissions}."
+msgstr "你已經無法在這個社群建立 Agent，這需要以下權限：{permissions}。"
 
-#. On Create an Agent’s confirm step, when the agent being finished has its channel in a community where the user lost the permissions to add bots or make channels. {name} is the agent’s name.
+#. On Create an Agent’s confirm step, when the agent being finished has its channel in a community where the user lost the permissions to add bots or make channels. {name} is the agent’s name; {permissions} lists the permissions’ names as the permission settings show them.
 #: src/features/solocrew/SoloCrewMessages.ts
-msgid "{name} already has its channel in this community, where you can no longer create an agent, so it can’t be finished. That takes Manage community, Manage channels, Manage roles and every permission the agent’s bot gets."
-msgstr "{name} 的頻道已經在這個社群裡，但你已經無法在這裡建立 Agent，所以無法完成設定。這需要「管理社群」「管理頻道」「管理身分組」，以及 Agent 的機器人會得到的每項權限。"
+msgid "{name} already has its channel in this community, where you can no longer create an agent, so it can’t be finished. That takes these permissions: {permissions}."
+msgstr "{name} 的頻道已經在這個社群裡，但你已經無法在這裡建立 Agent，所以無法完成設定。這需要以下權限：{permissions}。"
 
 #. On Create an Agent’s confirm step, when the agent being finished already has its channel in another community than the one picked. {name} is the agent’s name.
 #: src/features/solocrew/SoloCrewMessages.ts
@@ -229,10 +229,10 @@ msgstr "還沒有 Claude 設定檔。請加入你在用的設定檔資料夾。"
 msgid "No direct message? Answer in the Steward’s window instead: the command above opens it."
 msgstr "沒收到私訊的話，也可以在小精靈的視窗裡回答：上面那行指令就能打開它。"
 
-#. Shown in Create an Agent when no community the user is in lets them add the agent’s bot and make its channel. The permission names are those of the permission settings.
+#. Shown in Create an Agent when no community the user is in lets them add the agent’s bot and make its channel. {permissions} lists the permissions’ names as the permission settings show them.
 #: src/features/solocrew/SoloCrewMessages.ts
-msgid "None of your communities lets you create an agent: that takes Manage community, Manage channels, Manage roles and every permission the agent’s bot gets. Create a community of your own, or ask a community’s owner for these permissions."
-msgstr "你沒有任何社群可以建立 Agent：這需要「管理社群」「管理頻道」「管理身分組」，以及 Agent 的機器人會得到的每項權限。請建立自己的社群，或請社群擁有者給你這些權限。"
+msgid "None of your communities lets you create an agent, which takes these permissions: {permissions}. Create a community of your own, or ask a community’s owner for them."
+msgstr "你沒有任何社群可以建立 Agent，這需要以下權限：{permissions}。請建立自己的社群，或請社群擁有者給你這些權限。"
 
 #. Shown under the folder list in Create an Agent when there are too many folders to list them all.
 #: src/features/solocrew/SoloCrewMessages.ts

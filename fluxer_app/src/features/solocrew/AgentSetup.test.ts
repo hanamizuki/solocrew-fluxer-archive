@@ -5,6 +5,7 @@ import {describe, it} from 'node:test';
 import {HttpError} from '@app/features/platform/types/EndpointError';
 import {soloCrewDesktop} from '@app/features/solocrew/SoloCrewDesktop';
 import {
+	AGENT_PERMISSIONS,
 	type AgentSetupRequest,
 	agentMainFolder,
 	canAddAgent,
@@ -79,6 +80,7 @@ function fakeDesktop(options: {failSave?: (update: SoloCrewAgentUpdate) => boole
 		started,
 		created,
 		removed,
+		running,
 		state: async (): Promise<SoloCrewState> => ({
 			workspace: '/Users/someone/SoloCrew',
 			claudeConfigs: [],
@@ -358,6 +360,35 @@ describe('AgentSetupState', () => {
 		assert.strictEqual(await new AgentSetupState().create(server.post, desktop, request), true);
 		assert.partialDeepStrictEqual(desktop.agents.get(made.id), {applicationId: '201', hasToken: true});
 		assert.strictEqual(server.channels, 1);
+	});
+
+	it('leaves an agent whose token was lost running when its new bot isn’t made', async () => {
+		const desktop = fakeDesktop();
+		assert.strictEqual(await new AgentSetupState().create(fakeServer().post, desktop, request), true);
+		const [made] = desktop.agents.values();
+		desktop.agents.set(made.id, {...made, hasToken: false});
+		const server = fakeServer({failOnce: '/oauth2/applications'});
+		assert.strictEqual(await new AgentSetupState().create(server.post, desktop, request), false);
+		assert.ok(desktop.running.has(made.id));
+	});
+
+	it('doesn’t stop an agent for a kept result whose bot it already has', async () => {
+		const desktop = fakeDesktop();
+		const creation = new AgentSetupState();
+		assert.strictEqual(await creation.create(fakeServer().post, desktop, request), true);
+		const [made] = desktop.agents.values();
+		// The Mac app saved the bot but answered with an error, and the agent was started since.
+		creation.setup.unsaved = {
+			id: made.id,
+			applicationId: '200',
+			botId: '200',
+			token: '200.bot-token.for-tests-only',
+			ownerId: request.ownerId,
+			apiUrl: request.apiUrl,
+		};
+		assert.strictEqual(await creation.create(fakeServer().post, desktop, {...request, name: 'Editor'}), true);
+		assert.ok(desktop.running.has(made.id));
+		assert.strictEqual(creation.setup.unsaved, undefined);
 	});
 
 	it('adds a bot made for a lost token to the crew on the retry after adding it failed', async () => {
@@ -640,6 +671,12 @@ describe('canAddAgent', () => {
 		assert.strictEqual(canAddAgent(Permissions.MANAGE_GUILD | bot | Permissions.MANAGE_CHANNELS), false);
 		assert.strictEqual(canAddAgent(Permissions.MANAGE_GUILD | bot | Permissions.MANAGE_ROLES), false);
 		assert.strictEqual(canAddAgent(0n), false);
+	});
+
+	it('names, for the messages, exactly the permissions it needs', () => {
+		const all = AGENT_PERMISSIONS.reduce((mask, permission) => mask | permission, 0n);
+		assert.strictEqual(canAddAgent(all), true);
+		for (const permission of AGENT_PERMISSIONS) assert.strictEqual(canAddAgent(all & ~permission), false);
 	});
 });
 

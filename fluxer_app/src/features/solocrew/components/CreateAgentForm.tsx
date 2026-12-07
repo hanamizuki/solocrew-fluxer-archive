@@ -14,7 +14,9 @@ import {
 	NEXT_DESCRIPTOR,
 	TRY_AGAIN_DESCRIPTOR,
 } from '@app/features/i18n/utils/CommonMessageDescriptors';
+import {formatList} from '@app/features/i18n/utils/IntlCache';
 import Permission from '@app/features/permissions/state/Permission';
+import {getPermissionTitleDescriptor} from '@app/features/permissions/utils/PermissionLabelDescriptors';
 import {useDebouncedAsyncResource} from '@app/features/platform/hooks/useDebouncedAsyncResource';
 import {
 	AgentStatusView,
@@ -27,6 +29,7 @@ import {
 import styles from '@app/features/solocrew/components/SoloCrewSettingsModal.module.css';
 import * as M from '@app/features/solocrew/SoloCrewMessages';
 import {
+	AGENT_PERMISSIONS,
 	type AgentSettings,
 	agentMainFolder,
 	canAddAgent,
@@ -44,6 +47,7 @@ import {RadioGroup} from '@app/features/ui/radio_group/RadioGroup';
 import Users from '@app/features/user/state/Users';
 import {GuildFeatures} from '@fluxer/constants/src/GuildConstants';
 import type {SoloCrewDesktopAPI, SoloCrewState} from '@fluxer/desktop_ipc/src/SoloCrewContract';
+import type {I18n} from '@lingui/core';
 import {useLingui} from '@lingui/react/macro';
 import {observer} from 'mobx-react-lite';
 import type React from 'react';
@@ -54,6 +58,15 @@ const STEPS: ReadonlyArray<Step> = ['crew', 'name', 'config', 'folder', 'extras'
 /** The main folder option for a new folder named after the agent; a real choice is an absolute path. */
 const NEW_FOLDER = '';
 const FILTER_DELAY_MS = 250;
+
+/** The permissions creating an agent takes, as the permission settings name them. */
+function permissionNames(i18n: I18n): string {
+	const names = AGENT_PERMISSIONS.flatMap((permission) => {
+		const label = getPermissionTitleDescriptor(permission);
+		return label === null ? [] : [i18n._(label)];
+	});
+	return formatList(names, {locale: i18n.locale, style: 'long', type: 'conjunction'});
+}
 
 /** Whether the account and server signed in now are those `record` was made by. */
 function isMine(record: {ownerId: string | null; apiUrl: string | null} | null): boolean {
@@ -301,7 +314,7 @@ const AgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktopAPI
 					</p>
 					{crews.length === 0 ? (
 						<p className={styles.problem} data-flx="solocrew.create-agent-form.problem">
-							{i18n._(M.NO_AGENT_COMMUNITIES_DESCRIPTOR)}
+							{i18n._(M.NO_AGENT_COMMUNITIES_DESCRIPTOR, {permissions: permissionNames(i18n)})}
 						</p>
 					) : (
 						<RadioGroup
@@ -502,7 +515,7 @@ const AgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktopAPI
 						<p className={styles.problem} data-flx="solocrew.create-agent-form.agent-form.problem--2">
 							{i18n._(
 								crewId === guildId ? M.COMMUNITY_NOT_ALLOWED_DESCRIPTOR : M.AGENT_COMMUNITY_NOT_ALLOWED_DESCRIPTOR,
-								{name: trimmed},
+								{name: trimmed, permissions: permissionNames(i18n)},
 							)}
 						</p>
 					)}

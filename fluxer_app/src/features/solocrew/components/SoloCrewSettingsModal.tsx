@@ -404,19 +404,21 @@ const BotStatusView = observer(({record, actions, problems, ownedElsewhere, extr
 	const {i18n} = useLingui();
 	const [status, setStatus] = useState<SoloCrewStatus | null>(null);
 	const [busy, setBusy] = useState(false);
+	// Stop stays usable while a Start or Restart is under way: the Mac app runs it after them.
+	const [stopping, setStopping] = useState(false);
 	// Why the last Start, Stop or Restart was refused, such as an agent the Mac app no longer has.
 	const [refused, setRefused] = useState<string | null>(null);
 	const elsewhere = belongsElsewhere(record, Authentication.currentUserId, currentApiUrl());
 	useEffect(() => pollSequentially(actions.status, setStatus, STATUS_POLL_MS), [actions]);
-	const run = async (action: () => Promise<SoloCrewStatus>) => {
-		setBusy(true);
+	const run = async (action: () => Promise<SoloCrewStatus>, pending = setBusy) => {
+		pending(true);
 		setRefused(null);
 		try {
 			setStatus(await action());
 		} catch (error) {
 			setRefused(errorReason(error));
 		} finally {
-			setBusy(false);
+			pending(false);
 		}
 	};
 	if (status === null) return <Spinner data-flx="solocrew.solo-crew-settings-modal.bot-status-view.spinner" />;
@@ -475,8 +477,8 @@ const BotStatusView = observer(({record, actions, problems, ownedElsewhere, extr
 						<Button
 							variant="secondary"
 							small
-							submitting={busy}
-							onClick={() => run(actions.stop)}
+							submitting={stopping}
+							onClick={() => run(actions.stop, setStopping)}
 							data-flx="solocrew.solo-crew-settings-modal.bot-status-view.button.run"
 						>
 							{i18n._(M.STOP_DESCRIPTOR)}
@@ -486,6 +488,7 @@ const BotStatusView = observer(({record, actions, problems, ownedElsewhere, extr
 								variant="secondary"
 								small
 								submitting={busy}
+								disabled={stopping}
 								onClick={() => run(actions.restart)}
 								data-flx="solocrew.solo-crew-settings-modal.bot-status-view.button.run--2"
 							>
@@ -497,6 +500,7 @@ const BotStatusView = observer(({record, actions, problems, ownedElsewhere, extr
 					<Button
 						small
 						submitting={busy}
+						disabled={stopping}
 						onClick={() => run(actions.start)}
 						data-flx="solocrew.solo-crew-settings-modal.bot-status-view.button.run--3"
 					>
@@ -536,7 +540,7 @@ const BotStatusView = observer(({record, actions, problems, ownedElsewhere, extr
 					/>
 				</>
 			)}
-			{extra?.(status, busy)}
+			{extra?.(status, busy || stopping)}
 		</section>
 	);
 });

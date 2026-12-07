@@ -119,6 +119,7 @@ export class AgentSetupState {
 				return setUpAgent(post, desktop, request, {
 					id: this.continued(agents, request)?.id,
 					unsaved: kept,
+					agents,
 					onReplayed: this.forgetUnsaved,
 					// A result kept from another account's try is saved for that one, not continued.
 					onSaved: (agent) =>

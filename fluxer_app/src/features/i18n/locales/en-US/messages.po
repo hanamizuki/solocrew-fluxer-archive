@@ -94,15 +94,15 @@ msgstr "Change…"
 msgid "Check these details, then create the agent."
 msgstr "Check these details, then create the agent."
 
-#. On Create an Agent’s confirm step, when the user lost the permissions to add the bot or make its channel in the community a failed try used.
+#. On Create an Agent’s confirm step, when the user lost the permissions to add the bot or make its channel in the community a failed try used. {permissions} lists the permissions’ names as the permission settings show them.
 #: src/features/solocrew/SoloCrewMessages.ts
-msgid "You can no longer create an agent in this community: that takes Manage community, Manage channels, Manage roles and every permission the agent’s bot gets."
-msgstr "You can no longer create an agent in this community: that takes Manage community, Manage channels, Manage roles and every permission the agent’s bot gets."
+msgid "You can no longer create an agent in this community, which takes these permissions: {permissions}."
+msgstr "You can no longer create an agent in this community, which takes these permissions: {permissions}."
 
-#. On Create an Agent’s confirm step, when the agent being finished has its channel in a community where the user lost the permissions to add bots or make channels. {name} is the agent’s name.
+#. On Create an Agent’s confirm step, when the agent being finished has its channel in a community where the user lost the permissions to add bots or make channels. {name} is the agent’s name; {permissions} lists the permissions’ names as the permission settings show them.
 #: src/features/solocrew/SoloCrewMessages.ts
-msgid "{name} already has its channel in this community, where you can no longer create an agent, so it can’t be finished. That takes Manage community, Manage channels, Manage roles and every permission the agent’s bot gets."
-msgstr "{name} already has its channel in this community, where you can no longer create an agent, so it can’t be finished. That takes Manage community, Manage channels, Manage roles and every permission the agent’s bot gets."
+msgid "{name} already has its channel in this community, where you can no longer create an agent, so it can’t be finished. That takes these permissions: {permissions}."
+msgstr "{name} already has its channel in this community, where you can no longer create an agent, so it can’t be finished. That takes these permissions: {permissions}."
 
 #. On Create an Agent’s confirm step, when the agent being finished already has its channel in another community than the one picked. {name} is the agent’s name.
 #: src/features/solocrew/SoloCrewMessages.ts
@@ -229,10 +229,10 @@ msgstr "No Claude config yet. Add the folder of one you use."
 msgid "No direct message? Answer in the Steward’s window instead: the command above opens it."
 msgstr "No direct message? Answer in the Steward’s window instead: the command above opens it."
 
-#. Shown in Create an Agent when no community the user is in lets them add the agent’s bot and make its channel. The permission names are those of the permission settings.
+#. Shown in Create an Agent when no community the user is in lets them add the agent’s bot and make its channel. {permissions} lists the permissions’ names as the permission settings show them.
 #: src/features/solocrew/SoloCrewMessages.ts
-msgid "None of your communities lets you create an agent: that takes Manage community, Manage channels, Manage roles and every permission the agent’s bot gets. Create a community of your own, or ask a community’s owner for these permissions."
-msgstr "None of your communities lets you create an agent: that takes Manage community, Manage channels, Manage roles and every permission the agent’s bot gets. Create a community of your own, or ask a community’s owner for these permissions."
+msgid "None of your communities lets you create an agent, which takes these permissions: {permissions}. Create a community of your own, or ask a community’s owner for them."
+msgstr "None of your communities lets you create an agent, which takes these permissions: {permissions}. Create a community of your own, or ask a community’s owner for them."
 
 #. Shown under the folder list in Create an Agent when there are too many folders to list them all.
 #: src/features/solocrew/SoloCrewMessages.ts
