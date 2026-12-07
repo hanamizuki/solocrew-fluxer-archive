@@ -332,7 +332,11 @@ export async function unpairDevice(
 		() => '',
 	);
 	if (PUBLIC_KEY.test(publicKey)) {
-		const {problem} = await onDevice(tools, paths, device, {key}, removeKeyCommand(publicKey));
+		// Whatever keeps the line there (ssh refusing a SOLOCREW_HOME it would misread, say), the
+		// device is still forgotten.
+		const {problem} = await onDevice(tools, paths, device, {key}, removeKeyCommand(publicKey)).catch(
+			() => ({problem: 'failed'}) as const,
+		);
 		if (problem !== null) logger.info('Removed a device without taking its key off it', {problem});
 	}
 	await deleteDeviceKey(paths, device.id);
