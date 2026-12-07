@@ -188,11 +188,11 @@ function knownHostsFile(paths: SoloCrewPaths): string {
 	return path.join(sshFolder(paths), 'known_hosts');
 }
 
-/** Whether ssh can add a host key to known_hosts; a missing one its folder takes, where key pairs are made. */
+/** Whether ssh can add a host key: known_hosts opens to be read and added to (a folder by that name doesn't). */
 async function canRecordHostKeys(paths: SoloCrewPaths): Promise<boolean> {
-	return fs.access(knownHostsFile(paths), fs.constants.W_OK).then(
-		() => true,
-		(error: NodeJS.ErrnoException) => error.code === 'ENOENT',
+	return fs.open(knownHostsFile(paths), 'a+', 0o600).then(
+		(handle) => handle.close().then(() => true),
+		() => false,
 	);
 }
 
@@ -275,7 +275,8 @@ function sshProblem(result: RunResult): SshProblem | null {
 	const said = result.stderr;
 	if (said.includes('Connection refused')) return 'remote-login-off';
 	if (/Host key verification failed|REMOTE HOST IDENTIFICATION HAS CHANGED/.test(said)) return 'host-key-changed';
-	if (said.includes('Permission denied')) return 'denied';
+	// ssh's own refusal names the methods it tried; the account's shell files can say the words too.
+	if (said.includes('Permission denied (')) return 'denied';
 	// The last two are nc's when Tailscale's interface is gone or doesn't reach the address.
 	const unreachable =
 		/timed out|No route to host|Could not resolve hostname|Network is unreachable|Host is down|bad interface name|Can't assign requested address/;

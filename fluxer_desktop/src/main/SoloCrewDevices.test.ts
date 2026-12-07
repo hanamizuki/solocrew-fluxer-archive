@@ -195,6 +195,7 @@ if (options.BatchMode === 'yes') {
 }
 fs.mkdirSync(home, {recursive: true});
 if (device.greeting) fs.writeSync(1, device.greeting);
+if (device.complaint) fs.writeSync(2, device.complaint + '\n');
 if (device.forcedCommand) process.exit(0);
 const stdio = device.losesOutput || device.swallowsOutput ? ['inherit', 'ignore', 'inherit'] : 'inherit';
 const ran = spawnSync('/bin/sh', ['-c', command], {cwd: home, env: {HOME: home, PATH: '/usr/bin:/bin:/usr/sbin:/sbin'}, stdio});
@@ -236,6 +237,8 @@ interface FakeDevice {
 	readonly losesOutput?: boolean;
 	/** What the account's shell files print before the command, a newline or not. */
 	readonly greeting?: string;
+	/** What they print on stderr before it. */
+	readonly complaint?: string;
 	/** The account's shell files send what commands print nowhere. */
 	readonly swallowsOutput?: boolean;
 }
@@ -754,6 +757,11 @@ describe.skipIf(!DEVICE_SCRIPTS)('pairing', () => {
 		});
 		expect(calls('ssh')).toEqual([]);
 		expect(readdirSync(path.join(paths.home, 'ssh'))).toEqual(['known_hosts']);
+		// Nor when a folder has its name.
+		rmSync(path.join(paths.home, 'ssh', 'known_hosts'));
+		mkdirSync(path.join(paths.home, 'ssh', 'known_hosts'));
+		await expect(pair(STUDIO)).resolves.toMatchObject({reason: 'This Mac can’t write its known_hosts file'});
+		expect(calls('ssh')).toEqual([]);
 	});
 
 	it('leaves the line rather than send the password again when the first login recorded no host key', async () => {
@@ -769,7 +777,7 @@ describe.skipIf(!DEVICE_SCRIPTS)('pairing', () => {
 		expect(fake.logs.join('\n')).toContain('Left the new key line on a device');
 		// The line stays on the device, but no key pair here opens it.
 		expect(readFileSync(authorizedKeysOf(STUDIO), 'utf8')).toMatch(/^ssh-ed25519 \S+ solocrew@\S+\n$/);
-		expect(readdirSync(path.join(paths.home, 'ssh'))).toEqual(['askpass']);
+		expect(readdirSync(path.join(paths.home, 'ssh')).sort()).toEqual(['askpass', 'known_hosts']);
 		expect(await devices()).toEqual([]);
 	});
 
@@ -817,6 +825,17 @@ describe.skipIf(!DEVICE_SCRIPTS)('pairing', () => {
 		expect(readFileSync(authorizedKeysOf(STUDIO), 'utf8')).toBe(`${OTHER_KEY}\n`);
 		expect(calls('ssh').map((ran) => option(ran, 'StrictHostKeyChecking'))).toEqual(['accept-new', 'yes']);
 		expect(await devices()).toEqual([]);
+	});
+
+	it('takes the line off again when the account’s shell files said “Permission denied” before the drop', async () => {
+		setDevice(STUDIO, {complaint: 'bash: /etc/motd.local: Permission denied', losesOutput: true}, `${OTHER_KEY}\n`);
+		await expect(pair(STUDIO)).resolves.toMatchObject({
+			outcome: 'failed',
+			problem: 'failed',
+			keyLeft: {problem: 'failed'},
+		});
+		expect(readFileSync(authorizedKeysOf(STUDIO), 'utf8')).toBe(`${OTHER_KEY}\n`);
+		expect(calls('ssh')).toHaveLength(2);
 	});
 
 	it('takes the line off again when a login that ended well lost the add’s word', async () => {

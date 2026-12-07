@@ -561,7 +561,8 @@ devices yet; the window reaches them through the settings API.
   since can have left. Every later login requires that key (`StrictHostKeyChecking=yes`),
   the second password login that takes a refused key's line off again included. ssh goes on
   without recording the key when it can't write the file, so a pairing whose `ssh/known_hosts`
-  can't be written sends nothing (`failed`). Should a key still go unrecorded (a full disk,
+  can't be opened to be read and added to (a read-only file, a folder by that name) sends
+  nothing (`failed`). Should a key still go unrecorded (a full disk,
   say), that second login doesn't run: the line stays on the device, where it opens nothing
   once the key pair is deleted, and `keyLeft` says so. A changed key is an error, never
   accepted.
