@@ -845,7 +845,7 @@ msgstr "This Mac downloads Anthropic’s installer for Claude Code (https://clau
 msgid "This Mac runs brew install tmux on {device} over SSH. It can take a few minutes."
 msgstr "This Mac runs brew install tmux on {device} over SSH. It can take a few minutes."
 
-#. Confirms installing Claude Code or tmux on another Mac.
+#. Confirms installing Claude Code or tmux, or Homebrew and tmux, on another Mac.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "Install"
 msgstr "Install"
@@ -895,10 +895,10 @@ msgstr "Installing Homebrew and tmux on {device}… This can take several minute
 msgid "The account this Mac uses on {device} isn’t an administrator there, so it can’t install Homebrew. Make it one in System Settings → Users & Groups on {device}, then try again."
 msgstr "The account this Mac uses on {device} isn’t an administrator there, so it can’t install Homebrew. Make it one in System Settings → Users & Groups on {device}, then try again."
 
-#. Shown when installing Homebrew on another Mac didn’t start because an earlier install there hasn’t ended yet. {device} is that Mac’s name.
+#. Shown when installing Homebrew on another Mac didn’t start because an earlier install of Homebrew or tmux there hasn’t ended yet. {device} is that Mac’s name.
 #: src/features/solocrew/SoloCrewMessages.ts
-msgid "Homebrew is still being installed on {device} from an earlier try. Check again in a few minutes."
-msgstr "Homebrew is still being installed on {device} from an earlier try. Check again in a few minutes."
+msgid "Homebrew or tmux is still being installed on {device}, from an earlier try or another Mac. Check again in a few minutes."
+msgstr "Homebrew or tmux is still being installed on {device}, from an earlier try or another Mac. Check again in a few minutes."
 
 #. Shown when this Mac stopped waiting for the install of Homebrew and tmux on another Mac. {device} is that Mac’s name.
 #: src/features/solocrew/SoloCrewMessages.ts

@@ -715,7 +715,7 @@ the user can't see.
   the device only inside the script on ssh's standard input, as one of its single-quoted values, so
   it is in neither Mac's process arguments; the app doesn't log or keep it, and masks it in what
   comes back should anything there print it. On the device it stays a variable of the script's shell,
-  put only in the environment of `sudo -A -v` and of Homebrew's installer, and so of what the
+  put only in the environment of `sudo -A -k -v` and of Homebrew's installer, and so of what the
   installer starts (processes of the account whose password it is), whose sudo runs the askpass
   helper: a script made for that install, mode 0700, in a new `mktemp -d` folder that a trap removes
   on every exit, which prints the password from its environment and holds none of it. The login
@@ -958,8 +958,8 @@ here, with the same window, values and plugin patch.
   in single quotes, so no login shell reads any of them, and the script runs as one block that reads
   nothing from standard input, so no command in it takes the rest. It ends with a line of its own
   saying it ran to its end. ssh's own failure (exit 255), or no answer in 30 seconds (a minute for
-  a window change, 10 minutes for a start, 15 for an install, 30 for installing Homebrew), means the
-  device can't be reached.
+  a window change, 10 minutes for a start, 15 for an install), means the device can't be reached;
+  installing Homebrew waits 30 minutes, and no answer by then means it may still be running there.
   Tools are looked for on the login shell's PATH, probed as this Mac probes its own, then in
   `/opt/homebrew/bin`, `/usr/local/bin`, `~/.local/bin` (Claude Code's installer's) and
   `~/.solocrew/bin`, which are also last on the agent window's PATH.
@@ -993,10 +993,13 @@ here, with the same window, values and plugin patch.
   installed (and the config is checked again), stopped for a wrong password or an account that isn't
   an administrator, unable to reach the device, failed (the download, the installer or brew, with
   the last lines of their error output, kept in memory there, never in a file), or without an answer
-  in 30 minutes, when it may still be running there. The installer and every `brew install tmux`
-  there run under `~/.solocrew/.homebrew-lock` (lockf, not waiting), so while one is still running
-  (from a try this Mac stopped waiting for, or another Mac's), a new one stops and says so. One
-  install runs on a device at a time from this Mac; another asked for meanwhile is refused.
+  in 30 minutes, when it may still be running there. The script takes the lock on
+  `~/.solocrew/.homebrew-lock` there (flock, through `lockf` on a descriptor that what it starts
+  inherits, not waiting) before it looks for Homebrew, and holds it until tmux is installed and all
+  it started has ended, as installing tmux alone does; so while one is still running (from a try
+  this Mac stopped waiting for, or another Mac's), a new one stops before installing anything and
+  says so. One install runs on a device at a time from this Mac; another asked for meanwhile is
+  refused.
 - Folders: the main folder is a folder inside the device's `~/SoloCrew/workspace/` once links are
   resolved there, whose real path a save would accept; the list offers what this Mac's list would
   (hidden folders left out, links not followed but a linked workspace itself, the folders in those

@@ -77,6 +77,7 @@ export const DEVICE_SHELL = '/usr/bin/env -i HOME="$HOME" SHELL="$SHELL" USER="$
 /** The LaunchAgent that starts a device's agents again at login. */
 export const LAUNCH_AGENT = 'tw.hanamizuki.solocrew.agents';
 const MARK = '@@solocrew:';
+// The app's HOMEBREW_TIMEOUT_DESCRIPTOR and SoloCrewHomebrewInstall's doc say 30 minutes: change them with `homebrew`.
 const TIMEOUTS = {quick: 30_000, windows: 60_000, start: 600_000, install: 900_000, homebrew: 1_800_000} as const;
 // The Claude state file of a busy ~/.claude runs to megabytes, and comes base64-encoded.
 const MAX_OUTPUT = 64 * 1024 * 1024;
@@ -247,10 +248,12 @@ if [ -n "$claude" ] && [ -d "$config" ]; then
 fi
 finish`;
 
-// Where every brew install there runs, and Homebrew's installer: one at a time on a device, from this
-// Mac or another, also when this Mac stopped waiting for an earlier one. lockf takes it or gives up at
-// once (75).
-const HOMEBREW_LOCK = '/usr/bin/lockf -k -t 0 "$HOME/.solocrew/.homebrew-lock"';
+// One install of Homebrew or tmux at a time on a device, from this Mac or another, also past a wait this
+// Mac gave up on: the script opens the lock's file on descriptor 9, which what it starts inherits, and
+// takes the lock (flock, through lockf), or fails at once while another holds it. It holds until the
+// script and all it started have ended.
+const TAKE_HOMEBREW_LOCK = `(umask 077; mkdir -p "$HOME/.solocrew") && exec 9>> "$HOME/.solocrew/.homebrew-lock" || exit 3
+/usr/bin/lockf -s -t 0 9`;
 
 // Claude Code with Anthropic's installer, fetched to a file first so a failed download runs nothing,
 // or tmux with Homebrew; both with the umask they expect. What they print goes to standard error,
@@ -264,10 +267,8 @@ case $tool in
 		/usr/bin/curl -fsSL --max-time 120 -o "$w/install.sh" "$installer" >&2 && /bin/bash "$w/install.sh" >&2; r=$?
 		rm -rf "$w"; [ $r = 0 ] || exit 3 ;;
 	tmux) brew=$(find_tool brew) || { echo 'Homebrew isn’t on this Mac' >&2; exit 3; }
-		mkdir -p "$HOME/.solocrew" || exit 3
-		PATH=$search ${HOMEBREW_LOCK} "$brew" install tmux >&2; r=$?
-		[ $r = 75 ] && echo 'Homebrew is still being installed there by an earlier try' >&2
-		[ $r = 0 ] || exit 3 ;;
+		${TAKE_HOMEBREW_LOCK} || { echo 'Homebrew or tmux is still being installed there' >&2; exit 3; }
+		PATH=$search "$brew" install tmux >&2 || exit 3 ;;
 	*) exit 3 ;;
 esac
 # Claude Code goes into ~/.local/bin and tmux beside brew, both already searched.
@@ -279,13 +280,14 @@ finish`;
 // an administrator there; with Homebrew there already, only brew install tmux. The installer asks sudo
 // with -A, so SUDO_ASKPASS names a helper made for this install, in a folder of its own (0700) that a
 // trap removes on every exit; the helper holds no password, it prints the one in its environment. The
-// password, the last value, stays a variable of this shell, put only in the environment of sudo -v and
-// of the installer, and so of what the installer starts, whose sudo runs the helper: never an argument,
-// never in a file, nor in the environment of the login shell's probe, dseditgroup, curl or brew install.
-// sudo -k -v asks for it afresh, never trusting a cached sudo, and once (the helper answers once while
-// SOLOCREW_SUDO_ONCE names a file), so a wrong one fails once, before the installer runs. The installer
-// and brew install run under HOMEBREW_LOCK. What each step prints on its error output is kept in memory,
-// never in a file, as the installer's could hold anything; its last lines tell why one failed.
+// password, the last value, stays a variable of this shell, put only in the environment of sudo -k -v
+// and of the installer, and so of what the installer starts, whose sudo runs the helper: never an
+// argument, never in a file, nor in the environment of the login shell's probe, dseditgroup, curl or brew
+// install. sudo -k -v asks for it afresh, never trusting a cached sudo, and once (the helper answers once
+// while SOLOCREW_SUDO_ONCE names a file), so a wrong one fails once, before the installer runs. The
+// script takes TAKE_HOMEBREW_LOCK's lock before it looks for Homebrew. What each step prints on its error
+// output is kept in memory, never in a file, as the installer's could hold anything; its last lines tell
+// why one failed.
 const HOMEBREW = `probe=$1 brew_dirs=$2 installer=$3 sudo=$4 groups=$5 password=$6; set --
 search=$(tools_path)
 w=$(mktemp -d) || exit 3
@@ -296,8 +298,7 @@ trap 'exit 3' HUP INT TERM PIPE
 e=
 outcome() { section values; say outcome "$1"; }
 failed() { [ -z "$1" ] || e=$1; outcome failed; section error; printf '%s\\n' "$e" | tail -n 15 | /usr/bin/base64; finish; }
-locked() { case $1 in 0) ;; 75) outcome busy; finish ;; *) failed ;; esac; }
-mkdir -p "$HOME/.solocrew" || exit 3
+${TAKE_HOMEBREW_LOCK} || { outcome busy; finish; }
 if ! brew=$(find_tool brew); then
 	"$groups" -o checkmember -m "$USER" admin >/dev/null 2>&1 || { outcome not-admin; finish; }
 	h="$w/askpass"
@@ -313,15 +314,13 @@ if ! brew=$(find_tool brew); then
 	}
 	umask 022
 	e=$(/usr/bin/curl -fsSL --max-time 120 -o "$w/install.sh" "$installer" 2>&1) || failed
-	e=$(NONINTERACTIVE=1 SOLOCREW_SUDO_PASSWORD=$password SUDO_ASKPASS=$h \\
-		${HOMEBREW_LOCK} /bin/bash "$w/install.sh" 2>&1 > /dev/null)
-	locked $?
+	e=$(NONINTERACTIVE=1 SOLOCREW_SUDO_PASSWORD=$password SUDO_ASKPASS=$h /bin/bash "$w/install.sh" 2>&1 > /dev/null) ||
+		failed
 	brew=$(find_tool brew) || failed 'No brew was found after Homebrew’s installer ended'
 fi
 password=
 umask 022
-e=$(PATH=$search ${HOMEBREW_LOCK} "$brew" install tmux 2>&1 > /dev/null)
-locked $?
+e=$(PATH=$search "$brew" install tmux 2>&1 > /dev/null) || failed
 outcome installed
 say path "$(find_tool tmux)"
 finish`;
@@ -1197,8 +1196,9 @@ export async function checkOnDevice(
 
 // The devices this Mac installs something on now: one install each at a time, as two would run brew, or
 // Homebrew's installer, there at once.
-// ponytail: this Mac's own installs only; another Mac's there, or one that runs on after this Mac stopped
-// waiting for it, isn't kept apart; a lock on the device would cover that if it ever matters.
+// ponytail: this Mac's own installs only, refused before reaching the device; there, TAKE_HOMEBREW_LOCK
+// keeps installs of Homebrew or tmux apart from another Mac's, or from one that runs on after this Mac
+// stopped waiting for it; Claude Code's installer isn't kept apart.
 const installing = new Set<string>();
 
 async function oneInstallOn<T>(device: SoloCrewDeviceRecord, install: () => Promise<T>): Promise<T> {
@@ -1250,10 +1250,9 @@ export async function installHomebrewOnDevice(
 	const outcome = first(answer, 'outcome');
 	if (outcome === 'not-admin' || outcome === 'wrong-password' || outcome === 'busy') return {outcome, reason: null};
 	if (outcome === 'failed') {
-		const lines = Buffer.from(answer.sections.get('error') ?? '', 'base64')
-			.toString('utf8')
-			.trim();
-		return {outcome, reason: lines === '' ? null : hidden(lines)};
+		// Hidden before trimming: a password may start or end with a space.
+		const lines = lastLines(hidden(Buffer.from(answer.sections.get('error') ?? '', 'base64').toString('utf8')));
+		return {outcome, reason: lines === '' ? 'It printed nothing on its error output' : lines};
 	}
 	if (outcome === 'installed' && first(answer, 'path') !== '') return {outcome, reason: null};
 	return {outcome: 'failed', reason: 'No tmux was found after installing it'};

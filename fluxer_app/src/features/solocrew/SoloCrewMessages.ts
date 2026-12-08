@@ -802,7 +802,7 @@ export const INSTALL_TMUX_CONFIRM_DESCRIPTOR = msg({
 });
 export const INSTALL_DESCRIPTOR = msg({
 	message: 'Install',
-	comment: 'Confirms installing Claude Code or tmux on another Mac.',
+	comment: 'Confirms installing Claude Code or tmux, or Homebrew and tmux, on another Mac.',
 });
 export const INSTALLING_ON_DEVICE_DESCRIPTOR = msg({
 	message: 'Installing {tool} on {device}…',
@@ -852,9 +852,10 @@ export const HOMEBREW_NOT_ADMIN_DESCRIPTOR = msg({
 		'Shown when installing Homebrew on another Mac stopped, before installing anything, because the account isn’t an administrator there. {device} is that Mac’s name; the path names the macOS settings; use the names macOS shows in your language.',
 });
 export const HOMEBREW_BUSY_DESCRIPTOR = msg({
-	message: 'Homebrew is still being installed on {device} from an earlier try. Check again in a few minutes.',
+	message:
+		'Homebrew or tmux is still being installed on {device}, from an earlier try or another Mac. Check again in a few minutes.',
 	comment:
-		'Shown when installing Homebrew on another Mac didn’t start because an earlier install there hasn’t ended yet. {device} is that Mac’s name.',
+		'Shown when installing Homebrew on another Mac didn’t start because an earlier install of Homebrew or tmux there hasn’t ended yet. {device} is that Mac’s name.',
 });
 export const HOMEBREW_TIMEOUT_DESCRIPTOR = msg({
 	message:

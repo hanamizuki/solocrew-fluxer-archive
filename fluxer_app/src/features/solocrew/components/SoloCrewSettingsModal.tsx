@@ -16,6 +16,7 @@ import {
 	CREATE_DESCRIPTOR,
 	TRY_AGAIN_DESCRIPTOR,
 } from '@app/features/i18n/utils/CommonMessageDescriptors';
+import {isIMEComposing} from '@app/features/messaging/utils/IMECompositionUtils';
 import * as RouterUtils from '@app/features/navigation/utils/RouterUtils';
 import {AccountScopedWork, type AccountScopedWorkTicket} from '@app/features/platform/state/AccountScopedWork';
 import {http} from '@app/features/platform/transport/RestTransport';
@@ -330,19 +331,11 @@ function HomebrewPasswordModal({
 					<Modal.Description data-flx="solocrew.solo-crew-settings-modal.homebrew-password-modal.description">
 						{i18n._(M.HOMEBREW_PASSWORD_DESCRIPTOR, {device: device.name})}
 					</Modal.Description>
-					{retry && (
-						<p
-							className={styles.problem}
-							role="alert"
-							data-flx="solocrew.solo-crew-settings-modal.homebrew-password-modal.wrong-password"
-						>
-							{i18n._(M.HOMEBREW_WRONG_PASSWORD_DESCRIPTOR, {device: device.name})}
-						</p>
-					)}
 					<Input
 						ref={field}
 						type="password"
 						label={i18n._(M.DEVICE_PASSWORD_DESCRIPTOR, {name: device.name})}
+						error={retry ? i18n._(M.HOMEBREW_WRONG_PASSWORD_DESCRIPTOR, {device: device.name}) : null}
 						value={password}
 						autoComplete="off"
 						// Shown as text, it must not go to the spelling checker.
@@ -350,7 +343,7 @@ function HomebrewPasswordModal({
 						onChange={(event: React.ChangeEvent<HTMLInputElement>) => setPassword(event.target.value)}
 						// Return installs, unless it only ends an input method's composition.
 						onKeyDown={(event: React.KeyboardEvent<HTMLInputElement>) => {
-							if (event.key === 'Enter' && !event.nativeEvent.isComposing) install();
+							if (event.key === 'Enter' && !isIMEComposing(event)) install();
 						}}
 						data-flx="solocrew.solo-crew-settings-modal.homebrew-password-modal.input.password"
 					/>

@@ -102,8 +102,10 @@ const PLUGIN_SOURCE = readFileSync(path.join(__dirname, '__fixtures__', 'discord
 const ODD = `Scout "the" 'one' $HOME \\ \`x\`; *`;
 const TOKEN = 'MTIzNDU2Nzg5MDEyMzQ1Njc4.GabcDE.fake_token-for-tests_only';
 const API_URL = 'https://chat.example.com/api/v10';
-// The device account's password in these tests, with what a shell would read in it.
-const DEVICE_PASSWORD = `correct horse ‘battery’ $HOME "staple" \\ ; it's`;
+// The device account's password in these tests, with what a shell would read in it, and a space at each
+// end, which nothing may trim off. Checked trimmed, so a password that lost an end is still caught.
+const DEVICE_PASSWORD = ` correct horse ‘battery’ $HOME "staple" \\ ; it's `;
+const LEAKED = DEVICE_PASSWORD.trim();
 // Homebrew's real folders stay out: the test's device has what the test puts in its bin. Homebrew's
 // installer, sudo and dseditgroup are fakes in the test's world.
 const SETTING: DeviceSetting = {
@@ -121,6 +123,7 @@ const FAKE_SSH = String.raw`
 const fs = require('node:fs');
 const path = require('node:path');
 const {spawnSync} = require('node:child_process');
+const crypto = require('node:crypto');
 const [world, ...args] = process.argv.slice(2);
 const options = {};
 let user = null;
@@ -136,7 +139,11 @@ for (; index < args.length; index += 1) {
 }
 const host = args[index];
 const command = args.slice(index + 1).join(' ');
-fs.appendFileSync(path.join(world, 'ssh.jsonl'), JSON.stringify({host, command, argv: process.argv.slice(2), env: process.env}) + '\n');
+// Its arguments, and whether a variable of its environment is the device's password: never the values,
+// which can hold the user's own credentials.
+const expected = fs.existsSync(path.join(world, 'device-password.sha256')) ? fs.readFileSync(path.join(world, 'device-password.sha256'), 'utf8') : '';
+const passwordInEnvironment = Object.values(process.env).some((value) => crypto.createHash('sha256').update(value).digest('hex') === expected);
+fs.appendFileSync(path.join(world, 'ssh.jsonl'), JSON.stringify({host, command, argv: process.argv.slice(2), passwordInEnvironment}) + '\n');
 const fail = (message) => { process.stderr.write(message + '\n'); process.exit(255); };
 const file = path.join(world, 'devices', host + '.json');
 if (!fs.existsSync(file)) fail('ssh: Could not resolve hostname ' + host + ': nodename nor servname provided, or not known');
@@ -242,8 +249,10 @@ const TOOL_LOG = String.raw`
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const {execFileSync} = require('node:child_process');
+const {execFileSync, spawnSync} = require('node:child_process');
 const flag = (name) => fs.existsSync(path.join(process.env.HOME, '.test-' + name));
+// Whether the device's lock on installing Homebrew or tmux is held, by the script that ran this.
+const lockHeld = () => spawnSync('/usr/bin/lockf', ['-k', '-s', '-t', '0', path.join(process.env.HOME, '.solocrew', '.homebrew-lock'), '/usr/bin/true']).status === 75;
 const expected = fs.readFileSync(path.join(__dirname, 'device-password.sha256'), 'utf8');
 const isPassword = (text) => crypto.createHash('sha256').update(text).digest('hex') === expected;
 const call = {
@@ -302,6 +311,7 @@ logged('dseditgroup', flag('not-admin') ? 67 : 0);
 // tests' setting names.
 const FAKE_HOMEBREW_INSTALLER = String.raw`${TOOL_LOG}
 call.noninteractive = process.env.NONINTERACTIVE ?? null;
+call.locked = lockHeld();
 if ('POSIXLY_CORRECT' in process.env) {
 	process.stderr.write('Bash must not run in POSIX mode. Please unset POSIXLY_CORRECT and try again.\n');
 	logged('installer', 1);
@@ -317,6 +327,8 @@ if (flag('echoes')) {
 }
 if (flag('fails')) {
 	process.stderr.write('==> Installing Command Line Tools for Xcode\nFailed during: /usr/bin/sudo -A /usr/sbin/softwareupdate -i Command Line Tools for Xcode\n');
+	// Its last line, too: the password's end space is the output's.
+	if (flag('echoes')) process.stderr.write(process.env.SOLOCREW_SUDO_PASSWORD);
 	logged('installer', 1);
 }
 const bin = path.join(process.env.HOME, 'homebrew', 'bin');
@@ -328,6 +340,7 @@ logged('installer', 0);
 // brew install tmux: tmux beside brew, as Homebrew links it.
 const fakeBrew = (tmux: string) => `${TOOL_LOG}
 const brew = call.args.shift();
+call.locked = lockHeld();
 if (call.args.join(' ') !== 'install tmux') logged('brew', 1);
 const link = path.join(path.dirname(brew), 'tmux');
 if (!fs.existsSync(link)) fs.symlinkSync(${JSON.stringify(tmux)}, link);
@@ -415,7 +428,7 @@ function jsonLines<T>(name: string): Array<T> {
 		: [];
 }
 
-const sshCalls = () => jsonLines<{host: string; command: string}>('ssh.jsonl');
+const sshCalls = () => jsonLines<{host: string; command: string; passwordInEnvironment: boolean}>('ssh.jsonl');
 
 /** How the fake claude on the device was started, once it has been. */
 async function claudeRuns(count = 1): Promise<Array<{args: Array<string>; cwd: string; env: Record<string, string>}>> {
@@ -740,17 +753,19 @@ describe.skipIf(!MAC)('installing Homebrew and tmux on a device', () => {
 		expect(check).toMatchObject({passwordInEnvironment: true, ...helper});
 		expect(asked).toMatchObject({askpass: check?.askpass, passwordInEnvironment: true, ...helper});
 		expect(installer).toMatchObject({noninteractive: '1', askpass: check?.askpass, passwordInEnvironment: true});
+		// Both run under the device's lock, taken before the script looked for Homebrew.
+		expect([installer?.locked, brew?.locked]).toEqual([true, true]);
 		// Nothing else gets it.
 		for (const other of [admin, brew, forget]) expect(other?.passwordInEnvironment).toBe(false);
 		// The helper's folder goes with the script.
 		expect(existsSync(path.dirname(String(check?.askpass)))).toBe(false);
 		// Not in this Mac's ssh arguments or environment, nor in its logs, nor in a file here or there.
-		const escaped = JSON.stringify(DEVICE_PASSWORD).slice(1, -1);
+		const escaped = JSON.stringify(LEAKED).slice(1, -1);
 		for (const text of [...textsUnder(world), ...textsUnder(paths.home), ...fake.logs]) {
-			expect(text).not.toContain(DEVICE_PASSWORD);
+			expect(text).not.toContain(LEAKED);
 			expect(text).not.toContain(escaped);
 		}
-		expect(sshCalls().every((ssh) => ssh.command === DEVICE_SHELL)).toBe(true);
+		expect(sshCalls().every((ssh) => ssh.command === DEVICE_SHELL && ssh.passwordInEnvironment === false)).toBe(true);
 	});
 
 	it('stops at a wrong password, tried once, before the installer runs', async () => {
@@ -792,7 +807,8 @@ describe.skipIf(!MAC)('installing Homebrew and tmux on a device', () => {
 		);
 		// The installer printed the password it was given: never into a file there, and it comes back hidden.
 		expect(failed.reason).toContain('The password: …');
-		expect(failed.reason).not.toContain(DEVICE_PASSWORD);
+		expect(failed.reason).not.toContain(LEAKED);
+		expect(failed.reason?.endsWith('Command Line Tools for Xcode\n…')).toBe(true);
 		const calls = toolCalls();
 		expect(calls.map(({tool}) => tool)).toEqual(['dseditgroup', 'sudo', 'sudo', 'installer', 'sudo']);
 		expect(calls[3]).toMatchObject({passwordInFolder: false});
@@ -850,14 +866,14 @@ describe.skipIf(!MAC)('installing Homebrew and tmux on a device', () => {
 			const device = setDevice({tmux: false});
 			await holdLock();
 			await expect(install(device)).resolves.toEqual({outcome: 'busy', reason: null});
-			// sudo -v, then sudo -k on the way out: no installer ran.
-			expect(toolCalls().map(({tool}) => tool)).toEqual(['dseditgroup', 'sudo', 'sudo']);
 			const brewed = setDevice({tmux: false, brew: true});
 			await holdLock();
 			await expect(install(brewed)).resolves.toEqual({outcome: 'busy', reason: null});
 			await expect(installOnDevice(fake.tools, paths, brewed, 'tmux', setting)).rejects.toThrow(
-				'Homebrew is still being installed there by an earlier try',
+				'Homebrew or tmux is still being installed there',
 			);
+			// Nothing ran there: no password was asked for or used, no installer or brew.
+			expect(toolCalls()).toEqual([]);
 			expect(existsSync(path.join(deviceBin(), 'tmux'))).toBe(false);
 		} finally {
 			for (const holder of holders) if (holder.pid !== undefined) process.kill(-holder.pid);

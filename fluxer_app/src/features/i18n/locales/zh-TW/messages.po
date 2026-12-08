@@ -845,7 +845,7 @@ msgstr "這台 Mac 會透過 SSH，以 {device} 上的帳號在那裡下載並�
 msgid "This Mac runs brew install tmux on {device} over SSH. It can take a few minutes."
 msgstr "這台 Mac 會透過 SSH 在 {device} 執行 brew install tmux。可能需要幾分鐘。"
 
-#. Confirms installing Claude Code or tmux on another Mac.
+#. Confirms installing Claude Code or tmux, or Homebrew and tmux, on another Mac.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "Install"
 msgstr "安裝"
@@ -895,10 +895,10 @@ msgstr "正在 {device} 安裝 Homebrew 和 tmux…可能要花好幾分鐘。"
 msgid "The account this Mac uses on {device} isn’t an administrator there, so it can’t install Homebrew. Make it one in System Settings → Users & Groups on {device}, then try again."
 msgstr "這台 Mac 在 {device} 上所用的帳號不是那裡的管理者，所以沒辦法安裝 Homebrew。請在 {device} 的「系統設定」→「使用者與群組」把它設為管理者，然後再試一次。"
 
-#. Shown when installing Homebrew on another Mac didn’t start because an earlier install there hasn’t ended yet. {device} is that Mac’s name.
+#. Shown when installing Homebrew on another Mac didn’t start because an earlier install of Homebrew or tmux there hasn’t ended yet. {device} is that Mac’s name.
 #: src/features/solocrew/SoloCrewMessages.ts
-msgid "Homebrew is still being installed on {device} from an earlier try. Check again in a few minutes."
-msgstr "{device} 上先前那次的 Homebrew 還在安裝中，過幾分鐘再檢查一次。"
+msgid "Homebrew or tmux is still being installed on {device}, from an earlier try or another Mac. Check again in a few minutes."
+msgstr "{device} 上先前那次或另一台 Mac 的 Homebrew 或 tmux 安裝還在進行，過幾分鐘再檢查一次。"
 
 #. Shown when this Mac stopped waiting for the install of Homebrew and tmux on another Mac. {device} is that Mac’s name.
 #: src/features/solocrew/SoloCrewMessages.ts

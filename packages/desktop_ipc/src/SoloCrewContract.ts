@@ -290,8 +290,8 @@ export type SoloCrewDeviceReach = 'reachable' | Exclude<SoloCrewDeviceProblem, '
 export interface SoloCrewHomebrewInstall {
 	/**
 	 * `wrong-password`: sudo didn't take the password there, and nothing was installed. `not-admin`: the
-	 * account isn't an administrator there, and nothing was installed. `busy`: Homebrew's installer is
-	 * still running there from an earlier try. `unreachable`: ssh couldn't reach the device. `timeout`: no
+	 * account isn't an administrator there, and nothing was installed. `busy`: an install of Homebrew or
+	 * tmux there, from an earlier try or another Mac, is still running. `unreachable`: ssh couldn't reach the device. `timeout`: no
 	 * answer in 30 minutes; the install may still be running there. `failed`: the download, Homebrew's
 	 * installer or brew failed.
 	 */
