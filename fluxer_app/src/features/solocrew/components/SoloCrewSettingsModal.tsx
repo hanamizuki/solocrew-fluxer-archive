@@ -26,6 +26,7 @@ import {Command} from '@app/features/solocrew/components/Command';
 import {AgentForm} from '@app/features/solocrew/components/CreateAgentForm';
 import {DevicesPage, deviceLabel, useDevices} from '@app/features/solocrew/components/Devices';
 import styles from '@app/features/solocrew/components/SoloCrewSettingsModal.module.css';
+import {type DeviceInstall, deviceInstalls, type InstallFailure} from '@app/features/solocrew/DeviceInstalls';
 import {forumConversion, oldChannelName} from '@app/features/solocrew/ForumConversion';
 import * as M from '@app/features/solocrew/SoloCrewMessages';
 import {
@@ -58,7 +59,6 @@ import {
 	type SoloCrewCheck,
 	type SoloCrewDesktopAPI,
 	type SoloCrewDevice,
-	type SoloCrewHomebrewInstall,
 	type SoloCrewProblem,
 	type SoloCrewSprite,
 	type SoloCrewSpriteState,
@@ -85,22 +85,20 @@ const INSTALL_COMMANDS: Readonly<Record<SoloCrewTool, string>> = {
 };
 // Claude Code's and tmux's names, which stay as they are in every language.
 const TOOL_NAMES: Readonly<Record<SoloCrewTool, string>> = {claude: 'Claude Code', tmux: 'tmux'};
-/** What a device's install button installs: a tool, or Homebrew and then tmux, on a Mac without Homebrew. */
-type DeviceInstall = SoloCrewTool | 'homebrew';
 const INSTALL_BUTTONS: Readonly<Record<DeviceInstall, MessageDescriptor>> = {
 	claude: M.INSTALL_CLAUDE_ON_DEVICE_DESCRIPTOR,
 	tmux: M.INSTALL_TMUX_ON_DEVICE_DESCRIPTOR,
 	homebrew: M.INSTALL_HOMEBREW_ON_DEVICE_DESCRIPTOR,
 };
-/** Why installing Homebrew and tmux didn't; a wrong password asks for it again instead. */
-const HOMEBREW_PROBLEMS: Readonly<
-	Record<Exclude<SoloCrewHomebrewInstall['outcome'], 'installed' | 'wrong-password'>, MessageDescriptor>
-> = {
+/** Why installing Homebrew and tmux didn't; `error` when the Mac app couldn't run it. */
+const HOMEBREW_PROBLEMS: Readonly<Record<InstallFailure['outcome'], MessageDescriptor>> = {
+	'wrong-password': M.HOMEBREW_WRONG_PASSWORD_DESCRIPTOR,
 	'not-admin': M.HOMEBREW_NOT_ADMIN_DESCRIPTOR,
 	busy: M.HOMEBREW_BUSY_DESCRIPTOR,
 	unreachable: M.HOMEBREW_INSTALL_ERROR_DESCRIPTOR,
 	timeout: M.HOMEBREW_TIMEOUT_DESCRIPTOR,
 	failed: M.HOMEBREW_FAILED_DESCRIPTOR,
+	error: M.HOMEBREW_INSTALL_ERROR_DESCRIPTOR,
 };
 
 const STATE_LABELS: Readonly<Record<SoloCrewSpriteState, MessageDescriptor>> = {
@@ -246,13 +244,16 @@ interface FolderCheck {
 }
 
 /**
- * Checks the chosen Claude config, on this Mac or on the agent's device, whenever the choice changes,
- * and again on request.
+ * Checks the chosen Claude config, on this Mac or on the agent's device, whenever the choice or
+ * `trigger` changes, and again on request. An agent's form passes the installs ended on its device
+ * (DeviceInstalls), so one's end there checks the config shown then, whichever form started it; a
+ * form that shows the device only later checks it as it opens.
  */
 export function useClaudeConfigCheck(
 	desktop: SoloCrewDesktopAPI,
 	claudeConfig: string | null,
 	device: SoloCrewDevice = THIS_MAC,
+	trigger: unknown = null,
 ) {
 	const [check, setCheck] = useState<FolderCheck | null>(null);
 	const [checkingFolder, setCheckingFolder] = useState<string | null>(null);
@@ -278,7 +279,7 @@ export function useClaudeConfigCheck(
 	);
 	useEffect(() => {
 		if (claudeConfig !== null) void runCheck(claudeConfig);
-	}, [claudeConfig, runCheck]);
+	}, [claudeConfig, runCheck, trigger]);
 	// Only a finished check of the folder chosen right now, where the agent runs, counts.
 	const current =
 		checkingFolder === null && check !== null && check.key === `${device}\n${claudeConfig}` ? check : null;
@@ -394,9 +395,10 @@ interface ClaudeConfigChoiceProps {
 /**
  * The Claude configs on offer, a way to add one, and what checking the chosen one found. On a device:
  * that Mac's configs, the tools it lacks installed there once the user confirms, and the command that
- * signs a config in there from this Mac's Terminal.
+ * signs a config in there from this Mac's Terminal. Its installs there are kept outside the form
+ * (DeviceInstalls), which can close, or show another device, while one runs.
  */
-export function ClaudeConfigChoice({
+export const ClaudeConfigChoice = observer(function ClaudeConfigChoice({
 	desktop,
 	state,
 	onState,
@@ -409,22 +411,8 @@ export function ClaudeConfigChoice({
 	pluginNote,
 }: ClaudeConfigChoiceProps) {
 	const {i18n} = useLingui();
-	const [installing, setInstalling] = useState<DeviceInstall | null>(null);
-	// Why the last install failed, said while its tool is still missing; with Homebrew's, the last lines it printed.
-	const [installFailed, setInstallFailed] = useState<{
-		tool: SoloCrewTool;
-		text: string;
-		lines: string | null;
-	} | null>(null);
-	// Each install's end checks the config shown then, not the one shown when it began.
-	const [installsDone, setInstallsDone] = useState(0);
-	useEffect(() => {
-		if (installsDone > 0 && claudeConfig !== null) void runCheck(claudeConfig);
-	}, [installsDone]);
-	const installed = () => {
-		setInstalling(null);
-		setInstallsDone((count) => count + 1);
-	};
+	// The installs on the device, whichever form started them; this Mac's, for the Steward, has none.
+	const {running: installing, failure} = deviceInstalls(device?.id ?? THIS_MAC);
 	// Whether this form is still open, for asking a password again after a wrong one.
 	const open = useRef(false);
 	useEffect(() => {
@@ -433,8 +421,9 @@ export function ClaudeConfigChoice({
 			open.current = false;
 		};
 	}, []);
-	// Homebrew, then tmux, with the password the dialog asks for: it goes from there to the Mac app, never
-	// into this form's state. A wrong one asks for it again while the form is open.
+	// Homebrew, then tmux, with the password the dialog asks for: it goes from there to the Mac app,
+	// never into this form's state or the device's installs. A wrong one asks for it again while this
+	// form is open; otherwise the form says so when it shows the device.
 	const installHomebrew = (target: AgentDevice, retry = false) =>
 		ModalCommands.push(
 			ModalCommands.modal(() => (
@@ -442,26 +431,11 @@ export function ClaudeConfigChoice({
 					device={target}
 					retry={retry}
 					onInstall={(password) => {
-						setInstalling('homebrew');
-						setInstallFailed(null);
-						const failed = (text: string, lines: string | null = null) => setInstallFailed({tool: 'tmux', text, lines});
-						void desktop
-							.installHomebrewOnDevice(target.id, password)
-							.then(
-								({outcome, reason}) => {
-									if (outcome === 'wrong-password') {
-										if (open.current) installHomebrew(target, true);
-									} else if (outcome !== 'installed') {
-										const text = i18n._(HOMEBREW_PROBLEMS[outcome], {device: target.name, reason: reason ?? ''});
-										failed(text, outcome === 'failed' ? reason : null);
-									}
-								},
-								(failure: unknown) =>
-									failed(
-										i18n._(M.HOMEBREW_INSTALL_ERROR_DESCRIPTOR, {device: target.name, reason: errorReason(failure)}),
-									),
-							)
-							.finally(installed);
+						void deviceInstalls(target.id)
+							.installHomebrew(desktop, password)
+							.then((outcome) => {
+								if (outcome === 'wrong-password' && open.current) installHomebrew(target, true);
+							});
 					}}
 					data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.homebrew-password-modal"
 				/>
@@ -479,24 +453,9 @@ export function ClaudeConfigChoice({
 						},
 					)}
 					primaryText={i18n._(M.INSTALL_DESCRIPTOR)}
-					// Closes at once; the install takes minutes, and this Mac says when it ends.
+					// Closes at once, as the install isn't waited for: it takes minutes, and this Mac says when it ends.
 					onPrimary={() => {
-						setInstalling(tool);
-						setInstallFailed(null);
-						void desktop
-							.installOnDevice(target.id, tool)
-							.catch((failure: unknown) =>
-								setInstallFailed({
-									tool,
-									text: i18n._(M.INSTALL_FAILED_DESCRIPTOR, {
-										tool: TOOL_NAMES[tool],
-										device: target.name,
-										reason: errorReason(failure),
-									}),
-									lines: null,
-								}),
-							)
-							.finally(installed);
+						void deviceInstalls(target.id).install(desktop, tool);
 					}}
 					data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.install.confirm-modal"
 				/>
@@ -637,23 +596,31 @@ export function ClaudeConfigChoice({
 				</p>
 			)}
 			{/* While the tool is still missing, or no check says otherwise: one installed since, another way, needs no word. */}
-			{installFailed !== null &&
+			{failure !== null &&
 				device !== null &&
-				(checked === null || checked.missing.includes(installFailed.tool)) && (
+				// Homebrew's install was for tmux.
+				(checked === null || checked.missing.includes(failure.install === 'homebrew' ? 'tmux' : failure.install)) && (
 					<>
 						<p
 							className={styles.problem}
 							role="alert"
 							data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.install-failed"
 						>
-							{installFailed.text}
+							{failure.install === 'homebrew'
+								? i18n._(HOMEBREW_PROBLEMS[failure.outcome], {device: device.name, reason: failure.reason ?? ''})
+								: i18n._(M.INSTALL_FAILED_DESCRIPTOR, {
+										tool: TOOL_NAMES[failure.install],
+										device: device.name,
+										reason: failure.reason ?? '',
+									})}
 						</p>
-						{installFailed.lines !== null && (
+						{/* With Homebrew's, the last lines it printed. */}
+						{failure.install === 'homebrew' && failure.outcome === 'failed' && failure.reason !== null && (
 							<pre
 								className={styles.lastLines}
 								data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.install-failed-lines"
 							>
-								{installFailed.lines}
+								{failure.reason}
 							</pre>
 						)}
 					</>
@@ -681,7 +648,7 @@ export function ClaudeConfigChoice({
 			)}
 		</>
 	);
-}
+});
 
 interface PageProps {
 	readonly desktop: SoloCrewDesktopAPI;
