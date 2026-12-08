@@ -304,16 +304,17 @@ export function canMakeFolder(name: string): boolean {
 export const foldName = (value: string) => value.normalize('NFC').toLowerCase();
 
 /**
- * The text of Search or make a folder as a path under workspace/: trimmed, with the first of `roots` it
- * starts with, else a leading workspace/, and a trailing / dropped, so a path typed either way finds the
+ * The text of Search or make a folder as a path under workspace/: trimmed and in NFC, with the first of `roots`
+ * it starts with, else a leading workspace/, and a trailing / dropped, so a path typed either way finds the
  * folder it names. `roots` are workspace/'s own path once a list gave it, and on a device also
- * ~/SoloCrew/workspace, how the form names it there. Each is matched ignoring case, as the Mac's disk
- * names the same folder either way; what follows stays as typed.
+ * ~/SoloCrew/workspace, how the form names it there. Each is matched ignoring case and Unicode form, as the
+ * Mac's disk names the same folder either way; what follows keeps its case.
  */
 export function folderSearch(filter: string, roots: ReadonlyArray<string>): string {
-	let search = filter.trim();
+	let search = filter.trim().normalize('NFC');
 	const leads = (prefix: string) => search.slice(0, prefix.length).toLowerCase() === prefix.toLowerCase();
-	const root = roots.find((each) => leads(`${each}/`));
+	// A root in NFC too, so the length compared and sliced off below is the one in the search.
+	const root = roots.map((each) => each.normalize('NFC')).find((each) => leads(`${each}/`));
 	if (root !== undefined) search = search.slice(root.length + 1);
 	else if (leads('workspace/')) search = search.slice('workspace/'.length);
 	return search.endsWith('/') ? search.slice(0, -1) : search;

@@ -1018,6 +1018,10 @@ describe('Search or make a folder', () => {
 		// Either ignoring case, as the Mac's disk names the same folder either way.
 		assert.strictEqual(folderSearch('Workspace/nana', [ROOT]), 'nana');
 		assert.strictEqual(folderSearch(`${ROOT.replace('workspace', 'Workspace')}/nana`, [ROOT]), 'nana');
+		// And ignoring Unicode form: a path pasted in NFD (from Finder, say) against a root in NFC, and back.
+		const accented = '/Users/zoé/SoloCrew/workspace'.normalize('NFC');
+		assert.strictEqual(folderSearch(`${accented.normalize('NFD')}/notes`, [accented]), 'notes');
+		assert.strictEqual(folderSearch(`${accented}/notes`, [accented.normalize('NFD')]), 'notes');
 		// The full path only once the list says where workspace/ is.
 		assert.strictEqual(folderSearch(`${ROOT}/nana`, []), `${ROOT}/nana`);
 	});
