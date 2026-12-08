@@ -302,7 +302,13 @@ if (command.length > 0) execFileSync(command[0], command.slice(1), {stdio: 'inhe
 logged('sudo', 0);
 `;
 
+// dseditgroup -o checkmember: 0 for a member, 67 for an account that isn't one, 64 when it can't look the
+// account up.
 const FAKE_DSEDITGROUP = `${TOOL_LOG}
+if (flag('no-record')) {
+	process.stdout.write('Unable to find the user record\\n');
+	logged('dseditgroup', 64);
+}
 logged('dseditgroup', flag('not-admin') ? 67 : 0);
 `;
 
@@ -788,6 +794,13 @@ describe.skipIf(!MAC)('installing Homebrew and tmux on a device', () => {
 		expect(toolCalls().map(({tool}) => tool)).toEqual(['dseditgroup']);
 	});
 
+	it('tells an account dseditgroup can’t look up from one that isn’t an administrator', async () => {
+		const device = setDevice({tmux: false});
+		flag('no-record');
+		await expect(install(device)).resolves.toEqual({outcome: 'failed', reason: 'Unable to find the user record'});
+		expect(toolCalls().map(({tool}) => tool)).toEqual(['dseditgroup']);
+	});
+
 	it('only runs brew install tmux when Homebrew is there', async () => {
 		const device = setDevice({tmux: false, brew: true});
 		await expect(install(device)).resolves.toEqual({outcome: 'installed', reason: null});
@@ -872,8 +885,8 @@ describe.skipIf(!MAC)('installing Homebrew and tmux on a device', () => {
 			await expect(installOnDevice(fake.tools, paths, brewed, 'tmux', setting)).rejects.toThrow(
 				'Homebrew or tmux is still being installed there',
 			);
-			// Nothing ran there: no password was asked for or used, no installer or brew.
-			expect(toolCalls()).toEqual([]);
+			// sudo -v, then sudo -k on the way out: no installer or brew ran.
+			expect(toolCalls().map(({tool}) => tool)).toEqual(['dseditgroup', 'sudo', 'sudo']);
 			expect(existsSync(path.join(deviceBin(), 'tmux'))).toBe(false);
 		} finally {
 			for (const holder of holders) if (holder.pid !== undefined) process.kill(-holder.pid);
