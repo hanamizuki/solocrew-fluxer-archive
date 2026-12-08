@@ -880,7 +880,7 @@ msgstr "Install Homebrew and tmux on {device}?"
 msgid "Enter the password of the account this Mac uses on {device}, for the steps that need an administrator. It’s used for this install only and isn’t kept."
 msgstr "Enter the password of the account this Mac uses on {device}, for the steps that need an administrator. It’s used for this install only and isn’t kept."
 
-#. In the dialog that asks for the password before installing Homebrew and tmux on another Mac, when the password typed last didn’t work there. {device} is that Mac’s name.
+#. In the dialog that asks for the password before installing Homebrew and tmux on another Mac, when the password typed last didn’t work there, and under the install button until the next try. {device} is that Mac’s name.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "{device} didn’t take that password. Try again."
 msgstr "{device} didn’t take that password. Try again."

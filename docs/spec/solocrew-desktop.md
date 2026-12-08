@@ -712,7 +712,8 @@ the user can't see.
   are checked there; device IDs are ones the Mac app made, and only
   paired devices are reached. The bot token goes only into the agent's `.env` there (0600).
 - The password for installing Homebrew on a device: the window asks for it in a `type=password`
-  field kept only in that dialog's state, which Install clears as it hands the password over, and
+  field kept only in that dialog's state, which Install clears as it hands the password over (to the
+  macOS app, not to what the window keeps of the device's installs), and
   the macOS app takes it as pairing's (1,023 bytes at most, without a line break or NUL). It reaches
   the device only inside the script on ssh's standard input, as one of its single-quoted values, so
   it is in neither Mac's process arguments; the app doesn't log or keep it, and masks it in what
@@ -990,22 +991,22 @@ here, with the same window, values and plugin patch.
   the dialog, which stays open.
 - Installing: Claude Code with Anthropic's native installer (`https://claude.ai/install.sh`,
   downloaded first, then run with bash), and tmux with Homebrew (`brew install tmux`), each only after
-  the user confirms, run there as its account with umask 022; once one ends, the config shown then
-  is checked again, and while the tool is still missing the form says why it failed, with the
-  installer's last line. Without Homebrew, the form offers to install Homebrew there, then tmux
+  the user confirms, run there as its account with umask 022; when one fails, the form says why, with
+  the installer's last line. Without Homebrew, the form offers to install Homebrew there, then tmux
   (Apple's Command Line Tools too, which Homebrew's installer installs when they're missing), and
   asks for the password of the device's account in a dialog (see Security). The device's script
   stops before installing anything when the account isn't an administrator there
   (`dseditgroup -o checkmember`), checks the password with `sudo -A -k -v`, asked afresh whatever
-  sudo has cached and tried once, so a wrong one fails once and the dialog asks again (only sudo's
+  sudo has cached and tried once, so a wrong one fails once: the form says so and, unless it was
+  closed or showed another device meanwhile, the dialog asks again (only sudo's
   own count of an incorrect password attempt is a wrong password; any other refusal, before asking
   or after a right password, is a failure with sudo's message), then downloads
   Homebrew's official installer
   (`https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh`) and runs it with bash,
   `NONINTERACTIVE=1` and `SUDO_ASKPASS`, then `brew install tmux` with the brew it finds, and
   `sudo -k`. It doesn't change the account's shell files. When Homebrew is there by then, only
-  `brew install tmux` runs. While it runs the form says so; it can take many minutes. It ends
-  installed (and the config is checked again), stopped for a wrong password or an account that isn't
+  `brew install tmux` runs. It can take many minutes. It ends
+  installed, stopped for a wrong password or an account that isn't
   an administrator, unable to reach the device, failed (the download, the installer or brew, with
   the last lines of their error output, kept in memory there, never in a file), or without an answer
   in 30 minutes, when it may still be running there. An account `dseditgroup` can't look up is a
@@ -1014,7 +1015,17 @@ here, with the same window, values and plugin patch.
   on its own: older macOS versions' `lockf` can't lock a descriptor for the whole script), so while
   one is still running (from a try this Mac stopped waiting for, or another Mac's), a new one stops
   and says so. One install runs on a device at a time from this Mac; another asked for meanwhile is
-  refused.
+  refused. The window keeps each device's installs outside the form until it reloads: which one
+  runs there and how the last one ended, never the password. So closing the form, or choosing
+  another device, while one runs loses neither: a form that shows the device while it runs says so,
+  also while the device's configs can't be read, and none of its install buttons can be pressed, so
+  no password is asked. When one ends, every form showing that device checks the config shown then
+  again (one that shows it later checks it as it opens), and while the tool is still missing, or no
+  check says otherwise (one failed, or the configs can't be read), every form showing it says why it
+  failed, until the next install there starts; while a check is under way or yet to run (the configs
+  still being read), it waits for the result, as the check's own results do. A reload of the window
+  while the macOS app still installs forgets the install, so its button can be pressed again, and
+  the install it asks for is refused as another under way there.
 - Folders: the main folder is a folder inside the device's `~/SoloCrew/workspace/` once links are
   resolved there, whose real path a save would accept; the list offers what this Mac's list would
   (hidden folders left out, links not followed but a linked workspace itself, the folders in those

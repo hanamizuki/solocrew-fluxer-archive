@@ -28,11 +28,13 @@ import {
 	AgentStatusView,
 	ClaudeConfigChoice,
 	currentApiUrl,
+	DeviceInstallStatus,
 	SkipPermissionsChoice,
 	useClaudeConfigCheck,
 	withSignedInPost,
 } from '@app/features/solocrew/components/SoloCrewSettingsModal';
 import styles from '@app/features/solocrew/components/SoloCrewSettingsModal.module.css';
+import {deviceInstalls} from '@app/features/solocrew/DeviceInstalls';
 import {forumConversion, hasOwnAudience, oldChannelName} from '@app/features/solocrew/ForumConversion';
 import * as M from '@app/features/solocrew/SoloCrewMessages';
 import {
@@ -413,7 +415,8 @@ const NewAgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktop
 	const crews = Guilds.getGuilds().filter((guild) => canAddAgent(Permission.getGuildPermissions(guild.id) ?? 0n));
 	const claudeConfigs = useClaudeConfigs(desktop, state, settings.device);
 	const claudeConfig = claudeConfigOn(settings.device, settings.claudeConfig, state, claudeConfigs.configs);
-	const check = useClaudeConfigCheck(desktop, claudeConfig, settings.device);
+	// An install's end on the device, whichever form started it, checks it again.
+	const check = useClaudeConfigCheck(desktop, claudeConfig, settings.device, deviceInstalls(settings.device).ended);
 	const subscription = check.checked?.subscription ?? null;
 	// What a try made stays, so this shows what Create will do: once the bot is made, which is named
 	// after the agent, the name stays, and once its channel is, the crew it is in and its kind.
@@ -861,6 +864,16 @@ function AgentSettingsFields({
 					</Button>
 				</div>
 			)}
+			{/* An install on the device is said even while its configs can't be read, as the config's check isn't shown. */}
+			{device !== null && (state === null || claudeConfigs.configs === null) && (
+				<DeviceInstallStatus
+					device={device}
+					checked={null}
+					// A check of the device is on its way unless its configs couldn't be read.
+					pending={claudeConfigs.error === null}
+					data-flx="solocrew.create-agent-form.agent-settings-fields.device-install-status"
+				/>
+			)}
 			{state !== null && claudeConfigs.configs !== null && (
 				<ClaudeConfigChoice
 					desktop={desktop}
@@ -1105,7 +1118,7 @@ const EditAgentForm = observer((props: EditAgentFormProps) => {
 	const folderList = useFolderList(desktop, opened.device);
 	const claudeConfigs = useClaudeConfigs(desktop, state, opened.device);
 	const claudeConfig = claudeConfigOn(opened.device, settings.claudeConfig, state, claudeConfigs.configs);
-	const check = useClaudeConfigCheck(desktop, claudeConfig, opened.device);
+	const check = useClaudeConfigCheck(desktop, claudeConfig, opened.device, deviceInstalls(opened.device).ended);
 	// Whether saving still takes the agent's own main folder, which may have been removed since: null
 	// until the Mac app says, or when it couldn't, and the save then says why it refuses.
 	const [folderThere, setFolderThere] = useState<boolean | null>(null);
