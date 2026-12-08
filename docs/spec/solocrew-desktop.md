@@ -874,8 +874,9 @@ there only the tab offers it); both open the same form.
   another host key showing up, or anything else, with the Mac app's reason under it, announced to
   screen readers, and the keyboard back in the password field. Nothing asks the user to compare the
   host key: the first login, which records the key the Mac presents, goes over Tailscale to the
-  address Tailscale lists for the chosen node (Security, and the password login under Devices, say
-  when another node or tunnel could still answer it), and every later connection requires that key.
+  Tailscale IP of the chosen node, never to a name from DNS (Security, and the password login under
+  Devices, say when another node or tunnel could still answer it), and every later connection
+  requires that key.
   A call that fails outright says the
   form couldn't tell whether the Mac was added, with the error, since the Mac app can fail after it
   recorded the device: looking again shows such a Mac as Already added. When a failure has
