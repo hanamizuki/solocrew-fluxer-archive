@@ -11,7 +11,12 @@ import * as Modal from '@app/features/app/components/dialogs/Modal';
 import RuntimeConfig from '@app/features/app/state/RuntimeConfig';
 import Authentication from '@app/features/auth/state/Authentication';
 import Guilds from '@app/features/guild/state/Guilds';
-import {CREATE_DESCRIPTOR, TRY_AGAIN_DESCRIPTOR} from '@app/features/i18n/utils/CommonMessageDescriptors';
+import {
+	CANCEL_DESCRIPTOR,
+	CREATE_DESCRIPTOR,
+	TRY_AGAIN_DESCRIPTOR,
+} from '@app/features/i18n/utils/CommonMessageDescriptors';
+import {isIMEComposing} from '@app/features/messaging/utils/IMECompositionUtils';
 import * as RouterUtils from '@app/features/navigation/utils/RouterUtils';
 import {AccountScopedWork, type AccountScopedWorkTicket} from '@app/features/platform/state/AccountScopedWork';
 import {http} from '@app/features/platform/transport/RestTransport';
@@ -46,12 +51,14 @@ import {Input} from '@app/features/ui/components/form/FormInput';
 import {Spinner} from '@app/features/ui/components/Spinner';
 import {RadioGroup} from '@app/features/ui/radio_group/RadioGroup';
 import {SegmentedTabs} from '@app/features/ui/segmented_tabs/SegmentedTabs';
+import {usePopOwningModal} from '@app/features/ui/utils/ModalUtils';
 import Users from '@app/features/user/state/Users';
 import {
 	type SoloCrewAgent,
 	type SoloCrewCheck,
 	type SoloCrewDesktopAPI,
 	type SoloCrewDevice,
+	type SoloCrewHomebrewInstall,
 	type SoloCrewProblem,
 	type SoloCrewSprite,
 	type SoloCrewSpriteState,
@@ -76,11 +83,25 @@ const INSTALL_COMMANDS: Readonly<Record<SoloCrewTool, string>> = {
 	tmux: 'brew install tmux',
 	claude: 'curl -fsSL https://claude.ai/install.sh | bash',
 };
-// For another Mac without Homebrew, to run in Terminal there: Homebrew's own installer (brew.sh).
-const HOMEBREW_INSTALL_COMMAND =
-	'/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"';
 // Claude Code's and tmux's names, which stay as they are in every language.
 const TOOL_NAMES: Readonly<Record<SoloCrewTool, string>> = {claude: 'Claude Code', tmux: 'tmux'};
+/** What a device's install button installs: a tool, or Homebrew and then tmux, on a Mac without Homebrew. */
+type DeviceInstall = SoloCrewTool | 'homebrew';
+const INSTALL_BUTTONS: Readonly<Record<DeviceInstall, MessageDescriptor>> = {
+	claude: M.INSTALL_CLAUDE_ON_DEVICE_DESCRIPTOR,
+	tmux: M.INSTALL_TMUX_ON_DEVICE_DESCRIPTOR,
+	homebrew: M.INSTALL_HOMEBREW_ON_DEVICE_DESCRIPTOR,
+};
+/** Why installing Homebrew and tmux didn't; a wrong password asks for it again instead. */
+const HOMEBREW_PROBLEMS: Readonly<
+	Record<Exclude<SoloCrewHomebrewInstall['outcome'], 'installed' | 'wrong-password'>, MessageDescriptor>
+> = {
+	'not-admin': M.HOMEBREW_NOT_ADMIN_DESCRIPTOR,
+	busy: M.HOMEBREW_BUSY_DESCRIPTOR,
+	unreachable: M.HOMEBREW_INSTALL_ERROR_DESCRIPTOR,
+	timeout: M.HOMEBREW_TIMEOUT_DESCRIPTOR,
+	failed: M.HOMEBREW_FAILED_DESCRIPTOR,
+};
 
 const STATE_LABELS: Readonly<Record<SoloCrewSpriteState, MessageDescriptor>> = {
 	running: M.SPRITE_RUNNING_DESCRIPTOR,
@@ -272,6 +293,88 @@ export interface AgentDevice {
 	readonly name: string;
 }
 
+/**
+ * Asks for the password of the account on a device, for installing Homebrew and tmux there. It lives in
+ * this dialog's state alone: Install hands it over and closes the dialog, and Cancel just closes it.
+ * After a wrong one, the form opens it again saying so.
+ */
+function HomebrewPasswordModal({
+	device,
+	retry,
+	onInstall,
+}: {
+	device: AgentDevice;
+	retry: boolean;
+	onInstall: (password: string) => void;
+}) {
+	const {i18n} = useLingui();
+	const [password, setPassword] = useState('');
+	const field = useRef<HTMLInputElement>(null);
+	// This dialog, not whatever is on top: a second click while it slides out closes nothing else.
+	const popSelf = usePopOwningModal();
+	const close = () => {
+		setPassword('');
+		popSelf();
+	};
+	const install = () => {
+		if (password === '') return;
+		close();
+		onInstall(password);
+	};
+	return (
+		<Modal.Root
+			size="small"
+			centered
+			initialFocusRef={field}
+			data-flx="solocrew.solo-crew-settings-modal.homebrew-password-modal.modal-root"
+		>
+			<Modal.Header
+				title={i18n._(M.INSTALL_HOMEBREW_TITLE_DESCRIPTOR, {device: device.name})}
+				data-flx="solocrew.solo-crew-settings-modal.homebrew-password-modal.modal-header"
+			/>
+			<Modal.Content data-flx="solocrew.solo-crew-settings-modal.homebrew-password-modal.modal-content">
+				<Modal.ContentLayout data-flx="solocrew.solo-crew-settings-modal.homebrew-password-modal.modal-content-layout">
+					<Modal.Description data-flx="solocrew.solo-crew-settings-modal.homebrew-password-modal.description">
+						{i18n._(M.HOMEBREW_PASSWORD_DESCRIPTOR, {device: device.name})}
+					</Modal.Description>
+					<Input
+						ref={field}
+						type="password"
+						label={i18n._(M.DEVICE_PASSWORD_DESCRIPTOR, {name: device.name})}
+						error={retry ? i18n._(M.HOMEBREW_WRONG_PASSWORD_DESCRIPTOR, {device: device.name}) : null}
+						value={password}
+						autoComplete="off"
+						// Shown as text, it must not go to the spelling checker.
+						spellCheck={false}
+						onChange={(event: React.ChangeEvent<HTMLInputElement>) => setPassword(event.target.value)}
+						// Return installs, unless it only ends an input method's composition.
+						onKeyDown={(event: React.KeyboardEvent<HTMLInputElement>) => {
+							if (event.key === 'Enter' && !isIMEComposing(event)) install();
+						}}
+						data-flx="solocrew.solo-crew-settings-modal.homebrew-password-modal.input.password"
+					/>
+				</Modal.ContentLayout>
+			</Modal.Content>
+			<Modal.Footer data-flx="solocrew.solo-crew-settings-modal.homebrew-password-modal.footer">
+				<Button
+					variant="secondary"
+					onClick={close}
+					data-flx="solocrew.solo-crew-settings-modal.homebrew-password-modal.button.cancel"
+				>
+					{i18n._(CANCEL_DESCRIPTOR)}
+				</Button>
+				<Button
+					disabled={password === ''}
+					onClick={install}
+					data-flx="solocrew.solo-crew-settings-modal.homebrew-password-modal.button.install"
+				>
+					{i18n._(M.INSTALL_DESCRIPTOR)}
+				</Button>
+			</Modal.Footer>
+		</Modal.Root>
+	);
+}
+
 interface ClaudeConfigChoiceProps {
 	readonly desktop: SoloCrewDesktopAPI;
 	readonly state: SoloCrewState;
@@ -306,13 +409,64 @@ export function ClaudeConfigChoice({
 	pluginNote,
 }: ClaudeConfigChoiceProps) {
 	const {i18n} = useLingui();
-	const [installing, setInstalling] = useState<SoloCrewTool | null>(null);
-	const [installFailed, setInstallFailed] = useState<{tool: SoloCrewTool; reason: string} | null>(null);
+	const [installing, setInstalling] = useState<DeviceInstall | null>(null);
+	// Why the last install failed, said while its tool is still missing; with Homebrew's, the last lines it printed.
+	const [installFailed, setInstallFailed] = useState<{
+		tool: SoloCrewTool;
+		text: string;
+		lines: string | null;
+	} | null>(null);
 	// Each install's end checks the config shown then, not the one shown when it began.
 	const [installsDone, setInstallsDone] = useState(0);
 	useEffect(() => {
 		if (installsDone > 0 && claudeConfig !== null) void runCheck(claudeConfig);
 	}, [installsDone]);
+	const installed = () => {
+		setInstalling(null);
+		setInstallsDone((count) => count + 1);
+	};
+	// Whether this form is still open, for asking a password again after a wrong one.
+	const open = useRef(false);
+	useEffect(() => {
+		open.current = true;
+		return () => {
+			open.current = false;
+		};
+	}, []);
+	// Homebrew, then tmux, with the password the dialog asks for: it goes from there to the Mac app, never
+	// into this form's state. A wrong one asks for it again while the form is open.
+	const installHomebrew = (target: AgentDevice, retry = false) =>
+		ModalCommands.push(
+			ModalCommands.modal(() => (
+				<HomebrewPasswordModal
+					device={target}
+					retry={retry}
+					onInstall={(password) => {
+						setInstalling('homebrew');
+						setInstallFailed(null);
+						const failed = (text: string, lines: string | null = null) => setInstallFailed({tool: 'tmux', text, lines});
+						void desktop
+							.installHomebrewOnDevice(target.id, password)
+							.then(
+								({outcome, reason}) => {
+									if (outcome === 'wrong-password') {
+										if (open.current) installHomebrew(target, true);
+									} else if (outcome !== 'installed') {
+										const text = i18n._(HOMEBREW_PROBLEMS[outcome], {device: target.name, reason: reason ?? ''});
+										failed(text, outcome === 'failed' ? reason : null);
+									}
+								},
+								(failure: unknown) =>
+									failed(
+										i18n._(M.HOMEBREW_INSTALL_ERROR_DESCRIPTOR, {device: target.name, reason: errorReason(failure)}),
+									),
+							)
+							.finally(installed);
+					}}
+					data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.homebrew-password-modal"
+				/>
+			)),
+		);
 	const install = (target: AgentDevice, tool: SoloCrewTool) =>
 		ModalCommands.push(
 			ModalCommands.modal(() => (
@@ -331,11 +485,18 @@ export function ClaudeConfigChoice({
 						setInstallFailed(null);
 						void desktop
 							.installOnDevice(target.id, tool)
-							.catch((failure: unknown) => setInstallFailed({tool, reason: errorReason(failure)}))
-							.finally(() => {
-								setInstalling(null);
-								setInstallsDone((count) => count + 1);
-							});
+							.catch((failure: unknown) =>
+								setInstallFailed({
+									tool,
+									text: i18n._(M.INSTALL_FAILED_DESCRIPTOR, {
+										tool: TOOL_NAMES[tool],
+										device: target.name,
+										reason: errorReason(failure),
+									}),
+									lines: null,
+								}),
+							)
+							.finally(installed);
 					}}
 					data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.install.confirm-modal"
 				/>
@@ -435,64 +596,68 @@ export function ClaudeConfigChoice({
 					>
 						{i18n._(M.MISSING_TOOLS_ON_DEVICE_DESCRIPTOR, {device: device.name, tools: checked.missing.join(', ')})}
 					</p>
-					{/* tmux comes from Homebrew; without it, the commands for Terminal there. */}
+					{/* tmux comes from Homebrew; without it, this Mac installs Homebrew there first. */}
 					{checked.missing.includes('tmux') && checked.homebrew === false && (
-						<>
-							<p
-								className={styles.description}
-								data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.no-homebrew"
-							>
-								{i18n._(M.NO_HOMEBREW_DESCRIPTOR, {device: device.name})}
-							</p>
-							<Command
-								value={HOMEBREW_INSTALL_COMMAND}
-								data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.homebrew-command"
-							/>
-							<Command
-								value={INSTALL_COMMANDS.tmux}
-								data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.tmux-command"
-							/>
-						</>
+						<p
+							className={styles.description}
+							data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.no-homebrew"
+						>
+							{i18n._(M.HOMEBREW_INSTALL_NOTE_DESCRIPTOR, {device: device.name})}
+						</p>
 					)}
 					<div className={styles.actions} data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.install">
-						{checked.missing
-							.filter((tool) => tool === 'claude' || checked.homebrew === true)
-							.map((tool) => (
+						{checked.missing.map((tool) => {
+							const kind: DeviceInstall = tool === 'tmux' && checked.homebrew === false ? 'homebrew' : tool;
+							return (
 								<Button
 									key={tool}
 									variant="secondary"
 									small
-									submitting={installing === tool}
-									disabled={disabled || (installing !== null && installing !== tool)}
-									onClick={() => install(device, tool)}
+									submitting={installing === kind}
+									disabled={disabled || (installing !== null && installing !== kind)}
+									onClick={() => (kind === 'homebrew' ? installHomebrew(device) : install(device, tool))}
 									data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.button.install"
 								>
-									{i18n._(
-										tool === 'claude' ? M.INSTALL_CLAUDE_ON_DEVICE_DESCRIPTOR : M.INSTALL_TMUX_ON_DEVICE_DESCRIPTOR,
-										{
-											device: device.name,
-										},
-									)}
+									{i18n._(INSTALL_BUTTONS[kind], {device: device.name})}
 								</Button>
-							))}
+							);
+						})}
 					</div>
 				</>
 			)}
 			{installing !== null && device !== null && (
-				<p className={styles.description} data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.installing">
-					{i18n._(M.INSTALLING_ON_DEVICE_DESCRIPTOR, {tool: TOOL_NAMES[installing], device: device.name})}
+				<p
+					className={styles.description}
+					role="status"
+					data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.installing"
+				>
+					{installing === 'homebrew'
+						? i18n._(M.INSTALLING_HOMEBREW_ON_DEVICE_DESCRIPTOR, {device: device.name})
+						: i18n._(M.INSTALLING_ON_DEVICE_DESCRIPTOR, {tool: TOOL_NAMES[installing], device: device.name})}
 				</p>
 			)}
-			{/* Only while the tool is still missing: one installed since, another way, needs no word. */}
-			{installFailed !== null && device !== null && checked?.missing.includes(installFailed.tool) === true && (
-				<p className={styles.problem} data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.install-failed">
-					{i18n._(M.INSTALL_FAILED_DESCRIPTOR, {
-						tool: TOOL_NAMES[installFailed.tool],
-						device: device.name,
-						reason: installFailed.reason,
-					})}
-				</p>
-			)}
+			{/* While the tool is still missing, or no check says otherwise: one installed since, another way, needs no word. */}
+			{installFailed !== null &&
+				device !== null &&
+				(checked === null || checked.missing.includes(installFailed.tool)) && (
+					<>
+						<p
+							className={styles.problem}
+							role="alert"
+							data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.install-failed"
+						>
+							{installFailed.text}
+						</p>
+						{installFailed.lines !== null && (
+							<pre
+								className={styles.lastLines}
+								data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.install-failed-lines"
+							>
+								{installFailed.lines}
+							</pre>
+						)}
+					</>
+				)}
 			{checked !== null && checked.loggedIn === false && (
 				<>
 					<p className={styles.problem} data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.problem--2">

@@ -258,7 +258,9 @@ export function run(
 	return new Promise((resolve) => {
 		const child = execFile(file, args, {env, cwd, timeout: timeoutMs, maxBuffer}, (error, stdout, stderr) => {
 			let code: number | null = 0;
-			if (error != null) code = typeof error.code === 'number' ? error.code : null;
+			// Killed here, at its timeout or for too much output, it gave no answer, whatever it exited with:
+			// ssh, for one, catches the SIGTERM once its session runs and exits with 255.
+			if (error != null) code = typeof error.code === 'number' && error.killed !== true ? error.code : null;
 			resolve({code, stdout: String(stdout), stderr: String(stderr)});
 		});
 		// A program that ends before reading it all closes the pipe under the write: its result says why.

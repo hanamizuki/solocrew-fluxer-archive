@@ -12,7 +12,15 @@
 // keychain at its first renewal, where SSH, and this Mac's checks, no longer find it.
 
 import {createChildLogger} from '@electron/common/Logger';
-import {type DeviceTools, DONE, deviceKey, NOT_RUN, runOnDevice, sshArgs} from '@electron/main/SoloCrewDevices';
+import {
+	type DeviceTools,
+	DONE,
+	deviceKey,
+	NO_ANSWER,
+	NOT_RUN,
+	runOnDevice,
+	sshArgs,
+} from '@electron/main/SoloCrewDevices';
 import {
 	FOLDER_LIMITS,
 	isAbsolutePathValue,
@@ -52,6 +60,7 @@ import type {
 	SoloCrewCheck,
 	SoloCrewDeviceRecord,
 	SoloCrewFolders,
+	SoloCrewHomebrewInstall,
 	SoloCrewProblem,
 	SoloCrewStatus,
 	SoloCrewTool,
@@ -68,7 +77,8 @@ export const DEVICE_SHELL = '/usr/bin/env -i HOME="$HOME" SHELL="$SHELL" USER="$
 /** The LaunchAgent that starts a device's agents again at login. */
 export const LAUNCH_AGENT = 'tw.hanamizuki.solocrew.agents';
 const MARK = '@@solocrew:';
-const TIMEOUTS = {quick: 30_000, windows: 60_000, start: 600_000, install: 900_000} as const;
+// The app's HOMEBREW_TIMEOUT_DESCRIPTOR and SoloCrewHomebrewInstall's doc say 30 minutes: change them with `homebrew`.
+const TIMEOUTS = {quick: 30_000, windows: 60_000, start: 600_000, install: 900_000, homebrew: 1_800_000} as const;
 // The Claude state file of a busy ~/.claude runs to megabytes, and comes base64-encoded.
 const MAX_OUTPUT = 64 * 1024 * 1024;
 // How long a change of a device's windows waits for another one to end.
@@ -238,24 +248,90 @@ if [ -n "$claude" ] && [ -d "$config" ]; then
 fi
 finish`;
 
+// What Homebrew's installer and every brew install there run under: one at a time on a device, from this
+// Mac or another, also past a wait this Mac gave up on. lockf takes the lock or gives up at once (75).
+// ponytail: each step holds it, not the whole script: lockf on a descriptor, which could, isn't in older
+// macOS versions' lockf.
+// A retry that found no brew just before an earlier installer ended runs Homebrew's installer again,
+// after it, which the installer allows.
+const HOMEBREW_LOCK = '/usr/bin/lockf -k -s -t 0 "$HOME/.solocrew/.homebrew-lock"';
+
 // Claude Code with Anthropic's installer, fetched to a file first so a failed download runs nothing,
 // or tmux with Homebrew; both with the umask they expect. What they print goes to standard error,
-// whose last line says why when they fail.
+// whose last line says why when they fail. Every download of what runs there is curl --disable: the
+// account's ~/.curlrc, which could turn TLS checks off, isn't read.
 const INSTALL = `tool=$1 probe=$2 brew_dirs=$3 installer=$4
 search=$(tools_path)
 umask 022
 case $tool in
 	claude)
 		w=$(mktemp -d) || exit 3
-		/usr/bin/curl -fsSL --max-time 120 -o "$w/install.sh" "$installer" >&2 && /bin/bash "$w/install.sh" >&2; r=$?
+		/usr/bin/curl --disable -fsSL --max-time 120 -o "$w/install.sh" "$installer" >&2 && /bin/bash "$w/install.sh" >&2; r=$?
 		rm -rf "$w"; [ $r = 0 ] || exit 3 ;;
 	tmux) brew=$(find_tool brew) || { echo 'Homebrew isn’t on this Mac' >&2; exit 3; }
-		PATH=$search "$brew" install tmux >&2 || exit 3 ;;
+		(umask 077; mkdir -p "$HOME/.solocrew") || exit 3
+		PATH=$search ${HOMEBREW_LOCK} "$brew" install tmux >&2; r=$?
+		[ $r = 75 ] && echo 'Homebrew or tmux is still being installed there' >&2
+		[ $r = 0 ] || exit 3 ;;
 	*) exit 3 ;;
 esac
 # Claude Code goes into ~/.local/bin and tmux beside brew, both already searched.
 section values
 say path "$(find_tool "$tool")"
+finish`;
+
+// Homebrew with its official installer, fetched to a file first, then tmux with it, when the account is
+// an administrator there; with Homebrew there already, only brew install tmux. The installer asks sudo
+// with -A, so SUDO_ASKPASS names a helper made for this install, in a folder of its own (0700) that a
+// trap removes on every exit; the helper holds no password, it prints the one in its environment. The
+// password, the last value, stays a variable of this shell, put only in the environment of sudo -k -v
+// and of lockf and the installer, and so of what the installer starts, whose sudo runs the helper: never
+// an argument, never in a file, nor in the environment of the login shell's probe, dseditgroup, curl or
+// brew install. sudo -k -v asks for it afresh, never trusting a cached sudo, and once (the helper answers
+// once while SOLOCREW_SUDO_ONCE names a file), so a wrong one fails once, before the installer runs. The
+// installer and brew install run under HOMEBREW_LOCK. What each step prints on its error output is kept
+// in memory, never in a file, as the installer's could hold anything; its last lines tell why one failed.
+// dseditgroup answers 67 for an account that isn't in admin, 64 when it can't look the account up.
+const HOMEBREW = `probe=$1 brew_dirs=$2 installer=$3 sudo=$4 groups=$5 password=$6; set --
+search=$(tools_path)
+w=$(mktemp -d) || exit 3
+asked=
+trap '[ -z "$asked" ] || "$sudo" -k 2>/dev/null; rm -rf "$w"' EXIT
+# A connection that closed shows when the script next writes: SIGPIPE, then the EXIT trap.
+trap 'exit 3' HUP INT TERM PIPE
+e=
+outcome() { section values; say outcome "$1"; }
+failed() { [ -z "$1" ] || e=$1; outcome failed; section error; printf '%s\\n' "$e" | tail -n 15 | /usr/bin/base64; finish; }
+locked() { case $1 in 0) ;; 75) outcome busy; finish ;; *) failed ;; esac; }
+mkdir -p "$HOME/.solocrew" || exit 3
+if ! brew=$(find_tool brew); then
+	e=$("$groups" -o checkmember -m "$USER" admin 2>&1)
+	case $? in 0) ;; 67) outcome not-admin; finish ;; *) failed ;; esac
+	h="$w/askpass"
+	printf '%s\\n' '#!/bin/sh' '[ -z "$SOLOCREW_SUDO_ONCE" ] || /bin/rm "$SOLOCREW_SUDO_ONCE" 2>/dev/null || exit 1' \\
+		'printf "%s\\n" "$SOLOCREW_SUDO_PASSWORD"' > "$h" && chmod 700 "$h" && : > "$w/once" || exit 3
+	asked=1
+	# The password goes in front of a program alone: before a function or a special builtin, a POSIX
+	# shell would keep it exported afterwards.
+	e=$(SOLOCREW_SUDO_ONCE="$w/once" SOLOCREW_SUDO_PASSWORD=$password SUDO_ASKPASS=$h "$sudo" -A -k -v 2>&1) || {
+		# Only sudo's own count of a wrong one (in English: no locale reaches it) is a wrong password; any
+		# other refusal, before asking or after a right one (sudoers, an expired password), says why.
+		case $e in *'incorrect password attempt'*) outcome wrong-password; finish ;; esac
+		failed
+	}
+	umask 022
+	e=$(/usr/bin/curl --disable -fsSL --max-time 120 -o "$w/install.sh" "$installer" 2>&1) || failed
+	e=$(NONINTERACTIVE=1 SOLOCREW_SUDO_PASSWORD=$password SUDO_ASKPASS=$h \\
+		${HOMEBREW_LOCK} /bin/bash "$w/install.sh" 2>&1 > /dev/null)
+	locked $?
+	brew=$(find_tool brew) || failed 'No brew was found after Homebrew’s installer ended'
+fi
+password=
+umask 022
+e=$(PATH=$search ${HOMEBREW_LOCK} "$brew" install tmux 2>&1 > /dev/null)
+locked $?
+outcome installed
+say path "$(find_tool tmux)"
 finish`;
 
 // The folders under ~/SoloCrew/workspace, hidden ones and what is under them left out and links never
@@ -394,7 +470,7 @@ download_bun() {
 	mkdir -p "$HOME/.solocrew/bin" || return 1
 	w=$(mktemp -d "$HOME/.solocrew/bun-download-XXXXXX") || return 1
 	r=1
-	/usr/bin/curl -fsSL --max-time 120 -o "$w/$b.zip" "$bun_url/$b.zip" && /usr/bin/unzip -oqd "$w" "$w/$b.zip" &&
+	/usr/bin/curl --disable -fsSL --max-time 120 -o "$w/$b.zip" "$bun_url/$b.zip" && /usr/bin/unzip -oqd "$w" "$w/$b.zip" &&
 		chmod 755 "$w/$b/bun" && "$w/$b/bun" --version >/dev/null 2>&1 && mv -f "$w/$b/bun" "$HOME/.solocrew/bin/bun" && r=0
 	rm -rf "$w"
 	return $r
@@ -686,6 +762,10 @@ export interface DeviceSetting {
 	readonly brewDirs: string;
 	readonly bunDownloads: string;
 	readonly claudeInstallerUrl: string;
+	readonly homebrewInstallerUrl: string;
+	readonly sudo: string;
+	/** What tells whether the account is an administrator there. */
+	readonly dseditgroup: string;
 }
 
 export const DEVICE_SETTING: DeviceSetting = {
@@ -694,6 +774,11 @@ export const DEVICE_SETTING: DeviceSetting = {
 	bunDownloads: BUN_DOWNLOADS,
 	// Anthropic's native installer for Claude Code (code.claude.com/docs/en/setup), run with bash as the device's account.
 	claudeInstallerUrl: 'https://claude.ai/install.sh',
+	// Homebrew's official installer (brew.sh), run with bash as the device's account: with NONINTERACTIVE=1
+	// and SUDO_ASKPASS it runs sudo -A, and it installs Apple's Command Line Tools when they're missing.
+	homebrewInstallerUrl: 'https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh',
+	sudo: '/usr/bin/sudo',
+	dseditgroup: '/usr/sbin/dseditgroup',
 };
 
 export const DEVICE_REMOVED = 'This device was removed from this Mac';
@@ -1118,6 +1203,23 @@ export async function checkOnDevice(
 	return {...auth, missing, pluginInstalled, loginCommand, homebrew};
 }
 
+// The devices this Mac installs something on now: one install each at a time, as two would run brew, or
+// Homebrew's installer, there at once.
+// ponytail: this Mac's own installs only, refused before reaching the device; there, HOMEBREW_LOCK keeps
+// Homebrew's installer and brew apart from another Mac's, or from one that runs on after this Mac stopped
+// waiting for it; Claude Code's installer isn't kept apart.
+const installing = new Set<string>();
+
+async function oneInstallOn<T>(device: SoloCrewDeviceRecord, install: () => Promise<T>): Promise<T> {
+	if (installing.has(device.id)) throw new Error(`Another install is under way on ${device.name}`);
+	installing.add(device.id);
+	try {
+		return await install();
+	} finally {
+		installing.delete(device.id);
+	}
+}
+
 /** Installs Claude Code or tmux on the device; why not, when it couldn't. */
 export async function installOnDevice(
 	tools: DeviceTools,
@@ -1127,9 +1229,42 @@ export async function installOnDevice(
 	setting: DeviceSetting = DEVICE_SETTING,
 ): Promise<void> {
 	const values = [tool, PROBE_SCRIPT, setting.brewDirs, setting.claudeInstallerUrl];
-	const answer = await askDevice(tools, paths, device, INSTALL, values, TIMEOUTS.install);
+	const answer = await oneInstallOn(device, () => askDevice(tools, paths, device, INSTALL, values, TIMEOUTS.install));
 	if (!answer.ok) throw new Error(answer.reason);
 	if (first(answer, 'path') === '') throw new Error(`No ${tool} was found after installing it`);
+}
+
+/**
+ * Installs Homebrew, then tmux, on the device (HOMEBREW) with the password of its account there, which
+ * goes there only in the script on ssh's standard input and isn't kept once the call ends.
+ */
+export async function installHomebrewOnDevice(
+	tools: DeviceTools,
+	paths: SoloCrewPaths,
+	device: SoloCrewDeviceRecord,
+	password: string,
+	setting: DeviceSetting = DEVICE_SETTING,
+	timeoutMs: number = TIMEOUTS.homebrew,
+): Promise<SoloCrewHomebrewInstall> {
+	const values = [PROBE_SCRIPT, setting.brewDirs, setting.homebrewInstallerUrl, setting.sudo, setting.dseditgroup];
+	const answer = await oneInstallOn(device, () =>
+		askDevice(tools, paths, device, HOMEBREW, [...values, password], timeoutMs),
+	);
+	// Nothing there prints it, but what comes back is shown: it never holds the password.
+	const hidden = (text: string) => text.replaceAll(password, '…');
+	if (!answer.ok) {
+		if (answer.reason === NO_ANSWER) return {outcome: 'timeout', reason: null};
+		return {outcome: answer.unreachable ? 'unreachable' : 'failed', reason: hidden(answer.reason)};
+	}
+	const outcome = first(answer, 'outcome');
+	if (outcome === 'not-admin' || outcome === 'wrong-password' || outcome === 'busy') return {outcome, reason: null};
+	if (outcome === 'failed') {
+		// Hidden before trimming: a password may start or end with a space.
+		const lines = lastLines(hidden(Buffer.from(answer.sections.get('error') ?? '', 'base64').toString('utf8')));
+		return {outcome, reason: lines === '' ? 'It printed nothing on its error output' : lines};
+	}
+	if (outcome === 'installed' && first(answer, 'path') !== '') return {outcome, reason: null};
+	return {outcome: 'failed', reason: 'No tmux was found after installing it'};
 }
 
 // Each device's last folder listing, so each pause in typing a filter doesn't log in there again.

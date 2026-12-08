@@ -13,6 +13,7 @@ import {
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
+	readdirSync,
 	readFileSync,
 	realpathSync,
 	rmSync,
@@ -36,6 +37,7 @@ import {
 	deviceClaudeConfigs,
 	devicePaths,
 	deviceScript,
+	installHomebrewOnDevice,
 	installOnDevice,
 	LAUNCH_AGENT,
 	listDeviceFolders,
@@ -55,6 +57,7 @@ import {afterAll, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest'
 const fake = vi.hoisted(() => ({
 	tools: {ssh: '', sshKeygen: '/usr/bin/false'},
 	handlers: new Map<string, (event: unknown, value?: unknown, other?: unknown) => Promise<unknown>>(),
+	logs: [] as Array<string>,
 }));
 
 vi.mock('electron', () => ({
@@ -67,7 +70,10 @@ vi.mock('electron', () => ({
 }));
 vi.mock('@electron/main/PrivilegedRendererDocuments', () => ({requirePrivilegedRendererDocumentSender: () => {}}));
 vi.mock('@electron/common/Logger', () => ({
-	createChildLogger: () => ({info() {}, warn() {}, error() {}, debug() {}}),
+	createChildLogger: () => {
+		const log = (message: string, meta?: unknown) => fake.logs.push(`${message} ${JSON.stringify(meta ?? null)}`);
+		return {info: log, warn: log, error: log, debug: log};
+	},
 }));
 // The IPC runs the fake ssh instead of the Mac's own.
 vi.mock('@electron/main/SoloCrewDevices', async (importOriginal) => ({
@@ -96,11 +102,19 @@ const PLUGIN_SOURCE = readFileSync(path.join(__dirname, '__fixtures__', 'discord
 const ODD = `Scout "the" 'one' $HOME \\ \`x\`; *`;
 const TOKEN = 'MTIzNDU2Nzg5MDEyMzQ1Njc4.GabcDE.fake_token-for-tests_only';
 const API_URL = 'https://chat.example.com/api/v10';
-// Homebrew's real folders stay out: the test's device has what the test puts in its bin.
+// The device account's password in these tests, with what a shell would read in it, and a space at each
+// end, which nothing may trim off. Checked trimmed, so a password that lost an end is still caught.
+const DEVICE_PASSWORD = ` correct horse ‘battery’ $HOME "staple" \\ ; it's `;
+const LEAKED = DEVICE_PASSWORD.trim();
+// Homebrew's real folders stay out: the test's device has what the test puts in its bin. Homebrew's
+// installer, sudo and dseditgroup are fakes in the test's world.
 const SETTING: DeviceSetting = {
 	brewDirs: '',
 	bunDownloads: `file://${path.join(world, 'bun-releases')}`,
 	claudeInstallerUrl: `file://${path.join(world, 'install-claude.sh')}`,
+	homebrewInstallerUrl: `file://${path.join(world, 'install-homebrew.sh')}`,
+	sudo: path.join(world, 'sudo'),
+	dseditgroup: path.join(world, 'dseditgroup'),
 };
 
 // The other Mac's ssh login: options parsed as ssh's, the key file required, then the command run
@@ -108,7 +122,8 @@ const SETTING: DeviceSetting = {
 const FAKE_SSH = String.raw`
 const fs = require('node:fs');
 const path = require('node:path');
-const {spawnSync} = require('node:child_process');
+const {spawn} = require('node:child_process');
+const crypto = require('node:crypto');
 const [world, ...args] = process.argv.slice(2);
 const options = {};
 let user = null;
@@ -124,7 +139,11 @@ for (; index < args.length; index += 1) {
 }
 const host = args[index];
 const command = args.slice(index + 1).join(' ');
-fs.appendFileSync(path.join(world, 'ssh.jsonl'), JSON.stringify({host, command}) + '\n');
+// Its arguments, and whether a variable of its environment is the device's password: never the values,
+// which can hold the user's own credentials.
+const expected = fs.existsSync(path.join(world, 'device-password.sha256')) ? fs.readFileSync(path.join(world, 'device-password.sha256'), 'utf8') : '';
+const passwordInEnvironment = Object.values(process.env).some((value) => crypto.createHash('sha256').update(value).digest('hex') === expected);
+fs.appendFileSync(path.join(world, 'ssh.jsonl'), JSON.stringify({host, command, argv: process.argv.slice(2), passwordInEnvironment}) + '\n');
 const fail = (message) => { process.stderr.write(message + '\n'); process.exit(255); };
 const file = path.join(world, 'devices', host + '.json');
 if (!fs.existsSync(file)) fail('ssh: Could not resolve hostname ' + host + ': nodename nor servname provided, or not known');
@@ -135,8 +154,10 @@ if (options.BatchMode !== 'yes' || options.IdentitiesOnly !== 'yes' || !fs.exist
 }
 const home = path.join(world, 'devices', host);
 const env = {HOME: home, SHELL: path.join(world, 'login-shell'), USER: user, LOGNAME: user, PATH: '/usr/bin:/bin:/usr/sbin:/sbin'};
-const ran = spawnSync('/bin/sh', ['-c', command], {cwd: home, env, stdio: 'inherit'});
-process.exit(ran.status ?? 255);
+const ran = spawn('/bin/sh', ['-c', command], {cwd: home, env, stdio: 'inherit'});
+ran.on('exit', (code) => process.exit(code ?? 255));
+// As OpenSSH's client does once its session runs: SIGTERM ends it with 255, and the command goes on there.
+process.on('SIGTERM', () => process.exit(255));
 `;
 
 // The device account's login shell: reads ~/.profile, as a login shell would, then runs the -c script.
@@ -221,6 +242,126 @@ if (command === 'auth status') {
 }
 `;
 
+// The tools that install Homebrew there, each a node program in the test's world logging its call to
+// tools.jsonl: never the password, only whether a variable of its environment holds it, as told by the
+// password's SHA-256. Flag files in the device's home (.test-<flag>) make the account no administrator or
+// one dseditgroup can't look up, sudo hold a cached credential or refuse the account before or after
+// asking, or the installer wait for .test-go, print the password it was given or fail.
+const TOOL_LOG = String.raw`
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const {execFileSync, spawnSync} = require('node:child_process');
+const flag = (name) => fs.existsSync(path.join(process.env.HOME, '.test-' + name));
+// Whether the device's lock on installing Homebrew or tmux is held, by the script that ran this.
+const lockHeld = () => spawnSync('/usr/bin/lockf', ['-k', '-s', '-t', '0', path.join(process.env.HOME, '.solocrew', '.homebrew-lock'), '/usr/bin/true']).status === 75;
+const expected = fs.readFileSync(path.join(__dirname, 'device-password.sha256'), 'utf8');
+const isPassword = (text) => crypto.createHash('sha256').update(text).digest('hex') === expected;
+const call = {
+	args: process.argv.slice(2),
+	askpass: process.env.SUDO_ASKPASS ?? null,
+	passwordInEnvironment: Object.values(process.env).some(isPassword),
+};
+const logged = (tool, code) => {
+	fs.appendFileSync(path.join(__dirname, 'tools.jsonl'), JSON.stringify({tool, ...call}) + '\n');
+	process.exit(code);
+};
+`;
+
+// sudo as far as the script and the installer use it: -k alone forgets; -A asks the askpass helper, up to
+// three times as sudo's passwd_tries, stopping once it gives no answer, and checks the answer against the
+// password's SHA-256, then says how many wrong ones it got, as sudo does; then runs the command, if any.
+// With .test-sudo-cached, a credential sudo cached earlier answers instead, unless -k says to ignore it. It
+// notes the helper's mode, its folder's, whether the helper's text holds the answer, and whether any
+// process's arguments do right then.
+const FAKE_SUDO = String.raw`${TOOL_LOG}
+if (call.args[0] === '-k' && call.args.length === 1) logged('sudo', 0);
+if (call.args[0] !== '-A' || call.askpass === null) logged('sudo', 1);
+if (flag('sudo-refuses')) {
+	process.stderr.write('Sorry, user someone may not run sudo on studio.\n');
+	logged('sudo', 1);
+}
+let right = flag('sudo-cached') && !call.args.includes('-k');
+call.prompts = 0;
+while (!right && call.prompts < 3) {
+	let answer = '';
+	try {
+		answer = execFileSync(call.askpass, ['Password:'], {encoding: 'utf8'}).replace(/\n$/, '');
+	} catch {}
+	if (answer === '') break;
+	call.prompts += 1;
+	const mode = (file) => (fs.statSync(file).mode & 0o777).toString(8);
+	call.helper = {mode: mode(call.askpass), folder: mode(path.dirname(call.askpass)), holdsPassword: fs.readFileSync(call.askpass, 'utf8').includes(answer)};
+	call.passwordInArguments = execFileSync('/bin/ps', ['-A', '-ww', '-o', 'args='], {encoding: 'utf8'}).includes(answer);
+	right = isPassword(answer);
+	if (!right) process.stderr.write('Sorry, try again.\n');
+}
+if (!right) {
+	const wrong = call.prompts;
+	process.stderr.write(wrong === 0 ? 'sudo: no password was provided\n' : 'sudo: ' + wrong + ' incorrect password attempt' + (wrong === 1 ? '' : 's') + '\n');
+	logged('sudo', 1);
+}
+// The account isn't allowed by sudoers: sudo asks for the password first.
+if (flag('sudo-denies-after-asking')) {
+	process.stderr.write('Sorry, user someone may not run sudo on studio.\n');
+	logged('sudo', 1);
+}
+const command = call.args.slice(1).filter((arg) => arg !== '-v' && arg !== '-k');
+if (command.length > 0) execFileSync(command[0], command.slice(1), {stdio: 'inherit'});
+logged('sudo', 0);
+`;
+
+// dseditgroup -o checkmember: 0 for a member, 67 for an account that isn't one, 64 when it can't look the
+// account up.
+const FAKE_DSEDITGROUP = `${TOOL_LOG}
+if (flag('no-record')) {
+	process.stdout.write('Unable to find the user record\\n');
+	logged('dseditgroup', 64);
+}
+logged('dseditgroup', flag('not-admin') ? 67 : 0);
+`;
+
+// Homebrew's installer: like the real one, it stops in a shell that exports POSIXLY_CORRECT, and runs
+// sudo -A for what needs an administrator; then brew in the device's homebrew/bin, the brew folder the
+// tests' setting names.
+const FAKE_HOMEBREW_INSTALLER = String.raw`${TOOL_LOG}
+call.noninteractive = process.env.NONINTERACTIVE ?? null;
+call.locked = lockHeld();
+if ('POSIXLY_CORRECT' in process.env) {
+	process.stderr.write('Bash must not run in POSIX mode. Please unset POSIXLY_CORRECT and try again.\n');
+	logged('installer', 1);
+}
+execFileSync(path.join(__dirname, 'sudo'), ['-A', '/usr/bin/true'], {stdio: 'inherit'});
+for (let waited = 0; flag('waits') && !flag('go') && waited < 300; waited += 1) {
+	Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+}
+if (flag('echoes')) {
+	process.stderr.write('The password: ' + process.env.SOLOCREW_SUDO_PASSWORD + '\n');
+	const folder = path.dirname(process.env.SUDO_ASKPASS);
+	call.passwordInFolder = fs.readdirSync(folder).some((file) => fs.readFileSync(path.join(folder, file), 'utf8').includes(process.env.SOLOCREW_SUDO_PASSWORD));
+}
+if (flag('fails')) {
+	process.stderr.write('==> Installing Command Line Tools for Xcode\nFailed during: /usr/bin/sudo -A /usr/sbin/softwareupdate -i Command Line Tools for Xcode\n');
+	// Its last line, too: the password's end space is the output's.
+	if (flag('echoes')) process.stderr.write(process.env.SOLOCREW_SUDO_PASSWORD);
+	logged('installer', 1);
+}
+const bin = path.join(process.env.HOME, 'homebrew', 'bin');
+fs.mkdirSync(bin, {recursive: true});
+fs.writeFileSync(path.join(bin, 'brew'), '#!/bin/sh\nexec ' + JSON.stringify(process.execPath) + ' ' + JSON.stringify(path.join(__dirname, 'brew.cjs')) + ' "$0" "$@"\n', {mode: 0o755});
+logged('installer', 0);
+`;
+
+// brew install tmux: tmux beside brew, as Homebrew links it.
+const fakeBrew = (tmux: string) => `${TOOL_LOG}
+const brew = call.args.shift();
+call.locked = lockHeld();
+if (call.args.join(' ') !== 'install tmux') logged('brew', 1);
+const link = path.join(path.dirname(brew), 'tmux');
+if (!fs.existsSync(link)) fs.symlinkSync(${JSON.stringify(tmux)}, link);
+logged('brew', 0);
+`;
+
 const deviceHome = (address = STUDIO) => path.join(world, 'devices', address);
 const deviceBin = (address = STUDIO) => path.join(deviceHome(address), 'test-bin');
 
@@ -291,8 +432,9 @@ function tmux(...args: Array<string>): string {
 	return execFileSync(TMUX as string, ['-u', '-L', SOCKET, ...args], {encoding: 'utf8'});
 }
 
-function sshCalls(): Array<{host: string; command: string}> {
-	const log = path.join(world, 'ssh.jsonl');
+/** A JSON-lines log in the test's world, one record per line; none before the first. */
+function jsonLines<T>(name: string): Array<T> {
+	const log = path.join(world, name);
 	return existsSync(log)
 		? readFileSync(log, 'utf8')
 				.trim()
@@ -300,6 +442,8 @@ function sshCalls(): Array<{host: string; command: string}> {
 				.map((line) => JSON.parse(line))
 		: [];
 }
+
+const sshCalls = () => jsonLines<{host: string; command: string; passwordInEnvironment: boolean}>('ssh.jsonl');
 
 /** How the fake claude on the device was started, once it has been. */
 async function claudeRuns(count = 1): Promise<Array<{args: Array<string>; cwd: string; env: Record<string, string>}>> {
@@ -346,6 +490,16 @@ beforeAll(async () => {
 		`#!/bin/sh\nmkdir -p "$HOME/.local/bin"\necho "Installing Claude Code native build latest..."\nnode='${process.execPath}'\nprintf '#!/bin/sh\\nexec %s %s "$@"\\n' "'$node'" "'${world}/claude-installed.cjs'" > "$HOME/.local/bin/claude"\nchmod 755 "$HOME/.local/bin/claude"\n`,
 	);
 	writeFileSync(path.join(world, 'claude-installed.cjs'), FAKE_CLAUDE);
+	// sudo, dseditgroup, Homebrew's installer and brew there, and the password that device's sudo takes.
+	nodeProgram(path.join(world, 'sudo'), FAKE_SUDO);
+	nodeProgram(path.join(world, 'dseditgroup'), FAKE_DSEDITGROUP);
+	writeFileSync(path.join(world, 'homebrew-installer.cjs'), FAKE_HOMEBREW_INSTALLER);
+	writeFileSync(
+		path.join(world, 'install-homebrew.sh'),
+		`#!/bin/bash\nexec '${process.execPath}' '${world}/homebrew-installer.cjs' "$@"\n`,
+	);
+	writeFileSync(path.join(world, 'brew.cjs'), fakeBrew(TMUX ?? '/usr/bin/true'));
+	writeFileSync(path.join(world, 'device-password.sha256'), createHash('sha256').update(DEVICE_PASSWORD).digest('hex'));
 	// Bun's release archives, one bun each that runs.
 	for (const build of ['bun-darwin-aarch64', 'bun-darwin-x64']) {
 		const folder = path.join(world, 'bun-build', build);
@@ -552,6 +706,238 @@ describe.skipIf(!MAC)('installing on a device', () => {
 		await expect(installOnDevice(fake.tools, paths, device, 'tmux', SETTING)).rejects.toThrow(
 			'Homebrew isn’t on this Mac',
 		);
+	});
+});
+
+interface ToolCall {
+	readonly tool: string;
+	readonly args: Array<string>;
+	readonly askpass: string | null;
+	readonly passwordInEnvironment: boolean;
+	readonly [detail: string]: unknown;
+}
+
+const toolCalls = () => jsonLines<ToolCall>('tools.jsonl');
+
+/** Every file's text under `folder`, links not followed. */
+function textsUnder(folder: string): Array<string> {
+	if (!existsSync(folder)) return [];
+	return readdirSync(folder, {withFileTypes: true}).flatMap((entry) => {
+		const file = path.join(folder, entry.name);
+		if (entry.isDirectory()) return textsUnder(file);
+		return entry.isFile() ? [readFileSync(file, 'utf8')] : [];
+	});
+}
+
+describe.skipIf(!MAC)('installing Homebrew and tmux on a device', () => {
+	// Where the fake installer puts brew, as Homebrew's folders are searched on a real device.
+	const setting: DeviceSetting = {...SETTING, brewDirs: path.join(deviceHome(), 'homebrew', 'bin')};
+	const flag = (name: string) => writeFileSync(path.join(deviceHome(), `.test-${name}`), '');
+	const install = (device: SoloCrewDeviceRecord, password = DEVICE_PASSWORD, timeoutMs?: number) =>
+		installHomebrewOnDevice(fake.tools, paths, device, password, setting, timeoutMs);
+
+	beforeEach(() => {
+		rmSync(path.join(world, 'tools.jsonl'), {force: true});
+		fake.logs.length = 0;
+	});
+
+	it('installs Homebrew with its installer, then tmux, the password going there only in the script ssh reads', async () => {
+		const device = setDevice({tmux: false});
+		const config = signedIn(path.join(deviceHome(), '.claude'));
+		await expect(checkOnDevice(fake.tools, paths, device, config, [], setting)).resolves.toMatchObject({
+			missing: ['tmux'],
+			homebrew: false,
+		});
+		await expect(install(device)).resolves.toEqual({outcome: 'installed', reason: null});
+		await expect(checkOnDevice(fake.tools, paths, device, config, [], setting)).resolves.toMatchObject({
+			missing: [],
+			homebrew: true,
+		});
+		const calls = toolCalls();
+		expect(calls.map(({tool, args}) => [tool, ...args])).toEqual([
+			['dseditgroup', '-o', 'checkmember', '-m', USER, 'admin'],
+			['sudo', '-A', '-k', '-v'],
+			// The installer's own sudo, through the same helper.
+			['sudo', '-A', '/usr/bin/true'],
+			['installer'],
+			['brew', 'install', 'tmux'],
+			['sudo', '-k'],
+		]);
+		const [admin, check, asked, installer, brew, forget] = calls;
+		const helper = {prompts: 1, helper: {mode: '700', folder: '700', holdsPassword: false}, passwordInArguments: false};
+		expect(check).toMatchObject({passwordInEnvironment: true, ...helper});
+		expect(asked).toMatchObject({askpass: check?.askpass, passwordInEnvironment: true, ...helper});
+		expect(installer).toMatchObject({noninteractive: '1', askpass: check?.askpass, passwordInEnvironment: true});
+		// Both run under the device's lock, taken before the script looked for Homebrew.
+		expect([installer?.locked, brew?.locked]).toEqual([true, true]);
+		// Nothing else gets it.
+		for (const other of [admin, brew, forget]) expect(other?.passwordInEnvironment).toBe(false);
+		// The helper's folder goes with the script.
+		expect(existsSync(path.dirname(String(check?.askpass)))).toBe(false);
+		// Not in this Mac's ssh arguments or environment, nor in its logs, nor in a file here or there.
+		const escaped = JSON.stringify(LEAKED).slice(1, -1);
+		for (const text of [...textsUnder(world), ...textsUnder(paths.home), ...fake.logs]) {
+			expect(text).not.toContain(LEAKED);
+			expect(text).not.toContain(escaped);
+		}
+		expect(sshCalls().every((ssh) => ssh.command === DEVICE_SHELL && ssh.passwordInEnvironment === false)).toBe(true);
+	});
+
+	it('stops at a wrong password, tried once, before the installer runs', async () => {
+		const device = setDevice({tmux: false});
+		await expect(install(device, 'not the password')).resolves.toEqual({outcome: 'wrong-password', reason: null});
+		const calls = toolCalls();
+		expect(calls.map(({tool, args}) => [tool, ...args])).toEqual([
+			['dseditgroup', '-o', 'checkmember', '-m', USER, 'admin'],
+			['sudo', '-A', '-k', '-v'],
+			['sudo', '-k'],
+		]);
+		expect(calls[1]).toMatchObject({prompts: 1, helper: {holdsPassword: false}});
+		expect(existsSync(path.dirname(String(calls[1]?.askpass)))).toBe(false);
+	});
+
+	it('stops before anything is installed when the account isn’t an administrator there', async () => {
+		const device = setDevice({tmux: false});
+		flag('not-admin');
+		await expect(install(device)).resolves.toEqual({outcome: 'not-admin', reason: null});
+		expect(toolCalls().map(({tool}) => tool)).toEqual(['dseditgroup']);
+	});
+
+	it('tells an account dseditgroup can’t look up from one that isn’t an administrator', async () => {
+		const device = setDevice({tmux: false});
+		flag('no-record');
+		await expect(install(device)).resolves.toEqual({outcome: 'failed', reason: 'Unable to find the user record'});
+		expect(toolCalls().map(({tool}) => tool)).toEqual(['dseditgroup']);
+	});
+
+	it('downloads the installer without the account’s curl settings', async () => {
+		const device = setDevice({tmux: false});
+		// Read, it would refuse every protocol, the installer's download among them.
+		writeFileSync(path.join(deviceHome(), '.curlrc'), 'proto = "-all"\n');
+		await expect(install(device)).resolves.toEqual({outcome: 'installed', reason: null});
+	});
+
+	it('only runs brew install tmux when Homebrew is there', async () => {
+		const device = setDevice({tmux: false, brew: true});
+		await expect(install(device)).resolves.toEqual({outcome: 'installed', reason: null});
+		// No dseditgroup, sudo or installer: the device's brew, which logs nothing, linked tmux.
+		expect(toolCalls()).toEqual([]);
+		expect(existsSync(path.join(deviceBin(), 'tmux'))).toBe(true);
+	});
+
+	it('says why the installer failed with its last error lines, never the password, and removes the helper', async () => {
+		const device = setDevice({tmux: false});
+		flag('fails');
+		flag('echoes');
+		const failed = await install(device);
+		expect(failed.outcome).toBe('failed');
+		expect(failed.reason).toContain(
+			'Failed during: /usr/bin/sudo -A /usr/sbin/softwareupdate -i Command Line Tools for Xcode',
+		);
+		// The installer printed the password it was given: never into a file there, and it comes back hidden.
+		expect(failed.reason).toContain('The password: …');
+		expect(failed.reason).not.toContain(LEAKED);
+		expect(failed.reason?.endsWith('Command Line Tools for Xcode\n…')).toBe(true);
+		const calls = toolCalls();
+		expect(calls.map(({tool}) => tool)).toEqual(['dseditgroup', 'sudo', 'sudo', 'installer', 'sudo']);
+		expect(calls[3]).toMatchObject({passwordInFolder: false});
+		expect(existsSync(path.dirname(String(calls[1]?.askpass)))).toBe(false);
+	});
+
+	it('says when the install doesn’t end in time, and the helper goes once it ends there', async () => {
+		const device = setDevice({tmux: false});
+		flag('waits');
+		flag('fails');
+		await expect(install(device, DEVICE_PASSWORD, 1500)).resolves.toEqual({outcome: 'timeout', reason: null});
+		// This Mac stopped waiting; there it runs on until the installer ends.
+		const folder = await vi.waitFor(
+			() => {
+				const askpass = toolCalls().find(({tool}) => tool === 'sudo')?.askpass;
+				if (typeof askpass !== 'string') throw new Error('sudo hasn’t run there yet');
+				return path.dirname(askpass);
+			},
+			{timeout: 10_000, interval: 100},
+		);
+		expect(existsSync(folder)).toBe(true);
+		flag('go');
+		await vi.waitFor(() => expect(existsSync(folder)).toBe(false), {timeout: 10_000, interval: 100});
+	});
+
+	it('tells a sudo that refused without asking for the password from a wrong password', async () => {
+		const device = setDevice({tmux: false});
+		flag('sudo-refuses');
+		await expect(install(device)).resolves.toEqual({
+			outcome: 'failed',
+			reason: expect.stringContaining('may not run sudo'),
+		});
+		expect(toolCalls().map(({tool}) => tool)).toEqual(['dseditgroup', 'sudo', 'sudo']);
+	});
+
+	it('tells a sudo that refused after a right password from a wrong password', async () => {
+		const device = setDevice({tmux: false});
+		flag('sudo-denies-after-asking');
+		await expect(install(device)).resolves.toEqual({
+			outcome: 'failed',
+			reason: expect.stringContaining('may not run sudo'),
+		});
+		expect(toolCalls()[1]).toMatchObject({args: ['-A', '-k', '-v'], prompts: 1});
+		expect(toolCalls().map(({tool}) => tool)).toEqual(['dseditgroup', 'sudo', 'sudo']);
+	});
+
+	it('asks sudo for the password afresh, whatever it has cached', async () => {
+		const device = setDevice({tmux: false});
+		flag('sudo-cached');
+		await expect(install(device, 'not the password')).resolves.toEqual({outcome: 'wrong-password', reason: null});
+		expect(toolCalls()[1]).toMatchObject({args: ['-A', '-k', '-v'], prompts: 1});
+	});
+
+	it('leaves an earlier install still running there alone, with or without Homebrew there yet', async () => {
+		// Homebrew's installer, or brew, from a try this Mac stopped waiting for or from another Mac.
+		const holders: Array<ChildProcess> = [];
+		const holdLock = async () => {
+			const lock = path.join(deviceHome(), '.solocrew', '.homebrew-lock');
+			mkdirSync(path.dirname(lock), {recursive: true});
+			holders.push(spawn('/usr/bin/lockf', ['-k', lock, '/bin/sleep', '30'], {detached: true, stdio: 'ignore'}));
+			await vi.waitFor(() =>
+				expect(spawnSync('/usr/bin/lockf', ['-k', '-t', '0', lock, '/usr/bin/true']).status).toBe(75),
+			);
+		};
+		try {
+			const device = setDevice({tmux: false});
+			await holdLock();
+			await expect(install(device)).resolves.toEqual({outcome: 'busy', reason: null});
+			const brewed = setDevice({tmux: false, brew: true});
+			await holdLock();
+			await expect(install(brewed)).resolves.toEqual({outcome: 'busy', reason: null});
+			await expect(installOnDevice(fake.tools, paths, brewed, 'tmux', setting)).rejects.toThrow(
+				'Homebrew or tmux is still being installed there',
+			);
+			// sudo -v, then sudo -k on the way out: no installer or brew ran.
+			expect(toolCalls().map(({tool}) => tool)).toEqual(['dseditgroup', 'sudo', 'sudo']);
+			expect(existsSync(path.join(deviceBin(), 'tmux'))).toBe(false);
+		} finally {
+			for (const holder of holders) if (holder.pid !== undefined) process.kill(-holder.pid);
+		}
+	});
+
+	it('runs one install on a device at a time', async () => {
+		const device = setDevice({tmux: false});
+		const first = install(device);
+		await expect(install(device)).rejects.toThrow('Another install is under way on studio');
+		await expect(installOnDevice(fake.tools, paths, device, 'claude', setting)).rejects.toThrow(
+			'Another install is under way on studio',
+		);
+		await expect(first).resolves.toEqual({outcome: 'installed', reason: null});
+		await expect(installOnDevice(fake.tools, paths, device, 'claude', setting)).resolves.toBeUndefined();
+	});
+
+	it('says the device is unreachable', async () => {
+		const device = setDevice({tmux: false, offline: true});
+		await expect(install(device)).resolves.toEqual({
+			outcome: 'unreachable',
+			reason: expect.stringContaining('Operation timed out'),
+		});
+		expect(toolCalls()).toEqual([]);
 	});
 });
 
@@ -968,6 +1354,17 @@ describe.skipIf(!MAC)('the settings API for devices', () => {
 		const device = setDevice();
 		await writeSoloCrewConfig(paths, {workspace: root, claudeConfigs: [], sprite: null, agents: [], devices: [device]});
 		await expect(call(SOLOCREW_CHANNELS.installOnDevice, device.id, 'bun')).rejects.toThrow('Invalid tool');
+		// A password the device's sudo couldn't take as one line is refused before anything runs there, and
+		// the refusal doesn't repeat it.
+		for (const password of ['', 'two\nlines', 'x'.repeat(1024), 7]) {
+			await expect(call(SOLOCREW_CHANNELS.installHomebrewOnDevice, device.id, password)).rejects.toThrow(
+				/^Invalid password$/,
+			);
+		}
+		await expect(call(SOLOCREW_CHANNELS.installHomebrewOnDevice, 'studio', DEVICE_PASSWORD)).rejects.toThrow(
+			'Invalid device',
+		);
+		expect(sshCalls()).toEqual([]);
 		await expect(call(SOLOCREW_CHANNELS.isDeviceFolder, device.id, 'relative')).resolves.toBe(false);
 		await expect(call(SOLOCREW_CHANNELS.isDeviceFolder, device.id, deviceHome())).resolves.toBe(true);
 		await expect(call(SOLOCREW_CHANNELS.listFolders, '', 'local')).resolves.toMatchObject({truncated: false});

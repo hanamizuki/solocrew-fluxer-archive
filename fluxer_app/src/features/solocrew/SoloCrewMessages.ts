@@ -736,7 +736,7 @@ export const ADDING_DEVICE_DESCRIPTOR = msg({
 export const DEVICE_PASSWORD_DESCRIPTOR = msg({
 	message: 'Password on {name}',
 	comment:
-		'Label of the password field in Add a Device: the password of that account on the other Mac. {name} is the Mac’s name.',
+		'Label of the password field in Add a Device, and in the dialog before installing Homebrew on another Mac: the password of that account on the other Mac. {name} is the Mac’s name.',
 });
 export const ALL_MACS_ADDED_DESCRIPTOR = msg({
 	message:
@@ -802,7 +802,7 @@ export const INSTALL_TMUX_CONFIRM_DESCRIPTOR = msg({
 });
 export const INSTALL_DESCRIPTOR = msg({
 	message: 'Install',
-	comment: 'Confirms installing Claude Code or tmux on another Mac.',
+	comment: 'Confirms installing Claude Code or tmux, or Homebrew and tmux, on another Mac.',
 });
 export const INSTALLING_ON_DEVICE_DESCRIPTOR = msg({
 	message: 'Installing {tool} on {device}…',
@@ -814,11 +814,64 @@ export const INSTALL_FAILED_DESCRIPTOR = msg({
 	comment:
 		'Shown when installing a tool on another Mac failed. {tool} is Claude Code or tmux; {device} is that Mac’s name; {reason} is the installer’s last line, in English.',
 });
-export const NO_HOMEBREW_DESCRIPTOR = msg({
-	message:
-		'Homebrew isn’t on {device}, so this Mac can’t install tmux there. Install Homebrew, then tmux, in Terminal on {device}, then check again:',
+export const INSTALL_HOMEBREW_ON_DEVICE_DESCRIPTOR = msg({
+	message: 'Install Homebrew and tmux on {device}',
 	comment:
-		'Shown above the commands that install Homebrew and tmux, to run on another Mac that lacks both. {device} is that Mac’s name.',
+		'Button that installs Homebrew, then tmux, on another Mac over SSH, after asking for the password of the account this Mac uses there. {device} is that Mac’s name.',
+});
+export const HOMEBREW_INSTALL_NOTE_DESCRIPTOR = msg({
+	message:
+		'Homebrew, which tmux is installed with, isn’t on {device}. This Mac can install Homebrew there, with Apple’s Command Line Tools if they’re missing, then tmux: it asks once for the password of the account it uses on {device}, for the steps that need an administrator, and can take several minutes.',
+	comment:
+		'Shown above the button that installs Homebrew and tmux on another Mac that lacks both. {device} is that Mac’s name; Command Line Tools is the name of Apple’s developer tools, keep it as Apple does in your language.',
+});
+export const INSTALL_HOMEBREW_TITLE_DESCRIPTOR = msg({
+	message: 'Install Homebrew and tmux on {device}?',
+	comment:
+		'Title of the dialog that asks for the password before installing Homebrew and tmux on another Mac. {device} is that Mac’s name.',
+});
+export const HOMEBREW_PASSWORD_DESCRIPTOR = msg({
+	message:
+		'Enter the password of the account this Mac uses on {device}, for the steps that need an administrator. It’s used for this install only and isn’t kept.',
+	comment:
+		'Body of the dialog that asks for the password before installing Homebrew and tmux on another Mac; the password field follows. {device} is that Mac’s name.',
+});
+export const HOMEBREW_WRONG_PASSWORD_DESCRIPTOR = msg({
+	message: '{device} didn’t take that password. Try again.',
+	comment:
+		'In the dialog that asks for the password before installing Homebrew and tmux on another Mac, when the password typed last didn’t work there. {device} is that Mac’s name.',
+});
+export const INSTALLING_HOMEBREW_ON_DEVICE_DESCRIPTOR = msg({
+	message: 'Installing Homebrew and tmux on {device}… This can take several minutes.',
+	comment: 'Shown while Homebrew and tmux are being installed on another Mac. {device} is that Mac’s name.',
+});
+export const HOMEBREW_NOT_ADMIN_DESCRIPTOR = msg({
+	message:
+		'The account this Mac uses on {device} isn’t an administrator there, so it can’t install Homebrew. Make it one in System Settings → Users & Groups on {device}, then try again.',
+	comment:
+		'Shown when installing Homebrew on another Mac stopped, before installing anything, because the account isn’t an administrator there. {device} is that Mac’s name; the path names the macOS settings; use the names macOS shows in your language.',
+});
+export const HOMEBREW_BUSY_DESCRIPTOR = msg({
+	message:
+		'Homebrew or tmux is still being installed on {device}, from an earlier try or another Mac. Check again in a few minutes.',
+	comment:
+		'Shown when installing Homebrew on another Mac didn’t start because an earlier install of Homebrew or tmux there hasn’t ended yet. {device} is that Mac’s name.',
+});
+export const HOMEBREW_TIMEOUT_DESCRIPTOR = msg({
+	message:
+		'Installing Homebrew and tmux on {device} didn’t finish within 30 minutes. It may still be running there: check again in a few minutes.',
+	comment:
+		'Shown when this Mac stopped waiting for the install of Homebrew and tmux on another Mac. {device} is that Mac’s name.',
+});
+export const HOMEBREW_FAILED_DESCRIPTOR = msg({
+	message: 'Couldn’t install Homebrew and tmux on {device}. The last lines it printed:',
+	comment:
+		'Shown when Homebrew’s installer, its download or brew failed on another Mac; the last lines of their error output follow, in English. {device} is that Mac’s name.',
+});
+export const HOMEBREW_INSTALL_ERROR_DESCRIPTOR = msg({
+	message: 'Couldn’t install Homebrew and tmux on {device}: {reason}',
+	comment:
+		'Shown when installing Homebrew and tmux on another Mac couldn’t reach it or start. {device} is that Mac’s name; {reason} is the error, in English.',
 });
 export const DEVICE_NOT_SIGNED_IN_DESCRIPTOR = msg({
 	message:
