@@ -1634,6 +1634,17 @@ describe.skipIf(!MAC)('the settings API for devices', () => {
 			await expect(call(SOLOCREW_CHANNELS.createFolder, name, device.id)).rejects.toThrow('Invalid folder name');
 		}
 		expect(sshCalls()).toHaveLength(3);
+		// One an agent there took stays, with those above it.
+		await call(SOLOCREW_CHANNELS.createFolder, 'held/inner', device.id);
+		await call(SOLOCREW_CHANNELS.saveAgent, {
+			name: 'Holder',
+			claudeConfig: path.join(deviceHome(), 'SoloCrew', 'harness', 'claude', 'steward'),
+			mainFolder: path.join(workspace, 'held'),
+			device: device.id,
+		});
+		await call(SOLOCREW_CHANNELS.removeFolder, 'held/inner', device.id);
+		expect(existsSync(path.join(workspace, 'held', 'inner'))).toBe(false);
+		expect(existsSync(path.join(workspace, 'held'))).toBe(true);
 	});
 
 	it('refuses a device that isn’t paired and a tool it doesn’t install', async () => {

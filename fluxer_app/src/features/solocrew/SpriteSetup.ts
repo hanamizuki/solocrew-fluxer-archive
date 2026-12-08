@@ -19,6 +19,7 @@ import {
 	withImplicitThreadBits,
 } from '@fluxer/constants/src/ThreadPermissionUtils';
 import {
+	isFolderPath,
 	SOLOCREW_CHAT_MODES,
 	type SoloCrewAgent,
 	type SoloCrewAgentUpdate,
@@ -299,42 +300,54 @@ export function canMakeFolder(name: string): boolean {
 	return name !== '' && !name.includes('/') && !name.startsWith('.');
 }
 
-/**
- * Whether the Mac app makes this path under workspace/ as a new main folder: one to eight folder names
- * joined by '/', each trimmed, 1 to 80 characters, without a control character, and not hidden, so no
- * empty part, '.', '..' or absolute path. The Mac app checks it again (isFolderPath).
- */
-export function isFolderPath(path: string): boolean {
-	const names = path.split('/');
-	return (
-		names.length <= 8 &&
-		names.every((name) => name === name.trim() && name.length <= 80 && !/\p{Cc}/u.test(name) && canMakeFolder(name))
-	);
-}
+/** How the Mac's disk compares names: case and Unicode form ignored. */
+export const foldName = (value: string) => value.normalize('NFC').toLowerCase();
 
 /**
- * The text of Search or make a folder as a path under workspace/: a leading workspace/, or workspace/'s own path `root`
- * once a list gave it, and a trailing / dropped, so a path typed either way finds the folder it names.
+ * The text of Search or make a folder as a path under workspace/: trimmed, with the first of `roots` it
+ * starts with, else a leading workspace/, and a trailing / dropped, so a path typed either way finds the
+ * folder it names. `roots` are workspace/'s own path once a list gave it, and on a device also
+ * ~/SoloCrew/workspace, how the form names it there.
  */
-export function folderSearch(filter: string, root: string | null): string {
-	let search = filter;
-	if (root !== null && search.startsWith(`${root}/`)) search = search.slice(root.length + 1);
+export function folderSearch(filter: string, roots: ReadonlyArray<string>): string {
+	let search = filter.trim();
+	const root = roots.find((each) => search.startsWith(`${each}/`));
+	if (root !== undefined) search = search.slice(root.length + 1);
 	else if (search.startsWith('workspace/')) search = search.slice('workspace/'.length);
 	return search.endsWith('/') ? search.slice(0, -1) : search;
 }
 
 /**
  * The new folder Search or make a folder offers for `search`: the path itself, when the Mac app makes it and no
- * folder `listed` is it, ignoring case and Unicode form as the Mac's disk does; else null.
+ * folder `listed` is it, ignoring case and Unicode form as the Mac's disk does; else null. Never a path from
+ * ~: it names the home folder, never a folder called ~ inside workspace/.
  */
 export function typedFolder(search: string, listed: ReadonlyArray<string>): string | null {
-	const fold = (value: string) => value.normalize('NFC').toLowerCase();
-	return isFolderPath(search) && !listed.some((folder) => fold(folder) === fold(search)) ? search : null;
+	if (search.split('/')[0] === '~') return null;
+	return isFolderPath(search) && !listed.some((folder) => foldName(folder) === foldName(search)) ? search : null;
 }
 
 /** A new main folder at a path under workspace/ typed in Search or make a folder. */
 export interface TypedFolder {
 	readonly typed: string;
+}
+
+/**
+ * The new folders the main folder field offers after the one named after the agent: `typed`, unless it is
+ * that folder (while `name` can have one) or the typed folder chosen already, compared as the Mac's disk
+ * compares names; then the typed folder chosen before, which stays on offer while the search names another.
+ */
+export function typedFolderOptions(
+	typed: string | null,
+	chosen: AgentSettings['mainFolder'],
+	name: string,
+): Array<string> {
+	const before = typeof chosen === 'string' ? null : (chosen?.typed ?? null);
+	const same = (path: string, other: string | null) => other !== null && foldName(path) === foldName(other);
+	const offered: Array<string> = [];
+	if (typed !== null && !(canMakeFolder(name) && same(typed, name)) && !same(typed, before)) offered.push(typed);
+	if (before !== null) offered.push(before);
+	return offered;
 }
 
 /** The settings Create an Agent asks for besides the crew and the name. */
@@ -701,12 +714,11 @@ export async function setUpAgent(
 	}
 	// Nothing is made for a name the Mac app would refuse.
 	if (!isAgentName(request.name)) throw new Error('The Mac app doesn’t take that name for an agent.');
-	let main: Awaited<ReturnType<typeof mainFolderFor>>;
-	try {
-		main = await mainFolderFor(desktop, request.mainFolder, request.name, request.device);
-	} catch (error) {
-		throw new SpriteSaveError(undefined, error, 'make the agent’s folder');
-	}
+	const main = await mainFolderFor(desktop, request.mainFolder, request.name, request.device).catch(
+		(error: unknown) => {
+			throw new SpriteSaveError(undefined, error, 'make the agent’s folder');
+		},
+	);
 	let agent: SoloCrewAgent;
 	try {
 		agent = await record(

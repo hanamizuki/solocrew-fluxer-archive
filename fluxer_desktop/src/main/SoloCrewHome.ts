@@ -139,24 +139,6 @@ export function isDeviceAddress(value: unknown): value is string {
 	return typeof value === 'string' && (net.isIP(value) !== 0 || DNS_NAME.test(value));
 }
 
-/** A folder name for workspace/: like a name, without '/', and not hidden ('.', '..' and '.x' alike). */
-export function isFolderName(value: unknown): value is string {
-	return isSpriteName(value) && !value.includes('/') && !value.startsWith('.');
-}
-
-// The most folders deep a new folder typed for an agent goes under workspace/.
-const MAX_FOLDER_DEPTH = 8;
-
-/**
- * A new folder's path under workspace/: one to eight folder names (isFolderName) joined by '/', so no
- * empty part, '.', '..' or absolute path.
- */
-export function isFolderPath(value: unknown): value is string {
-	if (typeof value !== 'string') return false;
-	const names = value.split('/');
-	return names.length <= MAX_FOLDER_DEPTH && names.every(isFolderName);
-}
-
 function isBoolean(value: unknown): value is boolean {
 	return typeof value === 'boolean';
 }
@@ -599,17 +581,20 @@ export async function createWorkspaceFolder(
 	const folder = path.join(root, name);
 	// Recursive also leaves a folder already there alone, and gives the first folder it made, if any;
 	// EEXIST or ENOTDIR means a file is in the way, and nothing was made.
+	// ponytail: a recursive mkdir that fails part way (disk full) leaves the parents it made untracked;
+	// count the missing ones first, as CREATE_FOLDER does, if that matters.
 	const first = await fs.mkdir(folder, {recursive: true}).catch((error: NodeJS.ErrnoException) => {
 		if (error.code !== 'EEXIST' && error.code !== 'ENOTDIR') throw error;
 		return undefined;
 	});
 	const names = name.split('/');
 	const asked = names.map((_, index) => path.join(root, ...names.slice(0, index + 1)));
-	// The path's own folders from the first one made down, all of them when workspace/ (or what holds it)
-	// was made first; a first folder it can't place counts as none made, since only those are taken back.
-	const index = first === undefined ? -1 : asked.indexOf(first);
-	const allNew = first !== undefined && index === -1 && relativeInside(root, first) === null;
-	const made = (allNew ? asked : asked.slice(index === -1 ? asked.length : index)).reverse();
+	// mkdir gives the first folder it made; the path's own folders from it down are new (all of them when
+	// workspace/ or above was made first), and one it can't place counts as none made, as only those are
+	// taken back.
+	const made = (
+		first === undefined ? [] : asked.filter((each) => each === first || relativeInside(first, each) !== null)
+	).reverse();
 	// What was there already may be a file, or a link out of workspace/, which mkdir made folders through.
 	// ponytail: made, then checked and taken back, so a link out briefly gets empty folders; checking the
 	// deepest folder there first would spare that, if a link to a synced folder makes it matter.

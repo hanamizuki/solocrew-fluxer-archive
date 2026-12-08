@@ -164,6 +164,15 @@ inside() {
 	case $f in "$r"/?*) kept="$root/${'$'}{f#"$r"/}"; return 0 ;; esac
 	return 1
 }
+# Removes the $2 deepest folders of $1, the deepest first, each while it is empty (rmdir), skipping one
+# already gone: only ever the folders a CREATE_FOLDER made.
+take_back() {
+	tb=$1 k=$2
+	while [ "$k" -gt 0 ]; do
+		if [ -d "$tb" ]; then rmdir "$tb" 2>/dev/null || return 0; fi
+		tb=${'$'}{tb%/*}; k=$((k - 1))
+	done
+}
 status_sections() {
 	l=$("$tmux" -u -L "$socket" list-panes -s -t "=$session:" -F "$format" 2>/dev/null)
 	section panes; [ -n "$l" ] && printf '%s\n' "$l"
@@ -370,22 +379,16 @@ finish`;
 
 // workspace/<name> (a path of folder names), made with its parents unless it is there, and the folder
 // inside the workspace it is once links are resolved, then each of the path's folders it made, the
-// deepest first, as a save keeps them; one that isn't inside (a file, a link out) is an error, and the
-// folders made for it go again (rmdir, so only while empty), also when mkdir stopped part way.
+// deepest first, as a save keeps them: those missing before mkdir, counted from the path's end up to
+// the workspace. One that isn't inside (a file, a link out) is an error, and the folders made for it go
+// again (take_back), also when mkdir stopped part way.
 const CREATE_FOLDER = `name=$1; root="$HOME/SoloCrew/workspace"
-n=0 p=$name
-while [ -n "$p" ] && [ ! -d "$root/$p" ]; do
-	n=$((n + 1))
-	case $p in */*) p=${'$'}{p%/*} ;; *) p= ;; esac
-done
+n=0 f="$root/$name"
+while [ "$f" != "$root" ] && [ ! -d "$f" ]; do n=$((n + 1)); f=${'$'}{f%/*}; done
 mkdir -p "$root/$name" 2>/dev/null
 if ! inside "$root/$name"; then
-	f="$root/$name"
-	while [ $n -gt 0 ]; do
-		if [ -d "$f" ]; then rmdir "$f" 2>/dev/null || break; fi
-		f=${'$'}{f%/*}; n=$((n - 1))
-	done
-	echo "$name in the workspace folder isn’t a folder inside it" >&2; exit 3
+	take_back "$root/$name" $n
+	printf '%s in the workspace folder isn’t a folder inside it\\n' "$name" >&2; exit 3
 fi
 section values
 say folder "$kept"
@@ -393,10 +396,9 @@ f=$kept
 while [ $n -gt 0 ]; do say made "$f"; f=${'$'}{f%/*}; n=$((n - 1)); done
 finish`;
 
-// The $2 deepest folders of workspace/<path>, those its CREATE_FOLDER made, the deepest first, each while
-// it is empty: rmdir leaves one with anything put in it since, and those above it.
-const REMOVE_FOLDER = `f="$HOME/SoloCrew/workspace/$1" n=$2
-while [ "$n" -gt 0 ] && rmdir "$f" 2>/dev/null; do f=${'$'}{f%/*}; n=$((n - 1)); done
+// Takes back the $2 deepest folders of workspace/<path>, those its CREATE_FOLDER made, the deepest
+// first, each while it is empty: rmdir leaves one with anything put in it since, and those above it.
+const REMOVE_FOLDER = `take_back "$HOME/SoloCrew/workspace/$1" "$2"
 finish`;
 
 // The main folder as a save keeps it (inside the workspace once links are resolved), and which of the

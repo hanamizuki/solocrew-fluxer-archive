@@ -33,7 +33,6 @@ import {
 	isApiUrl,
 	isDirectory,
 	isExtraFolders,
-	isFolderPath,
 	listWorkspaceFolders,
 	mergeAgent,
 	mergeDeviceSteward,
@@ -81,6 +80,7 @@ import {
 	type WindowOwner,
 } from '@electron/main/SoloCrewSprite';
 import {
+	isFolderPath,
 	isNewConfigName,
 	SOLOCREW_CHANNELS,
 	type SoloCrewAgent,
@@ -972,6 +972,10 @@ let registered = false;
 // The folders createFolder made, rather than found, since the app started, the deepest first, under the
 // path it was asked for: removeFolder takes back only these, for a setup whose first save failed. This
 // Mac's are kept by the path's place in workspace/, a device's by its ID and the path.
+// ponytail: records are kept per path as typed, so a folder one call made that another call (another
+// spelling or a parent path) then found and saved stays taken back by the first call's removeFolder only
+// while no agent has it; claiming found folders across records would close that, if two forms at once
+// ever matter.
 const madeFolders = new Map<string, ReadonlyArray<string>>();
 const madeDeviceFolders = new Map<string, ReadonlyArray<string>>();
 // A device's folders removeFolder takes back over SSH, outside the shared queue, by device ID and path:
@@ -1246,20 +1250,17 @@ export function registerSoloCrewHandlers(): void {
 			if (!isFolderPath(value)) throw new Error('Invalid folder name');
 			const paths = soloCrewPaths();
 			const device = deviceNamed(await readSoloCrewConfig(paths), asked);
-			// Folders that were there already are never taken back, whoever made them.
-			const keep = (made: Map<string, ReadonlyArray<string>>, key: string, folders: ReadonlyArray<string>) => {
-				if (folders.length === 0) made.delete(key);
-				else made.set(key, folders);
-			};
+			// Folders that were there already are never taken back, whoever made them: an empty list means
+			// nothing to take back, as no entry does.
 			if (device !== null) {
 				const {folder, made} = await createDeviceFolder(SYSTEM_OPENSSH, paths, device, value);
-				keep(madeDeviceFolders, `${device.id}:${value}`, made);
+				madeDeviceFolders.set(`${device.id}:${value}`, made);
 				return folder;
 			}
 			return serialized(async () => {
 				const root = agentsWorkspace((await readSoloCrewConfig(paths)).workspace);
 				const {folder, made} = await createWorkspaceFolder(root, value);
-				keep(madeFolders, path.join(root, value), made);
+				madeFolders.set(path.join(root, value), made);
 				return folder;
 			});
 		},
@@ -1296,8 +1297,9 @@ export function registerSoloCrewHandlers(): void {
 			}
 			const key = `${device.id}:${value}`;
 			const removing = await serialized(async () => {
-				const made = madeDeviceFolders.get(key);
+				const made = madeDeviceFolders.get(key) ?? [];
 				madeDeviceFolders.delete(key);
+				if (made.length === 0) return made;
 				const folders = free(await readSoloCrewConfig(paths), made);
 				for (const folder of folders) removingDeviceFolders.add(`${device.id}\n${folder}`);
 				return folders;

@@ -352,6 +352,23 @@ export function isNewConfigName(value: unknown): value is string {
 }
 
 /**
+ * Whether the Mac app makes workspace/<value>/ for a new main folder, as the form and the main process
+ * both check it: one to eight folder names joined by '/', so no empty part, '.', '..' or absolute path.
+ * Each name is trimmed, 80 characters at most, without a control character, and not hidden.
+ */
+export function isFolderPath(value: unknown): value is string {
+	if (typeof value !== 'string') return false;
+	const names = value.split('/');
+	return (
+		names.length <= 8 &&
+		names.every(
+			(name) =>
+				name !== '' && name === name.trim() && name.length <= 80 && !/\p{Cc}/u.test(name) && !name.startsWith('.'),
+		)
+	);
+}
+
+/**
  * What making a Claude config on a device came to. `created`: the folder was made there. `exists`: a
  * folder of that name is there already, and is the one to choose. Either way `configs` is what the
  * device offers now, `config` among them. `unreachable`: ssh couldn't reach the device. `failed`: the
@@ -403,7 +420,9 @@ export interface SoloCrewDesktopAPI {
 	isMainFolder(folder: string, device?: SoloCrewDevice): Promise<boolean>;
 	/**
 	 * Creates workspace/<name>/ with its parents, or leaves the one already there untouched, and returns
-	 * its path. `name` is a folder's name or a path of one to eight of them, joined by '/'.
+	 * its path under workspace/, for a link there the folder it leads to. `name` is one isFolderPath takes.
+	 * One that isn't a folder inside workspace/ once links are resolved is refused, with what was made for
+	 * it taken back.
 	 */
 	createFolder(name: string, device?: SoloCrewDevice): Promise<string>;
 	/**

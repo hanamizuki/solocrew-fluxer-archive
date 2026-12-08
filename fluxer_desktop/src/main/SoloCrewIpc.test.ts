@@ -1012,6 +1012,12 @@ describe('agents', () => {
 		await call(SOLOCREW_CHANNELS.removeFolder, 'Taken/Inner');
 		expect(existsSync(inner)).toBe(false);
 		expect(existsSync(path.join(ROOT, 'Taken'))).toBe(true);
+		// One with a file put in it since stays, with those above it.
+		await call(SOLOCREW_CHANNELS.createFolder, 'Busy/Inner');
+		writeFileSync(path.join(ROOT, 'Busy', 'Inner', 'note.md'), 'mine');
+		await call(SOLOCREW_CHANNELS.removeFolder, 'Busy/Inner');
+		expect(readFileSync(path.join(ROOT, 'Busy', 'Inner', 'note.md'), 'utf8')).toBe('mine');
+		expect(existsSync(path.join(ROOT, 'Busy'))).toBe(true);
 	});
 
 	it('refuses a typed path that isn’t one before anything is made, and one a link leads out of', async () => {

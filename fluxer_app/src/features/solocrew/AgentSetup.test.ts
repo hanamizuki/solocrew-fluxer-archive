@@ -18,7 +18,6 @@ import {
 	folderSearch,
 	isAgentName,
 	isChannelName,
-	isFolderPath,
 	NEW_AGENT_SETTINGS,
 	postWhile,
 	SPRITE_PERMISSIONS,
@@ -27,17 +26,19 @@ import {
 	strandsBot,
 	switchSettings,
 	typedFolder,
+	typedFolderOptions,
 } from '@app/features/solocrew/SpriteSetup';
 import {AgentSetupState} from '@app/features/solocrew/SpriteSetupState';
 import {Permissions} from '@fluxer/constants/src/ChannelConstants';
 import {ThreadPermissionFlags} from '@fluxer/constants/src/ThreadPermissionUtils';
-import type {
-	SoloCrewAgent,
-	SoloCrewAgentUpdate,
-	SoloCrewDesktopAPI,
-	SoloCrewDeviceRecord,
-	SoloCrewState,
-	SoloCrewStatus,
+import {
+	isFolderPath,
+	type SoloCrewAgent,
+	type SoloCrewAgentUpdate,
+	type SoloCrewDesktopAPI,
+	type SoloCrewDeviceRecord,
+	type SoloCrewState,
+	type SoloCrewStatus,
 } from '@fluxer/desktop_ipc/src/SoloCrewContract';
 
 const WORKSPACE = '/Users/someone/SoloCrew/workspace';
@@ -1003,16 +1004,19 @@ describe('canMakeFolder', () => {
 describe('Search or make a folder', () => {
 	const ROOT = '/Users/someone/SoloCrew/workspace';
 
-	it('drops a leading workspace/, workspace/’s own path and a trailing /', () => {
-		assert.strictEqual(folderSearch('workspace/nana/slides', ROOT), 'nana/slides');
-		assert.strictEqual(folderSearch(`${ROOT}/nana/slides/`, ROOT), 'nana/slides');
-		assert.strictEqual(folderSearch('nana/slides/', null), 'nana/slides');
-		assert.strictEqual(folderSearch('workspace/', ROOT), '');
+	it('trims it and drops a leading workspace/, workspace/’s own path and a trailing /', () => {
+		assert.strictEqual(folderSearch('workspace/nana/slides', [ROOT]), 'nana/slides');
+		assert.strictEqual(folderSearch(`${ROOT}/nana/slides/`, [ROOT]), 'nana/slides');
+		assert.strictEqual(folderSearch('nana/slides/', []), 'nana/slides');
+		assert.strictEqual(folderSearch('workspace/', [ROOT]), '');
+		assert.strictEqual(folderSearch('  workspace/nana/slides/ ', [ROOT]), 'nana/slides');
+		// On a device, also the path the form names its workspace/ by.
+		assert.strictEqual(folderSearch('~/SoloCrew/workspace/nana/', [ROOT, '~/SoloCrew/workspace']), 'nana');
 		// Only one of them, and only where it leads: a folder called workspace stays.
-		assert.strictEqual(folderSearch('workspace/workspace/notes', ROOT), 'workspace/notes');
-		assert.strictEqual(folderSearch('notes/workspace/', ROOT), 'notes/workspace');
+		assert.strictEqual(folderSearch('workspace/workspace/notes', [ROOT]), 'workspace/notes');
+		assert.strictEqual(folderSearch('notes/workspace/', [ROOT]), 'notes/workspace');
 		// The full path only once the list says where workspace/ is.
-		assert.strictEqual(folderSearch(`${ROOT}/nana`, null), `${ROOT}/nana`);
+		assert.strictEqual(folderSearch(`${ROOT}/nana`, []), `${ROOT}/nana`);
 	});
 
 	it('offers a typed path as a new folder only when it is one and no folder listed is exactly it', () => {
@@ -1022,14 +1026,54 @@ describe('Search or make a folder', () => {
 		// The Mac's disk ignores case and Unicode form: that folder is there.
 		assert.strictEqual(typedFolder('café', ['cafe\u0301']), null);
 		assert.strictEqual(typedFolder('Nana/Slides', ['nana/slides']), null);
+		// A path from ~ names the home folder, never a folder called ~ inside workspace/.
+		assert.strictEqual(typedFolder('~/x', []), null);
 		const nine = Array.from({length: 9}, (_, index) => `level${index}`).join('/');
-		for (const path of ['', '../x', '/x', 'a//b', '.a/b', 'a/.b', 'a/../b', nine, ' a', 'a\tb', 'x'.repeat(81)]) {
+		const refused = [
+			'',
+			'../x',
+			'/x',
+			'a//b',
+			'.a/b',
+			'a/.b',
+			'a/../b',
+			nine,
+			' a',
+			'scout ',
+			'..',
+			'a\tb',
+			'x'.repeat(81),
+		];
+		for (const path of refused) {
 			assert.strictEqual(isFolderPath(path), false, path);
 			assert.strictEqual(typedFolder(path, []), null, path);
 		}
-		for (const path of ['Writer', 'nana/slides', '寫手 2/v1.2', nine.split('/').slice(1).join('/')]) {
+		assert.strictEqual(isFolderPath(7), false);
+		for (const path of [
+			'Writer',
+			'Scout Bot',
+			'小助手',
+			'a:b',
+			'nana/slides',
+			'寫手 2/v1.2',
+			nine.split('/').slice(1).join('/'),
+		]) {
 			assert.strictEqual(isFolderPath(path), true, path);
 		}
+	});
+
+	it('offers a typed folder once, after the one named after the agent, and keeps one chosen before', () => {
+		// The folder named after the agent, in another case, is offered already while the name can have one.
+		assert.deepStrictEqual(typedFolderOptions('writer', null, 'Writer'), []);
+		assert.deepStrictEqual(typedFolderOptions('a/b', null, 'a/b'), ['a/b']);
+		// The typed folder chosen already, in another case, appears once.
+		assert.deepStrictEqual(typedFolderOptions('Notes', {typed: 'notes'}, 'Writer'), ['notes']);
+		// One chosen before stays while the search names another, after it.
+		assert.deepStrictEqual(typedFolderOptions('slides', {typed: 'notes'}, 'Writer'), ['slides', 'notes']);
+		assert.deepStrictEqual(typedFolderOptions(null, {typed: 'notes'}, 'Writer'), ['notes']);
+		// A folder chosen from the list adds nothing.
+		assert.deepStrictEqual(typedFolderOptions('slides', `${ROOT}/notes`, 'Writer'), ['slides']);
+		assert.deepStrictEqual(typedFolderOptions(null, `${ROOT}/notes`, 'Writer'), []);
 	});
 });
 

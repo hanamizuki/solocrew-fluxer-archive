@@ -61,6 +61,7 @@ import {
 	switchSettings,
 	type TypedFolder,
 	typedFolder,
+	typedFolderOptions,
 } from '@app/features/solocrew/SpriteSetup';
 import {agentRestarts, agentSetup} from '@app/features/solocrew/SpriteSetupState';
 import {Button} from '@app/features/ui/button/Button';
@@ -223,27 +224,31 @@ function useFolderList(desktop: SoloCrewDesktopAPI, device: SoloCrewDevice) {
 	const [attempt, setAttempt] = useState(0);
 	// workspace/'s own path on that Mac, from its last list, which a path typed in full starts with.
 	const [root, setRoot] = useState<{readonly device: SoloCrewDevice; readonly path: string} | null>(null);
-	const search = folderSearch(filter, root?.device === device ? root.path : null);
+	// On a device, the form names its workspace/ ~/SoloCrew/workspace too.
+	const roots = [root?.device === device ? root.path : null, device === THIS_MAC ? null : '~/SoloCrew/workspace'];
+	const search = folderSearch(
+		filter,
+		roots.filter((each) => each !== null),
+	);
 	const request = useMemo(
 		() => ({
 			input: search,
-			// The list says which Mac and search it is of: one read before either changed isn't this one's.
-			load: async (input: string) => ({device, search: input, folders: await desktop.listFolders(input, device)}),
+			// The list says which Mac it is of: one read before the device changed isn't this one's.
+			load: async (input: string) => ({device, folders: await desktop.listFolders(input, device)}),
 		}),
 		[desktop, search, attempt, device],
 	);
 	const list = useDebouncedAsyncResource(request, FILTER_DELAY_MS, () => undefined);
-	const shown = list?.value?.device === device ? list.value : null;
-	const listedRoot = shown?.folders.root ?? null;
-	useEffect(() => {
-		if (listedRoot !== null) setRoot({device, path: listedRoot});
-	}, [device, listedRoot]);
-	const folders = shown?.folders ?? null;
+	const folders = list?.value?.device === device ? list.value.folders : null;
+	const listedRoot = folders?.root ?? null;
+	if (listedRoot !== null && (root?.device !== device || root.path !== listedRoot)) setRoot({device, path: listedRoot});
+	// macOS takes paths up to 1,023 bytes.
+	const fits = folders !== null && new TextEncoder().encode(`${folders.root}/${search}`).length < 1024;
 	// The list shown, while the next one is on its way too, so the option doesn't come and go with each key;
 	// one it offers for a folder that is there is harmless: making it finds it, and never takes it back.
-	const typed = folders === null ? null : typedFolder(search, folders.folders);
+	const typed = folders === null || !fits ? null : typedFolder(search, folders.folders);
 	// Only the list for what is typed now says nothing matches it.
-	const searched = shown?.search === search ? folders : null;
+	const searched = list?.status === 'ready' && list.input === search ? folders : null;
 	return {
 		filter,
 		setFilter,
@@ -835,14 +840,7 @@ function AgentSettingsFields({
 	const {mainFolder} = settings;
 	// A folder chosen before stays on offer while the filter hides it.
 	const offered = typeof mainFolder === 'string' && !listed.includes(mainFolder) ? [mainFolder, ...listed] : listed;
-	// The typed path as a new folder, unless it is the one named after the agent, offered already; and one
-	// chosen before while the search names another.
-	const typedPaths = [
-		...new Set([
-			folderList.typed === name && canMakeFolder(name) ? null : folderList.typed,
-			typeof mainFolder === 'object' ? (mainFolder?.typed ?? null) : null,
-		]),
-	].filter((typed) => typed !== null);
+	const typedPaths = typedFolderOptions(folderList.typed, mainFolder, name);
 	return (
 		<>
 			<h3 className={styles.heading} data-flx="solocrew.create-agent-form.heading--2">
@@ -999,9 +997,9 @@ function AgentSettingsFields({
 						name: i18n._(M.NEW_FOLDER_DESCRIPTOR, {folder: `workspace/${name || '…'}/`}),
 						disabled: !canMakeFolder(name),
 					},
-					...typedPaths.map((typed) => ({
-						value: {typed},
-						name: i18n._(M.NEW_FOLDER_DESCRIPTOR, {folder: `workspace/${typed}/`}),
+					...typedPaths.map((path) => ({
+						value: {typed: path},
+						name: i18n._(M.NEW_FOLDER_DESCRIPTOR, {folder: `workspace/${path}/`}),
 					})),
 					...offered.map((folder) => ({value: folder, name: relative(folder)})),
 				]}
@@ -1011,7 +1009,7 @@ function AgentSettingsFields({
 				data-flx="solocrew.create-agent-form.radio-group.change--2"
 			/>
 			{folderList.noMatch && (
-				<p className={styles.description} data-flx="solocrew.create-agent-form.no-folder-matches">
+				<p className={styles.description} role="status" data-flx="solocrew.create-agent-form.no-folder-matches">
 					{i18n._(M.NO_FOLDER_MATCHES_DESCRIPTOR)}
 				</p>
 			)}
@@ -1210,7 +1208,8 @@ const EditAgentForm = observer((props: EditAgentFormProps) => {
 	const move = async (claudeConfig: string) => {
 		const {ownerId} = opened;
 		if (ownerId === null) return;
-		// ponytail: a new main folder made here stays when the move then fails; Try again finds it.
+		// ponytail: new folders made here (a typed path's parents too) stay when the move then fails; Try again
+		// finds them, another choice leaves them empty in workspace/.
 		const {folder} = await mainFolderFor(desktop, settings.mainFolder, opened.name, opened.device);
 		const edit = agentEdit(opened, {...settings, claudeConfig, mainFolder: folder});
 		await withSignedInPost(ownerId, async (post, _apiUrl, patch, remove) => {

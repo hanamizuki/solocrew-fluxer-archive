@@ -474,25 +474,29 @@ dialog's menu.
    `.`; for another name the field says to choose a folder. Otherwise a folder under
    `workspace/` from the Mac app's list, narrowed by typing part of its path in Search or
    make a folder (a list cut short says so), or one chosen with the folder picker that opens
-   at `workspace/`, which saving refuses when it is elsewhere. Search or make a folder drops a
-   leading `workspace/`, or `workspace/`'s full path once a list has given it, and a trailing
-   `/`, so a path typed either way finds the folder it names. When what is left is a path a
-   new folder can have (one to eight folder names joined by `/`, as the Mac app makes them)
-   and no folder in the list shown is that path, ignoring case and Unicode form as the Mac's
-   disk does, the list offers "New folder: workspace/<path>/" right after the folder named
-   after the agent (unless it is that one). The list shown counts while the one for what was
-   just typed is on its way, so the option doesn't come and go with each key; one offered for
-   a folder that is there after all makes nothing, as making it finds it. Typing never chooses
-   it: choosing it makes that folder, its parents included, when the agent is created, and the
-   agent works there. A typed folder once chosen stays on offer while the search names
-   another. When the list for what is typed holds nothing and that can't be a new folder, the
-   field says no folder in `workspace/` matches. The folder's full path, as it is saved, shows
-   beside the field once the list gives `workspace/`'s; Create waits for that list, and one
-   the Mac app couldn't give says so, with Try again. An existing folder, a new one included,
-   keeps what is in it. When the Mac app then refuses the agent's first save, the folders that
-   try made for the new folder go again, the deepest first, each while no agent has it and it
-   is still empty; one that was there already stays. On a device, `workspace/` is that
-   device's `~/SoloCrew/workspace/`, listed and made there, and there is no folder picker.
+   at `workspace/`, which saving refuses when it is elsewhere. Search or make a folder trims
+   what is typed and drops a leading `workspace/`, `workspace/`'s full path once a list has
+   given it, or on a device `~/SoloCrew/workspace/`, and a trailing `/`, so a path typed
+   either way finds the folder it names. When what is left is a path a new folder can have
+   (one to eight folder names joined by `/`, as the Mac app makes them; not one starting with
+   `~`, which names the home folder, nor one too long for the disk, whose full paths stop at
+   1,023 bytes) and no folder in the list shown is that path, ignoring case and Unicode form
+   as the Mac's disk does, the list offers "New folder: workspace/<path>/" right after the
+   folder named after the agent. The folder named after the agent and a typed folder already
+   chosen aren't offered twice, compared as the Mac's disk compares names. The list shown
+   counts while the one for what was just typed is on its way, so the option doesn't come and
+   go with each key; one offered for a folder that is there after all makes nothing, as making
+   it finds it. Typing never chooses it: choosing it makes that folder, its parents included,
+   when the agent is created, and the agent works there. A typed folder once chosen stays on
+   offer while the search names another. When the list for what is typed holds nothing and
+   that can't be a new folder, the field says no folder in `workspace/` matches. The folder's
+   full path, as it is saved, shows beside the field once the list gives `workspace/`'s;
+   Create waits for that list, and one the Mac app couldn't give says so, with Try again. An
+   existing folder, a new one included, keeps what is in it. When the Mac app then refuses the
+   agent's first save, the folders that try made for the new folder go again, the deepest
+   first, each while no agent has it and it is still empty; one that was there already stays.
+   On a device, `workspace/` is that device's `~/SoloCrew/workspace/`, listed and made there,
+   and there is no folder picker.
 9. Extra folders: optional, added with the folder picker and removable until the agent is
    created. On a device each is typed as its full path there and added once the device says
    it is a folder the account can list over SSH.
@@ -594,8 +598,9 @@ the form opens and whenever another is chosen, and Fable follows the chosen conf
 when creating; Save waits for both. The main folder starts as the agent's. When the Mac app
 says it isn't a folder inside `workspace/` any more (it was removed, or the SoloCrew folder
 moved without it), the field says so and Save waits for another; a new folder, named after
-the agent or typed in Search or make a folder, is made when saving, and taken back if the Mac app then
-refuses the save, as when creating. Save is one save with the agent's ID and every setting on
+the agent or typed in Search or make a folder, is made when saving, and taken back if the Mac
+app then refuses the save, as when creating, while a move to a forum (below) that then fails
+keeps it, and its Try again finds it. Save is one save with the agent's ID and every setting on
 the page (Claude config, main folder, extra folders, chat mode, model and effort, and the permission choice when it changed,
 so one the agent's status is saving meanwhile isn't put back), never its crew,
 name, bot or channel, and makes no request to the server, unless it moves the agent to a forum

@@ -8,7 +8,6 @@ import {
 	changesSpriteOwner,
 	createWorkspaceFolder,
 	folderInside,
-	isFolderName,
 	listWorkspaceFolders,
 	mergeAgent,
 	mergeDeviceSteward,
@@ -667,17 +666,6 @@ describe('workspace folders', () => {
 			folder: path.join(workspace, 'scout', 'notes'),
 			made: [path.join(workspace, 'scout', 'notes')],
 		});
-	});
-
-	it.each(['', ' scout', 'scout ', 'a/b', '../escape', '.', '..', '.hidden', 'tab\there', 'x'.repeat(81), 7])(
-		'refuses the folder name %j',
-		(name) => {
-			expect(isFolderName(name)).toBe(false);
-		},
-	);
-
-	it('takes an ordinary folder name, spaces and all', () => {
-		for (const name of ['scout', 'Scout Bot', '小助手', 'v1.2', 'a:b']) expect(isFolderName(name)).toBe(true);
 	});
 
 	it('gives a folder inside workspace/ as its path there once links are resolved, never workspace/ itself', async () => {
