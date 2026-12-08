@@ -867,6 +867,7 @@ function AgentSettingsFields({
 				<DeviceInstallStatus
 					device={device}
 					checked={null}
+					checking={false}
 					data-flx="solocrew.create-agent-form.agent-settings-fields.device-install-status"
 				/>
 			)}

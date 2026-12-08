@@ -3,8 +3,8 @@
 // fork: what this Mac installs on each paired device, kept outside the agent form: an install there
 // can take many minutes, and the form can close, or show another device, meanwhile. A form that shows
 // the device again sees the install running, and checks the device again when it ends; why the last
-// one failed stays until a check finds its tool there or the next one there starts. The password
-// Homebrew's install takes goes on to the Mac app and is never kept here.
+// one failed stays until the next one there starts. The password Homebrew's install takes goes on to
+// the Mac app and is never kept here.
 
 import {errorReason} from '@app/features/solocrew/SpriteSetup';
 import type {SoloCrewDesktopAPI, SoloCrewHomebrewInstall, SoloCrewTool} from '@fluxer/desktop_ipc/src/SoloCrewContract';
@@ -27,7 +27,7 @@ export interface InstallFailure {
 /** One device's installs from this Mac: the one running there, how the last one ended, and how many have. */
 class DeviceInstallState {
 	running: DeviceInstall | null = null;
-	/** Why the last install didn't install, until a check finds its tool here or the next one starts. */
+	/** Why the last install didn't install, until the next one here starts. */
 	failure: InstallFailure | null = null;
 	/** Counts the installs that ended, so a form showing the device checks it again when one does. */
 	ended = 0;
@@ -57,11 +57,6 @@ class DeviceInstallState {
 	): Promise<InstallOutcome | null> {
 		if (this.running !== null) return Promise.resolve(null);
 		return this.track('homebrew', desktop.installHomebrewOnDevice(this.device, password));
-	}
-
-	/** Forgets why the last install failed, once a check finds its tool there after all. */
-	forget(): void {
-		this.failure = null;
 	}
 
 	/** Shows `install` running here until `ending` ends, then how it ended. */

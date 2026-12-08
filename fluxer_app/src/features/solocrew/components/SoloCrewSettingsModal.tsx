@@ -384,20 +384,18 @@ function HomebrewPasswordModal({
 export const DeviceInstallStatus = observer(function DeviceInstallStatus({
 	device,
 	checked,
+	checking,
 }: {
 	device: AgentDevice;
 	/** The latest finished check of the device, if any. */
 	checked: SoloCrewCheck | null;
+	/** A check of it is under way: the failure waits for its result, as the check's own results do. */
+	checking: boolean;
 }) {
 	const {i18n} = useLingui();
-	const installs = deviceInstalls(device.id);
-	const {running, failure} = installs;
+	const {running, failure} = deviceInstalls(device.id);
 	// Homebrew's install was for tmux.
 	const tool = failure?.install === 'homebrew' ? 'tmux' : (failure?.install ?? null);
-	// One installed since, another way, needs no word, now or on a later visit.
-	useEffect(() => {
-		if (tool !== null && checked !== null && !checked.missing.includes(tool)) installs.forget();
-	}, [installs, tool, checked]);
 	return (
 		<>
 			{running !== null && (
@@ -411,7 +409,8 @@ export const DeviceInstallStatus = observer(function DeviceInstallStatus({
 						: i18n._(M.INSTALLING_ON_DEVICE_DESCRIPTOR, {tool: TOOL_NAMES[running], device: device.name})}
 				</p>
 			)}
-			{failure !== null && tool !== null && (checked === null || checked.missing.includes(tool)) && (
+			{/* While the tool is still missing, or no check says otherwise (it failed, or the configs can't be read). */}
+			{failure !== null && tool !== null && !checking && (checked === null || checked.missing.includes(tool)) && (
 				<>
 					<p
 						className={styles.problem}
@@ -653,6 +652,7 @@ export const ClaudeConfigChoice = observer(function ClaudeConfigChoice({
 				<DeviceInstallStatus
 					device={device}
 					checked={checked}
+					checking={checkingFolder !== null}
 					data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.device-install-status"
 				/>
 			)}
