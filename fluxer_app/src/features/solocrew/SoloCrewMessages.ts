@@ -530,6 +530,11 @@ export const RENAME_AGAIN_DESCRIPTOR = msg({
 	message: 'Rename again',
 	comment: 'Button on the Agents tab that tries again to rename an agent’s old channel after its move to a forum.',
 });
+export const AGENT_MOVED_DESCRIPTOR = msg({
+	message: '{name} moved to another channel.',
+	comment:
+		'On the Agent tab of a channel’s settings, above the agent’s status, once the agent of that channel moved to a forum from there; that status has a button that opens its new channel. {name} is the agent’s name.',
+});
 export const AGENT_ANSWER_IN_WINDOW_DESCRIPTOR = msg({
 	message: 'No direct message? Answer in {name}’s window instead: the command above opens it.',
 	comment:

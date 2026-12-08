@@ -134,6 +134,11 @@ export function currentApiUrl(): string {
 	return spriteApiUrl(RuntimeConfig.apiPublicEndpoint);
 }
 
+/** The account and server signed in now, as canEdit takes them. */
+export function currentAccount(): {ownerId: string | null; apiUrl: string} {
+	return {ownerId: Authentication.currentUserId, apiUrl: currentApiUrl()};
+}
+
 /**
  * Runs `work` with a post, a patch and a delete bound to the account and server signed in now: once
  * either changes, or an account switch starts, they send nothing more. Does nothing while an account
@@ -408,11 +413,23 @@ interface BotStatusProps {
 	readonly onEdit?: () => void;
 	/** Something else to say about it, after its problems. */
 	readonly notice?: React.ReactNode;
+	/** Leaves out the button that opens its channel, for a page that is that channel's own settings. */
+	readonly hideOpenChannel?: boolean;
 }
 
 /** The Steward's or an agent's status, problem, controls, channel, window and permission choice. */
 const BotStatusView = observer((props: BotStatusProps) => {
-	const {record, actions, problems, ownedElsewhere, permissionTexts, onSkipPermissions, onEdit, notice} = props;
+	const {
+		record,
+		actions,
+		problems,
+		ownedElsewhere,
+		permissionTexts,
+		onSkipPermissions,
+		onEdit,
+		notice,
+		hideOpenChannel,
+	} = props;
 	const {i18n} = useLingui();
 	const [status, setStatus] = useState<SoloCrewStatus | null>(null);
 	const [busy, setBusy] = useState(false);
@@ -423,7 +440,7 @@ const BotStatusView = observer((props: BotStatusProps) => {
 	const [refused, setRefused] = useState<string | null>(null);
 	// The choice a save under way makes, shown until the save ends, as the Mac app may hold it behind
 	// another start for a while. Start and Restart wait for it, so they start with what is shown, and
-	// so does Edit, whose form would start from the choice before it and save that back.
+	// so does Edit, whose form would open on the choice before it.
 	const [saving, setSaving] = useState<boolean | null>(null);
 	const elsewhere = belongsElsewhere(record, Authentication.currentUserId, currentApiUrl());
 	useEffect(() => pollSequentially(actions.status, setStatus, STATUS_POLL_MS), [actions]);
@@ -557,7 +574,7 @@ const BotStatusView = observer((props: BotStatusProps) => {
 						{i18n._(M.RESTART_DESCRIPTOR)}
 					</Button>
 				)}
-				{!elsewhere && guildId !== null && channelId !== null && (
+				{!hideOpenChannel && !elsewhere && guildId !== null && channelId !== null && (
 					<Button
 						variant="secondary"
 						small
@@ -656,11 +673,13 @@ export function AgentStatusView({
 	agent,
 	onSaved,
 	onEdit,
+	hideOpenChannel,
 }: {
 	desktop: SoloCrewDesktopAPI;
 	agent: SoloCrewAgent;
 	onSaved?: (agent: SoloCrewAgent) => void;
 	onEdit?: () => void;
+	hideOpenChannel?: boolean;
 }) {
 	const actions = useMemo<BotActions>(() => {
 		// A window that starts now reads what is saved, and one seen down starts with it next time, so
@@ -691,6 +710,7 @@ export function AgentStatusView({
 				onSaved && (async (skipPermissions) => onSaved(await desktop.saveAgent({id: agent.id, skipPermissions})))
 			}
 			onEdit={onEdit}
+			hideOpenChannel={hideOpenChannel}
 			notice={
 				<OldChannelNotice
 					agent={agent}
@@ -710,8 +730,7 @@ const OldChannelNotice = observer(({agent}: {agent: SoloCrewAgent}) => {
 	const {i18n} = useLingui();
 	const pending = forumConversion.pendingRename;
 	const {ownerId} = agent;
-	const account = {ownerId: Authentication.currentUserId, apiUrl: currentApiUrl()};
-	if (pending?.agentId !== agent.id || ownerId === null || !canEdit(agent, account)) return null;
+	if (pending?.agentId !== agent.id || ownerId === null || !canEdit(agent, currentAccount())) return null;
 	return (
 		<div className={styles.row} data-flx="solocrew.solo-crew-settings-modal.old-channel-notice.row">
 			<p className={styles.problem} data-flx="solocrew.solo-crew-settings-modal.old-channel-notice.problem">
@@ -747,7 +766,7 @@ const AgentsPage = observer(({desktop, state, onAgent}: AgentsPageProps) => {
 	const {i18n} = useLingui();
 	// The agent whose edit takes the tab's place, while it may still be edited.
 	const [editing, setEditing] = useState<string | null>(null);
-	const account = {ownerId: Authentication.currentUserId, apiUrl: currentApiUrl()};
+	const account = currentAccount();
 	const edited = state.agents.find((agent) => agent.id === editing);
 	if (edited !== undefined && canEdit(edited, account)) {
 		return (

@@ -12,6 +12,7 @@ import {
 	getGroupedSettingsTabs,
 } from '@app/features/channel/utils/ChannelSettingsModalUtils';
 import GatewaySessions from '@app/features/gateway/transport/GatewaySessionPool';
+import {useAgentTab} from '@app/features/solocrew/AgentChannelTabRule';
 import * as ModalCommands from '@app/features/ui/commands/ModalCommands';
 import * as UnsavedChangesCommands from '@app/features/ui/commands/UnsavedChangesCommands';
 import MobileLayout from '@app/features/ui/state/MobileLayout';
@@ -34,9 +35,11 @@ export const ChannelSettingsModal: React.FC<ChannelSettingsModalProps> = observe
 	const channel = Channels.getChannel(channelId);
 	const guildId = channel?.guildId;
 	const [selectedTab, setSelectedTab] = useState<ChannelSettingsTabType>('overview');
+	// fork: SoloCrew's Agent tab, which shows once the agents are read from the Mac app.
+	const agentTab = useAgentTab(channelId);
 	const availableTabs = useMemo(() => {
 		return getAvailableTabs(i18n, channelId);
-	}, [i18n.locale, channelId]);
+	}, [i18n.locale, channelId, agentTab]);
 	const isMobileExp = isMobileExperienceEnabled();
 	const initialTab = useMemo(() => {
 		if (!isMobileExp || !initialMobileTab) return;

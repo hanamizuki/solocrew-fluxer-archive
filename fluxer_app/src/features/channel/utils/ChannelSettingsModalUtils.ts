@@ -2,6 +2,7 @@
 
 import Channels from '@app/features/channel/state/Channels';
 import Permission from '@app/features/permissions/state/Permission';
+import {hasAgentTab} from '@app/features/solocrew/AgentChannelTabRule';
 import type {
 	ChannelSettingsTab,
 	ChannelSettingsTabType,
@@ -16,9 +17,10 @@ export interface ChannelSettingsModalProps {
 }
 
 export function getAvailableTabs(i18n: I18n, channelId: string): Array<ChannelSettingsTab> {
+	// fork: SoloCrew's Agent tab follows its own rule, whatever the channel.
+	let filteredTabs = getChannelSettingsTabs(i18n).filter((tab) => tab.type !== 'agent' || hasAgentTab(channelId));
 	const channel = Channels.getChannel(channelId);
-	if (!channel) return getChannelSettingsTabs(i18n);
-	let filteredTabs = getChannelSettingsTabs(i18n);
+	if (!channel) return filteredTabs;
 	if (channel.type === ChannelTypes.GUILD_CATEGORY) {
 		filteredTabs = filteredTabs.filter((tab) => tab.type === 'overview' || tab.type === 'permissions');
 	}

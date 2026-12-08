@@ -800,6 +800,17 @@ msgstr "{name} 已經搬到 Forum，但舊頻道還留著它的機器人專屬�
 msgid "Rename again"
 msgstr "再重新命名一次"
 
+#. On the Agent tab of a channel’s settings, above the agent’s status, once the agent of that channel moved to a forum from there; that status has a button that opens its new channel. {name} is the agent’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "{name} moved to another channel."
+msgstr "{name} 已經搬到另一個頻道。"
+
+#. Channel settings tab for the SoloCrew agent that lives in this channel.
+#: src/features/user/components/settings_utils/ChannelSettingsConstants.ts
+msgctxt "channel-settings-tab"
+msgid "Agent"
+msgstr "Agent"
+
 #. placeholder {0}: guild.member_count
 #: src/features/discovery/discovery/DiscoveryGuildCard.tsx
 msgid "{0, plural, one {# member} other {# members}}"

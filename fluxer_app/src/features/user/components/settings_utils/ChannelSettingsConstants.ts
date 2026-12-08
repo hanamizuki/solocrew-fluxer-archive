@@ -11,7 +11,7 @@ import {
 import {Permissions} from '@fluxer/constants/src/ChannelConstants';
 import type {I18n, MessageDescriptor} from '@lingui/core';
 import {msg} from '@lingui/core/macro';
-import {GearIcon, type Icon, ShieldIcon, TicketIcon, WebhooksLogoIcon} from '@phosphor-icons/react';
+import {GearIcon, type Icon, RobotIcon, ShieldIcon, TicketIcon, WebhooksLogoIcon} from '@phosphor-icons/react';
 import type React from 'react';
 
 interface ChannelSettingsTabProps {
@@ -43,6 +43,14 @@ const ChannelWebhooksTab = createDefaultLoadableComponent<ChannelSettingsTabProp
 	ErrorComponent: ChannelSettingsTabUnavailable,
 	load: () => import('@app/features/channel/components/modals/channel_tabs/ChannelWebhooksTab'),
 });
+// fork: SoloCrew's Agent tab, offered only in the macOS app on the channel of an agent of the
+// signed-in account (getAvailableTabs), so the web never loads it.
+const AgentChannelTab = createDefaultLoadableComponent<ChannelSettingsTabProps>({
+	displayName: 'AgentChannelTab',
+	LoadingComponent: ChannelSettingsTabPending,
+	ErrorComponent: ChannelSettingsTabUnavailable,
+	load: () => import('@app/features/solocrew/components/AgentChannelTab'),
+});
 
 export function preloadChannelSettingsOverviewTab(): Promise<boolean> {
 	return ChannelOverviewTabForType.preload();
@@ -68,8 +76,13 @@ const WEBHOOKS_DESCRIPTOR = msg({
 	context: 'channel-settings-tab',
 	comment: 'Channel settings tab for configuring channel webhooks.',
 });
+const AGENT_DESCRIPTOR = msg({
+	message: 'Agent',
+	context: 'channel-settings-tab',
+	comment: 'Channel settings tab for the SoloCrew agent that lives in this channel.',
+});
 
-export type ChannelSettingsTabType = 'overview' | 'permissions' | 'invites' | 'webhooks';
+export type ChannelSettingsTabType = 'overview' | 'permissions' | 'invites' | 'webhooks' | 'agent';
 type ChannelSettingsTabCategories = 'channel_settings';
 
 export interface ChannelSettingsTab {
@@ -126,6 +139,14 @@ const CHANNEL_SETTINGS_TABS_DESCRIPTORS: Array<ChannelSettingsTabDescriptor> = [
 		icon: WebhooksLogoIcon,
 		component: ChannelWebhooksTab,
 		permission: Permissions.MANAGE_WEBHOOKS,
+	},
+	// fork: who sees it is the agent's owner, not a permission (getAvailableTabs).
+	{
+		type: 'agent',
+		category: 'channel_settings',
+		label: AGENT_DESCRIPTOR,
+		icon: RobotIcon,
+		component: AgentChannelTab,
 	},
 ];
 export const CHANNEL_SETTINGS_LABEL_DESCRIPTOR = msg({
