@@ -15,6 +15,7 @@ import {
 	canAddAgent,
 	canMakeFolder,
 	deviceChoices,
+	folderSearch,
 	isAgentName,
 	isChannelName,
 	NEW_AGENT_SETTINGS,
@@ -24,17 +25,20 @@ import {
 	setUpAgent,
 	strandsBot,
 	switchSettings,
+	typedFolder,
+	typedFolderOptions,
 } from '@app/features/solocrew/SpriteSetup';
 import {AgentSetupState} from '@app/features/solocrew/SpriteSetupState';
 import {Permissions} from '@fluxer/constants/src/ChannelConstants';
 import {ThreadPermissionFlags} from '@fluxer/constants/src/ThreadPermissionUtils';
-import type {
-	SoloCrewAgent,
-	SoloCrewAgentUpdate,
-	SoloCrewDesktopAPI,
-	SoloCrewDeviceRecord,
-	SoloCrewState,
-	SoloCrewStatus,
+import {
+	isFolderPath,
+	type SoloCrewAgent,
+	type SoloCrewAgentUpdate,
+	type SoloCrewDesktopAPI,
+	type SoloCrewDeviceRecord,
+	type SoloCrewState,
+	type SoloCrewStatus,
 } from '@fluxer/desktop_ipc/src/SoloCrewContract';
 
 const WORKSPACE = '/Users/someone/SoloCrew/workspace';
@@ -363,6 +367,32 @@ describe('setUpAgent', () => {
 		const refusing = fakeDesktop({failSave: (update) => update.name !== undefined && update.id === undefined});
 		await assert.rejects(setUpAgent(fakeServer().post, refusing, {...request, device}), /disk full/);
 		assert.deepStrictEqual([refusing.created, refusing.removed], [[`${device}:Writer`], [`${device}:Writer`]]);
+	});
+
+	it('makes a folder typed in Search or make a folder and saves the folder that came back, taking it back when refused', async () => {
+		const desktop = fakeDesktop();
+		// What the Mac app gives back, a link there resolved, say, is what is saved.
+		desktop.createFolder = async (name: string) => {
+			desktop.created.push(name);
+			return `${WORKSPACE}/resolved/slides`;
+		};
+		await setUpAgent(fakeServer().post, desktop, {...request, mainFolder: {typed: 'nana/slides'}});
+		assert.deepStrictEqual(desktop.created, ['nana/slides']);
+		assert.strictEqual(desktop.saved[0]?.mainFolder, `${WORKSPACE}/resolved/slides`);
+		const refusing = fakeDesktop({failSave: (update) => update.name !== undefined && update.id === undefined});
+		const device = '9b2f6a5e-3c1d-4e8f-a7b6-5d4c3b2a1f0e';
+		await assert.rejects(
+			setUpAgent(fakeServer().post, refusing, {...request, device, mainFolder: {typed: 'nana/slides'}}),
+			/disk full/,
+		);
+		assert.deepStrictEqual(
+			[refusing.created, refusing.removed],
+			[[`${device}:nana/slides`], [`${device}:nana/slides`]],
+		);
+		assert.strictEqual(
+			agentMainFolder({mainFolder: {typed: 'nana/slides'}, name: 'Writer'}, WORKSPACE),
+			`${WORKSPACE}/nana/slides`,
+		);
 	});
 
 	it('takes back the folder it made when the Mac app refuses the agent, and makes nothing for a bad name', async () => {
@@ -968,6 +998,90 @@ describe('canMakeFolder', () => {
 		assert.strictEqual(canMakeFolder('a/b'), false);
 		assert.strictEqual(canMakeFolder('.hidden'), false);
 		assert.strictEqual(canMakeFolder(''), false);
+	});
+});
+
+describe('Search or make a folder', () => {
+	const ROOT = '/Users/someone/SoloCrew/workspace';
+
+	it('trims it and drops a leading workspace/, workspace/’s own path and a trailing /', () => {
+		assert.strictEqual(folderSearch('workspace/nana/slides', [ROOT]), 'nana/slides');
+		assert.strictEqual(folderSearch(`${ROOT}/nana/slides/`, [ROOT]), 'nana/slides');
+		assert.strictEqual(folderSearch('nana/slides/', []), 'nana/slides');
+		assert.strictEqual(folderSearch('workspace/', [ROOT]), '');
+		assert.strictEqual(folderSearch('  workspace/nana/slides/ ', [ROOT]), 'nana/slides');
+		// On a device, also the path the form names its workspace/ by.
+		assert.strictEqual(folderSearch('~/SoloCrew/workspace/nana/', [ROOT, '~/SoloCrew/workspace']), 'nana');
+		// Only one of them, and only where it leads: a folder called workspace stays.
+		assert.strictEqual(folderSearch('workspace/workspace/notes', [ROOT]), 'workspace/notes');
+		assert.strictEqual(folderSearch('notes/workspace/', [ROOT]), 'notes/workspace');
+		// Either ignoring case, as the Mac's disk names the same folder either way.
+		assert.strictEqual(folderSearch('Workspace/nana', [ROOT]), 'nana');
+		assert.strictEqual(folderSearch(`${ROOT.replace('workspace', 'Workspace')}/nana`, [ROOT]), 'nana');
+		// And ignoring Unicode form: a path pasted in NFD (from Finder, say) against a root in NFC, and back.
+		const accented = '/Users/zoé/SoloCrew/workspace'.normalize('NFC');
+		assert.strictEqual(folderSearch(`${accented.normalize('NFD')}/notes`, [accented]), 'notes');
+		assert.strictEqual(folderSearch(`${accented}/notes`, [accented.normalize('NFD')]), 'notes');
+		// The full path only once the list says where workspace/ is.
+		assert.strictEqual(folderSearch(`${ROOT}/nana`, []), `${ROOT}/nana`);
+	});
+
+	it('offers a typed path as a new folder only when it is one and no folder listed is exactly it', () => {
+		assert.strictEqual(typedFolder('nana/slides', []), 'nana/slides');
+		assert.strictEqual(typedFolder('nana/slides', ['nana', 'nana/slides-old']), 'nana/slides');
+		assert.strictEqual(typedFolder('nana/slides', ['nana', 'nana/slides']), null);
+		// The Mac's disk ignores case and Unicode form: that folder is there.
+		assert.strictEqual(typedFolder('café', ['cafe\u0301']), null);
+		assert.strictEqual(typedFolder('Nana/Slides', ['nana/slides']), null);
+		// A path from ~ or ~user names a home folder, never a folder inside workspace/.
+		assert.strictEqual(typedFolder('~/x', []), null);
+		assert.strictEqual(typedFolder('~writer/notes', []), null);
+		const nine = Array.from({length: 9}, (_, index) => `level${index}`).join('/');
+		const refused = [
+			'',
+			'../x',
+			'/x',
+			'a//b',
+			'.a/b',
+			'a/.b',
+			'a/../b',
+			nine,
+			' a',
+			'scout ',
+			'..',
+			'a\tb',
+			'x'.repeat(81),
+		];
+		for (const path of refused) {
+			assert.strictEqual(isFolderPath(path), false, path);
+			assert.strictEqual(typedFolder(path, []), null, path);
+		}
+		assert.strictEqual(isFolderPath(7), false);
+		for (const path of [
+			'Writer',
+			'Scout Bot',
+			'小助手',
+			'a:b',
+			'nana/slides',
+			'寫手 2/v1.2',
+			nine.split('/').slice(1).join('/'),
+		]) {
+			assert.strictEqual(isFolderPath(path), true, path);
+		}
+	});
+
+	it('offers a typed folder once, after the one named after the agent, and keeps one chosen before', () => {
+		// The folder named after the agent, in another case, is offered already while the name can have one.
+		assert.deepStrictEqual(typedFolderOptions('writer', null, 'Writer'), []);
+		assert.deepStrictEqual(typedFolderOptions('a/b', null, 'a/b'), ['a/b']);
+		// The typed folder chosen already, in another case, appears once.
+		assert.deepStrictEqual(typedFolderOptions('Notes', {typed: 'notes'}, 'Writer'), ['notes']);
+		// One chosen before stays while the search names another, after it.
+		assert.deepStrictEqual(typedFolderOptions('slides', {typed: 'notes'}, 'Writer'), ['slides', 'notes']);
+		assert.deepStrictEqual(typedFolderOptions(null, {typed: 'notes'}, 'Writer'), ['notes']);
+		// A folder chosen from the list adds nothing.
+		assert.deepStrictEqual(typedFolderOptions('slides', `${ROOT}/notes`, 'Writer'), ['slides']);
+		assert.deepStrictEqual(typedFolderOptions(null, `${ROOT}/notes`, 'Writer'), []);
 	});
 });
 

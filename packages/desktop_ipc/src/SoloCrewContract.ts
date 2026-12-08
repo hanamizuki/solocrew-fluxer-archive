@@ -352,6 +352,23 @@ export function isNewConfigName(value: unknown): value is string {
 }
 
 /**
+ * Whether the Mac app makes workspace/<value>/ for a new main folder, as the form and the main process
+ * both check it: one to eight folder names joined by '/', so no empty part, '.', '..' or absolute path.
+ * Each name is trimmed, 80 characters at most, without a control character, and not hidden.
+ */
+export function isFolderPath(value: unknown): value is string {
+	if (typeof value !== 'string') return false;
+	const names = value.split('/');
+	return (
+		names.length <= 8 &&
+		names.every(
+			(name) =>
+				name !== '' && name === name.trim() && name.length <= 80 && !/\p{Cc}/u.test(name) && !name.startsWith('.'),
+		)
+	);
+}
+
+/**
  * What making a Claude config on a device came to. `created`: the folder was made there. `exists`: a
  * folder of that name is there already, and is the one to choose. Either way `configs` is what the
  * device offers now, `config` among them. `unreachable`: ssh couldn't reach the device. `failed`: the
@@ -401,11 +418,17 @@ export interface SoloCrewDesktopAPI {
 	listFolders(filter?: string, device?: SoloCrewDevice): Promise<SoloCrewFolders>;
 	/** Whether saving takes this as an agent's main folder: a folder inside workspace/ now. */
 	isMainFolder(folder: string, device?: SoloCrewDevice): Promise<boolean>;
-	/** Creates workspace/<name>/, or leaves the one already there untouched, and returns its path. */
+	/**
+	 * Creates workspace/<name>/ with its parents, or leaves the one already there untouched, and returns
+	 * its path under workspace/, for a link there the folder it leads to. `name` is one isFolderPath takes.
+	 * One that isn't a folder inside workspace/ once links are resolved is refused, with what was made for
+	 * it taken back.
+	 */
 	createFolder(name: string, device?: SoloCrewDevice): Promise<string>;
 	/**
-	 * Removes workspace/<name>/ if createFolder last found it missing and made it, no agent has it as
-	 * its main folder, and it is still empty; else leaves it. For a setup whose first save failed.
+	 * Removes the folders of workspace/<name>/ that createFolder last made for it, the deepest first, each
+	 * while no agent has it and it is still empty; a folder that was there already stays. For a setup
+	 * whose first save failed.
 	 */
 	removeFolder(name: string, device?: SoloCrewDevice): Promise<void>;
 	/** A folder picker for an extra folder, which may be anywhere; null when cancelled. */

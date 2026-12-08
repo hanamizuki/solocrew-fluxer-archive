@@ -323,12 +323,20 @@ Agent and listed on the Agents tab, both through the settings API.
   short at 200 folders, not of one cut short at 5,000 looked into; then the folder picker
   that opens at `workspace/` can choose the main folder, which is saved if it's inside
   `workspace/`. It
-  creates `workspace/<name>/` for a name without `/` that doesn't start with `.` (otherwise
-  like the Steward's name) and returns a folder already there untouched; for a link there, the
-  folder inside `workspace/` it leads to. Extra folders come from a folder picker that opens
-  at `workspace/`. It also says whether a folder is one a save takes as a main folder, a
-  folder inside `workspace/` now, so editing an agent can say its main folder is gone; a value
-  that isn't a path isn't one.
+  creates `workspace/<path>/` with its parents, for a path of one to eight folder names joined
+  by `/`, each without `/` and not starting with `.` (otherwise like the Steward's name), so no
+  empty part, `.`, `..` or absolute path, and returns a folder already there untouched; for a
+  link there, the folder inside `workspace/` it leads to. One that isn't a folder inside
+  `workspace/` once links are resolved (a file in the way, or a link out, through which `mkdir`
+  made folders) is refused, and the folders it made go again. For a setup whose first save
+  failed it takes back only the folders the last call for that path made, never one that was
+  there already: those recorded folders themselves, not the path followed again, the deepest
+  first, each while no agent has it (a folder an agent names stays even when spelled in
+  another case), it is still that folder inside `workspace/` once links are resolved (a link
+  changed since would lead elsewhere) and it is empty; one already gone is skipped. Extra
+  folders come from a folder picker that opens at `workspace/`. It also says whether a folder
+  is one a save takes as a main folder, a folder inside `workspace/` now, so editing an agent
+  can say its main folder is gone; a value that isn't a path isn't one.
 - Chat mode, model and effort: each agent also records how it chats in its channel, which
   model it uses and how hard it thinks. The chat mode is `direct`, `thread` (a thread for
   each message in its channel) or `forum` (its channel is a forum); the model is one of
@@ -467,15 +475,32 @@ dialog's menu.
 8. Main folder: by default a new folder named after the agent, `workspace/<name>/`, made
    when the agent is created and offered when the name has no `/` and doesn't start with
    `.`; for another name the field says to choose a folder. Otherwise a folder under
-   `workspace/` from the Mac app's list, narrowed by typing part of its path (a list cut
-   short says so), or one chosen with the folder picker that opens at `workspace/`, which
-   saving refuses when it is elsewhere. The folder's full path, as it is saved, shows beside
-   the field once the list gives `workspace/`'s; Create waits for that list, and one the Mac
-   app couldn't give says so, with Try again. An existing folder, the new one included, keeps
-   what is in it. When the Mac app then refuses the agent's first save, the new folder goes
-   again if that try made it, rather than found it, no agent has it and it is still empty. On
-   a device, `workspace/` is that device's `~/SoloCrew/workspace/`, listed and made there, and
-   there is no folder picker.
+   `workspace/` from the Mac app's list, narrowed by typing part of its path in Search or
+   make a folder (a list cut short says so), or one chosen with the folder picker that opens
+   at `workspace/`, which saving refuses when it is elsewhere. Search or make a folder trims
+   what is typed and drops a leading `workspace/`, `workspace/`'s full path once a list has
+   given it, or on a device `~/SoloCrew/workspace/`, and a trailing `/`, so a path typed
+   either way finds the folder it names. When what is left is a path a new folder can have
+   (one to eight folder names joined by `/`, as the Mac app makes them; not one starting with
+   `~`, which names a home folder, nor one too long for the disk, whose full paths stop at
+   1,023 bytes) and no folder in the list shown is that path, ignoring case and Unicode form
+   as the Mac's disk does, the list offers "New folder: workspace/<path>/" right after the
+   folder named after the agent. The folder named after the agent and a typed folder already
+   chosen aren't offered twice, compared as the Mac's disk compares names. The list shown
+   counts while the one for what was just typed is on its way, so the option doesn't come and
+   go with each key; one offered for a folder that is there after all makes nothing, as making
+   it finds it. Typing never chooses it: choosing it makes that folder, its parents included,
+   when the agent is created, and the agent works there. A typed folder once chosen stays on
+   offer while the search names another. When the list for what is typed holds nothing and
+   that can't be a new folder, the field says no folder in `workspace/` matches. The folder's
+   full path, as it is saved, shows beside the field once the list gives `workspace/`'s;
+   Create waits for that list, and one the Mac app couldn't give says so, with Try again. An
+   existing folder, a new one included, keeps what is in it. When the Mac app then refuses the
+   agent's first save, the very folders that try made for the new folder go again, the
+   deepest first, each while no agent has it (even spelled in another case), it is still that
+   folder inside `workspace/` and it is still empty; one that was there already stays, and one
+   already gone is skipped. On a device, `workspace/` is that device's `~/SoloCrew/workspace/`,
+   listed and made there, and there is no folder picker.
 9. Extra folders: optional, added with the folder picker and removable until the agent is
    created. On a device each is typed as its full path there and added once the device says
    it is a folder the account can list over SSH.
@@ -576,10 +601,11 @@ forum (below), and never back. The Claude config is checked when
 the form opens and whenever another is chosen, and Fable follows the chosen config's plan, as
 when creating; Save waits for both. The main folder starts as the agent's. When the Mac app
 says it isn't a folder inside `workspace/` any more (it was removed, or the SoloCrew folder
-moved without it), the field says so and Save waits for another; the new folder named after
-the agent is made when saving, and taken back if the Mac app then refuses the save, as when
-creating. Save is one save with the agent's ID and every setting on the page (Claude config,
-main folder, extra folders, chat mode, model and effort, and the permission choice when it changed,
+moved without it), the field says so and Save waits for another; a new folder, named after
+the agent or typed in Search or make a folder, is made when saving, and taken back if the Mac
+app then refuses the save, as when creating, while a move to a forum (below) that then fails
+keeps it, and its Try again finds it. Save is one save with the agent's ID and every setting on
+the page (Claude config, main folder, extra folders, chat mode, model and effort, and the permission choice when it changed,
 so one the agent's status is saving meanwhile isn't put back), never its crew,
 name, bot or channel, and makes no request to the server, unless it moves the agent to a forum
 (below). While it runs, Save shows progress
@@ -688,7 +714,8 @@ the user can't see.
   the Mac app made. An agent's main folder is a folder inside
   `workspace/` once symbolic links are resolved, never `workspace/` itself; its extra
   folders are existing folders, together short enough for one tmux command (4 KB); a new
-  folder's name has no `/` and doesn't start with `.`. Once a bot is recorded, the owner and
+  folder's path is one to eight names joined by `/`, none of them empty or starting with `.`,
+  checked before anything is made here or on a device. Once a bot is recorded, the owner and
   the API address can't change, and an agent's bot, or a device Steward's, is recorded only with
   both and only for that record: no agent, Steward or Steward on a device has another's bot on
   that server.
@@ -1043,9 +1070,14 @@ here, with the same window, values and plugin patch.
   it looks into, 5,000 at most, the shallowest first). The device
   sends them all and this Mac filters them, keeping them half a minute while a filter is typed;
   making or removing a folder there from this Mac reads them again. A new main folder is made there
-  and taken back as here. Extra folders are full paths of folders the account can list over SSH: macOS keeps
-  Desktop, Documents, Downloads and iCloud from SSH sessions unless Remote Login's "Allow full disk
-  access for remote users" is on, and from the login script unless the user allows it.
+  with its parents and taken back as here, by fixed scripts that get paths only as their values:
+  making it gets the path and says which of its folders it made, and taking it back gets those
+  very folders and removes only them, the deepest first, each while it is still that folder
+  inside the workspace and empty, skipping one already gone; one an agent there names stays, even
+  spelled in another case. Extra folders are full paths of folders the account can list over
+  SSH: macOS keeps Desktop, Documents, Downloads and iCloud from SSH sessions unless Remote
+  Login's "Allow full disk access for remote users" is on, and from the login script unless the
+  user allows it.
 - Starting: a start checks the window, tools and sign-in there, downloads bun into
   `~/.solocrew/bin` as this Mac does, installs or turns on the plugin for the main folder (installing
   it again when the copy claude lists for that folder lost its files, as here), then reads

@@ -199,7 +199,7 @@ msgstr "Main folder"
 msgid "Missing on this Mac: {tools}. Install them in Terminal, then check again."
 msgstr "Missing on this Mac: {tools}. Install them in Terminal, then check again."
 
-#. Option in Create an Agent that makes a folder named after the agent. {folder} is its path, such as workspace/Writer/.
+#. Option in Create an Agent that makes a new main folder, named after the agent or at the path typed in the Search or make a folder field. {folder} is its path, such as workspace/Writer/.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "New folder: {folder}"
 msgstr "New folder: {folder}"
@@ -249,6 +249,11 @@ msgstr "Couldn’t read SoloCrew’s settings on this Mac."
 msgid "Couldn’t list the folders in workspace/."
 msgstr "Couldn’t list the folders in workspace/."
 
+#. Under the folder list in Create an Agent when no folder’s path holds what was typed in the Search or make a folder field, and what was typed isn’t a path a new folder can have. workspace/ is a folder name; keep it as is.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "No folder in workspace/ matches."
+msgstr "No folder in workspace/ matches."
+
 #. Button that goes to the Steward’s channel.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "Open its channel"
@@ -284,10 +289,10 @@ msgstr "Restart {name} for this to take effect."
 msgid "Running"
 msgstr "Running"
 
-#. Label of the field that filters the folders listed under Create an Agent’s main folder.
+#. Label of the field under Create an Agent’s main folder that filters the folders listed, and where a path typed that isn’t there is offered as a new folder.
 #: src/features/solocrew/SoloCrewMessages.ts
-msgid "Search folders"
-msgstr "Search folders"
+msgid "Search or make a folder"
+msgstr "Search or make a folder"
 
 #. Shown while the Steward’s bot, community and channel are created and it starts.
 #: src/features/solocrew/SoloCrewMessages.ts

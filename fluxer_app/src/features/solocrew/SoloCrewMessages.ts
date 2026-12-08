@@ -271,11 +271,17 @@ export const MAIN_FOLDER_DESCRIPTION_DESCRIPTOR = msg({
 export const NEW_FOLDER_DESCRIPTOR = msg({
 	message: 'New folder: {folder}',
 	comment:
-		'Option in Create an Agent that makes a folder named after the agent. {folder} is its path, such as workspace/Writer/.',
+		'Option in Create an Agent that makes a new main folder, named after the agent or at the path typed in the Search or make a folder field. {folder} is its path, such as workspace/Writer/.',
 });
-export const SEARCH_FOLDERS_DESCRIPTOR = msg({
-	message: 'Search folders',
-	comment: 'Label of the field that filters the folders listed under Create an Agent’s main folder.',
+export const SEARCH_OR_MAKE_FOLDER_DESCRIPTOR = msg({
+	message: 'Search or make a folder',
+	comment:
+		'Label of the field under Create an Agent’s main folder that filters the folders listed, and where a path typed that isn’t there is offered as a new folder.',
+});
+export const NO_FOLDER_MATCHES_DESCRIPTOR = msg({
+	message: 'No folder in workspace/ matches.',
+	comment:
+		'Under the folder list in Create an Agent when no folder’s path holds what was typed in the Search or make a folder field, and what was typed isn’t a path a new folder can have. workspace/ is a folder name; keep it as is.',
 });
 export const FOLDERS_TRUNCATED_DESCRIPTOR = msg({
 	message: 'Not every folder is listed. Type more to narrow the list, or choose the folder yourself.',
