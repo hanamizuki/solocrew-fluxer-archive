@@ -105,7 +105,7 @@ t() { "$tmux" -u -L "$socket" "$@"; }
 ids=$(t list-windows -t "=$session:" -F "#{window_id} #{${AGENT_OPTION}}" 2>/dev/null | while read -r id who; do [ "$who" = "$agent" ] && echo "$id"; done)
 case $mode in
 	keep) [ -z "$ids" ] || exit 0 ;;
-	close) rm -f "$entry" "$entry.new" || { echo "Couldn’t take the agent off the list started at login" >&2; exit 5; } ;;
+	close) rm -f "$entry" "$entry.new" "$entry.held" || { echo "Couldn’t take the agent off the list started at login" >&2; exit 5; } ;;
 esac
 for id in $ids; do t kill-window -t "$id"; done
 [ "$mode" = close ] && exit 0
@@ -117,8 +117,10 @@ t set-option -w -t "$id" remain-on-exit on
 if [ "$mode" = replace ]; then printf "%s" "$extra" > "$entry.new" && chmod 600 "$entry.new" && mv -f "$entry.new" "$entry" || echo autostart-failed >&2; fi
 echo "$id"`;
 
-// The window change, under the lock; the login script runs the same line.
-const CHANGE_WINDOWS = `/usr/bin/lockf -k -t ${WINDOW_LOCK_SECONDS} "$HOME/.solocrew/.windows-lock" /bin/sh -c "$windows" solocrew`;
+// The lock every change of a device's windows and login list holds, and the window change under it;
+// the login script runs the same line.
+const CHANGE_LOCK = `/usr/bin/lockf -k -t ${WINDOW_LOCK_SECONDS} "$HOME/.solocrew/.windows-lock"`;
+const CHANGE_WINDOWS = `${CHANGE_LOCK} /bin/sh -c "$windows" solocrew`;
 
 // Shared by every script. `say` prints a value, `section` starts a block of output (claude's JSON is
 // pretty-printed, so none of its lines is a mark), `finish` says the script ran to its end. Tools are
@@ -318,7 +320,7 @@ entry="$HOME/.solocrew/autostart/$agent"
 section values
 say tmux "$tmux"
 if [ -z "$tmux" ]; then
-	rm -f "$entry" "$entry.new" || { echo 'Couldn’t take the agent off the list started at login' >&2; exit 3; }
+	rm -f "$entry" "$entry.new" "$entry.held" || { echo 'Couldn’t take the agent off the list started at login' >&2; exit 3; }
 else
 	e=$(mktemp)
 	change_windows close "$entry" '' "$tmux" "$socket" "$session" "$agent" '' '' >/dev/null 2>"$e"; r=$?
@@ -329,9 +331,20 @@ else
 fi
 finish`;
 
-// Takes the agent off the list the LaunchAgent starts at login, leaving its window as it is.
-const FORGET = `entry="$HOME/.solocrew/autostart/$1"
-rm -f "$entry" "$entry.new" || { echo 'Couldn’t take the agent off the list started at login' >&2; exit 3; }
+// Takes the agent off the list the LaunchAgent starts at login, leaving its window as it is: its entry
+// is kept aside, an earlier one kept aside dropped, for RESTORE to put back if the save it is for is
+// refused. Under the window lock, as a start writes the entry.
+const HOLD = `entry="$HOME/.solocrew/autostart/$1"
+hold='rm -f "$1.held" "$1.new" && { [ ! -e "$1" ] || mv -f "$1" "$1.held"; }'
+if [ -e "$entry" ] || [ -e "$entry.held" ] || [ -e "$entry.new" ]; then
+	${CHANGE_LOCK} /bin/sh -c "$hold" solocrew "$entry" || { echo 'Couldn’t take the agent off the list started at login' >&2; exit 3; }
+fi
+finish`;
+
+// Puts back the entry HOLD kept aside, unless a start wrote another since.
+const RESTORE = `entry="$HOME/.solocrew/autostart/$1"
+back='[ ! -f "$1.held" ] || [ -e "$1" ] || mv -f "$1.held" "$1"'
+[ ! -f "$entry.held" ] || ${CHANGE_LOCK} /bin/sh -c "$back" solocrew "$entry"
 finish`;
 
 // What a start needs to know before it changes anything: the window, the tools, the sign-in, bun, the
@@ -507,7 +520,7 @@ verified() (
 	[ $found = 1 ] || skip "no copy of its Discord plugin is there"
 )
 for entry in "$HOME/.solocrew/autostart/"*; do
-	case $entry in *.new) continue ;; esac
+	case $entry in *.new | *.held) continue ;; esac
 	[ -f "$entry" ] && verified "$entry" || continue
 	${CHANGE_WINDOWS} keep "$entry" '' >/dev/null 2>>"$log" ||
 		echo "$(date): $entry couldn't be started" >> "$log"
@@ -784,16 +797,27 @@ export async function stopOnDevice(
  * Takes the agent off its device's login list, its window left running, so the next login doesn't start
  * it with values a save changed since its start; false when the device can't be reached.
  */
-export async function forgetOnDevice(
+export async function holdOnDevice(
 	tools: DeviceTools,
 	paths: SoloCrewPaths,
 	device: SoloCrewDeviceRecord | null,
 	owner: WindowOwner,
 ): Promise<boolean> {
 	if (device === null) return false;
-	const answer = await askDevice(tools, paths, device, FORGET, [owner.value]);
+	const answer = await askDevice(tools, paths, device, HOLD, [owner.value]);
 	if (!answer.ok && !answer.unreachable) throw new Error(answer.reason);
 	return answer.ok;
+}
+
+/** Puts the agent back on its device's login list as holdOnDevice found it, for a save that was refused. */
+export async function restoreOnDevice(
+	tools: DeviceTools,
+	paths: SoloCrewPaths,
+	device: SoloCrewDeviceRecord | null,
+	owner: WindowOwner,
+): Promise<void> {
+	const answer = device === null ? null : await askDevice(tools, paths, device, RESTORE, [owner.value]);
+	if (answer?.ok !== true) logger.warn('Could not put an agent back on its device’s list started at login');
 }
 
 interface PluginCopy {

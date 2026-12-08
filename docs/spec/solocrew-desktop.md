@@ -388,9 +388,9 @@ Agent and listed on the Agents tab, both through the settings API.
   the SoloCrew folder changes, either of which may have fixed it. Saving and starting still
   go one at a time, the Steward's and every agent's. An agent's starts, restarts and stops
   run in the order they were asked for, so the latest wins, and another agent's or the
-  Steward's start holds up neither its stop nor its status. From the moment a start or
-  restart of an agent is asked for until it is over, waiting its turn included, its status is
-  Starting unless its window is open, running or waiting for you: a start leaves such a
+  Steward's start holds up neither its stop nor its status. From its turn in that order (after
+  the agent's saves asked before it) until it is over, waiting behind another agent's start
+  included, a start or restart of an agent makes its status Starting unless its window is open, running or waiting for you: a start leaves such a
   window as it is, and a restart shows it until its stop closes it. Starting is a state of
   its own, since there is nothing to answer yet, with no problem, no last lines and no
   command to open a window, since before the agent has one of its own that command would open
@@ -1007,9 +1007,9 @@ here, with the same window, values and plugin patch.
   has one. Stop takes the agent off the list, and fails when it can't, since the agent would start
   again. So does a save that changes what the agent starts with there (its name, bot, channel, Claude
   config, folders, permission choice, model, effort or chat mode), before it is saved, so the next
-  login doesn't start it with the old values; while the device can't be reached, such a save is
-  refused, as it is while a start of the agent is under way, until that start ends. The agent's next
-  start puts it back with the new values. macOS lists the LaunchAgent in
+  login doesn't start it with the old values, and puts it back as it was when the save is refused;
+  while the device can't be reached, such a save is refused, as it is while a start of the agent is
+  under way, until that start ends. The agent's next start puts it back with the new values. macOS lists the LaunchAgent in
   Login Items as `sh`, and agents don't come back at login once it is turned off there; it runs only
   once the device's user is logged in (by hand, or with automatic login, which FileVault doesn't
   allow).

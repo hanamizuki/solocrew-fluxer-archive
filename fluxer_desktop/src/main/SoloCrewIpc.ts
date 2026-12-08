@@ -53,10 +53,11 @@ import {
 	deviceAgentStatus,
 	deviceClaudeConfigs,
 	devicePaths,
-	forgetOnDevice,
+	holdOnDevice,
 	installOnDevice,
 	listDeviceFolders,
 	removeDeviceFolder,
+	restoreOnDevice,
 	startOnDevice,
 	stopOnDevice,
 } from '@electron/main/SoloCrewRemote';
@@ -223,7 +224,9 @@ interface Remote {
 	readonly halt: () => Promise<SoloCrewStatus>;
 	readonly launch: (start: SpriteStart) => Promise<SoloCrewStatus>;
 	/** Takes it off the device's login list; false when the device can't be reached. */
-	readonly forget: () => Promise<boolean>;
+	readonly hold: () => Promise<boolean>;
+	/** Puts it back as `hold` found it, for a save that was refused. */
+	readonly restore: () => Promise<void>;
 }
 
 /** An agent's window and, for one on a device, how to reach it there; null for this Mac's. */
@@ -241,7 +244,8 @@ async function windowsOf(
 			read: () => deviceAgentStatus(SYSTEM_OPENSSH, paths, device, owner),
 			halt: () => stopOnDevice(SYSTEM_OPENSSH, paths, device, owner),
 			launch: (spriteStart) => startOnDevice(SYSTEM_OPENSSH, paths, device, owner, spriteStart),
-			forget: () => forgetOnDevice(SYSTEM_OPENSSH, paths, device, owner),
+			hold: () => holdOnDevice(SYSTEM_OPENSSH, paths, device, owner),
+			restore: () => restoreOnDevice(SYSTEM_OPENSSH, paths, device, owner),
 		},
 	};
 }
@@ -344,8 +348,8 @@ async function startAgent(paths: SoloCrewPaths, agent: SoloCrewAgentRecord): Pro
 	);
 }
 
-// How many starts of each agent were asked for and aren't over, by its ID, from the request on: one
-// may still wait its turn behind another agent's start.
+// How many starts of each agent were asked for and aren't over, by its ID, from their turn in its
+// order on: one may still wait its turn behind another agent's start.
 const startsAsked = new Map<string, number>();
 // How many were asked for since the app started, so a save knows of one asked after it read the window.
 const startRequests = new Map<string, number>();
@@ -479,10 +483,12 @@ function inAgentOrder<T>(id: unknown, task: () => Promise<T>): Promise<T> {
 }
 
 /**
- * An agent's start or restart: counted as asked for from now, then run in its order, reading its
- * record in the shared queue, after every save asked before it. This Mac's start runs there too, as
- * starts share bun and the plugin install; one on a device runs there, holding up nothing here but
- * that device's other starts, which share its bun and plugin.
+ * An agent's start or restart, run in its order: once the saves of it asked before it end (one asks
+ * its device first, outside the shared queue), it is counted as asked for and reads its record in the
+ * shared queue. Until then it isn't counted, so such a save isn't refused for it, and it reads what
+ * that save wrote. This Mac's start runs in the shared queue, as starts share bun and the plugin
+ * install; one on a device runs there, holding up nothing here but that device's other starts, which
+ * share its bun and plugin.
  */
 function agentStart(
 	id: unknown,
@@ -490,22 +496,23 @@ function agentStart(
 ): Promise<SoloCrewStatus> {
 	// Counted under an agent's ID only: any other value could stand for the Steward's.
 	if (!isAgentId(id)) return Promise.reject(new Error('Invalid agent'));
-	startsAsked.set(id, (startsAsked.get(id) ?? 0) + 1);
-	startRequests.set(id, (startRequests.get(id) ?? 0) + 1);
-	const started = inAgentOrder(id, async () => {
-		const paths = soloCrewPaths();
+	return inAgentOrder(id, async () => {
 		await savesAsked.get(id);
-		const here = await serialized(async (): Promise<SoloCrewStatus | SoloCrewAgentRecord> => {
-			const agent = await findAgent(paths, id);
-			return agent.device === THIS_MAC ? task(paths, agent) : agent;
-		});
-		if ('state' in here) return here;
-		return inAgentOrder(`device:${here.device}`, () => task(paths, here));
-	});
-	return started.finally(() => {
-		const left = (startsAsked.get(id) ?? 1) - 1;
-		if (left === 0) startsAsked.delete(id);
-		else startsAsked.set(id, left);
+		startsAsked.set(id, (startsAsked.get(id) ?? 0) + 1);
+		startRequests.set(id, (startRequests.get(id) ?? 0) + 1);
+		try {
+			const paths = soloCrewPaths();
+			const here = await serialized(async (): Promise<SoloCrewStatus | SoloCrewAgentRecord> => {
+				const agent = await findAgent(paths, id);
+				return agent.device === THIS_MAC ? task(paths, agent) : agent;
+			});
+			if ('state' in here) return here;
+			return await inAgentOrder(`device:${here.device}`, () => task(paths, here));
+		} finally {
+			const left = (startsAsked.get(id) ?? 1) - 1;
+			if (left === 0) startsAsked.delete(id);
+			else startsAsked.set(id, left);
+		}
 	});
 }
 
@@ -537,6 +544,8 @@ interface DeviceFacts {
 	readonly open: SoloCrewStatus | null;
 	/** Whether the save changes what the agent starts with there, which took it off the login list. */
 	readonly relaunch: boolean;
+	/** Puts the agent back on its device's login list as it was, for a save then refused. */
+	readonly restore: (() => Promise<void>) | null;
 	/** The agent's starts asked for before the window was read; -1 while one was under way. */
 	readonly starts: number;
 }
@@ -567,16 +576,18 @@ async function askDeviceFacts(paths: SoloCrewPaths, value: unknown): Promise<Dev
 	const starts = remote === null || startsAsked.has(remote.id) ? -1 : (startRequests.get(remote.id) ?? 0);
 	const main = isAbsolutePathValue(asked.mainFolder) ? asked.mainFolder : '';
 	const extras = Array.isArray(asked.extraFolders) ? asked.extraFolders.filter(isAbsolutePathValue) : [];
-	const [candidates, there, open] = await Promise.all([
+	const [candidates, there] = await Promise.all([
 		device === null || asked.claudeConfig === undefined
 			? null
 			: deviceClaudeConfigs(SYSTEM_OPENSSH, paths, device, configsOn(config, device.id)),
 		device === null || (asked.mainFolder === undefined && asked.extraFolders === undefined)
 			? null
 			: devicePaths(SYSTEM_OPENSSH, paths, device, main, extras),
-		remote === null ? null : onAgentDevice(paths, remote, renames, relaunch),
 	]);
-	return {deviceId, candidates, there, open, starts, relaunch};
+	// Last, so nothing above that fails leaves it off the login list.
+	const {open, restore} =
+		remote === null ? {open: null, restore: null} : await onAgentDevice(paths, remote, renames, relaunch);
+	return {deviceId, candidates, there, open, starts, relaunch, restore};
 }
 
 // What a start opens the agent's window with on a device, and the bot, channel and state folder it
@@ -598,21 +609,22 @@ const LAUNCH_FIELDS: ReadonlyArray<keyof SoloCrewAgentRecord> = [
 /**
  * The agent's window on its device, when a rename needs it closed; with `relaunch`, the agent is taken
  * off the device's login list as well, unless its window is open, or can't be seen, for a rename the
- * save then refuses.
+ * save then refuses; then how to put it back.
  */
 async function onAgentDevice(
 	paths: SoloCrewPaths,
 	agent: SoloCrewAgentRecord,
 	rename: boolean,
 	relaunch: boolean,
-): Promise<SoloCrewStatus | null> {
+): Promise<{readonly open: SoloCrewStatus | null; readonly restore: (() => Promise<void>) | null}> {
 	const {remote} = await windowsOf(paths, agent);
-	if (remote === null) return null;
+	if (remote === null) return {open: null, restore: null};
 	const open = rename ? await remote.read() : null;
-	if (relaunch && (open === null || open.state === 'stopped') && !(await remote.forget())) {
+	if (!relaunch || (open !== null && open.state !== 'stopped')) return {open, restore: null};
+	if (!(await remote.hold())) {
 		throw new Error('This Mac can’t reach the agent’s device to change what it starts with there at login');
 	}
-	return open;
+	return {open, restore: remote.restore};
 }
 
 /** Saves an agent, in the shared queue, with what its device said before it (askDeviceFacts). */
@@ -900,7 +912,15 @@ export function registerSoloCrewHandlers(): void {
 			// hold up; the save itself takes its turn there, and the agent's starts asked meanwhile wait for it.
 			return agentSave(isRecord(value) ? value.id : undefined, async () => {
 				const facts = await askDeviceFacts(paths, value);
-				return serialized(() => saveAgent(paths, value, facts));
+				try {
+					return await serialized(() => saveAgent(paths, value, facts));
+				} catch (error) {
+					// Refused, it goes back on its device's login list as it was.
+					// ponytail: also after a write that failed once config.json was replaced (syncing its
+					// folder, say), when the old entry then starts at login with what was there before.
+					await facts.restore?.();
+					throw error;
+				}
 			});
 		},
 		false,

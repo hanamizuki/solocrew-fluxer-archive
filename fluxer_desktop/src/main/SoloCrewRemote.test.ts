@@ -901,10 +901,14 @@ describe.skipIf(!MAC)('the settings API for devices', () => {
 		});
 		await writeSoloCrewConfig(paths, written);
 		// A change of what it starts with takes it off the device's login list, whose entry has the old
-		// values; while the device can't be reached, the change is refused.
+		// values, unless the save is refused; while the device can't be reached, the change is refused.
 		const entry = path.join(home, '.solocrew', 'autostart', saved.id);
 		mkdirSync(path.dirname(entry), {recursive: true});
 		writeFileSync(entry, 'set --\n');
+		await expect(
+			call(SOLOCREW_CHANNELS.saveAgent, {id: saved.id, skipPermissions: true, extraFolders: [path.join(home, 'gone')]}),
+		).rejects.toThrow('An extra folder isn’t there');
+		expect(readFileSync(entry, 'utf8')).toBe('set --\n');
 		await call(SOLOCREW_CHANNELS.saveAgent, {id: saved.id, skipPermissions: true});
 		expect(existsSync(entry)).toBe(false);
 		// Its status comes from the device, which says when it can't be reached; then it may be running

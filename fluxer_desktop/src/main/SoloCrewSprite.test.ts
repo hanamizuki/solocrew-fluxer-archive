@@ -1025,7 +1025,13 @@ describe('checking and starting the Steward, with every command answered by the 
 
 	it('adds Anthropic’s plugin marketplace to a fresh config before installing the plugin', async () => {
 		const {tools, paths} = fakeMac({tools: ['tmux', 'claude', 'bun'], marketplaces: []});
-		await expect(start(paths)).resolves.toMatchObject({problem: null});
+		// Inherited by the app, it doesn't reach claude here, as the window unsets it there.
+		vi.stubEnv('CLAUDE_CODE_PLUGIN_CACHE_DIR', '/elsewhere/cache');
+		try {
+			await expect(start(paths)).resolves.toMatchObject({problem: null});
+		} finally {
+			vi.unstubAllEnvs();
+		}
 		expect(ran('claude').map((call) => call.args.join(' '))).toEqual([
 			'auth status',
 			'plugin list --json',
@@ -1037,6 +1043,7 @@ describe('checking and starting the Steward, with every command answered by the 
 		for (const call of ran('claude')) {
 			expect(call.env.PATH).toBe(`${tools}:${paths.binDir}`);
 			expect(call.env.CLAUDE_CONFIG_DIR).toBe(config());
+			expect(call.env.CLAUDE_CODE_PLUGIN_CACHE_DIR).toBeUndefined();
 		}
 		const window = ran('tmux').find((call) => call.args.includes('new-session'));
 		expect(window?.args).toContain(`SOLOCREW_EXTRA_PATH=${paths.binDir}`);

@@ -335,7 +335,15 @@ function toolEnvironment(
 	homedir: string = os.homedir(),
 ): NodeJS.ProcessEnv {
 	const env: NodeJS.ProcessEnv = {...process.env, PATH: `${toolchain.path}:${binDir}`};
-	delete env.CLAUDE_CONFIG_DIR;
+	// fork: as the window unsets them (LAUNCH_SCRIPT), so claude lists, installs and patches the plugin
+	// copies it then loads there.
+	const unset = [
+		'CLAUDE_CONFIG_DIR',
+		'CLAUDE_CODE_PLUGIN_CACHE_DIR',
+		'CLAUDE_CODE_PLUGIN_SEED_DIR',
+		'CLAUDE_CODE_PLUGIN_DIRS',
+	];
+	for (const name of unset) delete env[name];
 	return {...env, ...claudeEnvironment(claudeConfig, homedir)};
 }
 
