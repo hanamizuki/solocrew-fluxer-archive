@@ -1019,12 +1019,12 @@ here, with the same window, values and plugin patch.
   reach the device to stop the agent fails instead of starting it, as the old window may run there
   still.
 - Waiting: the settings API's calls take turns in one queue, which a device's SSH would hold up for
-  seconds or minutes. So a save asks the device before its turn (about the config and folders it
-  sends, and about the agent's window when it renames the agent or gives it another bot; a start
-  asked since then has the save made again), a device's folder is made or removed outside the queue,
-  and a start waits for that agent's saves asked before it, reads its record in the queue, after
-  every save asked before it, then runs in that agent's order and its device's, apart from the queue; another device's start, or this Mac's,
-  doesn't wait for it.
+  seconds or minutes. So a save asks the device before its turn, about the config and folders it
+  sends and, when it renames the agent or gives it another bot, about its window (a start asked
+  since then has the save made again); an agent's saves go one at a time. A device's folder is made
+  or removed outside the queue. A start waits for that agent's saves asked before it, reads its
+  record in the queue, after every save asked before it, then runs in that agent's order and its
+  device's, apart from the queue; another device's start, or this Mac's, doesn't wait for it.
 - Removing the device leaves its agents running there, with their state folders and bot tokens; this
   Mac can't reach them any more.
 

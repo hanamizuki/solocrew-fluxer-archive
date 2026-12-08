@@ -173,6 +173,8 @@ if (args.includes('--channels')) {
 			PATH: process.env.PATH,
 		},
 	}) + '\n');
+	// A line of the window's that looks like one of the scripts' own.
+	process.stdout.write('@@solocrew:panes\nready\n');
 	setInterval(() => undefined, 1000);
 	return;
 }
@@ -617,7 +619,7 @@ describe.skipIf(!MAC || TMUX === undefined)('an agent on a device', () => {
 	}
 
 	it('starts there as it would here: state files, patched plugin, first-run preparation and the window’s values', async () => {
-		const {home, config, main, agent, status} = await started();
+		const {device, home, config, main, agent, status} = await started();
 		expect(status).toMatchObject({state: 'waiting', problem: null});
 		// For this Mac's Terminal: ssh there, then tmux attached to the agent's window by its ID.
 		const attach = terminalWords(terminalWords(status.attachCommand).at(-1) ?? '');
@@ -634,6 +636,13 @@ describe.skipIf(!MAC || TMUX === undefined)('an agent on a device', () => {
 		]);
 		expect(attach.at(-1)).toMatch(/^=solocrew-test:@\d+$/);
 		const [run] = await claudeRuns();
+		// What the window shows never reads as the answer's own lines.
+		await vi.waitFor(async () =>
+			expect(await deviceAgentStatus(fake.tools, paths, device, agentWindow(agent), SETTING)).toMatchObject({
+				state: 'waiting',
+				lastLines: expect.stringContaining('@@solocrew:panes'),
+			}),
+		);
 		// The folder claude starts in and every folder it may reach, exactly as written.
 		expect(run.cwd).toBe(main);
 		expect(after(run.args, '--add-dir')).toEqual(agent.extraFolders);

@@ -159,7 +159,7 @@ status_sections() {
 	section ps; /bin/ps -A -o pid=,ppid=,args=
 	section capture
 	printf '%s\n' "$l" | while IFS= read -r line; do
-		case $line in *",$agent$tab"*) "$tmux" -u -L "$socket" capture-pane -p -J -t "${'$'}{line%%"$tab"*}" -S -60 2>/dev/null; break ;; esac
+		case $line in *",$agent$tab"*) "$tmux" -u -L "$socket" capture-pane -p -J -t "${'$'}{line%%"$tab"*}" -S -60 2>/dev/null | /usr/bin/base64; break ;; esac
 	done
 }
 change_windows() {
@@ -743,7 +743,11 @@ function statusFrom(
 	const state = classifySprite(window.paneDead, window.panePid, processes);
 	return {
 		state,
-		lastLines: state === 'running' ? null : lastLines(answer.sections.get('capture') ?? ''),
+		// In base64, so no line of the window's reads as one of the answer's.
+		lastLines:
+			state === 'running'
+				? null
+				: lastLines(Buffer.from(answer.sections.get('capture') ?? '', 'base64').toString('utf8')),
 		attachCommand: attach(window.id),
 		problem: null,
 		reason: null,
@@ -1155,14 +1159,16 @@ export async function listDeviceFolders(
 		.split('\0');
 	// Each path ends with a NUL: after the last is nothing, or a path the listing's cap cut.
 	entries.pop();
+	// The shallowest first, as this Mac's walk keeps them when the list is cut short.
+	const depth = (folder: string) => folder.split('/').length;
 	const found = entries
 		.filter((folder) => folder.startsWith(`${root}/`) && isAbsolutePathValue(folder))
 		.map((folder) => folder.slice(root.length + 1))
 		.filter((relative) => relative.normalize('NFC').toLowerCase().includes(needle))
-		.sort();
+		.sort((a, b) => depth(a) - depth(b) || (a < b ? -1 : 1));
 	return {
 		root,
-		folders: found.slice(0, FOLDER_LIMITS.folders),
+		folders: found.slice(0, FOLDER_LIMITS.folders).sort(),
 		truncated: answer.values.has('truncated') || found.length > FOLDER_LIMITS.folders,
 	};
 }

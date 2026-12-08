@@ -354,12 +354,13 @@ const startsAsked = new Map<string, number>();
 // How many were asked for since the app started, so a save knows of one asked after it read the window.
 const startRequests = new Map<string, number>();
 // Each agent's saves under way, from the request on: one asks a device before its turn in the shared
-// queue, and a start asked meanwhile waits for it, so it reads what was saved.
+// queue, and a start asked meanwhile waits for it, so it reads what was saved. They run one at a time,
+// as one may take the agent off its device's login list and put it back.
 const savesAsked = new Map<unknown, Promise<unknown>>();
 
 function agentSave<T>(id: unknown, save: () => Promise<T>): Promise<T> {
-	const saved = save();
-	const all = Promise.all([savesAsked.get(id), saved.catch(() => undefined)]);
+	const saved = Promise.resolve(savesAsked.get(id)).then(save);
+	const all = saved.catch(() => undefined);
 	savesAsked.set(id, all);
 	void all.then(() => {
 		if (savesAsked.get(id) === all) savesAsked.delete(id);
