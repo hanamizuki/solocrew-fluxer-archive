@@ -131,6 +131,8 @@ export type AgentFormMode =
 			readonly onSaved: (agent: SoloCrewAgent) => void;
 			/** Back at the form's top, for a page the form takes the place of. It waits for a save. */
 			readonly onBack?: () => void;
+			/** Leaves out the permission choice, for a page whose agent status has it already. */
+			readonly hidePermissionChoice?: boolean;
 	  };
 
 export const AgentForm = observer(({desktop, mode}: {desktop: SoloCrewDesktopAPI; mode: AgentFormMode}) =>
@@ -142,6 +144,7 @@ export const AgentForm = observer(({desktop, mode}: {desktop: SoloCrewDesktopAPI
 			agent={mode.agent}
 			onSaved={mode.onSaved}
 			onBack={mode.onBack}
+			hidePermissionChoice={mode.hidePermissionChoice}
 			data-flx="solocrew.create-agent-form.agent-form.edit-agent-form"
 		/>
 	),
@@ -504,6 +507,7 @@ interface AgentSettingsFieldsProps {
 	/** What keeps the main folder from being used, said under it. */
 	readonly folderProblem: string | null;
 	readonly disabled: boolean;
+	readonly hidePermissionChoice?: boolean;
 }
 
 /**
@@ -527,6 +531,7 @@ function AgentSettingsFields({
 	valid,
 	folderProblem,
 	disabled,
+	hidePermissionChoice,
 }: AgentSettingsFieldsProps) {
 	const {i18n} = useLingui();
 	const change = (next: Partial<AgentSettings>) => setSettings((current) => ({...current, ...next}));
@@ -760,12 +765,14 @@ function AgentSettingsFields({
 				</Button>
 			</div>
 
-			<SkipPermissionsChoice
-				checked={settings.skipPermissions}
-				disabled={disabled}
-				onChange={(skipPermissions) => change({skipPermissions})}
-				data-flx="solocrew.create-agent-form.skip-permissions-choice.change"
-			/>
+			{!hidePermissionChoice && (
+				<SkipPermissionsChoice
+					checked={settings.skipPermissions}
+					disabled={disabled}
+					onChange={(skipPermissions) => change({skipPermissions})}
+					data-flx="solocrew.create-agent-form.skip-permissions-choice.change"
+				/>
+			)}
 		</>
 	);
 }
@@ -775,6 +782,7 @@ interface EditAgentFormProps {
 	readonly agent: SoloCrewAgent;
 	readonly onSaved: (agent: SoloCrewAgent) => void;
 	readonly onBack?: () => void;
+	readonly hidePermissionChoice?: boolean;
 }
 
 /**
@@ -783,7 +791,7 @@ interface EditAgentFormProps {
  * stays a forum, and a text-channel agent keeps its channel unless it moves to a forum, which makes
  * the forum with the user's sign-in (ForumConversion); any other save makes no server call.
  */
-const EditAgentForm = observer(({desktop, agent, onSaved, onBack}: EditAgentFormProps) => {
+const EditAgentForm = observer(({desktop, agent, onSaved, onBack, hidePermissionChoice}: EditAgentFormProps) => {
 	const {i18n} = useLingui();
 	// The agent as the form opened it: the fields start from it, and a window started before runs with it.
 	const [opened] = useState(agent);
@@ -937,6 +945,7 @@ const EditAgentForm = observer(({desktop, agent, onSaved, onBack}: EditAgentForm
 				valid={valid}
 				folderProblem={folderProblem}
 				disabled={busy}
+				hidePermissionChoice={hidePermissionChoice}
 				data-flx="solocrew.create-agent-form.edit-agent-form.agent-settings-fields"
 			/>
 			{refused !== null && (

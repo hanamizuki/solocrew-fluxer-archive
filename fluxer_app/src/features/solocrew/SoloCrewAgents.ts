@@ -26,17 +26,11 @@ class SoloCrewAgents {
 	/** Reads the agents from the Mac app; a read that fails keeps the last list. */
 	async load(desktop: Pick<SoloCrewDesktopAPI, 'state'>): Promise<void> {
 		this.reading = true;
-		try {
-			const {agents} = await desktop.state();
-			runInAction(() => {
-				this.agents = agents;
-			});
-		} catch {
-		} finally {
-			runInAction(() => {
-				this.reading = false;
-			});
-		}
+		const state = await desktop.state().catch(() => null);
+		runInAction(() => {
+			if (state !== null) this.agents = state.agents;
+			this.reading = false;
+		});
 	}
 
 	/** Puts an agent as the Mac app saved it in place of the one with its ID. */
@@ -44,12 +38,8 @@ class SoloCrewAgents {
 		this.agents = [...this.agents.filter((other) => other.id !== agent.id), agent];
 	}
 
-	show(channelId: string): void {
+	show(channelId: string | null): void {
 		this.shownIn = channelId;
-	}
-
-	hide(channelId: string): void {
-		if (this.shownIn === channelId) this.shownIn = null;
 	}
 }
 

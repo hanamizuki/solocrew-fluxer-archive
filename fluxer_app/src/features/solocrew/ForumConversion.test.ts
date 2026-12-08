@@ -10,6 +10,7 @@ import {
 	removeBotOverwrite,
 	renameOldChannel,
 } from '@app/features/solocrew/ForumConversion';
+import {soloCrewAgents} from '@app/features/solocrew/SoloCrewAgents';
 import {agentChannelBody, agentEdit, postWhile, removeWhile, type SpritePost} from '@app/features/solocrew/SpriteSetup';
 import {agentRestarts} from '@app/features/solocrew/SpriteSetupState';
 import type {
@@ -179,6 +180,11 @@ describe('ForumConversionState', () => {
 		});
 		assert.deepStrictEqual([moving.error, moving.pendingRename, moving.running], [null, null, false]);
 		assert.strictEqual(agentRestarts.ids.has(writer.id), false);
+		// The channel settings' agents follow the move, whichever form started it.
+		assert.strictEqual(
+			soloCrewAgents.agents.find((agent) => agent.id === writer.id),
+			moved,
+		);
 	});
 
 	it('a retry after the save failed saves the kept forum instead of making another', async () => {

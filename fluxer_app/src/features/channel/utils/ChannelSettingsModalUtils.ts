@@ -1,11 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import Authentication from '@app/features/auth/state/Authentication';
 import Channels from '@app/features/channel/state/Channels';
 import Permission from '@app/features/permissions/state/Permission';
-import {currentApiUrl} from '@app/features/solocrew/components/SoloCrewSettingsModal';
-import {agentForChannel, soloCrewAgents} from '@app/features/solocrew/SoloCrewAgents';
-import {soloCrewDesktop} from '@app/features/solocrew/SoloCrewDesktop';
+import {hasAgentTab} from '@app/features/solocrew/AgentChannelTabRule';
 import type {
 	ChannelSettingsTab,
 	ChannelSettingsTabType,
@@ -19,22 +16,11 @@ export interface ChannelSettingsModalProps {
 	initialMobileTab?: ChannelSettingsTabType;
 }
 
-/**
- * fork: SoloCrew's Agent tab, only in the macOS app, where the agents' settings live, and only on the
- * channel of a set-up agent of the signed-in account on this server; it stays while it is open, so
- * an agent moved to a forum from it can say where it went.
- */
-export function hasAgentTab(channelId: string): boolean {
-	if (soloCrewDesktop() === null) return false;
-	const account = {ownerId: Authentication.currentUserId, apiUrl: currentApiUrl()};
-	return agentForChannel(channelId, account) !== undefined || soloCrewAgents.shownIn === channelId;
-}
-
 export function getAvailableTabs(i18n: I18n, channelId: string): Array<ChannelSettingsTab> {
-	const tabs = getChannelSettingsTabs(i18n).filter((tab) => tab.type !== 'agent' || hasAgentTab(channelId));
+	// fork: SoloCrew's Agent tab follows its own rule, whatever the channel.
+	let filteredTabs = getChannelSettingsTabs(i18n).filter((tab) => tab.type !== 'agent' || hasAgentTab(channelId));
 	const channel = Channels.getChannel(channelId);
-	if (!channel) return tabs;
-	let filteredTabs = tabs;
+	if (!channel) return filteredTabs;
 	if (channel.type === ChannelTypes.GUILD_CATEGORY) {
 		filteredTabs = filteredTabs.filter((tab) => tab.type === 'overview' || tab.type === 'permissions');
 	}

@@ -10,6 +10,7 @@
 
 import {Endpoints} from '@app/features/app/constants/Endpoints';
 import {HttpError} from '@app/features/platform/types/EndpointError';
+import {soloCrewAgents} from '@app/features/solocrew/SoloCrewAgents';
 import {
 	agentChannelBody,
 	isSetUp,
@@ -188,6 +189,8 @@ export class ForumConversionState {
 				unsaved: this.unsaved.get(agent.id),
 				onReplayed: () => this.unsaved.delete(agent.id),
 			});
+			// Whichever form started it, an agent channel's settings open now show where it went.
+			soloCrewAgents.put(moved);
 			if (agent.chatMode !== 'forum' && agent.channelId !== null) {
 				const {id: agentId, channelId, botId} = agent;
 				await this.finish(patch, remove, {agentId, channelId, name: channelName, renamed: false, botId});

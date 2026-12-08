@@ -10,11 +10,9 @@ import {
 	type ChannelSettingsModalProps,
 	getAvailableTabs,
 	getGroupedSettingsTabs,
-	hasAgentTab,
 } from '@app/features/channel/utils/ChannelSettingsModalUtils';
 import GatewaySessions from '@app/features/gateway/transport/GatewaySessionPool';
-import {soloCrewAgents} from '@app/features/solocrew/SoloCrewAgents';
-import {soloCrewDesktop} from '@app/features/solocrew/SoloCrewDesktop';
+import {useAgentTab} from '@app/features/solocrew/AgentChannelTabRule';
 import * as ModalCommands from '@app/features/ui/commands/ModalCommands';
 import * as UnsavedChangesCommands from '@app/features/ui/commands/UnsavedChangesCommands';
 import MobileLayout from '@app/features/ui/state/MobileLayout';
@@ -37,9 +35,8 @@ export const ChannelSettingsModal: React.FC<ChannelSettingsModalProps> = observe
 	const channel = Channels.getChannel(channelId);
 	const guildId = channel?.guildId;
 	const [selectedTab, setSelectedTab] = useState<ChannelSettingsTabType>('overview');
-	// fork: SoloCrew's Agent tab follows MobX state (the agents read from the Mac app, the account),
-	// which this observer tracks by reading it here, so the tab shows once the read answers.
-	const agentTab = hasAgentTab(channelId);
+	// fork: SoloCrew's Agent tab, which shows once the agents are read from the Mac app.
+	const agentTab = useAgentTab(channelId);
 	const availableTabs = useMemo(() => {
 		return getAvailableTabs(i18n, channelId);
 	}, [i18n.locale, channelId, agentTab]);
@@ -58,11 +55,6 @@ export const ChannelSettingsModal: React.FC<ChannelSettingsModalProps> = observe
 			GatewaySessions.foregroundConnection.syncGuildIfNeeded(guildId, 'channel-settings-modal');
 		}
 	}, [guildId]);
-	// fork: the agents on this Mac, read again as the settings open (macOS app only).
-	useEffect(() => {
-		const desktop = soloCrewDesktop();
-		if (desktop !== null) void soloCrewAgents.load(desktop);
-	}, []);
 	useEffect(() => {
 		if (!channel) {
 			ModalCommands.pop();

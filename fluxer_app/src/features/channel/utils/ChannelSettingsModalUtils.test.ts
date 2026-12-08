@@ -35,8 +35,9 @@ mock.module('@app/features/channel/state/Channels', {
 	},
 });
 mock.module('@app/features/permissions/state/Permission', {exports: {default: {can: () => true}}});
-mock.module('@app/features/auth/state/Authentication', {exports: {default: account}});
-mock.module('@app/features/solocrew/components/SoloCrewSettingsModal', {exports: {currentApiUrl: () => API_URL}});
+mock.module('@app/features/solocrew/components/SoloCrewSettingsModal', {
+	exports: {currentAccount: () => ({ownerId: account.currentUserId, apiUrl: API_URL})},
+});
 mock.module('@app/features/solocrew/SoloCrewDesktop', {exports: {soloCrewDesktop: () => desktop}});
 
 const {getAvailableTabs} = await import('@app/features/channel/utils/ChannelSettingsModalUtils');
@@ -73,7 +74,11 @@ async function loadAgents(agents: ReadonlyArray<SoloCrewAgent>): Promise<void> {
 	await soloCrewAgents.load({state: async () => state});
 }
 
-test('shows the Agent tab for the owner’s agent channel, and not without the desktop API', async () => {
+test('shows the Agent tab for the owner’s agent channel, and not without the desktop API', async (t) => {
+	t.after(() => {
+		account.currentUserId = '100';
+		desktop = {};
+	});
 	// Before the Mac app's read answers, there is no agent to show.
 	assert.deepEqual(tabs('400'), ['overview', 'permissions', 'invites', 'webhooks']);
 	await loadAgents([writer]);
@@ -88,7 +93,6 @@ test('shows the Agent tab for the owner’s agent channel, and not without the d
 	account.currentUserId = '100';
 	desktop = null;
 	assert.ok(!tabs('400').includes('agent'), 'no desktop API: the web, Windows and Linux');
-	desktop = {};
 });
 
 test('keeps the Agent tab while it is open on an agent that moved, and not after', async () => {
@@ -97,6 +101,6 @@ test('keeps the Agent tab while it is open on an agent that moved, and not after
 	soloCrewAgents.put({...writer, channelId: '410', chatMode: 'forum'});
 	assert.ok(tabs('400').includes('agent'), 'the open tab says where the agent went');
 	assert.ok(tabs('410').includes('agent'), 'the forum has the tab');
-	soloCrewAgents.hide('400');
+	soloCrewAgents.show(null);
 	assert.ok(!tabs('400').includes('agent'), 'the old channel, once its tab closed');
 });
