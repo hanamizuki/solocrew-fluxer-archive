@@ -376,6 +376,71 @@ function HomebrewPasswordModal({
 	);
 }
 
+/**
+ * What a device's installs say in the form: the one running there, and why the last one failed while
+ * its tool is still missing, or no check says otherwise. Shown with the config's check, and on its own
+ * while the device's configs can't be read, so a form opened during an install says so either way.
+ */
+export const DeviceInstallStatus = observer(function DeviceInstallStatus({
+	device,
+	checked,
+}: {
+	device: AgentDevice;
+	/** The latest finished check of the device, if any. */
+	checked: SoloCrewCheck | null;
+}) {
+	const {i18n} = useLingui();
+	const installs = deviceInstalls(device.id);
+	const {running, failure} = installs;
+	// Homebrew's install was for tmux.
+	const tool = failure?.install === 'homebrew' ? 'tmux' : (failure?.install ?? null);
+	// One installed since, another way, needs no word, now or on a later visit.
+	useEffect(() => {
+		if (tool !== null && checked !== null && !checked.missing.includes(tool)) installs.forget();
+	}, [installs, tool, checked]);
+	return (
+		<>
+			{running !== null && (
+				<p
+					className={styles.description}
+					role="status"
+					data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.installing"
+				>
+					{running === 'homebrew'
+						? i18n._(M.INSTALLING_HOMEBREW_ON_DEVICE_DESCRIPTOR, {device: device.name})
+						: i18n._(M.INSTALLING_ON_DEVICE_DESCRIPTOR, {tool: TOOL_NAMES[running], device: device.name})}
+				</p>
+			)}
+			{failure !== null && tool !== null && (checked === null || checked.missing.includes(tool)) && (
+				<>
+					<p
+						className={styles.problem}
+						role="alert"
+						data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.install-failed"
+					>
+						{failure.install === 'homebrew'
+							? i18n._(HOMEBREW_PROBLEMS[failure.outcome], {device: device.name, reason: failure.reason ?? ''})
+							: i18n._(M.INSTALL_FAILED_DESCRIPTOR, {
+									tool: TOOL_NAMES[failure.install],
+									device: device.name,
+									reason: failure.reason ?? '',
+								})}
+					</p>
+					{/* With Homebrew's, the last lines it printed. */}
+					{failure.install === 'homebrew' && failure.outcome === 'failed' && failure.reason !== null && (
+						<pre
+							className={styles.lastLines}
+							data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.install-failed-lines"
+						>
+							{failure.reason}
+						</pre>
+					)}
+				</>
+			)}
+		</>
+	);
+});
+
 interface ClaudeConfigChoiceProps {
 	readonly desktop: SoloCrewDesktopAPI;
 	readonly state: SoloCrewState;
@@ -411,8 +476,8 @@ export const ClaudeConfigChoice = observer(function ClaudeConfigChoice({
 	pluginNote,
 }: ClaudeConfigChoiceProps) {
 	const {i18n} = useLingui();
-	// The installs on the device, whichever form started them; this Mac's, for the Steward, has none.
-	const {running: installing, failure} = deviceInstalls(device?.id ?? THIS_MAC);
+	// The install running on the device, whichever form started it; this Mac's, for the Steward, has none.
+	const installing = deviceInstalls(device?.id ?? THIS_MAC).running;
 	// Whether this form is still open, for asking a password again after a wrong one.
 	const open = useRef(false);
 	useEffect(() => {
@@ -584,47 +649,13 @@ export const ClaudeConfigChoice = observer(function ClaudeConfigChoice({
 					</div>
 				</>
 			)}
-			{installing !== null && device !== null && (
-				<p
-					className={styles.description}
-					role="status"
-					data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.installing"
-				>
-					{installing === 'homebrew'
-						? i18n._(M.INSTALLING_HOMEBREW_ON_DEVICE_DESCRIPTOR, {device: device.name})
-						: i18n._(M.INSTALLING_ON_DEVICE_DESCRIPTOR, {tool: TOOL_NAMES[installing], device: device.name})}
-				</p>
+			{device !== null && (
+				<DeviceInstallStatus
+					device={device}
+					checked={checked}
+					data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.device-install-status"
+				/>
 			)}
-			{/* While the tool is still missing, or no check says otherwise: one installed since, another way, needs no word. */}
-			{failure !== null &&
-				device !== null &&
-				// Homebrew's install was for tmux.
-				(checked === null || checked.missing.includes(failure.install === 'homebrew' ? 'tmux' : failure.install)) && (
-					<>
-						<p
-							className={styles.problem}
-							role="alert"
-							data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.install-failed"
-						>
-							{failure.install === 'homebrew'
-								? i18n._(HOMEBREW_PROBLEMS[failure.outcome], {device: device.name, reason: failure.reason ?? ''})
-								: i18n._(M.INSTALL_FAILED_DESCRIPTOR, {
-										tool: TOOL_NAMES[failure.install],
-										device: device.name,
-										reason: failure.reason ?? '',
-									})}
-						</p>
-						{/* With Homebrew's, the last lines it printed. */}
-						{failure.install === 'homebrew' && failure.outcome === 'failed' && failure.reason !== null && (
-							<pre
-								className={styles.lastLines}
-								data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.install-failed-lines"
-							>
-								{failure.reason}
-							</pre>
-						)}
-					</>
-				)}
 			{checked !== null && checked.loggedIn === false && (
 				<>
 					<p className={styles.problem} data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.problem--2">

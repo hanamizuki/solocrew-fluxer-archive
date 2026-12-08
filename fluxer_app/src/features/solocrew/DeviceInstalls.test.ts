@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 import {describe, it} from 'node:test';
-import {DeviceInstallState, deviceInstalls} from '@app/features/solocrew/DeviceInstalls';
+import {deviceInstalls} from '@app/features/solocrew/DeviceInstalls';
 import type {SoloCrewDesktopAPI, SoloCrewHomebrewInstall} from '@fluxer/desktop_ipc/src/SoloCrewContract';
 import {reaction, spy} from 'mobx';
 
@@ -72,7 +72,7 @@ describe('device installs', () => {
 
 	it('marks each end, which a form showing the device checks it again on, and keeps why it failed until the next', async () => {
 		const mac = fakeMac();
-		const installs = new DeviceInstallState('mini-2');
+		const installs = deviceInstalls('mini-2');
 		// What the config check of a form showing this device follows.
 		const checks: Array<number> = [];
 		const stop = reaction(
@@ -112,7 +112,7 @@ describe('device installs', () => {
 
 	it('never keeps the password, while an install runs or once it ends', async () => {
 		const mac = fakeMac();
-		const installs = new DeviceInstallState('mini-3');
+		const installs = deviceInstalls('mini-3');
 		const answers: Array<SoloCrewHomebrewInstall> = [
 			{outcome: 'wrong-password', reason: null},
 			{outcome: 'failed', reason: 'Failed during: /usr/bin/sudo'},

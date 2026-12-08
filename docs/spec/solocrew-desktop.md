@@ -1007,10 +1007,11 @@ here, with the same window, values and plugin patch.
   refused. The window keeps each device's installs outside the form until it reloads: which one
   runs there and how the last one ended, never the password. So closing the form, or choosing
   another device, while one runs loses neither: a form that shows the device while it runs says so,
-  and none of its install buttons can be pressed, so no password is asked. When one ends, every form
-  showing that device checks the config shown then again (one that shows it later checks it as it
-  opens), and while the tool is still missing, or no check says otherwise, every form showing it says
-  why it failed until the next install there starts. A reload of the window while the macOS app
+  also while the device's configs can't be read, and none of its install buttons can be pressed, so
+  no password is asked. When one ends, every form showing that device checks the config shown then
+  again (one that shows it later checks it as it opens), and while the tool is still missing, or no
+  check says otherwise, every form showing it says why it failed, until a check finds the tool there
+  (installed another way) or the next install there starts. A reload of the window while the macOS app
   still installs forgets the install, so its button can be pressed again, and the install it asks
   for is refused as another under way there.
 - Folders: the main folder is a folder inside the device's `~/SoloCrew/workspace/` once links are

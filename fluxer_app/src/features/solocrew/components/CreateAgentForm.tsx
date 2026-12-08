@@ -28,6 +28,7 @@ import {
 	AgentStatusView,
 	ClaudeConfigChoice,
 	currentApiUrl,
+	DeviceInstallStatus,
 	SkipPermissionsChoice,
 	useClaudeConfigCheck,
 	withSignedInPost,
@@ -860,6 +861,14 @@ function AgentSettingsFields({
 						{i18n._(TRY_AGAIN_DESCRIPTOR)}
 					</Button>
 				</div>
+			)}
+			{/* An install on the device is said even while its configs can't be read, as the config's check isn't shown. */}
+			{device !== null && (state === null || claudeConfigs.configs === null) && (
+				<DeviceInstallStatus
+					device={device}
+					checked={null}
+					data-flx="solocrew.create-agent-form.agent-settings-fields.device-install-status"
+				/>
 			)}
 			{state !== null && claudeConfigs.configs !== null && (
 				<ClaudeConfigChoice
