@@ -101,7 +101,7 @@ upstream merges stay clean. Today they are:
     server. The code is new files (`lib/features/solocrew/`,
     `lib/l10n/solocrew_messages.dart`); `guild_navbar.dart` only wires it in.
 
-Host names, addresses and paths of our machines never go into this public
+Host names, addresses and paths of our machines never go into this
 repository. The scripts read them from a private env file (`FLUXER_FORK_ENV`,
 default `~/Agents/references/fluxer-fork.env`).
 

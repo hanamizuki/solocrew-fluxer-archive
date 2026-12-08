@@ -18,7 +18,7 @@
 # it out of the data volume, points compose.yaml at the new image, starts it and
 # waits until it's healthy. Rollback steps are in fork/README.md.
 #
-# This repository is public, so which machine and folder to use come from a
+# Which machine and folder to use stay out of this repository: they come from a
 # private env file, FLUXER_FORK_ENV (default ~/Agents/references/fluxer-fork.env).
 # It must define:
 #   fluxer_remote "<command>"   runs <command> on the server, stdin passed through
@@ -116,13 +116,11 @@ if [[ "$built" != yes ]]; then
   tmp="$(mktemp -d)"
   trap 'rm -rf "$tmp"' EXIT
   echo "==> downloading $tag"
-  # Laid out as on the server: the tarball in dist/, next to SHA256SUMS and Dockerfile.
-  gh release download "$tag" --repo "$repo" --dir "$tmp/dist" --pattern "$tarball"
-  gh release download "$tag" --repo "$repo" --dir "$tmp" --pattern SHA256SUMS --pattern Dockerfile
-  (cd "$tmp/dist" && grep -E "  ${tarball}\$" ../SHA256SUMS | shasum -a 256 -c -)
+  gh release download "$tag" --repo "$repo" --dir "$tmp" --pattern "$tarball" --pattern SHA256SUMS --pattern Dockerfile
+  (cd "$tmp" && grep -E "  ${tarball}\$" SHA256SUMS | shasum -a 256 -c -)
   echo "==> copying it to the server"
-  for f in "dist/$tarball" SHA256SUMS Dockerfile; do
-    fluxer_remote "cd ~ && cd $(printf %q "$FLUXER_SERVER_DIR") && mkdir -p $(printf %q "$work/dist") && cat >$(printf %q "$work/$f")" <"$tmp/$f"
+  for f in "dist/$tarball" SHA256SUMS Dockerfile; do # server paths; locally all three sit in $tmp
+    fluxer_remote "cd ~ && cd $(printf %q "$FLUXER_SERVER_DIR") && mkdir -p $(printf %q "$work/dist") && cat >$(printf %q "$work/$f")" <"$tmp/${f#dist/}"
   done
 fi
 fluxer_remote "bash -s -- --remote $(printf '%q %q' "$release" "$FLUXER_SERVER_DIR")" <"$0"
