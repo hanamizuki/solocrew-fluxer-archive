@@ -702,6 +702,8 @@ export async function stopSprite(target: TmuxTarget, owner: WindowOwner): Promis
 
 /** Claude Code's settings for every session on the Mac, whatever the config (code.claude.com/docs/en/settings). */
 export const MANAGED_SETTINGS = '/Library/Application Support/ClaudeCode/managed-settings.json';
+/** A workspace's own settings, which Claude Code reads for its sessions there, relative to it. */
+export const PROJECT_SETTINGS = ['.claude/settings.json', '.claude/settings.local.json'];
 // What a settings file's `env` sets to make claude load plugins from folders it doesn't list as
 // installed copies (code.claude.com/docs/en/env-vars): a Discord plugin there isn't patched, and would
 // send the bot token to Discord. A moved plugin cache is listed, and patched where it is.
@@ -723,9 +725,17 @@ export function pluginFoldersProblem(settingsFile: string): string {
 	return `${settingsFile} sets other folders Claude Code loads plugins from, so SoloCrew can’t make sure the Discord plugin it loads is patched`;
 }
 
-/** The settings file that sets other plugin folders for `claudeConfig`'s sessions; null when none does. */
-async function pluginFoldersSetting(claudeConfig: string): Promise<string | null> {
-	for (const file of [path.join(claudeConfig, 'settings.json'), MANAGED_SETTINGS]) {
+/**
+ * The settings file that sets other plugin folders for `claudeConfig`'s sessions in `workspace`: the
+ * config's, the Mac's managed settings, or the workspace's own; null when none does.
+ */
+async function pluginFoldersSetting(claudeConfig: string, workspace: string): Promise<string | null> {
+	const files = [
+		path.join(claudeConfig, 'settings.json'),
+		MANAGED_SETTINGS,
+		...PROJECT_SETTINGS.map((file) => path.join(workspace, file)),
+	];
+	for (const file of files) {
 		if (settingsAddPluginFolders(await fs.readFile(file, 'utf8').catch(() => ''))) return file;
 	}
 	return null;
@@ -1175,7 +1185,7 @@ export async function startSprite(target: TmuxTarget, start: SpriteStart, owner:
 	// began, and one made again here would be empty, so it has to still be there.
 	if (owner.option === OWNER_OPTION) await fs.mkdir(start.workspace, {recursive: true});
 	else if (!(await isDirectory(start.workspace))) throw new Error(`The main folder ${start.workspace} isn’t there`);
-	const pluginFolders = await pluginFoldersSetting(start.claudeConfig);
+	const pluginFolders = await pluginFoldersSetting(start.claudeConfig, start.workspace);
 	if (pluginFolders !== null) throw new Error(pluginFoldersProblem(pluginFolders));
 	const problem = await ensurePatchedPlugin(claude, env, start.workspace);
 	if (problem !== null) return status(target, owner, 'failed', problem);

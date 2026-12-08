@@ -72,6 +72,7 @@ function fakeMac(
 		failSave?: () => boolean;
 		failStop?: () => boolean;
 		failRestart?: () => boolean;
+		restartedState?: () => SoloCrewSpriteState;
 		stoppedState?: () => SoloCrewSpriteState;
 	} = {},
 ) {
@@ -116,7 +117,7 @@ function fakeMac(
 		restartAgent: async (_id: string): Promise<SoloCrewStatus> => {
 			log.push('restart');
 			if (options.failRestart?.()) throw new Error('This Mac couldn’t reach the agent’s device to stop it');
-			return status('running');
+			return status(options.restartedState?.() ?? 'running');
 		},
 	};
 }
@@ -290,18 +291,23 @@ describe('ForumConversionState', () => {
 
 	it('restarts the agent again on the next try when the move’s restart failed', async () => {
 		let fail = true;
-		const mac = fakeMac({failRestart: () => fail});
+		let restarted: SoloCrewSpriteState = 'unreachable';
+		const mac = fakeMac({failRestart: () => fail, restartedState: () => restarted});
 		const server = fakeServer(mac.log);
 		const moving = new ForumConversionState();
 		assert.strictEqual(await moving.run(server.post, server.patch, server.remove, mac, writer, edit, 'writer'), null);
 		assert.match(moving.error ?? '', /couldn’t reach the agent’s device/);
+		// Its device out of reach once its stop was made: an answer, not an error, and still a failure.
 		fail = false;
+		assert.strictEqual(await moving.run(server.post, server.patch, server.remove, mac, writer, edit, 'writer'), null);
+		assert.match(moving.error ?? '', /can’t reach the agent’s device to start it/);
+		restarted = 'running';
 		// Saved on the forum already, so it isn't moved again, but its old window may still run: restarted.
 		const moved = await moving.run(server.post, server.patch, server.remove, mac, writer, edit, 'writer');
 		assert.partialDeepStrictEqual(moved, {channelId: '500', chatMode: 'forum'});
 		assert.deepStrictEqual(
 			mac.log.filter((step) => step === 'start' || step === 'restart'),
-			['restart', 'restart'],
+			['restart', 'restart', 'restart'],
 		);
 		assert.strictEqual(server.forums, 1);
 	});

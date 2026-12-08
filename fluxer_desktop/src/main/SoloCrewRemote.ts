@@ -35,6 +35,7 @@ import {
 	mergeClaudeStateData,
 	PANE_FORMAT,
 	PROBE_SCRIPT,
+	PROJECT_SETTINGS,
 	parseProcessTable,
 	pluginFoldersProblem,
 	readAuthStatus,
@@ -349,7 +350,8 @@ finish`;
 
 // What a start needs to know before it changes anything: the window, the tools, the sign-in, bun, the
 // main folder, the plugin (from the main folder, as claude would load it there), every copy of it in
-// the config's cache, the settings files whose \`env\` reaches the config's sessions, and Claude's state
+// the config's cache, the settings files whose \`env\` reaches its sessions there (the config's, the
+// Mac's managed settings and the main folder's own), and Claude's state
 // file (links followed, eight at most).
 const INSPECT = String.raw`probe=$1 brew_dirs=$2 socket=$3 session=$4 agent=$5 format=$6 config=$7 main=$8 managed=$9
 search=$(tools_path)
@@ -373,7 +375,9 @@ if [ -n "$claude" ] && [ -d "$config" ]; then
 fi
 [ -n "$tmux" ] && status_sections
 copies
-for f in "$config/settings.json" "$managed"; do [ -f "$f" ] && { section "settings:$f"; /usr/bin/base64 < "$f"; }; done
+for f in "$config/settings.json" "$managed" ${PROJECT_SETTINGS.map((file) => `"$main/${file}"`).join(' ')}; do
+	[ -f "$f" ] && { section "settings:$f"; /usr/bin/base64 < "$f"; }
+done
 state_body
 finish`;
 
@@ -497,7 +501,7 @@ verified() (
 	. "$1"
 	window=$5 config=$6
 	skip() { echo "$(date): $window not started: $1; start it from the SoloCrew app" >> "$log"; exit 1; }
-	for f in "$config/settings.json" "${MANAGED_SETTINGS}"; do
+	for f in "$config/settings.json" "${MANAGED_SETTINGS}" ${PROJECT_SETTINGS.map((file) => `"$main/${file}"`).join(' ')}; do
 		if grep -Eqs 'CLAUDE_CODE_PLUGIN_(DIRS|SEED_DIR|CACHE_DIR)' "$f"; then skip "$f names a folder Claude Code loads plugins from"; fi
 	done
 	l=$(mktemp) || exit 1

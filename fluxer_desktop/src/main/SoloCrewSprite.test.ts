@@ -1075,6 +1075,13 @@ describe('checking and starting the Steward, with every command answered by the 
 		writeFileSync(settings, JSON.stringify({env: {CLAUDE_CODE_PLUGIN_DIRS: '/Users/someone/plugins'}}));
 		await expect(start(paths)).rejects.toThrow(`${settings} sets other folders Claude Code loads plugins from`);
 		expect(ran('tmux').some((call) => call.args.includes('new-session'))).toBe(false);
+		// Nor in the workspace's own settings, which claude reads there too.
+		rmSync(settings);
+		const local = path.join(root, 'SoloCrew', '.claude', 'settings.local.json');
+		mkdirSync(path.dirname(local), {recursive: true});
+		writeFileSync(local, JSON.stringify({env: {CLAUDE_CODE_PLUGIN_SEED_DIR: '/Users/someone/seed'}}));
+		await expect(start(paths)).rejects.toThrow(`${local} sets other folders Claude Code loads plugins from`);
+		rmSync(local);
 		// A moved plugin cache is listed, and its copies patched where they are; a name outside `env` sets nothing.
 		const permissions = {deny: ['Bash(printenv CLAUDE_CODE_PLUGIN_DIRS)']};
 		writeFileSync(settings, JSON.stringify({env: {CLAUDE_CODE_PLUGIN_CACHE_DIR: '/Users/someone/cache'}, permissions}));

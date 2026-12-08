@@ -207,7 +207,13 @@ export class ForumConversionState {
 			// leave running: an agent this run moved, or an earlier run whose restart failed (its device out
 			// of reach, say), is restarted; one another form moved already, only started.
 			if (moved.channelId !== current.channelId) this.restartsOwed.add(agent.id);
-			await (this.restartsOwed.has(agent.id) ? desktop.restartAgent(agent.id) : desktop.startAgent(agent.id));
+			const started = await (this.restartsOwed.has(agent.id)
+				? desktop.restartAgent(agent.id)
+				: desktop.startAgent(agent.id));
+			// A device that went out of reach once the stop was made answers with its status, not an error.
+			if (started.state === 'unreachable') {
+				throw new Error('This Mac can’t reach the agent’s device to start it on the forum; try again once it can.');
+			}
 			this.restartsOwed.delete(agent.id);
 			agentRestarts.done(agent.id);
 			return moved;

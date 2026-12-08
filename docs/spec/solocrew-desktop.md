@@ -710,7 +710,8 @@ the user can't see.
   agents uses; its folders are checked there; device IDs are ones the Mac app made, and only
   paired devices are reached. The bot token goes only into the agent's `.env` there (0600).
 - A start, here or on a device, refuses a Claude config whose settings (`settings.json` in it,
-  or the Mac's managed settings) set `CLAUDE_CODE_PLUGIN_DIRS` or `CLAUDE_CODE_PLUGIN_SEED_DIR` in
+  the Mac's managed settings, or the main folder's own `.claude/settings.json` and
+  `.claude/settings.local.json`) set `CLAUDE_CODE_PLUGIN_DIRS` or `CLAUDE_CODE_PLUGIN_SEED_DIR` in
   their `env` (a file that isn't JSON counts when it names either): claude would load plugins from folders it doesn't list as installed copies, where a Discord
   plugin isn't patched and would send the bot token to Discord. The window also unsets those
   variables, and `CLAUDE_CODE_PLUGIN_CACHE_DIR`, from the login shell's startup files.
@@ -999,7 +1000,7 @@ here, with the same window, values and plugin patch.
   `~/Library/LaunchAgents/tw.hanamizuki.solocrew.agents.plist`, the last only when it changed;
   launchd loads it at the next login, with SessionCreate, so it sees the keychain locked as SSH does.
   For each entry it checks the plugin as the start left it: no settings file (the config's
-  `settings.json`, the Mac's managed settings) names `CLAUDE_CODE_PLUGIN_DIRS`,
+  `settings.json`, the Mac's managed settings, the main folder's own) names `CLAUDE_CODE_PLUGIN_DIRS`,
   `CLAUDE_CODE_PLUGIN_SEED_DIR` or `CLAUDE_CODE_PLUGIN_CACHE_DIR`, and every copy claude lists for the
   main folder now, and every one in the config's cache, where an update puts a new version, has the
   patch, with at least one there. An agent that fails it (an update, or a change of its config,

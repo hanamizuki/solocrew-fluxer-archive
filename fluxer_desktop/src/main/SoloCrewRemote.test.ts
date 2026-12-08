@@ -734,6 +734,7 @@ describe.skipIf(!MAC || TMUX === undefined)('an agent on a device', () => {
 		// or settings that name a folder claude loads plugins from: not started, and said why.
 		const log = path.join(home, '.solocrew', 'autostart.log');
 		const settings = path.join(agent.claudeConfig, 'settings.json');
+		const own = path.join(agent.mainFolder, '.claude', 'settings.json');
 		const elsewhere = path.join(plugins, 'marketplaces', 'discord-next');
 		const spoilers: Array<[() => void, string]> = [
 			[() => writeFileSync(server, PLUGIN_SOURCE), `${server} lacks SoloCrew’s patch`],
@@ -754,9 +755,17 @@ describe.skipIf(!MAC || TMUX === undefined)('an agent on a device', () => {
 				() => writeFileSync(settings, JSON.stringify({env: {CLAUDE_CODE_PLUGIN_DIRS: '/plugins'}})),
 				`${settings} names a folder Claude Code loads plugins from`,
 			],
+			[
+				() => {
+					mkdirSync(path.dirname(own), {recursive: true});
+					writeFileSync(own, JSON.stringify({env: {CLAUDE_CODE_PLUGIN_SEED_DIR: '/seed'}}));
+				},
+				`${own} names a folder Claude Code loads plugins from`,
+			],
 		];
 		for (const [spoil, said] of spoilers) {
 			rmSync(settings, {force: true});
+			rmSync(own, {force: true});
 			await startOnDevice(fake.tools, paths, device, agentWindow(agent), startOf(agent), SETTING);
 			tmux('kill-server');
 			spoil();
@@ -765,6 +774,7 @@ describe.skipIf(!MAC || TMUX === undefined)('an agent on a device', () => {
 			expect(readFileSync(log, 'utf8')).toContain(said);
 		}
 		rmSync(settings, {force: true});
+		rmSync(own, {force: true});
 		// Stop closes its window and takes it off the list; one that can't take it off fails, as the agent
 		// would start again at login.
 		await startOnDevice(fake.tools, paths, device, agentWindow(agent), startOf(agent), SETTING);
@@ -832,6 +842,14 @@ describe.skipIf(!MAC || TMUX === undefined)('an agent on a device', () => {
 		writeFileSync(path.join(config, 'settings.json'), JSON.stringify({env: {CLAUDE_CODE_PLUGIN_SEED_DIR: '/seed'}}));
 		await expect(startOnDevice(fake.tools, paths, device, agentWindow(agent), startOf(agent), SETTING)).rejects.toThrow(
 			`${path.join(config, 'settings.json')} sets other folders Claude Code loads plugins from`,
+		);
+		// Nor the main folder's own settings, which claude reads there too.
+		rmSync(path.join(config, 'settings.json'));
+		const local = path.join(main, '.claude', 'settings.local.json');
+		mkdirSync(path.dirname(local), {recursive: true});
+		writeFileSync(local, JSON.stringify({env: {CLAUDE_CODE_PLUGIN_DIRS: '/plugins'}}));
+		await expect(startOnDevice(fake.tools, paths, device, agentWindow(agent), startOf(agent), SETTING)).rejects.toThrow(
+			`${local} sets other folders Claude Code loads plugins from`,
 		);
 		expect(existsSync(path.join(home, 'claude-runs.jsonl'))).toBe(false);
 	});
