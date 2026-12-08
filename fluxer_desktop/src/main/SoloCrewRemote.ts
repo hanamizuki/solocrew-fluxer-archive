@@ -26,6 +26,7 @@ import {
 	BUN_DOWNLOADS,
 	CLAUDE_SETTINGS_TEXT,
 	classifySprite,
+	DISCORD_PLUGIN,
 	discordPluginEntries,
 	findSpriteWindow,
 	isDefaultClaudeConfig,
@@ -88,28 +89,16 @@ function shellWord(value: string): string {
  * opens the agent's window in place of any it has, then writes its entry ($3) on the list the login
  * script starts; `close` takes the entry away and closes its windows; `keep`, the login script's,
  * reads the entry inside the lock, so a start or stop meanwhile is never undone, and opens the window
- * unless the agent has one, or a copy of its Discord plugin lacks the patch ($3, its marker): one the
- * start checked, which the entry lists first, or one in the config's cache, where an update puts a new
- * version. The window values follow: tmux, socket, session, agent, window, config, then tmux's
- * arguments. Prints the new window's ID. The tmux server it starts, and every window in it, gets the
- * usual umask, as this Mac's agents have from launchd. No ' in it: the login script holds it in single
- * quotes.
+ * unless the agent has one. The window values follow: tmux, socket, session, agent, window, config,
+ * then tmux's arguments. Prints the new window's ID. The tmux server it starts, and every window in
+ * it, gets the usual umask, as this Mac's agents have from launchd. No ' in it: the login script holds
+ * it in single quotes.
  */
 export const WINDOWS = `mode=$1 entry=$2 extra=$3; shift 3
 umask 022
 if [ "$mode" = keep ]; then
 	[ -f "$entry" ] || exit 0
 	set --; . "$entry"
-	found=0
-	check() {
-		[ -f "$1" ] || return 0
-		found=1
-		grep -qF "$extra" "$1" || { echo "$(date): $1 lacks SoloCrew’s patch; start the agent from the SoloCrew app" >&2; exit 0; }
-	}
-	n=$1; shift
-	while [ "$n" -gt 0 ]; do check "$1"; shift; n=$((n - 1)); done
-	for f in "$6"/plugins/cache/claude-plugins-official/discord/*/server.ts; do check "$f"; done
-	[ $found = 1 ] || { echo "$(date): no copy of the Discord plugin for $4; start it from the SoloCrew app" >&2; exit 0; }
 fi
 tmux=$1 socket=$2 session=$3 agent=$4 window=$5; shift 6
 t() { "$tmux" -u -L "$socket" "$@"; }
@@ -155,6 +144,8 @@ claude_run() {
 inside() {
 	r=$(cd -P "$root" 2>/dev/null && pwd -P) || return 1
 	f=$(cd -P "$1" 2>/dev/null && pwd -P) || return 1
+	# One whose real path a save would refuse (a control character in it) isn't one.
+	case $f in *[[:cntrl:]]*) return 1 ;; esac
 	case $f in "$r"/?*) kept="$root/${'$'}{f#"$r"/}"; return 0 ;; esac
 	return 1
 }
@@ -253,7 +244,7 @@ say path "$(find_tool "$tool")"
 finish`;
 
 // The folders under ~/SoloCrew/workspace, hidden ones and what is under them left out and links never
-// followed, the shallowest first, as this Mac's walk lists its own: it reads at most 5,000 folders,
+// followed but the workspace's own, the shallowest first, as this Mac's walk lists its own: it reads at most 5,000 folders,
 // and every folder in those is offered, so each level is listed while the folders above it number
 // 5,000 at most. Their paths come NUL-separated in base64, so any name comes through; 16 MB at most.
 const FOLDERS = `root="$HOME/SoloCrew/workspace"
@@ -262,13 +253,13 @@ say root "$root"
 if [ -d "$root" ]; then
 	d=1; last=-1
 	while :; do
-		n=$(find "$root" -mindepth 1 -maxdepth $d -name '.*' -prune -o -type d -print 2>/dev/null | head -n ${FOLDER_LIMITS.visits + 1} | wc -l | tr -d ' ')
+		n=$(find -H "$root" -mindepth 1 -maxdepth $d -name '.*' -prune -o -type d -print 2>/dev/null | head -n ${FOLDER_LIMITS.visits + 1} | wc -l | tr -d ' ')
 		if [ "$n" -gt ${FOLDER_LIMITS.visits} ]; then say truncated 1; break; fi
 		if [ "$n" -eq "$last" ] || [ $d -ge 64 ]; then break; fi
 		last=$n; d=$((d + 1))
 	done
 	section folders
-	find "$root" -mindepth 1 -maxdepth $d -name '.*' -prune -o -type d -print0 2>/dev/null | head -c ${FOLDER_LISTING_BYTES} | /usr/bin/base64
+	find -H "$root" -mindepth 1 -maxdepth $d -name '.*' -prune -o -type d -print0 2>/dev/null | head -c ${FOLDER_LISTING_BYTES} | /usr/bin/base64
 fi
 finish`;
 
@@ -341,6 +332,7 @@ section values
 say home "$HOME"
 say real_home "$(cd -P "$HOME" && pwd -P)"
 say shell "${'$'}{SHELL:-/bin/zsh}"
+say search "$search"
 say tmux "$tmux"; say claude "$claude"; say bun "$bun"
 [ -d "$main" ] && say main "$(cd -P "$main" && pwd -P)"
 [ -d "$config" ] && say folder 1
@@ -452,25 +444,55 @@ finish`;
 /**
  * Run at login by the LaunchAgent: each agent the app last started on this Mac (one file each in
  * ~/.solocrew/autostart, written by a start, removed by Stop) starts again in its tmux server, as the
- * start opened it, unless its window is up already or a copy of its Discord plugin lacks SoloCrew's
- * patch, or none is there: a plugin update since the app's last start would send the bot's token to
- * Discord, so that agent waits for a start from the app, which patches it. WINDOWS reads each entry
- * and checks its plugin inside the lock.
+ * start opened it, unless its window is up already or its Discord plugin may not be a patched copy: a
+ * settings file names a folder claude loads plugins from, or a copy claude lists for its main folder,
+ * or keeps in the config's cache, lacks the patch, or none is there. An update, or a change of the
+ * config, since the app's last start could send the bot's token to Discord, so that agent waits for a
+ * start from the app, which patches it.
  */
 const START_AGENTS_SCRIPT = `#!/bin/sh
 # SoloCrew: run at login by the LaunchAgent ${LAUNCH_AGENT}. Starts again the agents the SoloCrew app
 # last started on this Mac, each listed in ~/.solocrew/autostart with the values its window opened with,
-# unless its window is up already or a copy of its Discord plugin lacks SoloCrew's patch (an update
-# since then); the app starts that one.
+# unless its window is up already or its Discord plugin may not be SoloCrew's patched copy (an update,
+# or a change of its Claude config, since then); the app starts that one.
 PATH=/usr/bin:/bin:/usr/sbin:/sbin; export PATH
 unset TMUX_TMPDIR
 umask 077
 log="$HOME/.solocrew/autostart.log"
 windows='${WINDOWS}'
+# Whether the agent's plugin is as the app's start left it: no settings file names a folder claude
+# loads plugins from, and every copy claude lists for the main folder, or keeps in the config's cache,
+# has the patch. Says why not in the log.
+verified() (
+	. "$1"
+	window=$5 config=$6
+	skip() { echo "$(date): $window not started: $1; start it from the SoloCrew app" >> "$log"; exit 1; }
+	for f in "$config/settings.json" "${MANAGED_SETTINGS}"; do
+		if grep -Eqs 'CLAUDE_CODE_PLUGIN_(DIRS|SEED_DIR|CACHE_DIR)' "$f"; then skip "$f names a folder Claude Code loads plugins from"; fi
+	done
+	l=$(mktemp) || exit 1
+	if [ "$config" = "$HOME/.claude" ]; then (cd "$main" && PATH=$search "$claude" plugin list --json)
+	else (cd "$main" && PATH=$search CLAUDE_CONFIG_DIR=$config "$claude" plugin list --json); fi > "$l" 2>/dev/null ||
+		{ rm -f "$l"; skip "Claude Code didn’t list its plugins"; }
+	set --
+	i=0
+	while id=$(plutil -extract "$i.id" raw -o - "$l" 2>/dev/null); do
+		[ "$id" = '${DISCORD_PLUGIN}' ] && set -- "$@" "$(plutil -extract "$i.installPath" raw -o - "$l" 2>/dev/null)/server.ts"
+		i=$((i + 1))
+	done
+	rm -f "$l"
+	found=0
+	for f in "$@" "$config"/plugins/cache/claude-plugins-official/discord/*/server.ts; do
+		[ -f "$f" ] || continue
+		found=1
+		grep -qF '${FLUXER_ENDPOINT_MARKER}' "$f" || skip "$f lacks SoloCrew’s patch"
+	done
+	[ $found = 1 ] || skip "no copy of its Discord plugin is there"
+)
 for entry in "$HOME/.solocrew/autostart/"*; do
 	case $entry in *.new) continue ;; esac
-	[ -f "$entry" ] || continue
-	${CHANGE_WINDOWS} keep "$entry" '${FLUXER_ENDPOINT_MARKER}' >/dev/null 2>>"$log" ||
+	[ -f "$entry" ] && verified "$entry" || continue
+	${CHANGE_WINDOWS} keep "$entry" '' >/dev/null 2>>"$log" ||
 		echo "$(date): $entry couldn't be started" >> "$log"
 done
 `;
@@ -601,8 +623,11 @@ export function deviceLoginCommand(
 	claudeConfig: string,
 	claude: string,
 ): string {
-	// As for this Mac's own: ~/.claude keeps its sign-in under CLAUDE_CONFIG_DIR unset.
-	const config = isDefaultClaudeConfig(claudeConfig, home) ? [] : ['/usr/bin/env', `CLAUDE_CONFIG_DIR=${claudeConfig}`];
+	// As for this Mac's own: ~/.claude keeps its sign-in under CLAUDE_CONFIG_DIR unset, whatever the
+	// account's shell files set.
+	const config = isDefaultClaudeConfig(claudeConfig, home)
+		? ['/usr/bin/env', '-u', 'CLAUDE_CONFIG_DIR']
+		: ['/usr/bin/env', `CLAUDE_CONFIG_DIR=${claudeConfig}`];
 	return deviceTerminalCommand(tools, paths, device, [...config, claude || 'claude', 'auth', 'login']);
 }
 
@@ -755,16 +780,41 @@ function pluginCopies(answer: Answer): Array<PluginCopy> {
 
 /**
  * Whether the plugin is installed for the main folder, and turned on there: a copy that is the user's,
- * or one installed for that folder. Whichever copy claude loads there is patched (every copy in the
- * config's cache and every one it lists is), so unlike this Mac's own start, copies of the folder's git
- * repository aren't told apart.
+ * or one installed for that folder, among `copies`; one claude lists without its files is none, and is
+ * installed again, as this Mac's start does. Whichever copy claude loads there is patched (every copy
+ * in the config's cache and every one it lists is), so unlike this Mac's own start, copies of the
+ * folder's git repository aren't told apart.
  */
-function pluginHere(answer: Answer, realMain: string): {readonly installed: boolean; readonly enabled: boolean} {
-	const entries = discordPluginEntries(answer.sections.get('plugins') ?? '') ?? [];
+function pluginHere(
+	answer: Answer,
+	realMain: string,
+	copies: ReadonlyArray<PluginCopy>,
+): {readonly installed: boolean; readonly enabled: boolean} {
+	const entries = (discordPluginEntries(answer.sections.get('plugins') ?? '') ?? []).filter((entry) =>
+		copies.some((copy) => copy.path === `${entry.installPath}/server.ts`),
+	);
 	const here = entries.find(
 		(entry) => typeof entry.projectPath !== 'string' || entry.projectPath.normalize('NFC') === realMain,
 	);
 	return {installed: here !== undefined, enabled: here !== undefined && here.enabled !== false};
+}
+
+/** Each copy claude may load: every one in the config's cache, and any other it lists (a moved cache), read there too. */
+async function loadableCopies(
+	tools: DeviceTools,
+	paths: SoloCrewPaths,
+	device: SoloCrewDeviceRecord,
+	answer: Answer,
+): Promise<Array<PluginCopy>> {
+	const copies = pluginCopies(answer);
+	const listed = (discordPluginEntries(answer.sections.get('plugins') ?? '') ?? []).map(
+		(entry) => `${entry.installPath}/server.ts`,
+	);
+	const elsewhere = [...new Set(listed)].filter((file) => !copies.some((copy) => copy.path === file));
+	if (elsewhere.length === 0) return copies;
+	const read = await askDevice(tools, paths, device, READ_COPIES, elsewhere);
+	if (!read.ok) throw new Error(read.reason);
+	return [...copies, ...pluginCopies(read)];
 }
 
 /** Onboarding marked complete and the main folder trusted in Claude's state file as `answer` read it. */
@@ -871,12 +921,13 @@ export async function startOnDevice(
 	// Made again here, it would be empty, and the agent would run there.
 	const realMain = first(inspected, 'main').normalize('NFC');
 	if (realMain === '') throw new Error(`The main folder ${main} isn’t there`);
-	const plugin = pluginHere(inspected, realMain);
+	// Each copy claude may load is patched, or the start fails: an unpatched one sends the token to Discord.
+	let copies = await loadableCopies(tools, paths, device, inspected);
+	const plugin = pluginHere(inspected, realMain, copies);
 	const needBun = first(inspected, 'bun') === '';
 	let action = '';
 	if (!plugin.installed) action = 'install';
 	else if (!plugin.enabled) action = 'enable';
-	let ready: Answer = inspected;
 	if (needBun || action !== '') {
 		const prepared = await askDevice(
 			tools,
@@ -888,21 +939,9 @@ export async function startOnDevice(
 		);
 		if (!prepared.ok) return notAnswered(prepared);
 		if (needBun && first(prepared, 'bun') === '') return failedStatus('bun-install-failed');
-		const after = pluginHere(prepared, realMain);
+		copies = await loadableCopies(tools, paths, device, prepared);
+		const after = pluginHere(prepared, realMain, copies);
 		if (!after.installed || !after.enabled) return failedStatus('plugin-install-failed');
-		ready = prepared;
-	}
-	// Each copy claude may load is patched, or the start fails: an unpatched one sends the token to Discord.
-	// Those are the config's cache's, and any other it lists (a moved cache), read there as well.
-	let copies = pluginCopies(ready);
-	const listed = (discordPluginEntries(ready.sections.get('plugins') ?? '') ?? []).map(
-		(entry) => `${entry.installPath}/server.ts`,
-	);
-	const elsewhere = [...new Set(listed)].filter((file) => !copies.some((copy) => copy.path === file));
-	if (elsewhere.length > 0) {
-		const read = await askDevice(tools, paths, device, READ_COPIES, elsewhere);
-		if (!read.ok) return notAnswered(read);
-		copies = [...copies, ...pluginCopies(read)];
 	}
 	if (copies.length === 0) throw new Error('The Discord plugin isn’t in the Claude config’s plugin folder');
 	const patched: Array<string> = [];
@@ -935,20 +974,10 @@ export async function startOnDevice(
 		},
 		home,
 	).map(tmuxArgument);
-	// What the login script reads back as /bin/sh arguments: the plugin copies checked here, then the window's values.
-	const checked = copies.map((copy) => copy.path);
-	const values = [
-		String(checked.length),
-		...checked,
-		tmux,
-		socket,
-		session,
-		owner.value,
-		window,
-		claudeConfig,
-		...args,
-	];
-	const entry = `set -- ${values.map(shellWord).join(' ')}\n`;
+	// What the login script reads back with /bin/sh: what its check of the plugin runs claude with, then
+	// the window's values as arguments.
+	const check = `claude=${shellWord(claude)} search=${shellWord(first(inspected, 'search'))} main=${shellWord(main)}`;
+	const entry = `${check}\nset -- ${[tmux, socket, session, owner.value, window, claudeConfig, ...args].map(shellWord).join(' ')}\n`;
 	const launched = await askDevice(
 		tools,
 		paths,
@@ -964,8 +993,8 @@ export async function startOnDevice(
 			LAUNCH_AGENT_PLIST,
 			String(patched.length / 4),
 			...patched,
-			String(checked.length),
-			...checked,
+			String(copies.length),
+			...copies.map((copy) => copy.path),
 			...args,
 		],
 		TIMEOUTS.windows,

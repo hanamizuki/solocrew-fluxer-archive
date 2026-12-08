@@ -253,6 +253,11 @@ describe('ForumConversionState', () => {
 		);
 		assert.deepStrictEqual(mac.log, ['stop']);
 		assert.deepStrictEqual(mac.saved, []);
+		// Nor when its device doesn't answer, where the window may be up still.
+		const away = fakeMac({stoppedState: () => 'unreachable'});
+		assert.strictEqual(await moving.run(server.post, server.patch, server.remove, away, writer, edit, 'writer'), null);
+		assert.match(moving.error ?? '', /can’t reach the agent’s device to stop it/);
+		assert.deepStrictEqual(away.saved, []);
 	});
 
 	it('restarts the agent it moved, so a Start pressed while the forum was made doesn’t keep it on the old channel', async () => {

@@ -462,10 +462,11 @@ describe.skipIf(!MAC)('reading a device for the form', () => {
 		});
 		device = setDevice({tmux: false, brew: true});
 		signedIn(config);
-		await expect(checkOnDevice(fake.tools, paths, device, config, [], SETTING)).resolves.toMatchObject({
-			missing: ['tmux'],
-			homebrew: true,
-		});
+		const checked = await checkOnDevice(fake.tools, paths, device, config, [], SETTING);
+		expect(checked).toMatchObject({missing: ['tmux'], homebrew: true});
+		// ~/.claude signs in with CLAUDE_CONFIG_DIR unset, whatever the account's shell files set.
+		const login = terminalWords(terminalWords(checked.loginCommand).at(-1) ?? '');
+		expect(login.slice(0, 3)).toEqual(['/usr/bin/env', '-u', 'CLAUDE_CONFIG_DIR']);
 	});
 
 	it('refuses a config the device doesn’t offer, and says when the device can’t be reached', async () => {
@@ -689,13 +690,14 @@ describe.skipIf(!MAC || TMUX === undefined)('an agent on a device', () => {
 		const plugins = path.join(agent.claudeConfig, 'plugins');
 		const server = path.join(plugins, 'cache', 'claude-plugins-official', 'discord', '0.0.6', 'server.ts');
 		const listed = path.join(plugins, 'marketplaces', 'discord-dev', 'server.ts');
-		// The plugin copies the start checked, then the window's values, as /bin/sh arguments read back exactly.
-		const words = execFileSync('/bin/sh', ['-c', '. "$1"; printf "%s\\0" "$@"', 'sh', entry], {encoding: 'utf8'})
+		// The window's values as /bin/sh arguments, read back exactly, after what the plugin's check runs.
+		const words = execFileSync('/bin/sh', ['-c', '. "$1"; printf "%s\\0" "$main" "$@"', 'sh', entry], {
+			encoding: 'utf8',
+		})
 			.split('\0')
 			.slice(0, -1);
-		const copies = Number(words[0]);
-		expect(words.slice(1, 1 + copies).sort()).toEqual([server, listed].sort());
-		expect(words.slice(2 + copies, 7 + copies)).toEqual([SOCKET, 'solocrew-test', agent.id, ODD, agent.claudeConfig]);
+		expect(words[0]).toBe(agent.mainFolder);
+		expect(words.slice(2, 7)).toEqual([SOCKET, 'solocrew-test', agent.id, ODD, agent.claudeConfig]);
 		expect(words).toContain(`SOLOCREW_INSTRUCTIONS=${startOf(agent).instructions}`);
 		expect(statSync(entry).mode & 0o777).toBe(0o600);
 		const atLogin = () =>
@@ -719,17 +721,41 @@ describe.skipIf(!MAC || TMUX === undefined)('an agent on a device', () => {
 		expect(runs[1]).toEqual(runs[0]);
 		expect(windows()).toHaveLength(1);
 		expect(tmux('list-panes', '-s', '-t', '=solocrew-test:', '-F', '#{@solocrew_agent}').trim()).toBe(agent.id);
-		// A plugin copy without SoloCrew's patch (an update since), in the cache or the one listed outside
-		// it: not started, and said why.
+		// A plugin copy without SoloCrew's patch (an update since), in the cache or one claude lists now,
+		// or settings that name a folder claude loads plugins from: not started, and said why.
 		const log = path.join(home, '.solocrew', 'autostart.log');
-		for (const copy of [server, listed]) {
+		const settings = path.join(agent.claudeConfig, 'settings.json');
+		const elsewhere = path.join(plugins, 'marketplaces', 'discord-next');
+		const spoilers: Array<[() => void, string]> = [
+			[() => writeFileSync(server, PLUGIN_SOURCE), `${server} lacks SoloCrew’s patch`],
+			[() => writeFileSync(listed, PLUGIN_SOURCE), `${listed} lacks SoloCrew’s patch`],
+			[
+				() => {
+					// Listed for the main folder since the start: claude would load it there.
+					mkdirSync(elsewhere, {recursive: true});
+					writeFileSync(path.join(elsewhere, 'server.ts'), PLUGIN_SOURCE);
+					writeFileSync(
+						path.join(plugins, 'test-listed.json'),
+						JSON.stringify([{projectPath: realpathSync(agent.mainFolder), enabled: true, installPath: elsewhere}]),
+					);
+				},
+				`${path.join(elsewhere, 'server.ts')} lacks SoloCrew’s patch`,
+			],
+			[
+				() => writeFileSync(settings, JSON.stringify({env: {CLAUDE_CODE_PLUGIN_DIRS: '/plugins'}})),
+				`${settings} names a folder Claude Code loads plugins from`,
+			],
+		];
+		for (const [spoil, said] of spoilers) {
+			rmSync(settings, {force: true});
 			await startOnDevice(fake.tools, paths, device, agentWindow(agent), startOf(agent), SETTING);
 			tmux('kill-server');
-			writeFileSync(copy, PLUGIN_SOURCE);
+			spoil();
 			await atLogin();
 			expect(spawnSync(TMUX as string, ['-L', SOCKET, 'has-session']).status).not.toBe(0);
-			expect(readFileSync(log, 'utf8')).toContain(`${copy} lacks SoloCrew’s patch`);
+			expect(readFileSync(log, 'utf8')).toContain(said);
 		}
+		rmSync(settings, {force: true});
 		// Stop closes its window and takes it off the list; one that can't take it off fails, as the agent
 		// would start again at login.
 		await startOnDevice(fake.tools, paths, device, agentWindow(agent), startOf(agent), SETTING);
@@ -746,6 +772,17 @@ describe.skipIf(!MAC || TMUX === undefined)('an agent on a device', () => {
 			state: 'stopped',
 		});
 		expect(existsSync(entry)).toBe(false);
+	});
+
+	it('installs the plugin again when the copy claude lists for the main folder lost its files', async () => {
+		const {device, config, agent} = await started();
+		await stopOnDevice(fake.tools, paths, device, agentWindow(agent), SETTING);
+		const copy = path.join(config, 'plugins', 'cache', 'claude-plugins-official', 'discord', '0.0.6');
+		rmSync(copy, {recursive: true, force: true});
+		await expect(
+			startOnDevice(fake.tools, paths, device, agentWindow(agent), startOf(agent), SETTING),
+		).resolves.toMatchObject({problem: null});
+		expect(readFileSync(path.join(copy, 'server.ts'), 'utf8')).toContain(FLUXER_ENDPOINT_MARKER);
 	});
 
 	it('brings a copy an earlier SoloCrew patched in part up to this patch', async () => {
@@ -832,13 +869,23 @@ describe.skipIf(!MAC)('the settings API for devices', () => {
 		// Its config is the device's: this Mac's own aren't offered it, nor is it offered this Mac's agents.
 		const state = (await call(SOLOCREW_CHANNELS.state)) as {claudeConfigs: Array<string>};
 		expect(state.claudeConfigs).not.toContain(config);
-		// A server on this Mac is one the device can't reach.
-		await call(SOLOCREW_CHANNELS.saveAgent, {id: saved.id, apiUrl: 'http://localhost:8088/api/v1'});
+		// A server on this Mac is one the device can't reach: refused when saved, and by a start of a record
+		// that has one.
+		const local = 'http://localhost:8088/api/v1';
+		await expect(call(SOLOCREW_CHANNELS.saveAgent, {id: saved.id, apiUrl: local})).rejects.toThrow(
+			'The agent’s server runs on this Mac, which its device can’t reach',
+		);
+		const written = await readSoloCrewConfig(paths);
+		await writeSoloCrewConfig(paths, {
+			...written,
+			agents: written.agents.map((agent) => (agent.id === saved.id ? {...agent, apiUrl: local} : agent)),
+		});
 		await expect(call(SOLOCREW_CHANNELS.startAgent, saved.id)).resolves.toMatchObject({
 			state: 'failed',
 			problem: 'start-error',
 			reason: 'The agent’s server runs on this Mac, which its device can’t reach',
 		});
+		await writeSoloCrewConfig(paths, written);
 		// Its status comes from the device, which says when it can't be reached; then it may be running
 		// there, so it isn't renamed.
 		writeFileSync(path.join(world, 'devices', `${STUDIO}.json`), JSON.stringify({offline: true}));

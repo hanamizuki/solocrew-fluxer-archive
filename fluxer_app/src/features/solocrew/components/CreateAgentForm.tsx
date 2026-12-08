@@ -643,9 +643,9 @@ const NewAgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktop
 				</p>
 			)}
 
-			{/* Afresh for another device: what was typed there is that Mac's path. */}
+			{/* Afresh for another device or unfinished agent: what was typed is that Mac's path, for that agent. */}
 			<AgentSettingsFields
-				key={settings.device}
+				key={`${settings.device}\n${target ?? ''}`}
 				desktop={desktop}
 				name={trimmed}
 				settings={settings}
@@ -733,6 +733,14 @@ function AgentSettingsFields({
 	const [typed, setTyped] = useState('');
 	const [typedProblem, setTypedProblem] = useState<string | null>(null);
 	const [checkingTyped, setCheckingTyped] = useState(false);
+	// A check that answers once these fields are gone (another device or unfinished agent) adds nothing.
+	const shown = useRef(true);
+	useEffect(() => {
+		shown.current = true;
+		return () => {
+			shown.current = false;
+		};
+	}, []);
 	const addDeviceFolder = async (target: AgentDevice) => {
 		const folder = typed.trim();
 		if (folder === '') return;
@@ -740,18 +748,18 @@ function AgentSettingsFields({
 		onFolderCheck(1);
 		setTypedProblem(null);
 		try {
-			if (!(await desktop.isDeviceFolder(target.id, folder))) {
+			const there = await desktop.isDeviceFolder(target.id, folder);
+			if (!shown.current) return;
+			if (!there) {
 				setTypedProblem(i18n._(M.DEVICE_FOLDER_NOT_THERE_DESCRIPTOR, {folder, device: target.name}));
 				return;
 			}
 			setTyped('');
-			// Not onto another device's settings, chosen while this one checked.
 			setSettings((current) =>
-				current.device !== target.id || current.extraFolders.includes(folder)
-					? current
-					: {...current, extraFolders: [...current.extraFolders, folder]},
+				current.extraFolders.includes(folder) ? current : {...current, extraFolders: [...current.extraFolders, folder]},
 			);
 		} catch (error) {
+			if (!shown.current) return;
 			setTypedProblem(
 				i18n._(M.DEVICE_CONFIG_CHECK_FAILED_DESCRIPTOR, {device: target.name, reason: errorReason(error)}),
 			);

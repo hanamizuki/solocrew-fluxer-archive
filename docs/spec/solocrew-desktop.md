@@ -610,8 +610,9 @@ the user, is left alone. One move runs at a time, whichever agent's, and the age
 from the Mac app first, so a second Save, or a form opened before the move, makes no second
 forum; an agent another form moved already is only started if it isn't running. While it runs
 the page shows progress instead of what Save will do, and nothing on it can change. If it stops
-part way, the page says why, with Try again, which continues: a stop that failed, or that left
-the agent's window open (the page then says to stop it first), has made nothing; a forum the
+part way, the page says why, with Try again, which continues: a stop that failed, that left
+the agent's window open (the page then says to stop it first), or that couldn't reach the agent's
+device, which may still run it, has made nothing; a forum the
 server refused (the crew no longer lets the user manage its channels, say) leaves the agent
 stopped, as its status says; and a forum the Mac app couldn't save is kept in the app's memory
 and saved first on the next try, with that try's settings, never made again; that try restarts
@@ -949,7 +950,8 @@ here, with the same window, values and plugin patch.
   says whether Homebrew is there. Over SSH the device's keychain is locked, so `claude auth login`
   there keeps the sign-in in the config's `.credentials.json` (Anthropic's authentication docs); the
   check gives a command for this Mac's Terminal that opens an SSH session to the device with this
-  Mac's key for it and runs `claude auth login` with that config. The user signs in with this Mac's
+  Mac's key for it and runs `claude auth login` with that config (for `~/.claude`, with
+  `CLAUDE_CONFIG_DIR` unset, whatever the account's shell files set). The user signs in with this Mac's
   browser and pastes the code back. Claude Code run on that Mac outside SoloCrew, where the keychain
   is open, moves a config's sign-in into the keychain when it next writes it, where SSH can't read
   it, so the form asks for a config only agents use there. Signing in with a Console API key needs a
@@ -961,15 +963,17 @@ here, with the same window, values and plugin patch.
   installer's last line. Without Homebrew it shows the commands that install Homebrew, then tmux, to
   run on the device.
 - Folders: the main folder is a folder inside the device's `~/SoloCrew/workspace/` once links are
-  resolved there; the list offers what this Mac's list would (hidden folders left out, links not
-  followed, the folders in those it looks into, 5,000 at most, the shallowest first). The device
+  resolved there, whose real path a save would accept; the list offers what this Mac's list would
+  (hidden folders left out, links not followed but a linked workspace itself, the folders in those
+  it looks into, 5,000 at most, the shallowest first). The device
   sends them all and this Mac filters them, keeping them half a minute while a filter is typed;
   making or removing a folder there from this Mac reads them again. A new main folder is made there
   and taken back as here. Extra folders are full paths of folders the account can list over SSH: macOS keeps
   Desktop, Documents, Downloads and iCloud from SSH sessions unless Remote Login's "Allow full disk
   access for remote users" is on, and from the login script unless the user allows it.
 - Starting: a start checks the window, tools and sign-in there, downloads bun into
-  `~/.solocrew/bin` as this Mac does, installs or turns on the plugin for the main folder, then reads
+  `~/.solocrew/bin` as this Mac does, installs or turns on the plugin for the main folder (installing
+  it again when the copy claude lists for that folder lost its files, as here), then reads
   every copy of the plugin in the config's cache, and any other copy claude lists, over SSH, patches
   each here with the same code and writes it back, each only while it is what was read; before the
   window opens, every copy has to carry the patch. It then prepares Claude's state file (onboarding
@@ -977,22 +981,29 @@ here, with the same window, values and plugin patch.
   reading it again after another session's change, three tries at most; writes the agent's state
   folder (`~/.solocrew/data/agents/<agent ID>/`, 0700, with `.env`, `access.json` and, while it
   doesn't ask before each action, `claude-settings.json`, all 0600); and opens the window with the
-  same values as here. An agent whose server is `http://` (one on this Mac) doesn't start there,
-  since the device can't reach it.
+  same values as here. An agent whose server is `http://` (one on this Mac) isn't saved on a device,
+  which can't reach it: the setup's first save is refused, before a bot or channel is made; nor does
+  a record that has one start there.
 - tmux: agents on a device run in a tmux server of their own, `tmux -L solocrew`, session
   `solocrew`, which gets umask 022 like this Mac's agents. Every change of its windows (a start, a
   stop, the login script) holds `~/.solocrew/.windows-lock` (lockf, 15 seconds at most), so no two
   open a window for one agent. The command that opens the agent's window is an ssh command for this
   Mac's Terminal.
-- At login: a start also writes the agent's entry, `~/.solocrew/autostart/<agent ID>` (the plugin
-  copies it checked and the window's values, 0600), `~/.solocrew/start-agents.sh`, and the LaunchAgent
+- At login: a start also writes the agent's entry, `~/.solocrew/autostart/<agent ID>` (the claude,
+  tool folders and main folder its check of the plugin runs with, and the window's values, 0600),
+  `~/.solocrew/start-agents.sh`, and the LaunchAgent
   `~/Library/LaunchAgents/tw.hanamizuki.solocrew.agents.plist`, the last only when it changed;
   launchd loads it at the next login, with SessionCreate, so it sees the keychain locked as SSH does.
-  It reads each entry under the window lock, so a start or stop meanwhile is never undone, and
-  starts the agent unless its window is up, or a copy of its plugin lacks the patch (one the start
-  checked, or one in the config's cache, where an update puts a new version) or none is there; that
-  agent waits for a start from the app, and what it skips goes to `~/.solocrew/autostart.log`. Stop
-  takes the agent off the list, and fails when it can't, since the agent would start again. macOS lists the LaunchAgent in
+  For each entry it checks the plugin as the start left it: no settings file (the config's
+  `settings.json`, the Mac's managed settings) names `CLAUDE_CODE_PLUGIN_DIRS`,
+  `CLAUDE_CODE_PLUGIN_SEED_DIR` or `CLAUDE_CODE_PLUGIN_CACHE_DIR`, and every copy claude lists for the
+  main folder now, and every one in the config's cache, where an update puts a new version, has the
+  patch, with at least one there. An agent that fails it (an update, or a change of its config,
+  since; a config whose settings move the plugin cache always does) waits for a start from the app,
+  and what it skips goes to `~/.solocrew/autostart.log`. Then, under the window lock, it reads the
+  entry again, so a start or stop meanwhile is never undone, and opens the window unless the agent
+  has one. Stop takes the agent off the list, and fails when it can't, since the agent would start
+  again. macOS lists the LaunchAgent in
   Login Items as `sh`, and agents don't come back at login once it is turned off there; it runs only
   once the device's user is logged in (by hand, or with automatic login, which FileVault doesn't
   allow).
@@ -1005,8 +1016,8 @@ here, with the same window, values and plugin patch.
   seconds or minutes. So a save asks the device before its turn (about the config and folders it
   sends, and about the agent's window when it renames the agent or gives it another bot; a start
   asked since then has the save made again), a device's folder is made or removed outside the queue,
-  and a start reads the agent's record in the queue, after every save asked before it, then runs in
-  that agent's order and its device's, apart from the queue; another device's start, or this Mac's,
+  and a start waits for that agent's saves asked before it, reads its record in the queue, after
+  every save asked before it, then runs in that agent's order and its device's, apart from the queue; another device's start, or this Mac's,
   doesn't wait for it.
 - Removing the device leaves its agents running there, with their state folders and bot tokens; this
   Mac can't reach them any more.

@@ -345,6 +345,19 @@ async function startAgent(paths: SoloCrewPaths, agent: SoloCrewAgentRecord): Pro
 const startsAsked = new Map<string, number>();
 // How many were asked for since the app started, so a save knows of one asked after it read the window.
 const startRequests = new Map<string, number>();
+// Each agent's saves under way, from the request on: one asks a device before its turn in the shared
+// queue, and a start asked meanwhile waits for it, so it reads what was saved.
+const savesAsked = new Map<unknown, Promise<unknown>>();
+
+function agentSave<T>(id: unknown, save: () => Promise<T>): Promise<T> {
+	const saved = save();
+	const all = Promise.all([savesAsked.get(id), saved.catch(() => undefined)]);
+	savesAsked.set(id, all);
+	void all.then(() => {
+		if (savesAsked.get(id) === all) savesAsked.delete(id);
+	});
+	return saved;
+}
 
 async function status(
 	owner: WindowOwner,
@@ -477,6 +490,7 @@ function agentStart(
 	startRequests.set(id, (startRequests.get(id) ?? 0) + 1);
 	const started = inAgentOrder(id, async () => {
 		const paths = soloCrewPaths();
+		await savesAsked.get(id);
 		const here = await serialized(async (): Promise<SoloCrewStatus | SoloCrewAgentRecord> => {
 			const agent = await findAgent(paths, id);
 			return agent.device === THIS_MAC ? task(paths, agent) : agent;
@@ -584,7 +598,10 @@ async function saveAgent(paths: SoloCrewPaths, value: unknown, facts: DeviceFact
 	let mainFolder: string | null | undefined;
 	if (sent.mainFolder === undefined) mainFolder = undefined;
 	else if (deviceId === THIS_MAC) mainFolder = await folderInside(agentsWorkspace(config.workspace), sent.mainFolder);
-	else mainFolder = facts.there?.main ?? null;
+	else {
+		const there = facts.there?.main;
+		mainFolder = isAbsolutePathValue(there) ? there : null;
+	}
 	if (mainFolder === null) throw new Error('The main folder must be a folder inside the SoloCrew folder’s workspace');
 	const fields = mainFolder === undefined ? sent : {...sent, mainFolder};
 	// Each a folder the account can list where the agent runs: on a device, as it said before the queue.
@@ -615,6 +632,11 @@ async function saveAgent(paths: SoloCrewPaths, value: unknown, facts: DeviceFact
 		throw new Error('An agent’s bot needs its owner and server saved with it');
 	}
 	if (token !== undefined && !hasBot) throw new Error('An agent’s bot token needs its bot saved with it');
+	// http is only ever to this Mac (isApiUrl), a server a device can't reach: refused at the setup's
+	// first save, before a bot or channel is made for the agent there.
+	if (agent.device !== THIS_MAC && agent.apiUrl?.startsWith('http://')) {
+		throw new Error('The agent’s server runs on this Mac, which its device can’t reach');
+	}
 	// The recorded bot is the one whose token is saved, so another bot comes with its own token.
 	const newBot = replacesBot(current, agent);
 	if (newBot && token === undefined) throw new Error('An agent’s new bot needs its token saved with it');
@@ -806,9 +828,11 @@ export function registerSoloCrewHandlers(): void {
 		async (_event, value) => {
 			const paths = soloCrewPaths();
 			// SSH to a device takes seconds, so what it says is asked before the shared queue, which it would
-			// hold up; the save itself takes its turn there.
-			const facts = await askDeviceFacts(paths, value);
-			return serialized(() => saveAgent(paths, value, facts));
+			// hold up; the save itself takes its turn there, and the agent's starts asked meanwhile wait for it.
+			return agentSave(isRecord(value) ? value.id : undefined, async () => {
+				const facts = await askDeviceFacts(paths, value);
+				return serialized(() => saveAgent(paths, value, facts));
+			});
 		},
 		false,
 	);

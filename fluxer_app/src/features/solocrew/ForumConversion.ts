@@ -87,6 +87,12 @@ async function stopForMove(desktop: Pick<SoloCrewDesktopAPI, 'stopAgent'>, id: s
 	if (state === 'running' || state === 'waiting') {
 		throw new Error('The agent’s window didn’t close, so it would stay on its old channel; stop it, then try again.');
 	}
+	// fork: a device that doesn't answer may have its window up still.
+	if (state === 'unreachable') {
+		throw new Error(
+			'This Mac can’t reach the agent’s device to stop it, so it would stay on its old channel; try again once it can.',
+		);
+	}
 }
 
 /**
