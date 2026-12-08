@@ -68,7 +68,12 @@ function status(state: SoloCrewSpriteState): SoloCrewStatus {
 
 /** The Mac app, which records the agent as it merges saves, and every call in `log`. */
 function fakeMac(
-	options: {failSave?: () => boolean; failStop?: () => boolean; stoppedState?: () => SoloCrewSpriteState} = {},
+	options: {
+		failSave?: () => boolean;
+		failStop?: () => boolean;
+		failRestart?: () => boolean;
+		stoppedState?: () => SoloCrewSpriteState;
+	} = {},
 ) {
 	const log: Array<string> = [];
 	const saved: Array<SoloCrewAgentUpdate> = [];
@@ -110,6 +115,7 @@ function fakeMac(
 		},
 		restartAgent: async (_id: string): Promise<SoloCrewStatus> => {
 			log.push('restart');
+			if (options.failRestart?.()) throw new Error('This Mac couldn’t reach the agent’s device to stop it');
 			return status('running');
 		},
 	};
@@ -280,6 +286,24 @@ describe('ForumConversionState', () => {
 			'DELETE /channels/400/permissions/200',
 			'restart',
 		]);
+	});
+
+	it('restarts the agent again on the next try when the move’s restart failed', async () => {
+		let fail = true;
+		const mac = fakeMac({failRestart: () => fail});
+		const server = fakeServer(mac.log);
+		const moving = new ForumConversionState();
+		assert.strictEqual(await moving.run(server.post, server.patch, server.remove, mac, writer, edit, 'writer'), null);
+		assert.match(moving.error ?? '', /couldn’t reach the agent’s device/);
+		fail = false;
+		// Saved on the forum already, so it isn't moved again, but its old window may still run: restarted.
+		const moved = await moving.run(server.post, server.patch, server.remove, mac, writer, edit, 'writer');
+		assert.partialDeepStrictEqual(moved, {channelId: '500', chatMode: 'forum'});
+		assert.deepStrictEqual(
+			mac.log.filter((step) => step === 'start' || step === 'restart'),
+			['restart', 'restart'],
+		);
+		assert.strictEqual(server.forums, 1);
 	});
 
 	it('keeps the agent stopped with the error when the crew refuses the forum, and Try again continues', async () => {

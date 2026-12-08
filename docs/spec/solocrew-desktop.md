@@ -279,8 +279,9 @@ Agent and listed on the Agents tab, both through the settings API.
   for the Steward, or for an agent on a device one that device offers) and its main folder,
   and the Mac app gives the agent an ID. It also names the agent's device, This Mac (`local`)
   unless it names a paired device; the device's config and folders are checked there, and the
-  agent stays on its device once its channel is made. Until then a save may move it to another
-  device with a Claude config, main folder and extra folders of that device's. A bot is
+  agent stays on its device once its channel is made, which isn't recorded while that device is
+  removed. Until then a save may move it to another device with a Claude config, main folder and
+  extra folders of that device's. A bot is
   recorded only with the agent's owner and server, which then can't change, and a bot token
   is saved only with its bot, so it is held to them too; a save that records another bot
   needs that bot's token with it. No two agents, nor an agent and the Steward, have the same
@@ -617,7 +618,8 @@ device, which may still run it, has made nothing; a forum the
 server refused (the crew no longer lets the user manage its channels, say) leaves the agent
 stopped, as its status says; and a forum the Mac app couldn't save is kept in the app's memory
 and saved first on the next try, with that try's settings, never made again; that try restarts
-the agent too, so one started in between doesn't stay on the old channel. Quitting the app
+the agent too, so one started in between doesn't stay on the old channel, as does the try after a
+restart that failed (its device out of reach, say). Quitting the app
 before then makes the next try make another forum, as a setup makes another channel. A forum the
 server made whose answer never arrived (as when the account switches during that request, which
 aborts it) is made again on the next try, as for the setup. A rename or

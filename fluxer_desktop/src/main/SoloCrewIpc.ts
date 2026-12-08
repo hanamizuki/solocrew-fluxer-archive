@@ -647,6 +647,9 @@ async function saveAgent(paths: SoloCrewPaths, value: unknown, facts: DeviceFact
 	const {id = randomUUID(), token, ...sent} = update;
 	const current = config.agents.find((agent) => agent.id === id) ?? null;
 	if (update.id !== undefined && current === null) throw new Error('Unknown agent');
+	// A channel ties the agent to its device for good, so one recorded for an agent whose device was
+	// removed meanwhile (during its setup, say) is refused: it may still move to a paired one first.
+	if (deviceId !== THIS_MAC && update.channelId != null && current?.channelId == null) deviceNamed(config, deviceId);
 	// Chosen with the agent: once its channel is made, a window of its may run there with its bot.
 	if (update.device !== undefined && current !== null && update.device !== current.device) {
 		if (current.channelId !== null) throw new Error('An agent stays on its device once its channel is made');

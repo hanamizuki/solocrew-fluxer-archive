@@ -162,6 +162,8 @@ export class ForumConversionState {
 	renaming = false;
 	/** Per agent, the forum the Mac app couldn't save; that agent's next try saves it first. */
 	private readonly unsaved = new Map<string, SoloCrewAgentUpdate>();
+	/** fork: the agents this state moved whose restart hasn't worked yet; their next try restarts them. */
+	private readonly restartsOwed = new Set<string>();
 
 	constructor() {
 		// Shallow: a deep observable would turn what goes to the Mac app into a proxy, which IPC can't copy.
@@ -202,8 +204,11 @@ export class ForumConversionState {
 				await this.finish(patch, remove, {agentId, channelId, name: channelName, renamed: false, botId});
 			}
 			// A Start pressed while it moved may have opened a window on the old channel, which a start would
-			// leave running: an agent this run moved is restarted; one another form moved already, only started.
-			await (moved.channelId === current.channelId ? desktop.startAgent(agent.id) : desktop.restartAgent(agent.id));
+			// leave running: an agent this run moved, or an earlier run whose restart failed (its device out
+			// of reach, say), is restarted; one another form moved already, only started.
+			if (moved.channelId !== current.channelId) this.restartsOwed.add(agent.id);
+			await (this.restartsOwed.has(agent.id) ? desktop.restartAgent(agent.id) : desktop.startAgent(agent.id));
+			this.restartsOwed.delete(agent.id);
 			agentRestarts.done(agent.id);
 			return moved;
 		} catch (failure) {

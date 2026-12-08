@@ -884,6 +884,13 @@ describe.skipIf(!MAC)('the settings API for devices', () => {
 		await expect(call(SOLOCREW_CHANNELS.saveAgent, {...first, name: 'Other', device: randomUUID()})).rejects.toThrow(
 			'Unknown device',
 		);
+		// A channel isn't recorded for it while its device is removed, which would tie it there for good.
+		const paired = await readSoloCrewConfig(paths);
+		await writeSoloCrewConfig(paths, {...paired, devices: []});
+		await expect(
+			call(SOLOCREW_CHANNELS.saveAgent, {id: saved.id, ownerId: '5', apiUrl: API_URL, channelId: '4'}),
+		).rejects.toThrow('Unknown device');
+		await writeSoloCrewConfig(paths, paired);
 		// Once its channel is made, it stays on its device.
 		await call(SOLOCREW_CHANNELS.saveAgent, {id: saved.id, ownerId: '5', apiUrl: API_URL, channelId: '4'});
 		await expect(call(SOLOCREW_CHANNELS.saveAgent, {id: saved.id, device: 'local'})).rejects.toThrow(
