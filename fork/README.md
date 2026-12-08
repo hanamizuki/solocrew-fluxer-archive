@@ -101,7 +101,7 @@ upstream merges stay clean. Today they are:
     server. The code is new files (`lib/features/solocrew/`,
     `lib/l10n/solocrew_messages.dart`); `guild_navbar.dart` only wires it in.
 
-Host names, addresses and paths of our machines never go into this public
+Host names, addresses and paths of our machines never go into this
 repository. The scripts read them from a private env file (`FLUXER_FORK_ENV`,
 default `~/Agents/references/fluxer-fork.env`).
 
@@ -165,7 +165,12 @@ stays on; disable any other upstream workflow that shows up in Actions.
 fork/deploy-server.sh <version>[-<n>]      # the part after hana-server@ in the tag
 ```
 
-On the server it downloads the release and checks the checksum, builds the
+Run it on a machine where `gh` can read this repository. Unless the server
+already built that release, the script downloads it there with `gh`, checks the
+checksum and copies the tarball, `SHA256SUMS` and `Dockerfile` to the server.
+So the server needs no GitHub access, and the fork may be private.
+
+On the server it checks the checksum again, builds the
 image `local/fluxer:fork-<version>[-<n>]` from the tarball, takes a backup with
 `fluxerd backup` and copies it out of the data volume into `backups/`, points
 `compose.yaml` at the new image (the old file is kept as

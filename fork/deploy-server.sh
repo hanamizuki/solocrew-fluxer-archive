@@ -9,38 +9,46 @@
 # .github/workflows/fork-server-dist.yaml makes when that tag is pushed. <version>
 # is the upstream release the build is based on; -<n> marks a later build of the
 # fork on that same release (see fork/README.md).
-# On the server it: downloads the release and checks its checksum, builds the
-# image local/fluxer:fork-<version>[-<n>] from the tarball, takes a backup and copies
+# Unless the server already built that release, the machine that runs this
+# downloads it with gh, checks its checksum and copies the tarball, SHA256SUMS
+# and Dockerfile to the server. So the server needs no GitHub access, and the
+# repository may be private.
+# On the server it: checks the checksum again, builds the image
+# local/fluxer:fork-<version>[-<n>] from the tarball, takes a backup and copies
 # it out of the data volume, points compose.yaml at the new image, starts it and
 # waits until it's healthy. Rollback steps are in fork/README.md.
 #
-# This repository is public, so which machine and folder to use come from a
+# Which machine and folder to use stay out of this repository: they come from a
 # private env file, FLUXER_FORK_ENV (default ~/Agents/references/fluxer-fork.env).
 # It must define:
 #   fluxer_remote "<command>"   runs <command> on the server, stdin passed through
 #   FLUXER_SERVER_DIR           folder holding compose.yaml, relative to the server user's home
 set -euo pipefail
 
+# Names both parts below agree on for a release <version>[-<n>]: the deploying
+# machine puts the release files under $work in the server folder, and the server
+# builds $image from them.
+names() {
+  version="${1%%-*}" # the upstream release; the build and its tarball carry this one
+  image="local/fluxer:fork-$1"
+  work="build/fork-$1"
+  tarball="fluxer-${version}-linux-amd64.tar.zst"
+}
+
 if [[ "${1:-}" == --remote ]]; then
   # --- This part runs on the server (sent over stdin by the part below). ---
-  release="$2" dir="$3" repo="$4"
-  version="${release%%-*}" # the upstream release; the build and its tarball carry this one
+  release="$2" dir="$3"
+  names "$release"
   cd ~ && cd "$dir"
-  tag="hana-server@${release}"
-  image="local/fluxer:fork-${release}"
-  work="build/fork-${release}"
   fluxerd=/opt/fluxer/current/bin/fluxerd # full path: older images don't put it on PATH
 
   if docker image inspect "$image" >/dev/null 2>&1; then
     echo "==> $image already built"
+  elif [[ ! -f "$work/dist/$tarball" || ! -f "$work/SHA256SUMS" || ! -f "$work/Dockerfile" ]]; then
+    echo "!! the release files aren't in $dir/$work; deploy with fork/deploy-server.sh from a machine with gh, which copies them here" >&2
+    exit 1
   else
-    echo "==> downloading $tag"
-    mkdir -p "$work/dist" "$work/ctx"
-    base="https://github.com/${repo}/releases/download/${tag/@/%40}"
-    tarball="fluxer-${version}-linux-amd64.tar.zst"
-    curl -fsSL --retry 3 -o "$work/dist/$tarball" "$base/$tarball"
-    curl -fsSL --retry 3 -o "$work/SHA256SUMS" "$base/SHA256SUMS"
-    curl -fsSL --retry 3 -o "$work/Dockerfile" "$base/Dockerfile"
+    mkdir -p "$work/ctx" # an empty build context: the tarball comes in through the dist context
     (cd "$work/dist" && grep -E "  ${tarball}\$" ../SHA256SUMS | sha256sum -c -)
     echo "==> building $image"
     docker build -f "$work/Dockerfile" --build-arg SOURCE=fromdist --build-arg BUILD_VERSION="$version" \
@@ -96,5 +104,24 @@ env_file="${FLUXER_FORK_ENV:-$HOME/Agents/references/fluxer-fork.env}"
 source "$env_file"
 : "${FLUXER_SERVER_DIR:?set it in $env_file}"
 repo="${FLUXER_FORK_REPO:-hanamizuki/solocrew-fluxer}"
-gh release view "hana-server@${release}" --repo "$repo" >/dev/null # fail early when the build isn't published yet
-fluxer_remote "bash -s -- --remote $(printf '%q %q %q' "$release" "$FLUXER_SERVER_DIR" "$repo")" <"$0"
+tag="hana-server@${release}"
+gh release view "$tag" --repo "$repo" >/dev/null # fail early when the build isn't published yet
+names "$release"
+
+# The server needs no GitHub access: the release is downloaded here, with gh's
+# login, and copied over. Skipped when the server already built it.
+# An unreachable server stops the script here (set -e), before a large download.
+built="$(fluxer_remote "docker image inspect $(printf %q "$image") >/dev/null 2>&1 && echo yes || echo no" </dev/null)"
+if [[ "$built" != yes ]]; then
+  tmp="$(mktemp -d)"
+  trap 'rm -rf "$tmp"' EXIT
+  echo "==> downloading $tag"
+  gh release download "$tag" --repo "$repo" --dir "$tmp" --pattern "$tarball" --pattern SHA256SUMS --pattern Dockerfile
+  sha256=(shasum -a 256); command -v shasum >/dev/null || sha256=(sha256sum) # macOS has shasum; some Linux only sha256sum
+  (cd "$tmp" && grep -E "  ${tarball}\$" SHA256SUMS | "${sha256[@]}" -c -)
+  echo "==> copying it to the server"
+  for f in "dist/$tarball" SHA256SUMS Dockerfile; do # server paths; locally all three sit in $tmp
+    fluxer_remote "cd ~ && cd $(printf %q "$FLUXER_SERVER_DIR") && mkdir -p $(printf %q "$work/dist") && cat >$(printf %q "$work/$f")" <"$tmp/${f#dist/}"
+  done
+fi
+fluxer_remote "bash -s -- --remote $(printf '%q %q' "$release" "$FLUXER_SERVER_DIR")" <"$0"
