@@ -913,7 +913,7 @@ msgstr "{device} 上的資料夾"
 #. Shown when an extra folder typed for an agent on another Mac isn’t there, or can’t be read over SSH. {device} is that Mac’s name; Desktop, Documents, Downloads and the quoted option are names macOS shows, use them as macOS does in your language.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "{folder} isn’t a folder on {device} that this Mac can read over SSH. One in Desktop, Documents or Downloads needs Remote Login’s “Allow full disk access for remote users” turned on there."
-msgstr "{folder} 不是 {device} 上這台 Mac 能透過 SSH 讀到的資料夾。放在「桌面」、「文件」或「下載項目」裡的資料夾，需要在 {device} 的「遠端登入」設定中允許遠端使用者完整取用磁碟。"
+msgstr "{folder} 不是 {device} 上這台 Mac 能透過 SSH 讀到的資料夾。放在「桌面」、「文件」或「下載項目」裡的資料夾，需要在 {device} 的「遠端登入」中開啟「允許遠端使用者完全取用磁碟」。"
 
 #. Status of an agent on another Mac that this Mac can’t reach now, so whether it runs isn’t known.
 #: src/features/solocrew/SoloCrewMessages.ts

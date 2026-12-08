@@ -534,10 +534,7 @@ describe.skipIf(!MAC)('installing on a device', () => {
 		await expect(checkOnDevice(fake.tools, paths, device, config, [], SETTING)).resolves.toMatchObject({
 			missing: expect.arrayContaining(['claude']),
 		});
-		await expect(installOnDevice(fake.tools, paths, device, 'claude', SETTING)).resolves.toEqual({
-			installed: true,
-			reason: null,
-		});
+		await expect(installOnDevice(fake.tools, paths, device, 'claude', SETTING)).resolves.toBeUndefined();
 		await expect(checkOnDevice(fake.tools, paths, device, config, [], SETTING)).resolves.toMatchObject({
 			loggedIn: true,
 		});
@@ -546,16 +543,12 @@ describe.skipIf(!MAC)('installing on a device', () => {
 	it('installs tmux with Homebrew, and without Homebrew says so', async () => {
 		let device = setDevice({tmux: false, brew: true});
 		const config = signedIn(path.join(deviceHome(), '.claude'));
-		await expect(installOnDevice(fake.tools, paths, device, 'tmux', SETTING)).resolves.toEqual({
-			installed: true,
-			reason: null,
-		});
+		await expect(installOnDevice(fake.tools, paths, device, 'tmux', SETTING)).resolves.toBeUndefined();
 		await expect(checkOnDevice(fake.tools, paths, device, config, [], SETTING)).resolves.toMatchObject({missing: []});
 		device = setDevice({tmux: false});
-		await expect(installOnDevice(fake.tools, paths, device, 'tmux', SETTING)).resolves.toEqual({
-			installed: false,
-			reason: 'Homebrew isn’t on this Mac',
-		});
+		await expect(installOnDevice(fake.tools, paths, device, 'tmux', SETTING)).rejects.toThrow(
+			'Homebrew isn’t on this Mac',
+		);
 	});
 });
 
@@ -693,11 +686,16 @@ describe.skipIf(!MAC || TMUX === undefined)('an agent on a device', () => {
 		expect(plist).toContain('<key>SessionCreate</key>\n\t<true/>');
 		expect(plist).toContain('exec /bin/sh "$HOME/.solocrew/start-agents.sh"');
 		const entry = path.join(home, '.solocrew', 'autostart', agent.id);
-		// The window's values as /bin/sh arguments, read back exactly.
+		const plugins = path.join(agent.claudeConfig, 'plugins');
+		const server = path.join(plugins, 'cache', 'claude-plugins-official', 'discord', '0.0.6', 'server.ts');
+		const listed = path.join(plugins, 'marketplaces', 'discord-dev', 'server.ts');
+		// The plugin copies the start checked, then the window's values, as /bin/sh arguments read back exactly.
 		const words = execFileSync('/bin/sh', ['-c', '. "$1"; printf "%s\\0" "$@"', 'sh', entry], {encoding: 'utf8'})
 			.split('\0')
 			.slice(0, -1);
-		expect(words.slice(1, 6)).toEqual([SOCKET, 'solocrew-test', agent.id, ODD, agent.claudeConfig]);
+		const copies = Number(words[0]);
+		expect(words.slice(1, 1 + copies).sort()).toEqual([server, listed].sort());
+		expect(words.slice(2 + copies, 7 + copies)).toEqual([SOCKET, 'solocrew-test', agent.id, ODD, agent.claudeConfig]);
 		expect(words).toContain(`SOLOCREW_INSTRUCTIONS=${startOf(agent).instructions}`);
 		expect(statSync(entry).mode & 0o777).toBe(0o600);
 		const atLogin = () =>
@@ -721,27 +719,47 @@ describe.skipIf(!MAC || TMUX === undefined)('an agent on a device', () => {
 		expect(runs[1]).toEqual(runs[0]);
 		expect(windows()).toHaveLength(1);
 		expect(tmux('list-panes', '-s', '-t', '=solocrew-test:', '-F', '#{@solocrew_agent}').trim()).toBe(agent.id);
-		// A plugin copy without SoloCrew's patch (an update since): not started, and said why.
-		tmux('kill-server');
-		const server = path.join(
-			agent.claudeConfig,
-			'plugins',
-			'cache',
-			'claude-plugins-official',
-			'discord',
-			'0.0.6',
-			'server.ts',
-		);
-		writeFileSync(server, PLUGIN_SOURCE);
-		await atLogin();
-		expect(spawnSync(TMUX as string, ['-L', SOCKET, 'has-session']).status).not.toBe(0);
-		expect(readFileSync(path.join(home, '.solocrew', 'autostart.log'), 'utf8')).toContain("isn't patched for SoloCrew");
-		// Stop closes its window and takes it off the list.
+		// A plugin copy without SoloCrew's patch (an update since), in the cache or the one listed outside
+		// it: not started, and said why.
+		const log = path.join(home, '.solocrew', 'autostart.log');
+		for (const copy of [server, listed]) {
+			await startOnDevice(fake.tools, paths, device, agentWindow(agent), startOf(agent), SETTING);
+			tmux('kill-server');
+			writeFileSync(copy, PLUGIN_SOURCE);
+			await atLogin();
+			expect(spawnSync(TMUX as string, ['-L', SOCKET, 'has-session']).status).not.toBe(0);
+			expect(readFileSync(log, 'utf8')).toContain(`${copy} lacks SoloCrew’s patch`);
+		}
+		// Stop closes its window and takes it off the list; one that can't take it off fails, as the agent
+		// would start again at login.
 		await startOnDevice(fake.tools, paths, device, agentWindow(agent), startOf(agent), SETTING);
+		const list = path.dirname(entry);
+		chmodSync(list, 0o500);
+		try {
+			await expect(stopOnDevice(fake.tools, paths, device, agentWindow(agent), SETTING)).rejects.toThrow(
+				'Couldn’t take the agent off the list started at login',
+			);
+		} finally {
+			chmodSync(list, 0o700);
+		}
 		await expect(stopOnDevice(fake.tools, paths, device, agentWindow(agent), SETTING)).resolves.toMatchObject({
 			state: 'stopped',
 		});
 		expect(existsSync(entry)).toBe(false);
+	});
+
+	it('brings a copy an earlier SoloCrew patched in part up to this patch', async () => {
+		const {device, config, agent} = await started();
+		await stopOnDevice(fake.tools, paths, device, agentWindow(agent), SETTING);
+		const server = path.join(config, 'plugins', 'cache', 'claude-plugins-official', 'discord', '0.0.6', 'server.ts');
+		const full = readFileSync(server, 'utf8');
+		// The endpoint without the thread fields, as a SoloCrew before them left it.
+		const older = full.replace(/ {8}chat_id, \/\*thread-metadata\*\/\n.*\n.*\n/, '        chat_id,\n');
+		expect(older).toContain(FLUXER_ENDPOINT_MARKER);
+		expect(older).not.toBe(full);
+		writeFileSync(server, older);
+		await startOnDevice(fake.tools, paths, device, agentWindow(agent), startOf(agent), SETTING);
+		expect(readFileSync(server, 'utf8')).toBe(full);
 	});
 
 	it('refuses a config whose settings add plugin folders there, where its Discord plugin may be unpatched', async () => {
@@ -827,6 +845,10 @@ describe.skipIf(!MAC)('the settings API for devices', () => {
 		await expect(call(SOLOCREW_CHANNELS.agentStatus, saved.id)).resolves.toMatchObject({state: 'unreachable'});
 		await expect(call(SOLOCREW_CHANNELS.saveAgent, {id: saved.id, name: 'Scribe'})).rejects.toThrow(
 			'This Mac can’t reach the agent’s device to see that it’s stopped',
+		);
+		// Nor restarted: the old window may still run there.
+		await expect(call(SOLOCREW_CHANNELS.restartAgent, saved.id)).rejects.toThrow(
+			'This Mac couldn’t reach the agent’s device to stop it',
 		);
 		expect((await readSoloCrewConfig(paths)).agents[0]?.device).toBe(device.id);
 	});

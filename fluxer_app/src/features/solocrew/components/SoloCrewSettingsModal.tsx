@@ -308,6 +308,11 @@ export function ClaudeConfigChoice({
 	const {i18n} = useLingui();
 	const [installing, setInstalling] = useState<SoloCrewTool | null>(null);
 	const [installFailed, setInstallFailed] = useState<{tool: SoloCrewTool; reason: string} | null>(null);
+	// Each install's end checks the config shown then, not the one shown when it began.
+	const [installsDone, setInstallsDone] = useState(0);
+	useEffect(() => {
+		if (installsDone > 0 && claudeConfig !== null) void runCheck(claudeConfig);
+	}, [installsDone]);
 	const install = (target: AgentDevice, tool: SoloCrewTool) =>
 		ModalCommands.push(
 			ModalCommands.modal(() => (
@@ -326,15 +331,10 @@ export function ClaudeConfigChoice({
 						setInstallFailed(null);
 						void desktop
 							.installOnDevice(target.id, tool)
-							.then(
-								(result) => {
-									if (!result.installed) setInstallFailed({tool, reason: result.reason ?? ''});
-								},
-								(failure: unknown) => setInstallFailed({tool, reason: errorReason(failure)}),
-							)
+							.catch((failure: unknown) => setInstallFailed({tool, reason: errorReason(failure)}))
 							.finally(() => {
 								setInstalling(null);
-								if (claudeConfig !== null) void runCheck(claudeConfig);
+								setInstallsDone((count) => count + 1);
 							});
 					}}
 					data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.install.confirm-modal"
@@ -483,7 +483,8 @@ export function ClaudeConfigChoice({
 					{i18n._(M.INSTALLING_ON_DEVICE_DESCRIPTOR, {tool: TOOL_NAMES[installing], device: device.name})}
 				</p>
 			)}
-			{installFailed !== null && device !== null && (
+			{/* Only while the tool is still missing: one installed since, another way, needs no word. */}
+			{installFailed !== null && device !== null && checked?.missing.includes(installFailed.tool) === true && (
 				<p className={styles.problem} data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.install-failed">
 					{i18n._(M.INSTALL_FAILED_DESCRIPTOR, {
 						tool: TOOL_NAMES[installFailed.tool],
@@ -1156,7 +1157,13 @@ export const SoloCrewSettingsModal = observer(({desktop}: {desktop: SoloCrewDesk
 	let page: React.ReactNode = <Spinner data-flx="solocrew.solo-crew-settings-modal.spinner" />;
 	// The devices come from their own call, so their tab doesn't wait for the settings.
 	if (tab === 'devices') {
-		page = <DevicesPage desktop={desktop} data-flx="solocrew.solo-crew-settings-modal.devices-page" />;
+		page = (
+			<DevicesPage
+				desktop={desktop}
+				agents={state?.agents ?? null}
+				data-flx="solocrew.solo-crew-settings-modal.devices-page"
+			/>
+		);
 	} else if (state !== null && tab === 'folder') {
 		page = (
 			<FolderPage

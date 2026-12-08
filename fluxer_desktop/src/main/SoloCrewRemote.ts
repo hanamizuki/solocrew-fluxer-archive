@@ -11,10 +11,15 @@
 // config's .credentials.json. In a session with the keychain open it would move the sign-in into the
 // keychain at its first renewal, where SSH, and this Mac's checks, no longer find it.
 
-import {errorMessage} from '@electron/common/ErrorMessage';
 import {createChildLogger} from '@electron/common/Logger';
-import {type DeviceTools, deviceKey, sshArgs, sshProblem} from '@electron/main/SoloCrewDevices';
-import {isAbsolutePathValue, type SoloCrewPaths, spriteAccessText, spriteEnvText} from '@electron/main/SoloCrewHome';
+import {type DeviceTools, DONE, deviceKey, NOT_RUN, runOnDevice, sshArgs} from '@electron/main/SoloCrewDevices';
+import {
+	FOLDER_LIMITS,
+	isAbsolutePathValue,
+	type SoloCrewPaths,
+	spriteAccessText,
+	spriteEnvText,
+} from '@electron/main/SoloCrewHome';
 import {FLUXER_ENDPOINT_MARKER, patchDiscordPluginSource} from '@electron/main/SoloCrewPluginPatch';
 import {
 	AGENT_OPTION,
@@ -23,19 +28,19 @@ import {
 	classifySprite,
 	discordPluginEntries,
 	findSpriteWindow,
+	isDefaultClaudeConfig,
 	lastLines,
 	MANAGED_SETTINGS,
 	mergeClaudeStateData,
 	PANE_FORMAT,
-	PLUGIN_FOLDERS_SETTING,
 	PROBE_SCRIPT,
 	parseProcessTable,
 	pluginFoldersProblem,
-	type RunResult,
 	readAuthStatus,
-	run,
 	runsWithoutAsking,
 	type SpriteStart,
+	settingsAddPluginFolders,
+	TOOLS,
 	tmuxArgument,
 	tmuxTarget,
 	type WindowOwner,
@@ -45,7 +50,6 @@ import type {
 	SoloCrewCheck,
 	SoloCrewDeviceRecord,
 	SoloCrewFolders,
-	SoloCrewInstall,
 	SoloCrewProblem,
 	SoloCrewStatus,
 	SoloCrewTool,
@@ -59,25 +63,19 @@ const logger = createChildLogger('SoloCrewRemote');
  * exports, GREP_OPTIONS or the like never reach the scripts (see SoloCrewDevices' deviceCommand).
  */
 export const DEVICE_SHELL = '/usr/bin/env -i HOME="$HOME" SHELL="$SHELL" USER="$USER" LOGNAME="$LOGNAME" /bin/sh -s';
-/** Where Homebrew puts tools on Apple silicon and on Intel Macs; a fresh account's PATH may lack them. */
-export const BREW_DIRS = '/opt/homebrew/bin:/usr/local/bin';
-/** Anthropic's native installer for Claude Code (code.claude.com/docs/en/setup), run with bash as the device's account. */
-export const CLAUDE_INSTALLER_URL = 'https://claude.ai/install.sh';
 /** The LaunchAgent that starts a device's agents again at login. */
 export const LAUNCH_AGENT = 'tw.hanamizuki.solocrew.agents';
-const DONE = 'solocrew-done';
 const MARK = '@@solocrew:';
-const MAX_REASON_LENGTH = 300;
-// A script that ended well without saying so never ran: something else answered the login.
-const NOT_RUN = 'The Mac ran another command instead of SoloCrew’s (a forced command, say)';
 const TIMEOUTS = {quick: 30_000, windows: 60_000, start: 600_000, install: 900_000} as const;
 // The Claude state file of a busy ~/.claude runs to megabytes, and comes base64-encoded.
 const MAX_OUTPUT = 64 * 1024 * 1024;
 // How long a change of a device's windows waits for another one to end.
 const WINDOW_LOCK_SECONDS = 15;
+// The most of a device's folder list read back: a few hundred thousand paths.
+const FOLDER_LISTING_BYTES = 16 * 1024 * 1024;
 
 /** A value as /bin/sh reads it back exactly: in single quotes, a ' closed, escaped and opened again. */
-export function shellWord(value: string): string {
+function shellWord(value: string): string {
 	// /bin/sh can't hold a NUL; nothing the app sends has one.
 	if (value.includes('\0')) throw new Error('A value for the device has a NUL character');
 	return `'${value.replaceAll("'", `'\\''`)}'`;
@@ -88,18 +86,37 @@ export function shellWord(value: string): string {
  * ends with its process), so this Mac's starts and stops, another Mac's and the login script never
  * open two windows for one agent, nor close one another has just opened. $1 says which: `replace`
  * opens the agent's window in place of any it has, then writes its entry ($3) on the list the login
- * script starts; `keep` opens it only while that entry is there and no window of its is; `close` takes
- * the entry away and closes its windows. Prints the new window's ID. The tmux server it starts, and
- * every window in it, gets the usual umask, as this Mac's agents have from launchd. No ' in it: the
- * login script holds it in single quotes.
+ * script starts; `close` takes the entry away and closes its windows; `keep`, the login script's,
+ * reads the entry inside the lock, so a start or stop meanwhile is never undone, and opens the window
+ * unless the agent has one, or a copy of its Discord plugin lacks the patch ($3, its marker): one the
+ * start checked, which the entry lists first, or one in the config's cache, where an update puts a new
+ * version. The window values follow: tmux, socket, session, agent, window, config, then tmux's
+ * arguments. Prints the new window's ID. The tmux server it starts, and every window in it, gets the
+ * usual umask, as this Mac's agents have from launchd. No ' in it: the login script holds it in single
+ * quotes.
  */
-export const WINDOWS = `mode=$1 entry=$2 text=$3 tmux=$4 socket=$5 session=$6 agent=$7 window=$8; shift 9
+export const WINDOWS = `mode=$1 entry=$2 extra=$3; shift 3
 umask 022
+if [ "$mode" = keep ]; then
+	[ -f "$entry" ] || exit 0
+	set --; . "$entry"
+	found=0
+	check() {
+		[ -f "$1" ] || return 0
+		found=1
+		grep -qF "$extra" "$1" || { echo "$(date): $1 lacks SoloCrew’s patch; start the agent from the SoloCrew app" >&2; exit 0; }
+	}
+	n=$1; shift
+	while [ "$n" -gt 0 ]; do check "$1"; shift; n=$((n - 1)); done
+	for f in "$6"/plugins/cache/claude-plugins-official/discord/*/server.ts; do check "$f"; done
+	[ $found = 1 ] || { echo "$(date): no copy of the Discord plugin for $4; start it from the SoloCrew app" >&2; exit 0; }
+fi
+tmux=$1 socket=$2 session=$3 agent=$4 window=$5; shift 6
 t() { "$tmux" -u -L "$socket" "$@"; }
 ids=$(t list-windows -t "=$session:" -F "#{window_id} #{${AGENT_OPTION}}" 2>/dev/null | while read -r id who; do [ "$who" = "$agent" ] && echo "$id"; done)
 case $mode in
-	keep) [ -f "$entry" ] && [ -z "$ids" ] || exit 0 ;;
-	close) rm -f "$entry" ;;
+	keep) [ -z "$ids" ] || exit 0 ;;
+	close) rm -f "$entry" "$entry.new" || { echo "Couldn’t take the agent off the list started at login" >&2; exit 5; } ;;
 esac
 for id in $ids; do t kill-window -t "$id"; done
 [ "$mode" = close ] && exit 0
@@ -108,8 +125,11 @@ else id=$(t new-session -d -s "$session" -n "$window" "$@"); fi
 case $id in @[0-9]*) ;; *) exit 4 ;; esac
 t set-option -w -t "$id" ${AGENT_OPTION} "$agent"
 t set-option -w -t "$id" remain-on-exit on
-if [ "$mode" = replace ]; then printf "%s" "$text" > "$entry.new" && chmod 600 "$entry.new" && mv -f "$entry.new" "$entry" || echo autostart-failed >&2; fi
+if [ "$mode" = replace ]; then printf "%s" "$extra" > "$entry.new" && chmod 600 "$entry.new" && mv -f "$entry.new" "$entry" || echo autostart-failed >&2; fi
 echo "$id"`;
+
+// The window change, under the lock; the login script runs the same line.
+const CHANGE_WINDOWS = `/usr/bin/lockf -k -t ${WINDOW_LOCK_SECONDS} "$HOME/.solocrew/.windows-lock" /bin/sh -c "$windows" solocrew`;
 
 // Shared by every script. `say` prints a value, `section` starts a block of output (claude's JSON is
 // pretty-printed, so none of its lines is a mark), `finish` says the script ran to its end. Tools are
@@ -141,6 +161,8 @@ inside() {
 status_sections() {
 	l=$("$tmux" -u -L "$socket" list-panes -s -t "=$session:" -F "$format" 2>/dev/null)
 	section panes; [ -n "$l" ] && printf '%s\n' "$l"
+	# ps and the last lines only for a window of the agent's: polling one without a window reads nothing more.
+	case $l in *",$agent$tab"*) ;; *) return 0 ;; esac
 	section ps; /bin/ps -A -o pid=,ppid=,args=
 	section capture
 	printf '%s\n' "$l" | while IFS= read -r line; do
@@ -148,7 +170,7 @@ status_sections() {
 	done
 }
 change_windows() {
-	mkdir -p "$HOME/.solocrew/autostart" && /usr/bin/lockf -k -t ${WINDOW_LOCK_SECONDS} "$HOME/.solocrew/.windows-lock" /bin/sh -c "$windows" solocrew "$@"
+	mkdir -p "$HOME/.solocrew/autostart" && ${CHANGE_WINDOWS} "$@"
 }
 put() {
 	t=$(mktemp "$1.XXXXXX") || return 1
@@ -196,7 +218,7 @@ known=0
 for c in "$@"; do [ "$c" = "$config" ] && known=1; done
 [ "$config" = "$h/steward" ] && known=1
 [ "$config" = "$HOME/.claude" ] && [ -d "$config" ] && known=1
-case $config in "$h"/*/*) ;; "$h"/?*) [ -d "$config" ] && known=1 ;; esac
+case $config in "$h"/*/* | "$h"/.*) ;; "$h"/?*) [ -d "$config" ] && known=1 ;; esac
 section values
 [ $known = 1 ] || { say unknown 1; finish; }
 say home "$HOME"
@@ -225,28 +247,28 @@ case $tool in
 		PATH=$search "$brew" install tmux >&2 || exit 3 ;;
 	*) exit 3 ;;
 esac
-search=$(tools_path)
+# Claude Code goes into ~/.local/bin and tmux beside brew, both already searched.
 section values
 say path "$(find_tool "$tool")"
 finish`;
 
 // The folders under ~/SoloCrew/workspace, hidden ones and what is under them left out and links never
-// followed, the shallowest first: every one down to the deepest level that keeps the list within
-// 5,000, as this Mac's walk keeps the shallowest of a list cut short. Their paths come NUL-separated
-// in base64, so any name comes through.
+// followed, the shallowest first, as this Mac's walk lists its own: it reads at most 5,000 folders,
+// and every folder in those is offered, so each level is listed while the folders above it number
+// 5,000 at most. Their paths come NUL-separated in base64, so any name comes through; 16 MB at most.
 const FOLDERS = `root="$HOME/SoloCrew/workspace"
 section values
 say root "$root"
 if [ -d "$root" ]; then
 	d=1; last=-1
 	while :; do
-		n=$(find "$root" -mindepth 1 -maxdepth $d -name '.*' -prune -o -type d -print 2>/dev/null | head -n 5001 | wc -l | tr -d ' ')
-		if [ "$n" -gt 5000 ]; then d=$((d - 1)); say truncated 1; break; fi
+		n=$(find "$root" -mindepth 1 -maxdepth $d -name '.*' -prune -o -type d -print 2>/dev/null | head -n ${FOLDER_LIMITS.visits + 1} | wc -l | tr -d ' ')
+		if [ "$n" -gt ${FOLDER_LIMITS.visits} ]; then say truncated 1; break; fi
 		if [ "$n" -eq "$last" ] || [ $d -ge 64 ]; then break; fi
 		last=$n; d=$((d + 1))
 	done
 	section folders
-	[ $d -ge 1 ] && find "$root" -mindepth 1 -maxdepth $d -name '.*' -prune -o -type d -print0 2>/dev/null | /usr/bin/base64
+	find "$root" -mindepth 1 -maxdepth $d -name '.*' -prune -o -type d -print0 2>/dev/null | head -c ${FOLDER_LISTING_BYTES} | /usr/bin/base64
 fi
 finish`;
 
@@ -263,7 +285,6 @@ finish`;
 
 // rmdir takes only an empty folder, so whatever was put there since stays.
 const REMOVE_FOLDER = `rmdir "$HOME/SoloCrew/workspace/$1" 2>/dev/null
-section values
 finish`;
 
 // The main folder as a save keeps it (inside the workspace once links are resolved), and which of the
@@ -286,24 +307,29 @@ say tmux "$tmux"
 [ -n "$tmux" ] && status_sections
 finish`;
 
-// Closes the agent's windows and takes it off the list the LaunchAgent starts at login.
+// Closes the agent's windows and takes it off the list the LaunchAgent starts at login; a Stop that
+// can't take it off fails, as the agent would start again at login.
 const STOP = `tmux=$1 probe=$2 brew_dirs=$3 socket=$4 session=$5 agent=$6 format=$7
 if [ -z "$tmux" ] || [ ! -x "$tmux" ]; then search=$(tools_path); tmux=$(find_tool tmux); fi
 entry="$HOME/.solocrew/autostart/$agent"
 section values
 say tmux "$tmux"
-if [ -z "$tmux" ]; then rm -f "$entry"
+if [ -z "$tmux" ]; then
+	rm -f "$entry" "$entry.new" || { echo 'Couldn’t take the agent off the list started at login' >&2; exit 3; }
 else
-	change_windows close "$entry" '' "$tmux" "$socket" "$session" "$agent" '' '' >/dev/null ||
-		{ echo 'Another start or stop of an agent there didn’t end in time' >&2; exit 3; }
+	e=$(mktemp)
+	change_windows close "$entry" '' "$tmux" "$socket" "$session" "$agent" '' '' >/dev/null 2>"$e"; r=$?
+	[ $r = 75 ] && echo 'Another start or stop of an agent there didn’t end in time' >> "$e"
+	if [ $r != 0 ]; then tail -n 1 "$e" >&2; rm -f "$e"; exit 3; fi
+	rm -f "$e"
 	status_sections
 fi
 finish`;
 
 // What a start needs to know before it changes anything: the window, the tools, the sign-in, bun, the
 // main folder, the plugin (from the main folder, as claude would load it there), every copy of it in
-// the config's cache, a settings file that adds plugin folders, and Claude's state file (links
-// followed, eight at most).
+// the config's cache, the settings files whose \`env\` reaches the config's sessions, and Claude's state
+// file (links followed, eight at most).
 const INSPECT = String.raw`probe=$1 brew_dirs=$2 socket=$3 session=$4 agent=$5 format=$6 config=$7 main=$8 managed=$9
 search=$(tools_path)
 tmux=$(find_tool tmux); claude=$(find_tool claude)
@@ -318,22 +344,22 @@ say shell "${'$'}{SHELL:-/bin/zsh}"
 say tmux "$tmux"; say claude "$claude"; say bun "$bun"
 [ -d "$main" ] && say main "$(cd -P "$main" && pwd -P)"
 [ -d "$config" ] && say folder 1
-for f in "$config/settings.json" "$managed"; do grep -Eqs '${PLUGIN_FOLDERS_SETTING.source.replace('?:', '')}' "$f" && say plugin_folders "$f"; done
 state_values
 if [ -n "$claude" ] && [ -d "$config" ]; then
-	claude_run plugin marketplace list --json 2>/dev/null | grep -q '"claude-plugins-official"' && say marketplace 1
 	section auth; claude_run auth status 2>/dev/null
 	section plugins; printf '%s\n' "$list"
 fi
 [ -n "$tmux" ] && status_sections
 copies
+for f in "$config/settings.json" "$managed"; do [ -f "$f" ] && { section "settings:$f"; /usr/bin/base64 < "$f"; }; done
 state_body
 finish`;
 
 // What inspect found missing: bun, downloaded as this Mac downloads its own (Bun's latest release for
-// the chip, unpacked in a folder of its own, kept once it runs), the plugin's marketplace, and the
-// plugin installed or turned on for the main folder only; then the plugin and its copies again.
-const PREPARE = String.raw`probe=$1 brew_dirs=$2 config=$3 main=$4 bun_url=$5 need_bun=$6 need_market=$7 action=$8
+// the chip, unpacked in a folder of its own, kept once it runs), and the plugin installed (its
+// marketplace added first when the config doesn't know it) or turned on for the main folder only; then
+// the plugin and its copies again.
+const PREPARE = String.raw`probe=$1 brew_dirs=$2 config=$3 main=$4 bun_url=$5 need_bun=$6 action=$7
 search=$(tools_path); claude=$(find_tool claude)
 download_bun() {
 	case $(uname -m) in arm64) b=bun-darwin-aarch64 ;; x86_64) b=bun-darwin-x64 ;; *) return 1 ;; esac
@@ -349,7 +375,9 @@ section values
 if [ "$need_bun" = 1 ]; then
 	if download_bun; then say bun "$HOME/.solocrew/bin/bun"; else say bun ''; fi
 fi
-if [ "$need_market" = 1 ]; then claude_run plugin marketplace add anthropics/claude-plugins-official >&2; fi
+if [ "$action" = install ] && ! claude_run plugin marketplace list --json 2>/dev/null | grep -q '"claude-plugins-official"'; then
+	claude_run plugin marketplace add anthropics/claude-plugins-official >&2
+fi
 if [ -n "$action" ]; then (cd "$main" && claude_run plugin "$action" discord@claude-plugins-official --scope local) >&2; fi
 list=$(cd "$main" && claude_run plugin list --json 2>/dev/null)
 section plugins; printf '%s\n' "$list"
@@ -386,9 +414,10 @@ const LAUNCH = `socket=$1 session=$2 agent=$3 tmux=$4 window=$5 config=$6 format
 env_text=$1 access=$2 settings=$3 entry_text=$4 boot=$5 plist=$6 n=$7; shift 7
 section values
 while [ "$n" -gt 0 ]; do
-	if ! grep -qF '${FLUXER_ENDPOINT_MARKER}' "$1" 2>/dev/null; then
-		[ "$(cksum < "$1" 2>/dev/null)" = "$3" ] ||
-			{ echo 'A copy of the Discord plugin changed while the agent was starting; start it again' >&2; exit 3; }
+	# Another path to the same file may have written it already in this loop.
+	now=$(cksum < "$1" 2>/dev/null)
+	if [ "$now" != "$(printf '%s' "$4" | cksum)" ]; then
+		[ "$now" = "$3" ] || { echo 'A copy of the Discord plugin changed while the agent was starting; start it again' >&2; exit 3; }
 		put "$1" "$2" "$4" || { echo "Couldn’t write $1" >&2; exit 3; }
 	fi
 	shift 4; n=$((n - 1))
@@ -425,9 +454,10 @@ finish`;
  * ~/.solocrew/autostart, written by a start, removed by Stop) starts again in its tmux server, as the
  * start opened it, unless its window is up already or a copy of its Discord plugin lacks SoloCrew's
  * patch, or none is there: a plugin update since the app's last start would send the bot's token to
- * Discord, so that agent waits for a start from the app, which patches it.
+ * Discord, so that agent waits for a start from the app, which patches it. WINDOWS reads each entry
+ * and checks its plugin inside the lock.
  */
-export const START_AGENTS_SCRIPT = `#!/bin/sh
+const START_AGENTS_SCRIPT = `#!/bin/sh
 # SoloCrew: run at login by the LaunchAgent ${LAUNCH_AGENT}. Starts again the agents the SoloCrew app
 # last started on this Mac, each listed in ~/.solocrew/autostart with the values its window opened with,
 # unless its window is up already or a copy of its Discord plugin lacks SoloCrew's patch (an update
@@ -438,22 +468,10 @@ umask 077
 log="$HOME/.solocrew/autostart.log"
 windows='${WINDOWS}'
 for entry in "$HOME/.solocrew/autostart/"*; do
+	case $entry in *.new) continue ;; esac
 	[ -f "$entry" ] || continue
-	set --
-	. "$entry"
-	[ $# -gt 6 ] || continue
-	window=$5 config=$6
-	patched=0
-	for f in "$config"/plugins/cache/claude-plugins-official/discord/*/server.ts; do
-		[ -f "$f" ] || continue
-		if grep -qF '${FLUXER_ENDPOINT_MARKER}' "$f"; then patched=1; else patched=0; break; fi
-	done
-	if [ $patched = 0 ]; then
-		echo "$(date): $window not started: its Discord plugin isn't patched for SoloCrew; start it from the SoloCrew app" >> "$log"
-		continue
-	fi
-	/usr/bin/lockf -k -t ${WINDOW_LOCK_SECONDS} "$HOME/.solocrew/.windows-lock" /bin/sh -c "$windows" solocrew keep "$entry" '' "$@" >/dev/null 2>>"$log" ||
-		echo "$(date): $window couldn't be opened" >> "$log"
+	${CHANGE_WINDOWS} keep "$entry" '${FLUXER_ENDPOINT_MARKER}' >/dev/null 2>>"$log" ||
+		echo "$(date): $entry couldn't be started" >> "$log"
 done
 `;
 
@@ -538,28 +556,21 @@ export async function askDevice(
 	values: ReadonlyArray<string>,
 	timeoutMs: number = TIMEOUTS.quick,
 ): Promise<DeviceAnswer> {
-	let result: RunResult;
-	try {
-		const args = sshArgs(paths, device, {key: deviceKey(paths, device.id)}, DEVICE_SHELL);
-		result = await run(tools.ssh, args, process.env, timeoutMs, undefined, deviceScript(body, values), MAX_OUTPUT);
-	} catch (error) {
-		// ssh couldn't be run: a SOLOCREW_HOME it would misread, say.
-		return {ok: false, unreachable: true, reason: errorMessage(error).slice(0, MAX_REASON_LENGTH)};
-	}
-	const problem = sshProblem(result, `${device.user}@${device.address}: Permission denied (`);
-	if (problem !== null) {
-		const said = result.code === null ? 'No answer in time' : result.stderr.trim().split('\n').at(-1)?.trim();
-		// ssh exits with 255 for its own errors, and a timeout kills it; any other code is the script's.
+	const input = {script: deviceScript(body, values), timeoutMs, maxBuffer: MAX_OUTPUT};
+	const login = {key: deviceKey(paths, device.id)};
+	const result = await runOnDevice(tools, paths, device, login, DEVICE_SHELL, input);
+	if (result.problem !== null) {
+		// ssh exits with 255 for its own errors, and a timeout kills it (or ssh never ran); any other code is the script's.
 		const unreachable = result.code === null || result.code === 255;
-		return {ok: false, unreachable, reason: (said || problem).slice(0, MAX_REASON_LENGTH)};
+		return {ok: false, unreachable, reason: result.reason ?? result.problem};
 	}
 	const answer = readAnswer(result.stdout);
 	return answer === null ? {ok: false, unreachable: false, reason: NOT_RUN} : {ok: true, ...answer};
 }
 
 /** The device's tmux server and session: its own socket, unless tests name another, and SoloCrew's session. */
-export function deviceTmux(env: NodeJS.ProcessEnv = process.env): {readonly socket: string; readonly session: string} {
-	const {socket, session} = tmuxTarget(env);
+function deviceTmux(): {readonly socket: string; readonly session: string} {
+	const {socket, session} = tmuxTarget();
 	return {socket: socket ?? 'solocrew', session};
 }
 
@@ -591,7 +602,7 @@ export function deviceLoginCommand(
 	claude: string,
 ): string {
 	// As for this Mac's own: ~/.claude keeps its sign-in under CLAUDE_CONFIG_DIR unset.
-	const config = claudeConfig === `${home}/.claude` ? [] : ['/usr/bin/env', `CLAUDE_CONFIG_DIR=${claudeConfig}`];
+	const config = isDefaultClaudeConfig(claudeConfig, home) ? [] : ['/usr/bin/env', `CLAUDE_CONFIG_DIR=${claudeConfig}`];
 	return deviceTerminalCommand(tools, paths, device, [...config, claude || 'claude', 'auth', 'login']);
 }
 
@@ -617,26 +628,16 @@ export interface DeviceSetting {
 }
 
 export const DEVICE_SETTING: DeviceSetting = {
-	brewDirs: BREW_DIRS,
+	// Where Homebrew puts tools on Apple silicon and on Intel Macs; a fresh account's PATH may lack them.
+	brewDirs: '/opt/homebrew/bin:/usr/local/bin',
 	bunDownloads: BUN_DOWNLOADS,
-	claudeInstallerUrl: CLAUDE_INSTALLER_URL,
+	// Anthropic's native installer for Claude Code (code.claude.com/docs/en/setup), run with bash as the device's account.
+	claudeInstallerUrl: 'https://claude.ai/install.sh',
 };
-
-function unreachable(reason: string): SoloCrewStatus {
-	return {
-		state: 'unreachable',
-		lastLines: null,
-		attachCommand: '',
-		problem: 'device-unreachable',
-		reason,
-		runningWithoutAsking: null,
-		loginCommand: null,
-	};
-}
 
 export const DEVICE_REMOVED = 'This device was removed from this Mac';
 
-function failedStatus(problem: SoloCrewProblem, lines: string | null = null): SoloCrewStatus {
+function failedStatus(problem: SoloCrewProblem | null, lines: string | null = null): SoloCrewStatus {
 	return {
 		state: 'failed',
 		lastLines: lines,
@@ -646,6 +647,10 @@ function failedStatus(problem: SoloCrewProblem, lines: string | null = null): So
 		runningWithoutAsking: null,
 		loginCommand: null,
 	};
+}
+
+function unreachable(reason: string): SoloCrewStatus {
+	return {...failedStatus('device-unreachable'), state: 'unreachable', reason};
 }
 
 /** The agent's status from what a script printed of tmux and ps there, as SoloCrewSprite reads them here. */
@@ -674,18 +679,11 @@ function statusFrom(
 					'-t',
 					`=${session}:${window}`,
 				]);
-	const stopped = (problem: SoloCrewProblem | null = null): SoloCrewStatus => ({
-		state: 'stopped',
-		lastLines: null,
-		attachCommand: attach(owner.target),
-		problem,
-		reason: null,
-		runningWithoutAsking: null,
-		loginCommand: null,
-	});
 	const window = findSpriteWindow(answer.sections.get('panes') ?? '', owner);
-	if (window.kind === 'foreign') return stopped('window-taken');
-	if (window.kind === 'none') return stopped();
+	if (window.kind !== 'ours') {
+		const problem = window.kind === 'foreign' ? 'window-taken' : null;
+		return {...failedStatus(problem), state: 'stopped', attachCommand: attach(owner.target)};
+	}
 	const processes = parseProcessTable(answer.sections.get('ps') ?? '');
 	const state = classifySprite(window.paneDead, window.panePid, processes);
 	return {
@@ -818,7 +816,8 @@ async function prepareStateOnDevice(
 	for (let attempt = 0; attempt < 3; attempt += 1) {
 		const state = preparedState(read, realMain, trust);
 		if (state === null) return;
-		const answer = await askDevice(tools, paths, device, STATE, [claudeConfig, state.sum, state.text, state.mode]);
+		const values = [claudeConfig, state.sum, state.text, state.mode];
+		const answer = await askDevice(tools, paths, device, STATE, values, TIMEOUTS.windows);
 		if (!answer.ok) break;
 		if (first(answer, 'wrote') === '1') return;
 		read = answer;
@@ -852,8 +851,12 @@ export async function startOnDevice(
 		TIMEOUTS.start,
 	);
 	if (!inspected.ok) return notAnswered(inspected);
-	const pluginFolders = first(inspected, 'plugin_folders');
-	if (pluginFolders !== '') throw new Error(pluginFoldersProblem(pluginFolders));
+	for (const [name, encoded] of inspected.sections) {
+		const file = name.startsWith('settings:') ? name.slice('settings:'.length) : null;
+		if (file !== null && settingsAddPluginFolders(Buffer.from(encoded, 'base64').toString('utf8'))) {
+			throw new Error(pluginFoldersProblem(file));
+		}
+	}
 	remember(device, inspected);
 	const current = statusFrom(tools, paths, device, owner, inspected);
 	if (current.problem === 'window-taken') return {...current, state: 'failed'};
@@ -875,22 +878,12 @@ export async function startOnDevice(
 	else if (!plugin.enabled) action = 'enable';
 	let ready: Answer = inspected;
 	if (needBun || action !== '') {
-		const needMarket = action === 'install' && first(inspected, 'marketplace') !== '1';
 		const prepared = await askDevice(
 			tools,
 			paths,
 			device,
 			PREPARE,
-			[
-				PROBE_SCRIPT,
-				setting.brewDirs,
-				claudeConfig,
-				main,
-				setting.bunDownloads,
-				needBun ? '1' : '0',
-				needMarket ? '1' : '0',
-				action,
-			],
+			[PROBE_SCRIPT, setting.brewDirs, claudeConfig, main, setting.bunDownloads, needBun ? '1' : '0', action],
 			TIMEOUTS.start,
 		);
 		if (!prepared.ok) return notAnswered(prepared);
@@ -942,8 +935,20 @@ export async function startOnDevice(
 		},
 		home,
 	).map(tmuxArgument);
-	// What the login script reads back: the window's values as /bin/sh arguments.
-	const entry = `set -- ${[tmux, socket, session, owner.value, window, claudeConfig, ...args].map(shellWord).join(' ')}\n`;
+	// What the login script reads back as /bin/sh arguments: the plugin copies checked here, then the window's values.
+	const checked = copies.map((copy) => copy.path);
+	const values = [
+		String(checked.length),
+		...checked,
+		tmux,
+		socket,
+		session,
+		owner.value,
+		window,
+		claudeConfig,
+		...args,
+	];
+	const entry = `set -- ${values.map(shellWord).join(' ')}\n`;
 	const launched = await askDevice(
 		tools,
 		paths,
@@ -959,8 +964,8 @@ export async function startOnDevice(
 			LAUNCH_AGENT_PLIST,
 			String(patched.length / 4),
 			...patched,
-			String(copies.length),
-			...copies.map((copy) => copy.path),
+			String(checked.length),
+			...checked,
 			...args,
 		],
 		TIMEOUTS.windows,
@@ -1003,11 +1008,8 @@ export async function checkOnDevice(
 	if (!answer.ok) throw new Error(`Couldn’t reach ${device.name}: ${answer.reason}`);
 	if (answer.values.has('unknown')) throw new Error('Unknown Claude config');
 	remember(device, answer);
-	const [tmux, claude] = [first(answer, 'tmux'), first(answer, 'claude')];
-	const missing: Array<SoloCrewTool> = [
-		...(tmux === '' ? ['tmux' as const] : []),
-		...(claude === '' ? ['claude' as const] : []),
-	];
+	const claude = first(answer, 'claude');
+	const missing = TOOLS.filter((tool) => first(answer, tool) === '');
 	const loginCommand = deviceLoginCommand(tools, paths, device, first(answer, 'home'), claudeConfig, claude);
 	const homebrew = first(answer, 'brew') !== '';
 	if (claude === '')
@@ -1020,24 +1022,37 @@ export async function checkOnDevice(
 	return {...auth, missing, pluginInstalled, loginCommand, homebrew};
 }
 
-/** Installs Claude Code or tmux on the device; what it came to. */
+/** Installs Claude Code or tmux on the device; why not, when it couldn't. */
 export async function installOnDevice(
 	tools: DeviceTools,
 	paths: SoloCrewPaths,
 	device: SoloCrewDeviceRecord,
 	tool: SoloCrewTool,
 	setting: DeviceSetting = DEVICE_SETTING,
-): Promise<SoloCrewInstall> {
+): Promise<void> {
 	const values = [tool, PROBE_SCRIPT, setting.brewDirs, setting.claudeInstallerUrl];
 	const answer = await askDevice(tools, paths, device, INSTALL, values, TIMEOUTS.install);
-	if (!answer.ok) return {installed: false, reason: answer.reason};
-	const found = first(answer, 'path');
-	return found === ''
-		? {installed: false, reason: `No ${tool} was found after installing it`}
-		: {installed: true, reason: null};
+	if (!answer.ok) throw new Error(answer.reason);
+	if (first(answer, 'path') === '') throw new Error(`No ${tool} was found after installing it`);
 }
 
-const FOLDER_LIMIT = 200;
+// Each device's last folder listing, so each pause in typing a filter doesn't log in there again.
+// ponytail: in memory, half a minute; a folder made or removed from here reads it afresh.
+const folderListings = new Map<string, {readonly at: number; readonly listing: Promise<Answer>}>();
+
+function folderListing(tools: DeviceTools, paths: SoloCrewPaths, device: SoloCrewDeviceRecord): Promise<Answer> {
+	const kept = folderListings.get(device.id);
+	if (kept !== undefined && Date.now() - kept.at < 30_000) return kept.listing;
+	const listing = askDevice(tools, paths, device, FOLDERS, []).then((answer) => {
+		if (!answer.ok) throw new Error(`Couldn’t reach ${device.name}: ${answer.reason}`);
+		return answer;
+	});
+	folderListings.set(device.id, {at: Date.now(), listing});
+	listing.catch(() => {
+		if (folderListings.get(device.id)?.listing === listing) folderListings.delete(device.id);
+	});
+	return listing;
+}
 
 /** The folders under the device's workspace whose path holds `filter`, as listWorkspaceFolders lists this Mac's. */
 export async function listDeviceFolders(
@@ -1046,21 +1061,23 @@ export async function listDeviceFolders(
 	device: SoloCrewDeviceRecord,
 	filter: string,
 ): Promise<SoloCrewFolders> {
-	const answer = await askDevice(tools, paths, device, FOLDERS, []);
-	if (!answer.ok) throw new Error(`Couldn’t reach ${device.name}: ${answer.reason}`);
+	const answer = await folderListing(tools, paths, device);
 	const root = first(answer, 'root');
 	const needle = filter.normalize('NFC').toLowerCase();
-	const listing = Buffer.from((answer.sections.get('folders') ?? '').replace(/\s/g, ''), 'base64').toString('utf8');
-	const found = listing
-		.split('\0')
+	const entries = Buffer.from(answer.sections.get('folders') ?? '', 'base64')
+		.toString('utf8')
+		.split('\0');
+	// Each path ends with a NUL: after the last is nothing, or a path the listing's cap cut.
+	entries.pop();
+	const found = entries
 		.filter((folder) => folder.startsWith(`${root}/`) && isAbsolutePathValue(folder))
 		.map((folder) => folder.slice(root.length + 1))
 		.filter((relative) => relative.normalize('NFC').toLowerCase().includes(needle))
 		.sort();
 	return {
 		root,
-		folders: found.slice(0, FOLDER_LIMIT),
-		truncated: answer.values.has('truncated') || found.length > FOLDER_LIMIT,
+		folders: found.slice(0, FOLDER_LIMITS.folders),
+		truncated: answer.values.has('truncated') || found.length > FOLDER_LIMITS.folders,
 	};
 }
 
@@ -1071,6 +1088,7 @@ export async function createDeviceFolder(
 	device: SoloCrewDeviceRecord,
 	name: string,
 ): Promise<{readonly folder: string; readonly there: boolean}> {
+	folderListings.delete(device.id);
 	const answer = await askDevice(tools, paths, device, CREATE_FOLDER, [name]);
 	if (!answer.ok)
 		throw new Error(answer.unreachable ? `Couldn’t reach ${device.name}: ${answer.reason}` : answer.reason);
@@ -1084,6 +1102,7 @@ export async function removeDeviceFolder(
 	device: SoloCrewDeviceRecord,
 	name: string,
 ): Promise<void> {
+	folderListings.delete(device.id);
 	await askDevice(tools, paths, device, REMOVE_FOLDER, [name]);
 }
 

@@ -343,6 +343,8 @@ async function startAgent(paths: SoloCrewPaths, agent: SoloCrewAgentRecord): Pro
 // How many starts of each agent were asked for and aren't over, by its ID, from the request on: one
 // may still wait its turn behind another agent's start.
 const startsAsked = new Map<string, number>();
+// How many were asked for since the app started, so a save knows of one asked after it read the window.
+const startRequests = new Map<string, number>();
 
 async function status(
 	owner: WindowOwner,
@@ -472,6 +474,7 @@ function agentStart(
 	// Counted under an agent's ID only: any other value could stand for the Steward's.
 	if (!isAgentId(id)) return Promise.reject(new Error('Invalid agent'));
 	startsAsked.set(id, (startsAsked.get(id) ?? 0) + 1);
+	startRequests.set(id, (startRequests.get(id) ?? 0) + 1);
 	const started = inAgentOrder(id, async () => {
 		const paths = soloCrewPaths();
 		const here = await serialized(async (): Promise<SoloCrewStatus | SoloCrewAgentRecord> => {
@@ -504,7 +507,7 @@ function handle(
 	});
 }
 
-/** What a save's device says about the Claude config and folders the save sends; none for this Mac's. */
+/** What a save's device says about the Claude config, folders and window the save needs; none for this Mac's. */
 interface DeviceFacts {
 	/** The device the save is for, as the record read before the queue gave it. */
 	readonly deviceId: unknown;
@@ -512,31 +515,42 @@ interface DeviceFacts {
 	readonly candidates: ReadonlyArray<string> | null;
 	/** The main folder and extra folders as the device has them, when the save sends either. */
 	readonly there: Awaited<ReturnType<typeof devicePaths>> | null;
+	/** The agent's window there, when the save may rename it or give it another bot. */
+	readonly open: SoloCrewStatus | null;
+	/** The agent's starts asked for before the window was read; -1 while one was under way. */
+	readonly starts: number;
 }
 
 /**
  * The device the agent is on, or is put on, and what it says about the config and folders sent, which
- * are checked there. It is asked only for those, so an agent whose device was removed still saves the
- * rest. The values are only ever passed there as arguments; the save checks them as it reads them.
+ * are checked there, and about the agent's window, which a rename or another bot needs closed. It is
+ * asked only for those, so an agent whose device was removed still saves the rest. The values are only
+ * ever passed there as arguments; the save checks them as it reads them.
  */
 async function askDeviceFacts(paths: SoloCrewPaths, value: unknown): Promise<DeviceFacts> {
 	const config = await readSoloCrewConfig(paths);
 	const asked = isRecord(value) ? value : {};
-	const deviceId = asked.device ?? config.agents.find((agent) => agent.id === asked.id)?.device ?? THIS_MAC;
+	const current = config.agents.find((agent) => agent.id === asked.id);
+	const deviceId = asked.device ?? current?.device ?? THIS_MAC;
 	const checked = ['device', 'claudeConfig', 'mainFolder', 'extraFolders'].some((key) => asked[key] !== undefined);
 	const device = deviceId === THIS_MAC || !checked ? null : deviceNamed(config, deviceId);
-	if (device === null) return {deviceId, candidates: null, there: null};
-	const candidates =
-		asked.claudeConfig === undefined
-			? null
-			: await deviceClaudeConfigs(SYSTEM_OPENSSH, paths, device, configsOn(config, device.id));
+	const renames = (['name', 'applicationId', 'botId'] as const).some(
+		(key) => current !== undefined && asked[key] !== undefined && asked[key] !== current[key],
+	);
+	const remote = current === undefined || current.device === THIS_MAC || !renames ? null : current;
+	const starts = remote === null || startsAsked.has(remote.id) ? -1 : (startRequests.get(remote.id) ?? 0);
 	const main = isAbsolutePathValue(asked.mainFolder) ? asked.mainFolder : '';
 	const extras = Array.isArray(asked.extraFolders) ? asked.extraFolders.filter(isAbsolutePathValue) : [];
-	const there =
-		asked.mainFolder === undefined && asked.extraFolders === undefined
+	const [candidates, there, open] = await Promise.all([
+		device === null || asked.claudeConfig === undefined
 			? null
-			: await devicePaths(SYSTEM_OPENSSH, paths, device, main, extras);
-	return {deviceId, candidates, there};
+			: deviceClaudeConfigs(SYSTEM_OPENSSH, paths, device, configsOn(config, device.id)),
+		device === null || (asked.mainFolder === undefined && asked.extraFolders === undefined)
+			? null
+			: devicePaths(SYSTEM_OPENSSH, paths, device, main, extras),
+		remote === null ? null : windowsOf(paths, remote).then((windows) => windows.remote?.read() ?? null),
+	]);
+	return {deviceId, candidates, there, open, starts};
 }
 
 /** Saves an agent, in the shared queue, with what its device said before it (askDeviceFacts). */
@@ -561,37 +575,28 @@ async function saveAgent(paths: SoloCrewPaths, value: unknown, facts: DeviceFact
 	// Chosen with the agent: once its channel is made, a window of its may run there with its bot.
 	if (update.device !== undefined && current !== null && update.device !== current.device) {
 		if (current.channelId !== null) throw new Error('An agent stays on its device once its channel is made');
-		if (update.claudeConfig === undefined || update.mainFolder === undefined) {
-			throw new Error('An agent moving to another device needs its Claude config and main folder there');
+		if (update.claudeConfig === undefined || update.mainFolder === undefined || update.extraFolders === undefined) {
+			throw new Error('An agent moving to another device needs its Claude config, main folder and extra folders there');
 		}
 	}
 	// Kept as its path under workspace/, not a link that leads there, so it follows a move. On a
 	// device, as the folder inside its workspace once links are resolved there.
 	let mainFolder: string | null | undefined;
-	let extraFolderGone = false;
-	let extraFolderUnreadable = false;
-	if (deviceId === THIS_MAC) {
-		mainFolder =
-			sent.mainFolder === undefined
-				? undefined
-				: await folderInside(agentsWorkspace(config.workspace), sent.mainFolder);
-	} else if (facts.there !== null && (sent.mainFolder !== undefined || sent.extraFolders !== undefined)) {
-		const {there} = facts;
-		mainFolder = sent.mainFolder === undefined ? undefined : there.main;
-		extraFolderUnreadable = (sent.extraFolders ?? []).some((folder) => there.unreadable.has(folder));
-		extraFolderGone = (sent.extraFolders ?? []).some((folder) => !there.folders.has(folder));
-	}
+	if (sent.mainFolder === undefined) mainFolder = undefined;
+	else if (deviceId === THIS_MAC) mainFolder = await folderInside(agentsWorkspace(config.workspace), sent.mainFolder);
+	else mainFolder = facts.there?.main ?? null;
 	if (mainFolder === null) throw new Error('The main folder must be a folder inside the SoloCrew folder’s workspace');
 	const fields = mainFolder === undefined ? sent : {...sent, mainFolder};
-	for (const folder of deviceId === THIS_MAC ? (fields.extraFolders ?? []) : []) {
-		if (!(await isDirectory(folder))) extraFolderGone = true;
+	// Each a folder the account can list where the agent runs: on a device, as it said before the queue.
+	for (const folder of fields.extraFolders ?? []) {
+		if (deviceId === THIS_MAC ? await isDirectory(folder) : facts.there?.folders.has(folder) === true) continue;
+		if (facts.there?.unreadable.has(folder) === true) {
+			throw new Error(
+				'An extra folder can’t be read over SSH: on that Mac, allow full disk access for remote users in Remote Login’s settings',
+			);
+		}
+		throw new Error('An extra folder isn’t there');
 	}
-	if (extraFolderUnreadable) {
-		throw new Error(
-			'An extra folder can’t be read over SSH: on that Mac, allow full disk access for remote users in Remote Login’s settings',
-		);
-	}
-	if (extraFolderGone) throw new Error('An extra folder isn’t there');
 	if (changesSpriteOwner(current, update)) {
 		throw new Error('This agent was set up by another account or on another server');
 	}
@@ -625,19 +630,21 @@ async function saveAgent(paths: SoloCrewPaths, value: unknown, facts: DeviceFact
 	// An open window keeps the name it opened with, which another agent could then save and not start
 	// under, and the bot token it started with, which would let another agent take the bot it runs.
 	if (current !== null && (agent.name !== current.name || newBot)) {
+		const stopFirst = newBot ? 'Stop the agent before giving it another bot' : 'Stop the agent before renaming it';
 		// A start under way opens a window with the name and bot it read; a device's runs outside this queue.
-		if (startsAsked.has(id)) {
-			throw new Error(newBot ? 'Stop the agent before giving it another bot' : 'Stop the agent before renaming it');
+		if (startsAsked.has(id)) throw new Error(stopFirst);
+		// A device's window was read before the queue (askDeviceFacts): a start asked since may have opened
+		// it, and a save meanwhile may have changed what this one renames.
+		const here = current.device === THIS_MAC;
+		const open = here ? await spriteStatus(tmuxTarget(), agentWindow(current)) : facts.open;
+		if (open === null || (!here && facts.starts !== (startRequests.get(id) ?? 0))) {
+			throw new Error('The agent changed while it was saved; save it again');
 		}
-		const {owner, remote} = await windowsOf(paths, current);
-		const open = remote === null ? await spriteStatus(tmuxTarget(), owner) : await remote.read();
 		// A device that doesn't answer may have it running: it counts as open.
 		if (open.state === 'unreachable') {
 			throw new Error('This Mac can’t reach the agent’s device to see that it’s stopped');
 		}
-		if (open.state !== 'stopped') {
-			throw new Error(newBot ? 'Stop the agent before giving it another bot' : 'Stop the agent before renaming it');
-		}
+		if (open.state !== 'stopped') throw new Error(stopFirst);
 	}
 	// The token first: a recorded bot without its token would make a retried setup create another.
 	const stateDir = agentStateDir(paths, id);
@@ -751,11 +758,11 @@ export function registerSoloCrewHandlers(): void {
 		SOLOCREW_CHANNELS.check,
 		async (_event, value, asked) => {
 			const paths = soloCrewPaths();
-			const device = deviceNamed(await readSoloCrewConfig(paths), asked);
+			const config = await readSoloCrewConfig(paths);
+			const device = deviceNamed(config, asked);
 			// A device's check takes seconds over SSH, and holds up nothing here; this Mac's keeps its turn.
 			if (device !== null) {
 				if (!isAbsolutePathValue(value)) throw new Error('Unknown Claude config');
-				const config = await readSoloCrewConfig(paths);
 				return checkOnDevice(SYSTEM_OPENSSH, paths, device, value, configsOn(config, device.id));
 			}
 			return serialized(async () => {
@@ -828,7 +835,11 @@ export function registerSoloCrewHandlers(): void {
 		SOLOCREW_CHANNELS.restartAgent,
 		(_event, value) =>
 			agentStart(value, async (paths, agent) => {
-				await stopAgent(paths, agent);
+				const stopped = await stopAgent(paths, agent);
+				// Its device didn't answer: the old window may run there still, which a start would leave as it is.
+				if (stopped.state === 'unreachable') {
+					throw new Error(`This Mac couldn’t reach the agent’s device to stop it: ${stopped.reason ?? ''}`);
+				}
 				return startAgent(paths, agent);
 			}),
 		false,
@@ -860,43 +871,61 @@ export function registerSoloCrewHandlers(): void {
 		},
 		false,
 	);
-	handle(SOLOCREW_CHANNELS.createFolder, async (_event, value, asked) => {
-		if (!isFolderName(value)) throw new Error('Invalid folder name');
-		const paths = soloCrewPaths();
-		const config = await readSoloCrewConfig(paths);
-		const device = deviceNamed(config, asked);
-		if (device !== null) {
-			const {folder, there} = await createDeviceFolder(SYSTEM_OPENSSH, paths, device, value);
-			if (there) madeDeviceFolders.delete(`${device.id}:${value}`);
-			else madeDeviceFolders.set(`${device.id}:${value}`, folder);
-			return folder;
-		}
-		const root = agentsWorkspace(config.workspace);
-		const there = await isDirectory(path.join(root, value));
-		const folder = await createWorkspaceFolder(root, value);
-		// One that was there already is never taken back, whoever made it.
-		if (there) madeFolders.delete(folder);
-		else madeFolders.add(folder);
-		return folder;
-	});
-	handle(SOLOCREW_CHANNELS.removeFolder, async (_event, value, asked) => {
-		if (!isFolderName(value)) throw new Error('Invalid folder name');
-		const paths = soloCrewPaths();
-		const config = await readSoloCrewConfig(paths);
-		const device = deviceNamed(config, asked);
-		if (device !== null) {
-			const folder = madeDeviceFolders.get(`${device.id}:${value}`);
-			madeDeviceFolders.delete(`${device.id}:${value}`);
-			const taken = config.agents.some((agent) => agent.device === device.id && agent.mainFolder === folder);
-			if (folder !== undefined && !taken) await removeDeviceFolder(SYSTEM_OPENSSH, paths, device, value);
-			return;
-		}
-		const folder = path.join(agentsWorkspace(config.workspace), value);
-		const taken = config.agents.some((agent) => agent.device === THIS_MAC && agent.mainFolder === folder);
-		if (!madeFolders.delete(folder) || taken) return;
-		// rmdir takes only an empty folder, so whatever was put there since stays.
-		await fs.rmdir(folder).catch(() => undefined);
-	});
+	// A device's folders are made and removed over SSH, which takes seconds: outside the shared queue.
+	handle(
+		SOLOCREW_CHANNELS.createFolder,
+		async (_event, value, asked) => {
+			if (!isFolderName(value)) throw new Error('Invalid folder name');
+			const paths = soloCrewPaths();
+			const device = deviceNamed(await readSoloCrewConfig(paths), asked);
+			if (device !== null) {
+				const {folder, there} = await createDeviceFolder(SYSTEM_OPENSSH, paths, device, value);
+				if (there) madeDeviceFolders.delete(`${device.id}:${value}`);
+				else madeDeviceFolders.set(`${device.id}:${value}`, folder);
+				return folder;
+			}
+			return serialized(async () => {
+				const root = agentsWorkspace((await readSoloCrewConfig(paths)).workspace);
+				const there = await isDirectory(path.join(root, value));
+				const folder = await createWorkspaceFolder(root, value);
+				// One that was there already is never taken back, whoever made it.
+				if (there) madeFolders.delete(folder);
+				else madeFolders.add(folder);
+				return folder;
+			});
+		},
+		false,
+	);
+	handle(
+		SOLOCREW_CHANNELS.removeFolder,
+		async (_event, value, asked) => {
+			if (!isFolderName(value)) throw new Error('Invalid folder name');
+			const paths = soloCrewPaths();
+			const device = deviceNamed(await readSoloCrewConfig(paths), asked);
+			// Whether an agent took the folder is read in the queue, after every save asked before it.
+			const taken = (config: SoloCrewConfig, folder: string) =>
+				config.agents.some((agent) => agent.device === (device?.id ?? THIS_MAC) && agent.mainFolder === folder);
+			if (device === null) {
+				return serialized(async () => {
+					const config = await readSoloCrewConfig(paths);
+					const folder = path.join(agentsWorkspace(config.workspace), value);
+					if (!madeFolders.delete(folder) || taken(config, folder)) return;
+					// rmdir takes only an empty folder, so whatever was put there since stays.
+					await fs.rmdir(folder).catch(() => undefined);
+				});
+			}
+			const key = `${device.id}:${value}`;
+			const removable = await serialized(async () => {
+				const folder = madeDeviceFolders.get(key);
+				madeDeviceFolders.delete(key);
+				return folder !== undefined && !taken(await readSoloCrewConfig(paths), folder);
+			});
+			// ponytail: removed outside the queue, as SSH takes seconds; an agent saved onto that empty
+			// folder in between finds it gone at its start, and is given it again.
+			if (removable) await removeDeviceFolder(SYSTEM_OPENSSH, paths, device, value);
+		},
+		false,
+	);
 	handle(
 		SOLOCREW_CHANNELS.chooseExtraFolder,
 		async (event) => {
@@ -921,10 +950,8 @@ export function registerSoloCrewHandlers(): void {
 const DEVICES = Symbol('devices');
 
 async function findDevice(paths: SoloCrewPaths, id: unknown): Promise<SoloCrewDeviceRecord> {
-	// Made like an agent's, with crypto.randomUUID.
-	if (!isAgentId(id)) throw new Error('Invalid device');
-	const device = (await readSoloCrewConfig(paths)).devices?.find((candidate) => candidate.id === id);
-	if (device === undefined) throw new Error('Unknown device');
+	const device = deviceNamed(await readSoloCrewConfig(paths), id);
+	if (device === null) throw new Error('Invalid device');
 	return device;
 }
 
@@ -1031,8 +1058,7 @@ function registerDeviceHandlers(): void {
 		SOLOCREW_CHANNELS.isDeviceFolder,
 		async (_event, value, folder) => {
 			const paths = soloCrewPaths();
-			const device = deviceNamed(await readSoloCrewConfig(paths), value);
-			if (device === null) throw new Error('Invalid device');
+			const device = await findDevice(paths, value);
 			// As a save checks an extra folder there; a value that isn't a path isn't one.
 			if (!isAbsolutePathValue(folder)) return false;
 			return (await devicePaths(SYSTEM_OPENSSH, paths, device, '', [folder])).folders.has(folder);
@@ -1043,8 +1069,7 @@ function registerDeviceHandlers(): void {
 		SOLOCREW_CHANNELS.installOnDevice,
 		async (_event, value, tool) => {
 			const paths = soloCrewPaths();
-			const device = deviceNamed(await readSoloCrewConfig(paths), value);
-			if (device === null) throw new Error('Invalid device');
+			const device = await findDevice(paths, value);
 			if (tool !== 'claude' && tool !== 'tmux') throw new Error('Invalid tool');
 			// Minutes, and on the device alone: nothing here waits for it.
 			return installOnDevice(SYSTEM_OPENSSH, paths, device, tool satisfies SoloCrewTool);

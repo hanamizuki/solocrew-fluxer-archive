@@ -163,13 +163,6 @@ export interface SoloCrewCheck {
 	readonly homebrew?: boolean;
 }
 
-/** What installing a tool on a device came to. */
-export interface SoloCrewInstall {
-	readonly installed: boolean;
-	/** The installer's or ssh's last error line when it wasn't. */
-	readonly reason: string | null;
-}
-
 /**
  * `waiting`: claude is on its way in its window, or waits there for an answer. `starting`: a start
  * of an agent was asked for and isn't over, waiting its turn included, and it has no window of its
@@ -353,6 +346,9 @@ export interface SoloCrewDesktopAPI {
 	deviceClaudeConfigs(device: string): Promise<ReadonlyArray<string>>;
 	/** Whether `folder`, an absolute path, is a folder on the device: an extra folder typed in. */
 	isDeviceFolder(device: string, folder: string): Promise<boolean>;
-	/** Claude Code with Anthropic's native installer, or tmux with Homebrew, on a device over SSH. */
-	installOnDevice(device: string, tool: SoloCrewTool): Promise<SoloCrewInstall>;
+	/**
+	 * Claude Code with Anthropic's native installer, or tmux with Homebrew, on a device over SSH; fails
+	 * with the installer's or ssh's last error line.
+	 */
+	installOnDevice(device: string, tool: SoloCrewTool): Promise<void>;
 }

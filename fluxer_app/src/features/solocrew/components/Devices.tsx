@@ -36,6 +36,7 @@ import {Input} from '@app/features/ui/components/form/FormInput';
 import {Spinner} from '@app/features/ui/components/Spinner';
 import {RadioGroup} from '@app/features/ui/radio_group/RadioGroup';
 import {
+	type SoloCrewAgent,
 	type SoloCrewDesktopAPI,
 	type SoloCrewDevice,
 	type SoloCrewDeviceProblem,
@@ -79,14 +80,17 @@ export function reachDot(reach: SoloCrewDeviceReach | null): string | undefined 
 	return reach === 'offline' ? styles.stopped : styles.failed;
 }
 
-/** The paired devices, read when the view shows: null until then, none when they couldn't be read. */
+/**
+ * The paired devices, read when the view shows: null until then, and when they couldn't be read, so no
+ * device reads as removed.
+ */
 export function useDevices(desktop: SoloCrewDesktopAPI): ReadonlyArray<SoloCrewDeviceRecord> | null {
 	const [devices, setDevices] = useState<ReadonlyArray<SoloCrewDeviceRecord> | null>(null);
 	useEffect(() => {
 		let shown = true;
 		desktop.devices().then(
 			(read) => shown && setDevices(read),
-			() => shown && setDevices([]),
+			() => undefined,
 		);
 		return () => {
 			shown = false;
@@ -484,8 +488,15 @@ function DeviceRow({
 // ponytail: module-level, as there is one settings window; the result's notice stays with the old list.
 let removalUnderWay: Promise<unknown> = Promise.resolve();
 
+interface DeviceListProps {
+	readonly desktop: SoloCrewDesktopAPI;
+	/** The agents as the settings window read them, which a removal names; null until it has. */
+	readonly agents: ReadonlyArray<SoloCrewAgent> | null;
+	readonly onAdd: () => void;
+}
+
 /** The paired devices, the last removal's notice, and Add a Device, also while there are none. */
-function DeviceList({desktop, onAdd}: {desktop: SoloCrewDesktopAPI; onAdd: () => void}) {
+function DeviceList({desktop, agents, onAdd}: DeviceListProps) {
 	const {i18n} = useLingui();
 	const [devices, setDevices] = useState<ReadonlyArray<SoloCrewDeviceRecord> | null>(null);
 	const [failed, setFailed] = useState(false);
@@ -524,17 +535,20 @@ function DeviceList({desktop, onAdd}: {desktop: SoloCrewDesktopAPI; onAdd: () =>
 	};
 	const remove = async (device: SoloCrewDeviceRecord) => {
 		// The agents on it, which keep running there; none said when the Mac app couldn't tell.
-		const agents = await desktop.state().then(
-			(state) => state.agents.filter((agent) => agent.device === device.id).map((agent) => agent.name),
-			() => [],
-		);
-		const list = formatList(agents, {locale: i18n.locale, style: 'long', type: 'conjunction'});
+		const known =
+			agents ??
+			(await desktop.state().then(
+				(state) => state.agents,
+				() => [],
+			));
+		const names = known.filter((agent) => agent.device === device.id).map((agent) => agent.name);
+		const list = formatList(names, {locale: i18n.locale, style: 'long', type: 'conjunction'});
 		ModalCommands.push(
 			ModalCommands.modal(() => (
 				<ConfirmModal
 					title={i18n._(M.REMOVE_DEVICE_TITLE_DESCRIPTOR, {name: device.name})}
 					description={
-						agents.length === 0
+						names.length === 0
 							? i18n._(M.REMOVE_DEVICE_BODY_DESCRIPTOR, {name: device.name})
 							: i18n._(M.REMOVE_DEVICE_AGENTS_BODY_DESCRIPTOR, {name: device.name, agents: list})
 					}
@@ -619,7 +633,7 @@ function DeviceList({desktop, onAdd}: {desktop: SoloCrewDesktopAPI; onAdd: () =>
 }
 
 /** The Devices tab: the paired Macs, or Add a Device while one is being added. */
-export function DevicesPage({desktop}: {desktop: SoloCrewDesktopAPI}) {
+export function DevicesPage({desktop, agents}: Omit<DeviceListProps, 'onAdd'>) {
 	const [adding, setAdding] = useState(false);
 	// Back from adding, the list is read and checked afresh.
 	const back = () => setAdding(false);
@@ -631,6 +645,11 @@ export function DevicesPage({desktop}: {desktop: SoloCrewDesktopAPI}) {
 			data-flx="solocrew.devices.devices-page.add-device-form"
 		/>
 	) : (
-		<DeviceList desktop={desktop} onAdd={() => setAdding(true)} data-flx="solocrew.devices.devices-page.device-list" />
+		<DeviceList
+			desktop={desktop}
+			agents={agents}
+			onAdd={() => setAdding(true)}
+			data-flx="solocrew.devices.devices-page.device-list"
+		/>
 	);
 }

@@ -198,6 +198,12 @@ function useSoloCrewState(desktop: SoloCrewDesktopAPI, trigger: unknown) {
 	return {state, setState, failed, retry: () => setAttempt((current) => current + 1)};
 }
 
+/** How many typed extra folders are being checked on a device, and what counts their checks. */
+function useFolderChecks(): [number, (step: 1 | -1) => void] {
+	const [checking, setChecking] = useState(0);
+	return [checking, (step) => setChecking((count) => count + step)];
+}
+
 /**
  * The folders under workspace/ whose path holds `filter`, on the Mac the agent runs on. The Mac app
  * walks them for each filter, so it is asked once typing pauses, and again on `retry` after it couldn't.
@@ -381,6 +387,7 @@ const NewAgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktop
 	const devices = useDevices(desktop);
 	const folderList = useFolderList(desktop, settings.device);
 	const {folders} = folderList;
+	const [foldersChecking, onFolderCheck] = useFolderChecks();
 	// One agent is created at a time, so the form waits for one still running, whoever started it.
 	const creating = agentSetup.setup.running;
 	const error = kept === null ? null : agentSetup.setup.error;
@@ -437,8 +444,9 @@ const NewAgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktop
 		config: claudeConfig !== null && check.passed,
 		model: modelProblem(settings.model, subscription) === null,
 		folder: settings.mainFolder !== null || canMakeFolder(trimmed),
-		// Create also waits for the folder list, whose root gives the new folder's path.
-		create: folders !== null && ownerId !== null,
+		// Create also waits for the folder list, whose root gives the new folder's path, and for an extra
+		// folder being checked on the device, which would be left out.
+		create: folders !== null && ownerId !== null && foldersChecking === 0,
 	};
 	const ready = Object.values(valid).every(Boolean);
 
@@ -635,7 +643,9 @@ const NewAgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktop
 				</p>
 			)}
 
+			{/* Afresh for another device: what was typed there is that Mac's path. */}
 			<AgentSettingsFields
+				key={settings.device}
 				desktop={desktop}
 				name={trimmed}
 				settings={settings}
@@ -652,6 +662,7 @@ const NewAgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktop
 				folderList={folderList}
 				valid={valid}
 				folderProblem={trimmed !== '' && !valid.folder ? i18n._(M.NEW_FOLDER_UNUSABLE_DESCRIPTOR) : null}
+				onFolderCheck={onFolderCheck}
 				disabled={creating}
 				data-flx="solocrew.create-agent-form.new-agent-form.agent-settings-fields"
 			/>
@@ -684,6 +695,8 @@ interface AgentSettingsFieldsProps {
 	readonly valid: {readonly chatMode: boolean; readonly model: boolean; readonly folder: boolean};
 	/** What keeps the main folder from being used, said under it. */
 	readonly folderProblem: string | null;
+	/** Told when a typed extra folder's check on the device starts (1) and ends (-1): saving waits for it. */
+	readonly onFolderCheck: (step: 1 | -1) => void;
 	readonly disabled: boolean;
 	readonly hidePermissionChoice?: boolean;
 }
@@ -710,6 +723,7 @@ function AgentSettingsFields({
 	folderList,
 	valid,
 	folderProblem,
+	onFolderCheck,
 	disabled,
 	hidePermissionChoice,
 }: AgentSettingsFieldsProps) {
@@ -723,6 +737,7 @@ function AgentSettingsFields({
 		const folder = typed.trim();
 		if (folder === '') return;
 		setCheckingTyped(true);
+		onFolderCheck(1);
 		setTypedProblem(null);
 		try {
 			if (!(await desktop.isDeviceFolder(target.id, folder))) {
@@ -730,8 +745,11 @@ function AgentSettingsFields({
 				return;
 			}
 			setTyped('');
+			// Not onto another device's settings, chosen while this one checked.
 			setSettings((current) =>
-				current.extraFolders.includes(folder) ? current : {...current, extraFolders: [...current.extraFolders, folder]},
+				current.device !== target.id || current.extraFolders.includes(folder)
+					? current
+					: {...current, extraFolders: [...current.extraFolders, folder]},
 			);
 		} catch (error) {
 			setTypedProblem(
@@ -739,6 +757,7 @@ function AgentSettingsFields({
 			);
 		} finally {
 			setCheckingTyped(false);
+			onFolderCheck(-1);
 		}
 	};
 	const subscription = check.checked?.subscription ?? null;
@@ -1092,7 +1111,9 @@ const EditAgentForm = observer((props: EditAgentFormProps) => {
 		model: modelProblem(settings.model, check.checked?.subscription ?? null) === null,
 		folder: settings.mainFolder === null ? canMakeFolder(opened.name) : !folderGone,
 	};
-	const ready = Object.values(valid).every(Boolean);
+	const [foldersChecking, onFolderCheck] = useFolderChecks();
+	// Save also waits for an extra folder being checked on the device, which would be left out.
+	const ready = Object.values(valid).every(Boolean) && foldersChecking === 0;
 	let folderProblem: string | null = null;
 	if (folderGone) folderProblem = i18n._(M.MAIN_FOLDER_GONE_DESCRIPTOR, {folder: opened.mainFolder});
 	else if (!valid.folder) folderProblem = i18n._(M.NEW_FOLDER_UNUSABLE_DESCRIPTOR);
@@ -1242,6 +1263,7 @@ const EditAgentForm = observer((props: EditAgentFormProps) => {
 				folderList={folderList}
 				valid={valid}
 				folderProblem={folderProblem}
+				onFolderCheck={onFolderCheck}
 				disabled={busy}
 				hidePermissionChoice={hidePermissionChoice}
 				data-flx="solocrew.create-agent-form.edit-agent-form.agent-settings-fields"

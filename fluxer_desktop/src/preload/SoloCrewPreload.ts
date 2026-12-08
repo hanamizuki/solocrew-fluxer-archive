@@ -14,7 +14,6 @@ import {
 	type SoloCrewDeviceRecord,
 	type SoloCrewDiscovery,
 	type SoloCrewFolders,
-	type SoloCrewInstall,
 	type SoloCrewPairing,
 	type SoloCrewPairRequest,
 	type SoloCrewRemoval,
@@ -75,7 +74,7 @@ export function createSoloCrewPreloadAPI(
 			isDeviceFolder: (device: string, folder: string) =>
 				renderer.invoke(SOLOCREW_CHANNELS.isDeviceFolder, device, folder) as Promise<boolean>,
 			installOnDevice: (device: string, tool: SoloCrewTool) =>
-				renderer.invoke(SOLOCREW_CHANNELS.installOnDevice, device, tool) as Promise<SoloCrewInstall>,
+				renderer.invoke(SOLOCREW_CHANNELS.installOnDevice, device, tool) as Promise<void>,
 		}),
 	});
 }

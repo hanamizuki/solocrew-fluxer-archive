@@ -259,10 +259,13 @@ function readSpriteRecord(record: unknown): SoloCrewSpriteRecord | null {
 
 function readAgentRecord(record: unknown): SoloCrewAgentRecord | null {
 	if (!isRecord(record)) return null;
-	const {id, name, claudeConfig, mainFolder} = record;
+	// Records before devices have none, later ones `local`. Any other string names a device, which may be
+	// gone (removed since) or never paired: the agent stays there, unreachable, never this Mac's.
+	const {id, name, claudeConfig, mainFolder, device = THIS_MAC} = record;
 	if (!isAgentId(id) || !isSpriteName(name) || !isAbsolutePathValue(claudeConfig) || !isAbsolutePathValue(mainFolder)) {
 		return null;
 	}
+	if (typeof device !== 'string') return null;
 	const extraFolders = Array.isArray(record.extraFolders) ? record.extraFolders.filter(isAbsolutePathValue) : [];
 	return {
 		id,
@@ -271,9 +274,7 @@ function readAgentRecord(record: unknown): SoloCrewAgentRecord | null {
 		claudeConfig,
 		mainFolder,
 		extraFolders,
-		// Records before devices have none, later ones `local`. Anything else names a device, which may be
-		// gone (removed since) or never paired: the agent stays there, unreachable, never this Mac's.
-		device: record.device === undefined ? THIS_MAC : String(record.device),
+		device,
 		// An agent saved before these settings, or with a value this build doesn't know, keeps no
 		// instructions and the config's own model, and gets max effort rather than whatever the
 		// environment it starts in would give it.
@@ -503,7 +504,7 @@ export async function createWorkspaceFolder(root: string, name: string): Promise
 	return inside;
 }
 
-const FOLDER_LIMITS = {folders: 200, visits: 5_000};
+export const FOLDER_LIMITS = {folders: 200, visits: 5_000};
 
 /**
  * Folders under workspace/ at any depth, in path order; a list cut short keeps the shallowest ones.

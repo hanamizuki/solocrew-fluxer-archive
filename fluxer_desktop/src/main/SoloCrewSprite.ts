@@ -33,7 +33,7 @@ export const DISCORD_PLUGIN = 'discord@claude-plugins-official';
 const MARKETPLACE = 'claude-plugins-official';
 export const SPRITE_WINDOW = 'steward';
 // What the user installs. bun, which the plugin runs on, is SoloCrew's to fetch (ensureBun).
-const TOOLS: ReadonlyArray<SoloCrewTool> = ['tmux', 'claude'];
+export const TOOLS: ReadonlyArray<SoloCrewTool> = ['tmux', 'claude'];
 const PROBE_MARK = '__solocrew_path__';
 // Valid in sh, bash, zsh and fish.
 export const PROBE_SCRIPT = `printf '\\n${PROBE_MARK}%s\\n' "$PATH"`;
@@ -694,10 +694,21 @@ export async function stopSprite(target: TmuxTarget, owner: WindowOwner): Promis
 
 /** Claude Code's settings for every session on the Mac, whatever the config (code.claude.com/docs/en/settings). */
 export const MANAGED_SETTINGS = '/Library/Application Support/ClaudeCode/managed-settings.json';
-// Settings whose `env` makes claude load plugins from folders it doesn't list as installed copies
-// (code.claude.com/docs/en/env-vars): a Discord plugin there isn't patched, and would send the bot
-// token to Discord. A moved plugin cache is listed, and patched where it is.
-export const PLUGIN_FOLDERS_SETTING = /CLAUDE_CODE_PLUGIN_(?:SEED_DIR|DIRS)/;
+// What a settings file's `env` sets to make claude load plugins from folders it doesn't list as
+// installed copies (code.claude.com/docs/en/env-vars): a Discord plugin there isn't patched, and would
+// send the bot token to Discord. A moved plugin cache is listed, and patched where it is.
+const PLUGIN_FOLDER_VARIABLES = ['CLAUDE_CODE_PLUGIN_SEED_DIR', 'CLAUDE_CODE_PLUGIN_DIRS'];
+
+/** Whether a settings file's `env` sets other plugin folders; one that isn't JSON counts when it names one. */
+export function settingsAddPluginFolders(text: string): boolean {
+	let env: unknown;
+	try {
+		env = (JSON.parse(text) as {env?: unknown} | null)?.env;
+	} catch {
+		return PLUGIN_FOLDER_VARIABLES.some((name) => text.includes(name));
+	}
+	return typeof env === 'object' && env !== null && PLUGIN_FOLDER_VARIABLES.some((name) => name in env);
+}
 
 /** Why a config's sessions can't be started with a patched plugin for sure, if they can't. */
 export function pluginFoldersProblem(settingsFile: string): string {
@@ -707,7 +718,7 @@ export function pluginFoldersProblem(settingsFile: string): string {
 /** The settings file that sets other plugin folders for `claudeConfig`'s sessions; null when none does. */
 async function pluginFoldersSetting(claudeConfig: string): Promise<string | null> {
 	for (const file of [path.join(claudeConfig, 'settings.json'), MANAGED_SETTINGS]) {
-		if (PLUGIN_FOLDERS_SETTING.test(await fs.readFile(file, 'utf8').catch(() => ''))) return file;
+		if (settingsAddPluginFolders(await fs.readFile(file, 'utf8').catch(() => ''))) return file;
 	}
 	return null;
 }
