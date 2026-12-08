@@ -726,7 +726,8 @@ describe('describeSetupError', () => {
 describe('botUsername', () => {
 	it('gives what the server’s deriveUsernameFromDisplayName gives', async () => {
 		const {transliterate} = await import('transliteration');
-		// Each value is what fluxer_api's deriveUsernameFromDisplayName returned for the name, run once.
+		// Each value is what fluxer_api's deriveUsernameFromDisplayName returned for the name, run once, as
+		// the request's normalizeString leaves it (it strips the U+202E between か and its dakuten).
 		const server: ReadonlyArray<[string, string | null]> = [
 			['簡報師', 'Jian_Bao_Shi'],
 			['Dungeon Keeper', 'Dungeon_Keeper'],
@@ -739,6 +740,7 @@ describe('botUsername', () => {
 			['Ⅻ ｆｕｌｌ ｗｉｄｔｈ', 'XII_full_width'],
 			['한국어 작가', 'hangugeo_jagga'],
 			['__x__', 'x'],
+			['か\u202E\u3099', 'ga'],
 			['🎨🧙', null],
 			['everyone', null],
 		];

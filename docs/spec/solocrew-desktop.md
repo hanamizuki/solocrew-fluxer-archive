@@ -656,9 +656,11 @@ changed: the server publishes a bot's new username only through the bot's own co
 a stopped agent hasn't, while the member update a nickname makes carries the bot's user, which the
 crew's clients, its owner's included, take as its latest (a passive session in a crew of over 250
 members doesn't get it, so the window that saved also takes the new username and nickname from
-the server's answers, as Create an Agent's does). Neither call stops the other or the save; each that fails
-says why under its field (the nickname's under the name), for example the server's limit of five
-username changes in three hours, and the Agents tab then opens the form again on what was saved.
+the server's answers, as Create an Agent's does; a window that gets the member update shows the
+new username on the bot's messages everywhere, its direct messages included). Neither call stops
+the other or the save; each that fails says why under its field (the nickname's under the name),
+for example the server's limit of five username changes in three hours, and the Agents tab then
+opens the form again on what was saved.
 After a save whose call failed, the next Save sends the nickname again: it may have been taking a
 new username to the crew, or a rename whose answer was lost may have landed. Otherwise Save makes
 no request to the server,

@@ -399,13 +399,14 @@ export type Transliterate = (text: string) => string;
 /**
  * The username the server gives a bot named `name`, or null when nothing usable is left, where the
  * server picks a random one. A port of deriveUsernameFromDisplayName in
- * fluxer_api/src/api/utils/UsernameSuggestionUtils.ts, step for step and with the same package, so
- * Create an Agent suggests the username the bot would get anyway.
+ * fluxer_api/src/api/utils/UsernameSuggestionUtils.ts, step for step and with the same package, on the
+ * name as the server reads it from the request (normalizeString strips some invisible characters and
+ * trims), so Create an Agent suggests the username the bot would get anyway.
  */
 export function botUsername(name: string, transliterate: Transliterate): string | null {
 	const tidy = (value: string) => value.replace(/_+/g, '_').replace(/^_+|_+$/g, '');
 	// ponytail: the server's empty-string guards are left out: transliterate('') is '', and UsernameType refuses ''.
-	const latin = transliterate(name.normalize('NFKC').trim())
+	const latin = transliterate(normalizeString(name).normalize('NFKC').trim())
 		.replace(/[\s\-.]+/g, '_')
 		.replace(/[^a-zA-Z0-9_]/g, '');
 	const candidate = tidy(tidy(latin.slice(0, USERNAME_MAX)).replace(/fluxer|system_?message/giu, '_'));
