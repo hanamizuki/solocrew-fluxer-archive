@@ -747,7 +747,10 @@ async function onAgentDevice(
 	if (!(await remote.hold())) {
 		throw new Error(`This Mac can’t reach the ${noun}’s device to change what it starts with there at login`);
 	}
-	return {open, restore: remote.restore};
+	// Read again for a rename: the device's login script may have opened the window between the first
+	// reading and the hold. Once held, nothing there opens it until the app starts it again, and the
+	// app's starts wait for this save, so this reading holds until the save is written.
+	return {open: rename ? await remote.read() : null, restore: remote.restore};
 }
 
 /** Saves an agent, in the shared queue, with what its device said before it (askDeviceFacts). */
@@ -1188,11 +1191,12 @@ export function registerSoloCrewHandlers(): void {
 	handle(SOLOCREW_CHANNELS.setResident, async (_event, value) => {
 		const paths = soloCrewPaths();
 		const config = await readSoloCrewConfig(paths);
+		// Read whatever is marked: a token file that can't be read fails here, before anything is written,
+		// as reading the window's state (currentState) would fail after it.
+		const saved = (await readSpriteToken(paths.spriteStateDir)) !== null;
 		let resident: string | undefined;
 		if (value === THIS_MAC) {
-			// Set up as the window counts it: its crew, channel and token saved. A token file that can't be
-			// read fails here, before anything is written, as reading the window's state would fail after it.
-			const saved = (await readSpriteToken(paths.spriteStateDir)) !== null;
+			// Set up as the window counts it: its crew, channel and token saved.
 			if (config.sprite?.guildId == null || config.sprite.channelId === null || !saved) {
 				throw new Error('This Mac’s Steward isn’t set up');
 			}

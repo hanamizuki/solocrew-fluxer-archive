@@ -1610,6 +1610,19 @@ describe('Stewards on devices', () => {
 		expect((await readSoloCrewConfig(paths)).stewards).toMatchObject([{name: 'renamed', skipPermissions: true}]);
 	});
 
+	it('reads its window again once it is off its device’s login list, whose script may have opened it meanwhile', async () => {
+		const paths = soloCrewPaths();
+		const steward = await readySteward();
+		// Closed when first read, then opened there at login before it came off the list.
+		vi.mocked(deviceAgentStatus)
+			.mockResolvedValueOnce(stopped)
+			.mockResolvedValueOnce({...running, state: 'waiting'});
+		await expect(save({id: steward.id, name: 'renamed'})).rejects.toThrow('Stop the Steward before renaming it');
+		expect((await readSoloCrewConfig(paths)).stewards).toMatchObject([{name: steward.name}]);
+		// Back on the list as it was.
+		expect(restoreOnDevice).toHaveBeenCalledTimes(1);
+	});
+
 	it('marks one Steward resident: this Mac’s once it is set up, one on a device while its record is there, or none', async () => {
 		const paths = soloCrewPaths();
 		const setResident = (value: unknown) => call(SOLOCREW_CHANNELS.setResident, value) as Promise<SoloCrewState>;
@@ -1640,17 +1653,21 @@ describe('Stewards on devices', () => {
 		});
 		await expect(setResident(null)).resolves.toMatchObject({resident: null});
 		expect(JSON.parse(readFileSync(paths.configFile, 'utf8'))).not.toHaveProperty('resident');
-		// A token file that can't be read fails the call before anything is written, as reading the
-		// window's state would fail after it. Root reads a file whatever its mode: nothing to check then.
+		// A token file that can't be read fails the call, whatever it marks, before anything is written, as
+		// reading the window's state would fail after it. Root reads a file whatever its mode: nothing to
+		// check then.
 		if (process.getuid?.() !== 0) {
+			// Another Steward resident, which each of these would change.
+			const {id: other} = await save({device: MINI.id, name: 'mini-steward', claudeConfig: THERE});
+			await setResident(other);
 			const env = path.join(paths.spriteStateDir, '.env');
 			chmodSync(env, 0o000);
 			try {
-				await expect(setResident('local')).rejects.toThrow('EACCES');
+				for (const value of ['local', null, steward.id]) await expect(setResident(value)).rejects.toThrow('EACCES');
 			} finally {
 				chmodSync(env, 0o600);
 			}
-			expect(JSON.parse(readFileSync(paths.configFile, 'utf8'))).not.toHaveProperty('resident');
+			expect(JSON.parse(readFileSync(paths.configFile, 'utf8'))).toHaveProperty('resident', other);
 		}
 	});
 });
