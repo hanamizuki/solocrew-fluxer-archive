@@ -586,6 +586,11 @@ export const DEVICE_CHECK_FAILED_DESCRIPTOR = msg({
 	message: 'Couldn’t check',
 	comment: 'Status of a device on the Devices tab when checking it failed for another reason.',
 });
+export const DEVICE_HOST_KEY_DESCRIPTOR = msg({
+	message: 'Host key',
+	comment:
+		'Label above a device’s SSH host key fingerprint on the Devices tab of SoloCrew settings: the one recorded when the Mac was added, shown for reference. Use the words for host key that the status saying it changed uses.',
+});
 export const REMOVE_DEVICE_DESCRIPTOR = msg({
 	message: 'Remove',
 	comment: 'Button next to a device on the Devices tab of SoloCrew settings, and in its confirmation, that removes it.',
@@ -681,15 +686,10 @@ export const ADD_DESCRIPTOR = msg({
 	comment: 'Button in Add a Device that signs in to the chosen Mac once and adds this Mac’s key there.',
 });
 export const DEVICE_ADDED_DESCRIPTOR = msg({
-	message: '{name} is added. This Mac connects to it only while it shows this host key:',
-	comment:
-		'Shown when Add a Device succeeded, above the Mac’s SSH host key fingerprint, which every later connection requires. {name} is the Mac’s name.',
-});
-export const COMPARE_FINGERPRINT_DESCRIPTOR = msg({
 	message:
-		'To make sure it’s {name}, run this in Terminal on {name}: one of the SHA256: values it prints should be the same. If none is, remove {name} here and change that account’s password on {name}.',
+		'{name} is added. From now on, this Mac uses its own key to connect to it, so you won’t need the password again.',
 	comment:
-		'Shown under the host key fingerprint when Add a Device succeeded, above the command that prints the fingerprints of all that Mac’s own host keys. {name} is the Mac’s name; SHA256: is literal text.',
+		'Shown alone when Add a Device succeeded, above its Done button. {name} is the Mac’s name; the password is that of the account on {name}, typed in the form.',
 });
 export const DEVICE_ALREADY_ADDED_DESCRIPTOR = msg({
 	message: '{name} is already added.',

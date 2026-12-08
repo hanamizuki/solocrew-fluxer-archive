@@ -467,11 +467,6 @@ msgstr "tmux or Claude Code is missing on this Mac."
 msgid "{name} didn’t take that account name and password."
 msgstr "{name} didn’t take that account name and password."
 
-#. Shown when Add a Device succeeded, above the Mac’s SSH host key fingerprint, which every later connection requires. {name} is the Mac’s name.
-#: src/features/solocrew/SoloCrewMessages.ts
-msgid "{name} is added. This Mac connects to it only while it shows this host key:"
-msgstr "{name} is added. This Mac connects to it only while it shows this host key:"
-
 #. Shown when Add a Device was asked for a Mac that is a device already. {name} is the Mac’s name.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "{name} is already added."
@@ -647,11 +642,6 @@ msgstr "Couldn’t tell whether {name} was added. Look again to see: a Mac that 
 msgid "This Mac couldn’t take its key off {name}, so its line may stay in ~/.ssh/authorized_keys there, ending in solocrew@ and this Mac’s host name. The line opens nothing, since this Mac deleted the private key."
 msgstr "This Mac couldn’t take its key off {name}, so its line may stay in ~/.ssh/authorized_keys there, ending in solocrew@ and this Mac’s host name. The line opens nothing, since this Mac deleted the private key."
 
-#. Shown under the host key fingerprint when Add a Device succeeded, above the command that prints the fingerprints of all that Mac’s own host keys. {name} is the Mac’s name; SHA256: is literal text.
-#: src/features/solocrew/SoloCrewMessages.ts
-msgid "To make sure it’s {name}, run this in Terminal on {name}: one of the SHA256: values it prints should be the same. If none is, remove {name} here and change that account’s password on {name}."
-msgstr "To make sure it’s {name}, run this in Terminal on {name}: one of the SHA256: values it prints should be the same. If none is, remove {name} here and change that account’s password on {name}."
-
 #. Shown after removing a device, or after adding one failed, when the Mac couldn’t be reached to take this Mac’s public key off it. {name} is the Mac’s name; ~/.ssh/authorized_keys is a file path and solocrew@ literal text: keep both as they are.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "{name} couldn’t be reached to take this Mac’s key off it, so its line may stay in ~/.ssh/authorized_keys there, ending in solocrew@ and this Mac’s host name. The line opens nothing, since this Mac deleted the private key."
@@ -810,6 +800,16 @@ msgstr "{name} moved to another channel."
 msgctxt "channel-settings-tab"
 msgid "Agent"
 msgstr "Agent"
+
+#. Label above a device’s SSH host key fingerprint on the Devices tab of SoloCrew settings: the one recorded when the Mac was added, shown for reference. Use the words for host key that the status saying it changed uses.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Host key"
+msgstr "Host key"
+
+#. Shown alone when Add a Device succeeded, above its Done button. {name} is the Mac’s name; the password is that of the account on {name}, typed in the form.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "{name} is added. From now on, this Mac uses its own key to connect to it, so you won’t need the password again."
+msgstr "{name} is added. From now on, this Mac uses its own key to connect to it, so you won’t need the password again."
 
 #. placeholder {0}: guild.member_count
 #: src/features/discovery/discovery/DiscoveryGuildCard.tsx
