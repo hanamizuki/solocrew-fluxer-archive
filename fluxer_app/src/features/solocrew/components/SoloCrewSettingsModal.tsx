@@ -637,6 +637,8 @@ export const ClaudeConfigChoice = observer(function ClaudeConfigChoice({
 		}
 		update(made.configs);
 		onPick(made.config);
+		// Chosen already, its check wouldn't run again, yet the folder there may be a new one.
+		if (made.config === claudeConfig) void runCheck(made.config);
 		const text = i18n._(M.NEW_CONFIG_EXISTS_DESCRIPTOR, values);
 		setAsked(made.outcome === 'exists' ? {state: 'found', text, config: made.config} : null);
 	};
