@@ -88,6 +88,8 @@ function fakeMac(
 			claudeConfigs: [],
 			sprite: null,
 			agents: [...agents.values()],
+			stewards: [],
+			resident: null,
 		}),
 		saveAgent: async (update: SoloCrewAgentUpdate): Promise<SoloCrewAgent> => {
 			// The Mac app gets a copy, as IPC makes one; a MobX proxy can't be copied.

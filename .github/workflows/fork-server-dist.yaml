@@ -5,7 +5,7 @@
 # same upstream release) builds the linux/amd64 release tarball from that tag,
 # the same way upstream's release-image-set workflow does, and attaches it to a
 # GitHub release together with the Dockerfile that turns it into an image.
-# The server then downloads the release without credentials, see fork/README.md.
+# The machine that deploys then downloads it with gh and copies it to the server, see fork/README.md.
 name: fork server dist
 
 on:

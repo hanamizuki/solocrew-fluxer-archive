@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {createChildLogger} from '@electron/common/Logger';
 import {requirePrivilegedRendererDocumentSender} from '@electron/main/PrivilegedRendererDocuments';
-import {chatModeInstructions} from '@electron/main/SoloCrewChatModes';
+import {chatModeInstructions, stewardInstructions} from '@electron/main/SoloCrewChatModes';
 import {
 	discoverDevices,
 	isDevicePassword,
@@ -36,8 +36,10 @@ import {
 	isFolderName,
 	listWorkspaceFolders,
 	mergeAgent,
+	mergeDeviceSteward,
 	mergeSprite,
 	readAgentUpdate,
+	readDeviceStewardUpdate,
 	readSoloCrewConfig,
 	readSpriteToken,
 	readSpriteUpdate,
@@ -83,6 +85,8 @@ import {
 	type SoloCrewAgent,
 	type SoloCrewAgentRecord,
 	type SoloCrewDeviceRecord,
+	type SoloCrewDeviceSteward,
+	type SoloCrewDeviceStewardRecord,
 	type SoloCrewDiscovery,
 	type SoloCrewPairing,
 	type SoloCrewProblem,
@@ -157,14 +161,18 @@ async function movedMainFolder(recorded: string, from: string, to: string): Prom
 	return (await folderInside(to, moved)) ?? recorded;
 }
 
-async function withToken(paths: SoloCrewPaths, agent: SoloCrewAgentRecord): Promise<SoloCrewAgent> {
+/** An agent or a Steward on a device, with whether its token is saved in its state folder here. */
+async function withToken<R extends {readonly id: string}>(
+	paths: SoloCrewPaths,
+	record: R,
+): Promise<R & {readonly hasToken: boolean}> {
 	// A token file that can't be read still counts as saved: a setup mustn't make another bot over
 	// it, and one agent's file mustn't fail the whole state. Starting that agent says why.
-	const hasToken = await readSpriteToken(agentStateDir(paths, agent.id)).then(
+	const hasToken = await readSpriteToken(agentStateDir(paths, record.id)).then(
 		(token) => token !== null,
 		() => true,
 	);
-	return {...agent, hasToken};
+	return {...record, hasToken};
 }
 
 async function currentState(paths: SoloCrewPaths): Promise<SoloCrewState> {
@@ -176,6 +184,8 @@ async function currentState(paths: SoloCrewPaths): Promise<SoloCrewState> {
 		claudeConfigs: await claudeConfigCandidates(config),
 		sprite: config.sprite === null ? null : {...config.sprite, hasToken},
 		agents: await Promise.all(config.agents.map((agent) => withToken(paths, agent))),
+		stewards: await Promise.all((config.stewards ?? []).map((steward) => withToken(paths, steward))),
+		resident: config.resident ?? null,
 	};
 }
 
@@ -233,17 +243,25 @@ interface Remote {
 	readonly restore: () => Promise<void>;
 }
 
-/** An agent's window and, for one on a device, how to reach it there; null for this Mac's. */
+/**
+ * An agent's window and, for one on a device, how to reach it there and that device's record; null for
+ * this Mac's. A Steward on a device has its window there named and marked as an agent's.
+ */
 async function windowsOf(
 	paths: SoloCrewPaths,
-	agent: SoloCrewAgentRecord,
-): Promise<{readonly owner: WindowOwner; readonly remote: Remote | null}> {
+	agent: Pick<SoloCrewAgentRecord, 'id' | 'name' | 'device'>,
+): Promise<{
+	readonly owner: WindowOwner;
+	readonly remote: Remote | null;
+	readonly device: SoloCrewDeviceRecord | null;
+}> {
 	const owner = agentWindow(agent);
-	if (agent.device === THIS_MAC) return {owner, remote: null};
+	if (agent.device === THIS_MAC) return {owner, remote: null, device: null};
 	// A device removed since is gone from the records; the agent can't be reached there any more.
 	const device = (await readSoloCrewConfig(paths)).devices?.find((candidate) => candidate.id === agent.device) ?? null;
 	return {
 		owner,
+		device,
 		remote: {
 			read: () => deviceAgentStatus(SYSTEM_OPENSSH, paths, device, owner),
 			halt: () => stopOnDevice(SYSTEM_OPENSSH, paths, device, owner),
@@ -322,21 +340,12 @@ async function startAgent(paths: SoloCrewPaths, agent: SoloCrewAgentRecord): Pro
 			if (remote === null && !(await isDirectory(agent.mainFolder))) {
 				throw new Error(`The main folder ${agent.mainFolder} isn’t there`);
 			}
-			// http is only ever to this Mac (isApiUrl), a server its device can't reach.
-			if (remote !== null && agent.apiUrl?.startsWith('http://')) {
-				throw new Error('The agent’s server runs on this Mac, which its device can’t reach');
-			}
+			refuseLocalServer(agent, 'agent');
 			// Checked when saved, but moving the SoloCrew folder can lengthen them past one tmux command.
 			if (!isExtraFolders(agent.extraFolders)) {
 				throw new Error('The extra folders are too long together to start the agent with');
 			}
-			// A Fluxer bot token starts with the ID of the application it was made for, and one saved for
-			// another bot would sign the agent in as that bot. A token of any other shape isn't judged.
-			const madeFor = /^(\d+)\./.exec((await readSpriteToken(agentStateDir(paths, agent.id))) ?? '')?.[1];
-			const bot = agent.applicationId ?? agent.botId;
-			if (madeFor !== undefined && bot !== null && madeFor !== bot) {
-				throw new Error('The agent’s saved bot token is for another bot');
-			}
+			await checkSavedToken(paths, agent, 'agent');
 			return {
 				record: agent,
 				workspace: agent.mainFolder,
@@ -346,6 +355,57 @@ async function startAgent(paths: SoloCrewPaths, agent: SoloCrewAgentRecord): Pro
 				effort: agent.effort,
 				// Without a channel it isn't set up and doesn't start.
 				instructions: agent.channelId === null ? '' : chatModeInstructions(agent.chatMode, agent.channelId),
+			};
+		},
+		remote,
+	);
+}
+
+/**
+ * A Fluxer bot token starts with the ID of the application it was made for, and one saved for another
+ * bot would sign the agent, or Steward, in as that bot. A token of any other shape isn't judged.
+ */
+async function checkSavedToken(
+	paths: SoloCrewPaths,
+	record: Pick<SoloCrewAgentRecord, 'id' | 'applicationId' | 'botId'>,
+	noun: Kind<Member>['noun'],
+): Promise<void> {
+	const madeFor = /^(\d+)\./.exec((await readSpriteToken(agentStateDir(paths, record.id))) ?? '')?.[1];
+	const bot = record.applicationId ?? record.botId;
+	if (madeFor !== undefined && bot !== null && madeFor !== bot) {
+		throw new Error(`The ${noun}’s saved bot token is for another bot`);
+	}
+}
+
+/** http is only ever to this Mac (isApiUrl), a server a device can't reach. */
+function refuseLocalServer(record: Pick<SoloCrewAgentRecord, 'device' | 'apiUrl'>, noun: Kind<Member>['noun']): void {
+	if (record.device !== THIS_MAC && record.apiUrl?.startsWith('http://')) {
+		throw new Error(`The ${noun}’s server runs on this Mac, which its device can’t reach`);
+	}
+}
+
+/**
+ * Starts a Steward on its device as an agent there starts, with this Mac's Steward's values but for its
+ * folder, the device's SoloCrew folder, and its instructions, made with the device's name.
+ */
+async function startDeviceSteward(paths: SoloCrewPaths, steward: SoloCrewDeviceStewardRecord): Promise<SoloCrewStatus> {
+	const {owner, remote, device} = await windowsOf(paths, steward);
+	return start(
+		owner,
+		paths,
+		async () => {
+			refuseLocalServer(steward, 'Steward');
+			await checkSavedToken(paths, steward, 'Steward');
+			return {
+				record: steward,
+				// The device runs it in its SoloCrew folder, made when missing.
+				workspace: '',
+				extraFolders: [],
+				stateDir: agentStateDir(paths, steward.id),
+				model: null,
+				effort: null,
+				// A device removed since has no name, nor a start: startOnDevice says it can't be reached.
+				instructions: stewardInstructions(device?.name ?? ''),
 			};
 		},
 		remote,
@@ -408,8 +468,11 @@ async function stop(
 	return halt();
 }
 
-/** Stops an agent's window, here or on its device. */
-async function stopAgent(paths: SoloCrewPaths, agent: SoloCrewAgentRecord): Promise<SoloCrewStatus> {
+/** Stops an agent's window, here or on its device, or a Steward's on its device. */
+async function stopAgent(
+	paths: SoloCrewPaths,
+	agent: Pick<SoloCrewAgentRecord, 'id' | 'name' | 'device'>,
+): Promise<SoloCrewStatus> {
 	const {owner, remote} = await windowsOf(paths, agent);
 	return stop(owner, remote?.halt);
 }
@@ -456,11 +519,11 @@ function replacesBot(current: BotOnServer | null, next: BotOnServer): boolean {
 	);
 }
 
-async function findAgent(paths: SoloCrewPaths, id: unknown): Promise<SoloCrewAgentRecord> {
-	if (!isAgentId(id)) throw new Error('Invalid agent');
-	const agent = (await readSoloCrewConfig(paths)).agents.find((candidate) => candidate.id === id);
-	if (agent === undefined) throw new Error('Unknown agent');
-	return agent;
+async function findRecord<R extends Member>(paths: SoloCrewPaths, id: unknown, kind: Kind<R>): Promise<R> {
+	if (!isAgentId(id)) throw new Error(`Invalid ${kind.noun}`);
+	const record = kind.records(await readSoloCrewConfig(paths)).find((candidate) => candidate.id === id);
+	if (record === undefined) throw new Error(`Unknown ${kind.noun}`);
+	return record;
 }
 
 let queue: Promise<unknown> = Promise.resolve();
@@ -493,26 +556,27 @@ function inAgentOrder<T>(id: unknown, task: () => Promise<T>): Promise<T> {
  * shared queue. Until then it isn't counted, so such a save isn't refused for it, and it reads what
  * that save wrote. This Mac's start runs in the shared queue, as starts share bun and the plugin
  * install; one on a device runs there, holding up nothing here but that device's other starts, which
- * share its bun and plugin.
+ * share its bun and plugin. A Steward on a device starts as an agent there does.
  */
-function agentStart(
+function agentStart<R extends Member>(
 	id: unknown,
-	task: (paths: SoloCrewPaths, agent: SoloCrewAgentRecord) => Promise<SoloCrewStatus>,
+	kind: Kind<R>,
+	task: (paths: SoloCrewPaths, record: R) => Promise<SoloCrewStatus>,
 ): Promise<SoloCrewStatus> {
-	// Counted under an agent's ID only: any other value could stand for the Steward's.
-	if (!isAgentId(id)) return Promise.reject(new Error('Invalid agent'));
+	// Counted under an agent's or device Steward's ID only: any other value could stand for the Steward's.
+	if (!isAgentId(id)) return Promise.reject(new Error(`Invalid ${kind.noun}`));
 	return inAgentOrder(id, async () => {
 		await savesAsked.get(id);
 		startsAsked.set(id, (startsAsked.get(id) ?? 0) + 1);
 		startRequests.set(id, (startRequests.get(id) ?? 0) + 1);
 		try {
 			const paths = soloCrewPaths();
-			const here = await serialized(async (): Promise<SoloCrewStatus | SoloCrewAgentRecord> => {
-				const agent = await findAgent(paths, id);
-				return agent.device === THIS_MAC ? task(paths, agent) : agent;
+			const here = await serialized(async (): Promise<{readonly started: SoloCrewStatus} | {readonly record: R}> => {
+				const record = await findRecord(paths, id, kind);
+				return record.device === THIS_MAC ? {started: await task(paths, record)} : {record};
 			});
-			if ('state' in here) return here;
-			return await inAgentOrder(`device:${here.device}`, () => task(paths, here));
+			if ('started' in here) return here.started;
+			return await inAgentOrder(`device:${here.record.device}`, () => task(paths, here.record));
 		} finally {
 			const left = (startsAsked.get(id) ?? 1) - 1;
 			if (left === 0) startsAsked.delete(id);
@@ -562,36 +626,41 @@ interface DeviceFacts {
  * refused while the device can't be reached, so its next login doesn't start it with the old values
  * (no approvals asked, say, after they were turned back on); its next start puts it back. The device is
  * asked only for those, so an agent whose device was removed still saves the rest. The values are only
- * ever passed there as arguments; the save checks them as it reads them.
+ * ever passed there as arguments; the save checks them as it reads them. A Steward on a device is
+ * asked about as an agent there is.
  */
-async function askDeviceFacts(paths: SoloCrewPaths, value: unknown): Promise<DeviceFacts> {
+async function askDeviceFacts<R extends Member>(
+	paths: SoloCrewPaths,
+	value: unknown,
+	kind: Kind<R>,
+): Promise<DeviceFacts> {
 	const config = await readSoloCrewConfig(paths);
 	const asked = isRecord(value) ? value : {};
-	const current = config.agents.find((agent) => agent.id === asked.id);
+	const current = kind.records(config).find((record) => record.id === asked.id);
 	const deviceId = asked.device ?? current?.device ?? THIS_MAC;
-	const checked = ['device', 'claudeConfig', 'mainFolder', 'extraFolders'].some((key) => asked[key] !== undefined);
-	const device = deviceId === THIS_MAC || !checked ? null : deviceNamed(config, deviceId);
-	const changes = (keys: ReadonlyArray<keyof SoloCrewAgentRecord>) =>
+	const sent = (key: string) => kind.askedThere.includes(key) && asked[key] !== undefined;
+	const device = deviceId === THIS_MAC || !kind.askedThere.some(sent) ? null : deviceNamed(config, deviceId);
+	const changes = (keys: ReadonlyArray<keyof R & string>) =>
 		current !== undefined &&
 		keys.some((key) => asked[key] !== undefined && JSON.stringify(asked[key]) !== JSON.stringify(current[key]));
 	const renames = changes(['name', 'applicationId', 'botId']);
 	const relaunch =
-		current !== undefined && current.device !== THIS_MAC && current.channelId !== null && changes(LAUNCH_FIELDS);
+		current !== undefined && current.device !== THIS_MAC && current.channelId !== null && changes(kind.launchFields);
 	const remote = current === undefined || current.device === THIS_MAC || !(renames || relaunch) ? null : current;
 	const starts = remote === null || startsAsked.has(remote.id) ? -1 : (startRequests.get(remote.id) ?? 0);
 	const main = isAbsolutePathValue(asked.mainFolder) ? asked.mainFolder : '';
 	const extras = Array.isArray(asked.extraFolders) ? asked.extraFolders.filter(isAbsolutePathValue) : [];
 	const [candidates, there] = await Promise.all([
-		device === null || asked.claudeConfig === undefined
+		device === null || !sent('claudeConfig')
 			? null
 			: deviceClaudeConfigs(SYSTEM_OPENSSH, paths, device, configsOn(config, device.id)),
-		device === null || (asked.mainFolder === undefined && asked.extraFolders === undefined)
+		device === null || !(sent('mainFolder') || sent('extraFolders'))
 			? null
 			: devicePaths(SYSTEM_OPENSSH, paths, device, main, extras),
 	]);
 	// Last, so nothing above that fails leaves it off the login list.
 	const {open, restore} =
-		remote === null ? {open: null, restore: null} : await onAgentDevice(paths, remote, renames, relaunch);
+		remote === null ? {open: null, restore: null} : await onAgentDevice(paths, remote, renames, relaunch, kind.noun);
 	return {deviceId, candidates, there, open, starts, relaunch, restore};
 }
 
@@ -611,25 +680,77 @@ const LAUNCH_FIELDS: ReadonlyArray<keyof SoloCrewAgentRecord> = [
 	'chatMode',
 ];
 
+/** An agent, or a Steward on a device, which runs there as an agent does. */
+type Member = SoloCrewAgentRecord | SoloCrewDeviceStewardRecord;
+
+/** What tells agents and Stewards on devices apart where their saves, starts and stops share code. */
+interface Kind<R extends Member> {
+	/** How the messages name one. */
+	readonly noun: 'agent' | 'Steward';
+	/** How a message that starts with one names it. */
+	readonly one: 'An agent' | 'A Steward';
+	readonly records: (config: SoloCrewConfig) => ReadonlyArray<R>;
+	readonly withRecords: (config: SoloCrewConfig, records: ReadonlyArray<R>) => SoloCrewConfig;
+	/** What of a save its device is asked about before the queue (askDeviceFacts). */
+	readonly askedThere: ReadonlyArray<string>;
+	/** As LAUNCH_FIELDS: what its entry on its device's login list holds. */
+	readonly launchFields: ReadonlyArray<keyof R & string>;
+	/** Names it can't take besides the agents' and device Stewards', ignoring case and Unicode form. */
+	readonly namesTaken: (config: SoloCrewConfig) => ReadonlyArray<string>;
+	/** Why a save is refused a bot, or a name, that another has. */
+	readonly botTaken: string;
+	readonly nameTaken: string;
+}
+
+const AGENTS: Kind<SoloCrewAgentRecord> = {
+	noun: 'agent',
+	one: 'An agent',
+	records: (config) => config.agents,
+	withRecords: (config, agents) => ({...config, agents}),
+	askedThere: ['device', 'claudeConfig', 'mainFolder', 'extraFolders'],
+	launchFields: LAUNCH_FIELDS,
+	namesTaken: () => [],
+	botTaken: 'Another agent, or the Steward, already has that bot',
+	nameTaken: 'Another agent, or the Steward’s window, already has that name',
+};
+
+const STEWARDS: Kind<SoloCrewDeviceStewardRecord> = {
+	noun: 'Steward',
+	one: 'A Steward',
+	records: (config) => config.stewards ?? [],
+	withRecords: (config, stewards) => ({...config, stewards}),
+	// None of an agent's folders or settings: its window always opens in the device's SoloCrew folder.
+	askedThere: ['device', 'claudeConfig'],
+	launchFields: ['name', 'applicationId', 'botId', 'channelId', 'claudeConfig', 'skipPermissions'],
+	// This Mac's Steward's too: they are listed together as Stewards.
+	namesTaken: (config) => (config.sprite === null ? [] : [config.sprite.name]),
+	botTaken: 'An agent, or another Steward, already has that bot',
+	nameTaken: 'An agent, or another Steward, already has that name',
+};
+
 /**
  * The agent's window on its device, when a rename needs it closed; with `relaunch`, the agent is taken
  * off the device's login list as well, unless its window is open, or can't be seen, for a rename the
- * save then refuses; then how to put it back.
+ * save then refuses; then how to put it back. A Steward's likewise.
  */
 async function onAgentDevice(
 	paths: SoloCrewPaths,
-	agent: SoloCrewAgentRecord,
+	agent: Pick<SoloCrewAgentRecord, 'id' | 'name' | 'device'>,
 	rename: boolean,
 	relaunch: boolean,
+	noun: Kind<Member>['noun'],
 ): Promise<{readonly open: SoloCrewStatus | null; readonly restore: (() => Promise<void>) | null}> {
 	const {remote} = await windowsOf(paths, agent);
 	if (remote === null) return {open: null, restore: null};
 	const open = rename ? await remote.read() : null;
 	if (!relaunch || (open !== null && open.state !== 'stopped')) return {open, restore: null};
 	if (!(await remote.hold())) {
-		throw new Error('This Mac can’t reach the agent’s device to change what it starts with there at login');
+		throw new Error(`This Mac can’t reach the ${noun}’s device to change what it starts with there at login`);
 	}
-	return {open, restore: remote.restore};
+	// Read again for a rename: the device's login script may have opened the window between the first
+	// reading and the hold. Once held, nothing there opens it until the app starts it again, and the
+	// app's starts wait for this save, so this reading holds until the save is written.
+	return {open: rename ? await remote.read() : null, restore: remote.restore};
 }
 
 /** Saves an agent, in the shared queue, with what its device said before it (askDeviceFacts). */
@@ -697,48 +818,103 @@ async function saveAgent(paths: SoloCrewPaths, value: unknown, facts: DeviceFact
 	if (current?.channelId != null && agent.channelId === current.channelId && forum(current) !== forum(agent)) {
 		throw new Error('Switching to or from Forum needs a new channel');
 	}
-	// The owner lock above only holds a bot to an owner and server recorded with it, and a token
-	// only through its bot: one saved alone could be sent to any server a later save names.
-	const hasBot = agent.applicationId !== null || agent.botId !== null;
-	if (hasBot && (agent.ownerId === null || agent.apiUrl === null)) {
-		throw new Error('An agent’s bot needs its owner and server saved with it');
+	return saveRecord(paths, config, AGENTS, current, agent, token, facts);
+}
+
+/** Saves a Steward on a device, in the shared queue, with what its device said before it (askDeviceFacts). */
+async function saveDeviceSteward(
+	paths: SoloCrewPaths,
+	value: unknown,
+	facts: DeviceFacts,
+): Promise<SoloCrewDeviceSteward> {
+	const config = await readSoloCrewConfig(paths);
+	const stewards = config.stewards ?? [];
+	const asked = isRecord(value) ? value : {};
+	const deviceId = asked.device ?? stewards.find((steward) => steward.id === asked.id)?.device ?? THIS_MAC;
+	if (deviceId !== facts.deviceId) throw new Error('The Steward changed while it was saved; save it again');
+	// The configs that device offers, said before the queue; named here too, so a device removed
+	// meanwhile is refused.
+	if (asked.claudeConfig !== undefined) deviceNamed(config, deviceId);
+	const update = readDeviceStewardUpdate(value, facts.candidates ?? []);
+	if (update === null) throw invalidUpdate(value, 'Steward');
+	const {id = randomUUID(), token, ...sent} = update;
+	const current = stewards.find((steward) => steward.id === id) ?? null;
+	if (update.id !== undefined && current === null) throw new Error('Unknown Steward');
+	// As an agent's, its first channel is recorded only while its device is paired: this Mac can't start
+	// it on a device removed meanwhile (during its setup, say).
+	if (update.channelId != null && current?.channelId == null) deviceNamed(config, deviceId);
+	// Its window, state folder and login entry are that device's: it isn't moved.
+	if (current !== null && update.device !== undefined && update.device !== current.device) {
+		throw new Error('A Steward stays on the device it was added on');
 	}
-	if (token !== undefined && !hasBot) throw new Error('An agent’s bot token needs its bot saved with it');
-	// http is only ever to this Mac (isApiUrl), a server a device can't reach: refused at the setup's
-	// first save, before a bot or channel is made for the agent there.
-	if (agent.device !== THIS_MAC && agent.apiUrl?.startsWith('http://')) {
-		throw new Error('The agent’s server runs on this Mac, which its device can’t reach');
+	if (current === null && stewards.some((other) => other.device === update.device)) {
+		throw new Error('That device has a Steward already');
 	}
+	if (changesSpriteOwner(current, update)) {
+		throw new Error('This Steward was set up by another account or on another server');
+	}
+	const steward = mergeDeviceSteward(current, id, sent);
+	if (steward === null) throw new Error('A new Steward needs its device, a name and a Claude config');
+	return saveRecord(paths, config, STEWARDS, current, steward, token, facts);
+}
+
+const fold = (name: string) => name.normalize('NFC').toLowerCase();
+
+/**
+ * What an agent's save and a device Steward's share once the record is merged: its bot held to its
+ * owner and server, one bot and one name each, the window a new name or bot needs closed, then the
+ * token and the record written together, or neither.
+ */
+async function saveRecord<R extends Member>(
+	paths: SoloCrewPaths,
+	config: SoloCrewConfig,
+	kind: Kind<R>,
+	current: R | null,
+	record: R,
+	token: string | undefined,
+	facts: DeviceFacts,
+): Promise<R & {readonly hasToken: boolean}> {
+	const {id} = record;
+	const {noun, one} = kind;
+	// The owner lock only holds a bot to an owner and server recorded with it, and a token only
+	// through its bot: one saved alone could be sent to any server a later save names.
+	const hasBot = record.applicationId !== null || record.botId !== null;
+	if (hasBot && (record.ownerId === null || record.apiUrl === null)) {
+		throw new Error(`${one}’s bot needs its owner and server saved with it`);
+	}
+	if (token !== undefined && !hasBot) throw new Error(`${one}’s bot token needs its bot saved with it`);
+	// Refused at the setup's first save, before a bot or channel is made for it there.
+	refuseLocalServer(record, noun);
 	// The recorded bot is the one whose token is saved, so another bot comes with its own token.
-	const newBot = replacesBot(current, agent);
-	if (newBot && token === undefined) throw new Error('An agent’s new bot needs its token saved with it');
-	const others = [config.sprite, ...config.agents.filter((other) => other.id !== id)];
-	if (takesBot(current, agent, others)) {
-		throw new Error('Another agent, or the Steward, already has that bot');
-	}
-	// Its window is named after it, and a window with its name that isn't its own counts as taken.
-	const named = (other: SoloCrewAgentRecord) => other.id !== id && other.name === agent.name;
-	if (agent.name === STEWARD_WINDOW.name || config.agents.some(named)) {
-		throw new Error('Another agent, or the Steward’s window, already has that name');
-	}
+	const newBot = replacesBot(current, record);
+	if (newBot && token === undefined) throw new Error(`${one}’s new bot needs its token saved with it`);
+	const stewards = config.stewards ?? [];
+	const named = [...config.agents, ...stewards].filter((other) => other.id !== id);
+	if (takesBot(current, record, [config.sprite, ...named])) throw new Error(kind.botTaken);
+	// Its window is named after it, and a window with its name that isn't its own counts as taken; and
+	// names that differ only in case or Unicode form share a folder on the Mac's disk. As for bots, a
+	// name already shared, saved by a build that compared names as written, keeps the record editable.
+	const names = [...named.map((other) => other.name), ...kind.namesTaken(config)];
+	const nameTaken = record.name === STEWARD_WINDOW.name || names.some((name) => fold(name) === fold(record.name));
+	if (current?.name !== record.name && nameTaken) throw new Error(kind.nameTaken);
 	// An open window keeps the name it opened with, which another agent could then save and not start
 	// under, and the bot token it started with, which would let another agent take the bot it runs.
-	// The device's login list lost the agent before the queue (askDeviceFacts) for a change of what it
-	// starts with there: a start asked since may have put it back with the old values, and a save
-	// meanwhile may have changed what this one does.
+	// The device's login list lost it before the queue (askDeviceFacts) for a change of what it starts
+	// with there: a start asked since may have put it back with the old values, and a save meanwhile
+	// may have changed what this one does.
 	if (
 		current !== null &&
 		current.device !== THIS_MAC &&
 		current.channelId !== null &&
-		LAUNCH_FIELDS.some((key) => JSON.stringify(agent[key]) !== JSON.stringify(current[key]))
+		kind.launchFields.some((key) => JSON.stringify(record[key]) !== JSON.stringify(current[key]))
 	) {
-		if (startsAsked.has(id)) throw new Error('Wait for the agent’s start to end, then save again');
+		if (startsAsked.has(id)) throw new Error(`Wait for the ${noun}’s start to end, then save again`);
 		if (!facts.relaunch || facts.starts !== (startRequests.get(id) ?? 0)) {
-			throw new Error('The agent changed while it was saved; save it again');
+			throw new Error(`The ${noun} changed while it was saved; save it again`);
 		}
 	}
-	if (current !== null && (agent.name !== current.name || newBot)) {
-		const stopFirst = newBot ? 'Stop the agent before giving it another bot' : 'Stop the agent before renaming it';
+	if (current !== null && (record.name !== current.name || newBot)) {
+		const stopFirst = newBot ? `Stop the ${noun} before giving it another bot` : `Stop the ${noun} before renaming it`;
 		// A start under way opens a window with the name and bot it read; a device's runs outside this queue.
 		if (startsAsked.has(id)) throw new Error(stopFirst);
 		// A device's window was read before the queue (askDeviceFacts): a start asked since may have opened
@@ -746,11 +922,11 @@ async function saveAgent(paths: SoloCrewPaths, value: unknown, facts: DeviceFact
 		const here = current.device === THIS_MAC;
 		const open = here ? await spriteStatus(tmuxTarget(), agentWindow(current)) : facts.open;
 		if (open === null || (!here && facts.starts !== (startRequests.get(id) ?? 0))) {
-			throw new Error('The agent changed while it was saved; save it again');
+			throw new Error(`The ${noun} changed while it was saved; save it again`);
 		}
 		// A device that doesn't answer may have it running: it counts as open.
 		if (open.state === 'unreachable') {
-			throw new Error('This Mac can’t reach the agent’s device to see that it’s stopped');
+			throw new Error(`This Mac can’t reach the ${noun}’s device to see that it’s stopped`);
 		}
 		if (open.state !== 'stopped') throw new Error(stopFirst);
 	}
@@ -758,22 +934,24 @@ async function saveAgent(paths: SoloCrewPaths, value: unknown, facts: DeviceFact
 	const stateDir = agentStateDir(paths, id);
 	// A token that can't be read couldn't be put back, so the save stops here; a missing one reads as none.
 	const previousToken = token === undefined || current === null ? null : await readSpriteToken(stateDir);
-	const agents =
-		current === null ? [...config.agents, agent] : config.agents.map((other) => (other.id === id ? agent : other));
+	const records = kind.records(config);
+	const saved = current === null ? [...records, record] : records.map((other) => (other.id === id ? record : other));
 	// Both writes share the undo: either can fail after replacing its file (syncing its folder, say).
 	const write = async () => {
-		if (token !== undefined) await writeSpriteEnv(stateDir, token, agent.apiUrl);
-		await writeSoloCrewConfig(paths, {...config, agents});
+		if (token !== undefined) await writeSpriteEnv(stateDir, token, record.apiUrl);
+		await writeSoloCrewConfig(paths, kind.withRecords(config, saved));
 	};
 	await write().catch(async (error: unknown) => {
 		// Unless config.json was replaced before the error (syncing its folder failed, say), the token
-		// goes back to what the record names: none for a new agent, whose ID reaches the window only
+		// goes back to what the record names: none for a new one, whose ID reaches the window only
 		// when this works, nor for one that had none, else the token of the bot it keeps.
 		const recorded = await readSoloCrewConfig(paths).then(
 			(written) =>
-				written.agents.some(
-					(other) => other.id === id && other.applicationId === agent.applicationId && other.botId === agent.botId,
-				),
+				kind
+					.records(written)
+					.some(
+						(other) => other.id === id && other.applicationId === record.applicationId && other.botId === record.botId,
+					),
 			() => true,
 		);
 		if (token !== undefined && !recorded) {
@@ -786,7 +964,7 @@ async function saveAgent(paths: SoloCrewPaths, value: unknown, facts: DeviceFact
 	// A failure kept from before may be fixed now (another config, folder, name or bot), and its
 	// sign-in command may name the old config.
 	lastStartFailures.delete(id);
-	return withToken(paths, agent);
+	return withToken(paths, record);
 }
 
 let registered = false;
@@ -808,9 +986,83 @@ function deviceNamed(config: SoloCrewConfig, value: unknown): SoloCrewDeviceReco
 	return device;
 }
 
-/** The Claude configs the agents on a device use, which it keeps offering. */
+/** The Claude configs the agents and the Steward on a device use, which it keeps offering. */
 function configsOn(config: SoloCrewConfig, deviceId: string): Array<string> {
-	return config.agents.flatMap((agent) => (agent.device === deviceId ? [agent.claudeConfig] : []));
+	return [...config.agents, ...(config.stewards ?? [])].flatMap((record) =>
+		record.device === deviceId ? [record.claudeConfig] : [],
+	);
+}
+
+/**
+ * The save, status, start, stop and restart of agents, or of Stewards on devices, by ID. `serial` is
+ * false for each: a save and a start take their turns in the shared queue themselves, as agentSave
+ * and agentStart say, and a stop or status there would wait behind starts that take minutes.
+ */
+function handleRecords<R extends Member>(
+	kind: Kind<R>,
+	save: (paths: SoloCrewPaths, value: unknown, facts: DeviceFacts) => Promise<R & {readonly hasToken: boolean}>,
+	startOne: (paths: SoloCrewPaths, record: R) => Promise<SoloCrewStatus>,
+	channels: {
+		readonly save: string;
+		readonly status: string;
+		readonly start: string;
+		readonly stop: string;
+		readonly restart: string;
+	},
+): void {
+	handle(
+		channels.save,
+		async (_event, value) => {
+			const paths = soloCrewPaths();
+			// SSH to a device takes seconds, so what it says is asked before the shared queue, which it would
+			// hold up; the save itself takes its turn there, and the starts asked meanwhile wait for it.
+			return agentSave(isRecord(value) ? value.id : undefined, async () => {
+				const facts = await askDeviceFacts(paths, value, kind);
+				try {
+					return await serialized(() => save(paths, value, facts));
+				} catch (error) {
+					// Refused, it goes back on its device's login list as it was.
+					// ponytail: also after a write that failed once config.json was replaced (syncing its
+					// folder, say), when the old entry then starts at login with what was there before.
+					await facts.restore?.();
+					throw error;
+				}
+			});
+		},
+		false,
+	);
+	handle(
+		channels.status,
+		async (_event, value) => {
+			const paths = soloCrewPaths();
+			const {owner, remote} = await windowsOf(paths, await findRecord(paths, value, kind));
+			return status(owner, remote?.read);
+		},
+		false,
+	);
+	handle(channels.start, (_event, value) => agentStart(value, kind, startOne), false);
+	handle(
+		channels.stop,
+		(_event, value) =>
+			inAgentOrder(value, async () => {
+				const paths = soloCrewPaths();
+				return stopAgent(paths, await findRecord(paths, value, kind));
+			}),
+		false,
+	);
+	handle(
+		channels.restart,
+		(_event, value) =>
+			agentStart(value, kind, async (paths, record) => {
+				const stopped = await stopAgent(paths, record);
+				// Its device didn't answer: the old window may run there still, which a start would leave as it is.
+				if (stopped.state === 'unreachable') {
+					throw new Error(`This Mac couldn’t reach the ${kind.noun}’s device to stop it: ${stopped.reason ?? ''}`);
+				}
+				return startOne(paths, record);
+			}),
+		false,
+	);
 }
 
 export function registerSoloCrewHandlers(): void {
@@ -896,6 +1148,16 @@ export function registerSoloCrewHandlers(): void {
 		const sprite = mergeSprite(config.sprite, fields);
 		if (sprite === null) throw new Error('Choose a Claude config first');
 		if (takesBot(config.sprite, sprite, config.agents)) throw new Error('An agent already has that bot');
+		if (takesBot(config.sprite, sprite, config.stewards ?? [])) {
+			throw new Error('A Steward on a device already has that bot');
+		}
+		// Listed together as Stewards, it doesn't take a device Steward's name either, compared as
+		// saveRecord compares. Only a save that gives it the name is refused, so a name it already shares
+		// keeps it editable.
+		const named = sprite.name !== config.sprite?.name;
+		if (named && (config.stewards ?? []).some((steward) => fold(steward.name) === fold(sprite.name))) {
+			throw new Error('A Steward on a device already has that name');
+		}
 		// ponytail: unlike an agent, a running Steward isn't refused another bot. Its setup gives it one
 		// only when its token is gone, from a page with no Stop.
 		// The token first: a recorded bot without its token would make a retried setup create another.
@@ -912,59 +1174,41 @@ export function registerSoloCrewHandlers(): void {
 		await stop(STEWARD_WINDOW);
 		return startSteward(soloCrewPaths());
 	});
-	handle(
-		SOLOCREW_CHANNELS.saveAgent,
-		async (_event, value) => {
-			const paths = soloCrewPaths();
-			// SSH to a device takes seconds, so what it says is asked before the shared queue, which it would
-			// hold up; the save itself takes its turn there, and the agent's starts asked meanwhile wait for it.
-			return agentSave(isRecord(value) ? value.id : undefined, async () => {
-				const facts = await askDeviceFacts(paths, value);
-				try {
-					return await serialized(() => saveAgent(paths, value, facts));
-				} catch (error) {
-					// Refused, it goes back on its device's login list as it was.
-					// ponytail: also after a write that failed once config.json was replaced (syncing its
-					// folder, say), when the old entry then starts at login with what was there before.
-					await facts.restore?.();
-					throw error;
-				}
-			});
-		},
-		false,
-	);
-	handle(
-		SOLOCREW_CHANNELS.agentStatus,
-		async (_event, value) => {
-			const paths = soloCrewPaths();
-			const {owner, remote} = await windowsOf(paths, await findAgent(paths, value));
-			return status(owner, remote?.read);
-		},
-		false,
-	);
-	handle(SOLOCREW_CHANNELS.startAgent, (_event, value) => agentStart(value, startAgent), false);
-	handle(
-		SOLOCREW_CHANNELS.stopAgent,
-		(_event, value) =>
-			inAgentOrder(value, async () => {
-				const paths = soloCrewPaths();
-				return stopAgent(paths, await findAgent(paths, value));
-			}),
-		false,
-	);
-	handle(
-		SOLOCREW_CHANNELS.restartAgent,
-		(_event, value) =>
-			agentStart(value, async (paths, agent) => {
-				const stopped = await stopAgent(paths, agent);
-				// Its device didn't answer: the old window may run there still, which a start would leave as it is.
-				if (stopped.state === 'unreachable') {
-					throw new Error(`This Mac couldn’t reach the agent’s device to stop it: ${stopped.reason ?? ''}`);
-				}
-				return startAgent(paths, agent);
-			}),
-		false,
-	);
+	handleRecords(AGENTS, saveAgent, startAgent, {
+		save: SOLOCREW_CHANNELS.saveAgent,
+		status: SOLOCREW_CHANNELS.agentStatus,
+		start: SOLOCREW_CHANNELS.startAgent,
+		stop: SOLOCREW_CHANNELS.stopAgent,
+		restart: SOLOCREW_CHANNELS.restartAgent,
+	});
+	handleRecords(STEWARDS, saveDeviceSteward, startDeviceSteward, {
+		save: SOLOCREW_CHANNELS.saveDeviceSteward,
+		status: SOLOCREW_CHANNELS.deviceStewardStatus,
+		start: SOLOCREW_CHANNELS.startDeviceSteward,
+		stop: SOLOCREW_CHANNELS.stopDeviceSteward,
+		restart: SOLOCREW_CHANNELS.restartDeviceSteward,
+	});
+	handle(SOLOCREW_CHANNELS.setResident, async (_event, value) => {
+		const paths = soloCrewPaths();
+		const config = await readSoloCrewConfig(paths);
+		// Read whatever is marked: a token file that can't be read fails here, before anything is written,
+		// as reading the window's state (currentState) would fail after it.
+		const saved = (await readSpriteToken(paths.spriteStateDir)) !== null;
+		let resident: string | undefined;
+		if (value === THIS_MAC) {
+			// Set up as the window counts it: its crew, channel and token saved.
+			if (config.sprite?.guildId == null || config.sprite.channelId === null || !saved) {
+				throw new Error('This Mac’s Steward isn’t set up');
+			}
+			resident = THIS_MAC;
+		} else if (value !== null) {
+			// A Steward on a device as long as its record is there, whatever became of the device.
+			resident = (await findRecord(paths, value, STEWARDS)).id;
+		}
+		// With none resident, config.json gets no `resident`: JSON leaves out a key whose value is undefined.
+		await writeSoloCrewConfig(paths, {...config, resident});
+		return currentState(paths);
+	});
 	handle(
 		SOLOCREW_CHANNELS.listFolders,
 		async (_event, value, asked) => {

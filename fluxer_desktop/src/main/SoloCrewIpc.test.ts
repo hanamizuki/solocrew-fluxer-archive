@@ -15,7 +15,7 @@ import {
 } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {chatModeInstructions} from '@electron/main/SoloCrewChatModes';
+import {chatModeInstructions, stewardInstructions} from '@electron/main/SoloCrewChatModes';
 import {
 	mergeAgent,
 	mergeSprite,
@@ -25,6 +25,14 @@ import {
 	writeSoloCrewConfig,
 	writeSpriteEnv,
 } from '@electron/main/SoloCrewHome';
+import {
+	deviceAgentStatus,
+	deviceClaudeConfigs,
+	holdOnDevice,
+	restoreOnDevice,
+	startOnDevice,
+	stopOnDevice,
+} from '@electron/main/SoloCrewRemote';
 import {
 	attachCommand,
 	checkSprite,
@@ -37,6 +45,8 @@ import {
 	SOLOCREW_CHANNELS,
 	type SoloCrewAgent,
 	type SoloCrewAgentRecord,
+	type SoloCrewDeviceRecord,
+	type SoloCrewDeviceSteward,
 	type SoloCrewState,
 	type SoloCrewStatus,
 } from '@fluxer/desktop_ipc/src/SoloCrewContract';
@@ -96,6 +106,16 @@ vi.mock('@electron/main/SoloCrewSprite', async (importOriginal) => ({
 	startSprite: vi.fn(),
 	stopSprite: vi.fn(),
 	tmuxTarget: () => ({socket: null, session: 'solocrew'}),
+}));
+// What a device answers over SSH, which SoloCrewRemote's own tests run for real: here only the calls.
+vi.mock('@electron/main/SoloCrewRemote', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@electron/main/SoloCrewRemote')>()),
+	deviceAgentStatus: vi.fn(),
+	deviceClaudeConfigs: vi.fn(),
+	holdOnDevice: vi.fn(),
+	restoreOnDevice: vi.fn(),
+	startOnDevice: vi.fn(),
+	stopOnDevice: vi.fn(),
 }));
 
 const platform = Object.getOwnPropertyDescriptor(process, 'platform');
@@ -1249,5 +1269,405 @@ describe('agents', () => {
 		await expect(call(SOLOCREW_CHANNELS.saveSprite, elsewhere)).resolves.toMatchObject({
 			sprite: {botId: scout.botId},
 		});
+	});
+});
+
+describe('Stewards on devices', () => {
+	const ROOT = path.join(WORKSPACE, 'workspace');
+	const OWN = path.join(WORKSPACE, 'harness', 'claude', 'steward');
+	const TOKEN = 'MTIzNDU2Nzg5MDEyMzQ1Njc4.GabcDE.fake_token-for-tests_only';
+	const SERVER = 'https://chat.example.com/api/v10';
+	// The device's own config, as it offers it.
+	const THERE = '/Users/someone/SoloCrew/harness/claude/steward';
+	const device = (name: string): SoloCrewDeviceRecord => ({
+		id: randomUUID(),
+		name,
+		address: `${name}.tailnet.example`,
+		user: 'someone',
+		hostKey: `SHA256:${'A'.repeat(43)}`,
+		pairedAt: '2026-12-01T00:00:00.000Z',
+	});
+	const STUDIO = device('studio');
+	const MINI = device('mini');
+	const stopped: SoloCrewStatus = {...failedStatus, attachCommand: ''};
+	const running: SoloCrewStatus = {...stopped, state: 'running', runningWithoutAsking: false};
+	const unreachable: SoloCrewStatus = {...stopped, state: 'unreachable', problem: 'device-unreachable'};
+	const call = (channel: string, value?: unknown) => handlers.get(channel)?.({trusted: true}, value);
+	const save = (value: unknown) => call(SOLOCREW_CHANNELS.saveDeviceSteward, value) as Promise<SoloCrewDeviceSteward>;
+	const windowOf = (record: {readonly id: string; readonly name: string}) => ({
+		name: record.name,
+		option: '@solocrew_agent',
+		value: record.id,
+		target: '',
+	});
+
+	/** A Steward on `on` as its setup leaves it: its bot and token, crew and channel saved. */
+	async function readySteward(on = STUDIO, name = `${on.name}-steward`, bot = '7'): Promise<SoloCrewDeviceSteward> {
+		const {id} = await save({device: on.id, name, claudeConfig: THERE, ownerId: '5', apiUrl: SERVER});
+		return save({id, applicationId: bot, botId: `${bot}2`, token: TOKEN, guildId: '3', channelId: '4'});
+	}
+
+	beforeEach(async () => {
+		const paths = soloCrewPaths();
+		await writeSoloCrewConfig(paths, {
+			workspace: WORKSPACE,
+			claudeConfigs: [],
+			sprite: null,
+			agents: [],
+			devices: [STUDIO, MINI],
+		});
+		vi.mocked(deviceClaudeConfigs).mockReset().mockResolvedValue([THERE]);
+		vi.mocked(deviceAgentStatus).mockReset().mockResolvedValue(stopped);
+		vi.mocked(holdOnDevice).mockReset().mockResolvedValue(true);
+		vi.mocked(restoreOnDevice).mockReset().mockResolvedValue();
+		vi.mocked(startOnDevice).mockReset().mockResolvedValue(running);
+		vi.mocked(stopOnDevice).mockReset().mockResolvedValue(stopped);
+		vi.mocked(spriteStatus).mockResolvedValue(failedStatus);
+	});
+
+	it('adds one Steward per paired device, with a Claude config that device offers, and keeps it there', async () => {
+		const paths = soloCrewPaths();
+		const first = {device: STUDIO.id, name: 'studio-steward', claudeConfig: THERE};
+		const saved = await save(first);
+		expect(saved).toEqual({
+			...first,
+			id: expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/),
+			applicationId: null,
+			botId: null,
+			guildId: null,
+			channelId: null,
+			ownerId: null,
+			ownerName: null,
+			apiUrl: null,
+			skipPermissions: false,
+			hasToken: false,
+		});
+		// The configs that device offers, asked over SSH before the save's turn.
+		expect(deviceClaudeConfigs).toHaveBeenLastCalledWith(expect.anything(), paths, STUDIO, []);
+		const refused: Array<[unknown, string]> = [
+			[{...first, name: 'studio-steward-2'}, 'That device has a Steward already'],
+			[{...first, device: randomUUID()}, 'Unknown device'],
+			[{...first, device: 'studio'}, 'Invalid device'],
+			[{...first, device: 'local'}, 'Invalid Steward update'],
+			[{device: MINI.id, name: 'mini-steward', claudeConfig: '/Users/someone/elsewhere'}, 'Invalid Steward update'],
+			[{device: MINI.id, name: 'mini-steward'}, 'A new Steward needs its device, a name and a Claude config'],
+			[{id: saved.id, device: MINI.id}, 'A Steward stays on the device it was added on'],
+			[{id: randomUUID(), skipPermissions: true}, 'Unknown Steward'],
+			[{id: 'studio', skipPermissions: true}, 'Invalid Steward update'],
+			[{id: saved.id, mainFolder: path.join(ROOT, 'scout')}, 'Invalid Steward update'],
+		];
+		for (const [value, why] of refused) await expect(save(value)).rejects.toThrow(why);
+		// A retried setup may send its device again.
+		await expect(save({...first, id: saved.id, ownerId: '5'})).resolves.toMatchObject({ownerId: '5'});
+		// Not an agent: listed apart from them. Its device keeps offering the config it uses.
+		const state = (await call(SOLOCREW_CHANNELS.state)) as SoloCrewState;
+		expect(state.agents).toEqual([]);
+		expect(state.stewards).toEqual([{...saved, ownerId: '5'}]);
+		expect(state.resident).toBeNull();
+		await call(SOLOCREW_CHANNELS.deviceClaudeConfigs, STUDIO.id);
+		expect(deviceClaudeConfigs).toHaveBeenLastCalledWith(expect.anything(), paths, STUDIO, [THERE]);
+	});
+
+	it('holds its bot to its owner and server, and its token to its bot, as an agent’s', async () => {
+		const {id} = await save({device: STUDIO.id, name: 'studio-steward', claudeConfig: THERE});
+		const bot = {applicationId: '7', botId: '72', token: TOKEN};
+		await expect(save({id, ...bot})).rejects.toThrow('A Steward’s bot needs its owner and server saved with it');
+		await expect(save({id, token: TOKEN, ownerId: '5', apiUrl: SERVER})).rejects.toThrow(
+			'A Steward’s bot token needs its bot saved with it',
+		);
+		await expect(save({id, ...bot, ownerId: '5', apiUrl: 'http://localhost:8088/api/v1'})).rejects.toThrow(
+			'The Steward’s server runs on this Mac, which its device can’t reach',
+		);
+		await expect(save({id, ...bot, ownerId: '5', apiUrl: SERVER})).resolves.toMatchObject({
+			botId: '72',
+			hasToken: true,
+		});
+		// The token is in its own state folder here, which each start sends to the device.
+		const stateDir = path.join(home, 'data', 'agents', id);
+		expect(readFileSync(path.join(stateDir, '.env'), 'utf8')).toBe(
+			`DISCORD_BOT_TOKEN=${TOKEN}\nDISCORD_API_URL=${SERVER}\n`,
+		);
+		expect(statSync(path.join(stateDir, '.env')).mode & 0o777).toBe(0o600);
+		expect(readFileSync(soloCrewPaths().configFile, 'utf8')).not.toContain(TOKEN);
+		await expect(save({id, ownerId: '6'})).rejects.toThrow(
+			'This Steward was set up by another account or on another server',
+		);
+		await expect(save({id, apiUrl: 'https://other.example.com/api/v10'})).rejects.toThrow(/another account/);
+		await expect(save({id, applicationId: '8', botId: '82'})).rejects.toThrow(
+			'A Steward’s new bot needs its token saved with it',
+		);
+		await expect(save({id, guildId: '3', channelId: '4', ownerName: 'someone'})).resolves.toMatchObject({
+			channelId: '4',
+			ownerName: 'someone',
+		});
+	});
+
+	it('records its first channel only while its device is paired, as an agent’s', async () => {
+		const paths = soloCrewPaths();
+		const {id} = await save({
+			device: STUDIO.id,
+			name: 'studio-steward',
+			claudeConfig: THERE,
+			ownerId: '5',
+			apiUrl: SERVER,
+		});
+		await save({id, applicationId: '7', botId: '72', token: TOKEN, guildId: '3'});
+		// Its device removed during its setup: this Mac can't start it there any more.
+		const config = await readSoloCrewConfig(paths);
+		await writeSoloCrewConfig(paths, {...config, devices: [MINI]});
+		await expect(save({id, channelId: '4'})).rejects.toThrow('Unknown device');
+		// Its other settings still save.
+		await expect(save({id, ownerName: 'someone'})).resolves.toMatchObject({channelId: null, ownerName: 'someone'});
+	});
+
+	it('never shares a bot with an agent, this Mac’s Steward or another Steward on a device, on one server', async () => {
+		const paths = soloCrewPaths();
+		const main = path.join(ROOT, 'scout');
+		mkdirSync(main, {recursive: true});
+		const sprite = mergeSprite(null, {
+			claudeConfig: OWN,
+			applicationId: '8',
+			botId: '82',
+			ownerId: '5',
+			apiUrl: SERVER,
+		});
+		const scout = mergeAgent(null, randomUUID(), {
+			name: 'Scout',
+			claudeConfig: OWN,
+			mainFolder: main,
+			applicationId: '1',
+			botId: '12',
+			ownerId: '5',
+			apiUrl: SERVER,
+		}) as SoloCrewAgentRecord;
+		await writeSoloCrewConfig(paths, {
+			workspace: WORKSPACE,
+			claudeConfigs: [],
+			sprite,
+			agents: [scout],
+			devices: [STUDIO, MINI],
+		});
+		const studio = await readySteward(STUDIO, 'studio-steward', '7');
+		const {id} = await save({device: MINI.id, name: 'mini-steward', claudeConfig: THERE, ownerId: '5', apiUrl: SERVER});
+		const taken = 'An agent, or another Steward, already has that bot';
+		// This Mac's Steward's, an agent's and another device Steward's, by either of its IDs.
+		await expect(save({id, applicationId: '8', botId: '80', token: TOKEN})).rejects.toThrow(taken);
+		await expect(save({id, applicationId: '9', botId: '12', token: TOKEN})).rejects.toThrow(taken);
+		await expect(save({id, applicationId: '72', botId: '9', token: TOKEN})).rejects.toThrow(taken);
+		// On another server the same IDs are another bot.
+		await save({id, apiUrl: 'https://other.example.com/api/v10'});
+		await expect(save({id, applicationId: '7', botId: '72', token: TOKEN})).resolves.toMatchObject({botId: '72'});
+		// Nor does an agent, or this Mac's Steward, take a device Steward's bot.
+		const ledger = (await call(SOLOCREW_CHANNELS.saveAgent, {
+			name: 'Ledger',
+			claudeConfig: OWN,
+			mainFolder: main,
+			ownerId: '5',
+			apiUrl: SERVER,
+		})) as SoloCrewAgent;
+		await expect(
+			call(SOLOCREW_CHANNELS.saveAgent, {id: ledger.id, applicationId: '7', botId: '70', token: TOKEN}),
+		).rejects.toThrow('Another agent, or the Steward, already has that bot');
+		await expect(
+			call(SOLOCREW_CHANNELS.saveSprite, {applicationId: studio.applicationId, botId: studio.botId}),
+		).rejects.toThrow('A Steward on a device already has that bot');
+	});
+
+	it('keeps names apart across agents and Stewards on devices, ignoring case and Unicode form', async () => {
+		const main = path.join(ROOT, 'scout');
+		mkdirSync(main, {recursive: true});
+		const agent = (name: string) => call(SOLOCREW_CHANNELS.saveAgent, {name, claudeConfig: OWN, mainFolder: main});
+		const agentTaken = 'Another agent, or the Steward’s window, already has that name';
+		const stewardTaken = 'An agent, or another Steward, already has that name';
+		await readySteward(STUDIO, 'Studio-Steward');
+		await expect(agent('studio-steward')).rejects.toThrow(agentTaken);
+		await expect(save({device: MINI.id, name: 'STUDIO-STEWARD', claudeConfig: THERE})).rejects.toThrow(stewardTaken);
+		// The Steward's window name, as for an agent.
+		await expect(save({device: MINI.id, name: 'steward', claudeConfig: THERE})).rejects.toThrow(stewardTaken);
+		// Café composed, then decomposed and in capitals: one folder on the Mac's disk.
+		const cafe = (await agent('Café')) as SoloCrewAgent;
+		await expect(agent('CAFÉ')).rejects.toThrow(agentTaken);
+		await expect(save({device: MINI.id, name: 'café', claudeConfig: THERE})).rejects.toThrow(stewardTaken);
+		await expect(save({device: MINI.id, name: 'mini-steward', claudeConfig: THERE})).resolves.toMatchObject({
+			name: 'mini-steward',
+		});
+		// Two records a build that compared names as written saved with one name stay editable, but no
+		// save gives a record that name.
+		const paths = soloCrewPaths();
+		const config = await readSoloCrewConfig(paths);
+		const twin = mergeAgent(null, randomUUID(), {
+			name: 'café',
+			claudeConfig: OWN,
+			mainFolder: main,
+		}) as SoloCrewAgentRecord;
+		await writeSoloCrewConfig(paths, {...config, agents: [...config.agents, twin]});
+		await expect(call(SOLOCREW_CHANNELS.saveAgent, {id: twin.id, effort: 'low'})).resolves.toMatchObject({
+			name: 'café',
+			effort: 'low',
+		});
+		await expect(call(SOLOCREW_CHANNELS.saveAgent, {id: cafe.id, effort: 'low'})).resolves.toMatchObject({
+			name: 'Café',
+		});
+		await expect(call(SOLOCREW_CHANNELS.saveAgent, {id: twin.id, name: 'CAFÉ'})).rejects.toThrow(agentTaken);
+		// A Steward on a device is listed with this Mac's, so it doesn't take that one's name either; an
+		// agent still may, as before.
+		const named = await readSoloCrewConfig(paths);
+		await writeSoloCrewConfig(paths, {...named, sprite: mergeSprite(null, {claudeConfig: OWN, name: 'Boss'})});
+		const onMini = (await readSoloCrewConfig(paths)).stewards?.find((steward) => steward.device === MINI.id);
+		await expect(save({id: onMini?.id, name: 'BOSS'})).rejects.toThrow(stewardTaken);
+		await expect(agent('boss')).resolves.toMatchObject({name: 'boss'});
+		// Nor does this Mac's Steward take a device Steward's name, but one it shares already stays editable.
+		const spriteTaken = 'A Steward on a device already has that name';
+		await expect(call(SOLOCREW_CHANNELS.saveSprite, {name: 'MINI-STEWARD'})).rejects.toThrow(spriteTaken);
+		const shared = await readSoloCrewConfig(paths);
+		await writeSoloCrewConfig(paths, {...shared, sprite: mergeSprite(null, {claudeConfig: OWN, name: 'Mini-Steward'})});
+		await expect(
+			call(SOLOCREW_CHANNELS.saveSprite, {name: 'Mini-Steward', skipPermissions: true}),
+		).resolves.toMatchObject({sprite: {name: 'Mini-Steward', skipPermissions: true}});
+	});
+
+	it('starts, reads, stops and restarts it on its device, in the SoloCrew folder there with its instructions', async () => {
+		const paths = soloCrewPaths();
+		const steward = await readySteward();
+		const owner = windowOf(steward);
+		await expect(call(SOLOCREW_CHANNELS.startDeviceSteward, steward.id)).resolves.toEqual(running);
+		// None of an agent's folders or settings: the device's SoloCrew folder ('' until the device names
+		// it), no model or effort, and its own instructions with the device's name.
+		expect(startOnDevice).toHaveBeenLastCalledWith(expect.anything(), paths, STUDIO, owner, {
+			claudeConfig: THERE,
+			workspace: '',
+			extraFolders: [],
+			stateDir: path.join(home, 'data', 'agents', steward.id),
+			paths,
+			token: TOKEN,
+			apiUrl: SERVER,
+			ownerId: '5',
+			channelId: '4',
+			skipPermissions: false,
+			model: null,
+			effort: null,
+			instructions: stewardInstructions('studio'),
+		});
+		vi.mocked(deviceAgentStatus).mockResolvedValueOnce(running);
+		await expect(call(SOLOCREW_CHANNELS.deviceStewardStatus, steward.id)).resolves.toEqual(running);
+		expect(deviceAgentStatus).toHaveBeenLastCalledWith(expect.anything(), paths, STUDIO, owner);
+		await expect(call(SOLOCREW_CHANNELS.stopDeviceSteward, steward.id)).resolves.toEqual(stopped);
+		expect(stopOnDevice).toHaveBeenLastCalledWith(expect.anything(), paths, STUDIO, owner);
+		await expect(call(SOLOCREW_CHANNELS.restartDeviceSteward, steward.id)).resolves.toEqual(running);
+		// A restart that can't reach the device to stop it doesn't start it: the old window may run there still.
+		vi.mocked(stopOnDevice).mockResolvedValueOnce({...unreachable, reason: 'Operation timed out'});
+		const starts = vi.mocked(startOnDevice).mock.calls.length;
+		await expect(call(SOLOCREW_CHANNELS.restartDeviceSteward, steward.id)).rejects.toThrow(
+			'This Mac couldn’t reach the Steward’s device to stop it: Operation timed out',
+		);
+		expect(vi.mocked(startOnDevice).mock.calls.length).toBe(starts);
+		const byId = [
+			SOLOCREW_CHANNELS.deviceStewardStatus,
+			SOLOCREW_CHANNELS.startDeviceSteward,
+			SOLOCREW_CHANNELS.stopDeviceSteward,
+			SOLOCREW_CHANNELS.restartDeviceSteward,
+		];
+		for (const channel of byId) {
+			await expect(call(channel, 'studio')).rejects.toThrow('Invalid Steward');
+			await expect(call(channel, randomUUID())).rejects.toThrow('Unknown Steward');
+		}
+		// A record whose server is on this Mac doesn't start there.
+		const config = await readSoloCrewConfig(paths);
+		await writeSoloCrewConfig(paths, {
+			...config,
+			stewards: config.stewards?.map((record) => ({...record, apiUrl: 'http://localhost:8088/api/v1'})),
+		});
+		await expect(call(SOLOCREW_CHANNELS.startDeviceSteward, steward.id)).resolves.toMatchObject({
+			state: 'failed',
+			problem: 'start-error',
+			reason: 'The Steward’s server runs on this Mac, which its device can’t reach',
+		});
+	});
+
+	it('takes it off its device’s login list for a change of what it starts with, and puts it back when refused', async () => {
+		const paths = soloCrewPaths();
+		const steward = await readySteward();
+		const owner = windowOf(steward);
+		// Its permission choice on its own.
+		await expect(save({id: steward.id, skipPermissions: true})).resolves.toMatchObject({skipPermissions: true});
+		expect(holdOnDevice).toHaveBeenLastCalledWith(expect.anything(), paths, STUDIO, owner);
+		expect(restoreOnDevice).not.toHaveBeenCalled();
+		await expect(save({id: steward.id, skipPermissions: false, ownerId: '6'})).rejects.toThrow(/another account/);
+		expect(restoreOnDevice).toHaveBeenCalledTimes(1);
+		// While the device can't be reached, the next login there would start it with the old values.
+		vi.mocked(holdOnDevice).mockResolvedValueOnce(false);
+		await expect(save({id: steward.id, skipPermissions: false})).rejects.toThrow(
+			'This Mac can’t reach the Steward’s device to change what it starts with there at login',
+		);
+		// Renamed only once its window there is seen closed.
+		vi.mocked(deviceAgentStatus).mockResolvedValueOnce(running);
+		await expect(save({id: steward.id, name: 'renamed'})).rejects.toThrow('Stop the Steward before renaming it');
+		vi.mocked(deviceAgentStatus).mockResolvedValueOnce(unreachable);
+		await expect(save({id: steward.id, name: 'renamed'})).rejects.toThrow(
+			'This Mac can’t reach the Steward’s device to see that it’s stopped',
+		);
+		await expect(save({id: steward.id, name: 'renamed'})).resolves.toMatchObject({name: 'renamed'});
+		expect((await readSoloCrewConfig(paths)).stewards).toMatchObject([{name: 'renamed', skipPermissions: true}]);
+	});
+
+	it('reads its window again once it is off its device’s login list, whose script may have opened it meanwhile', async () => {
+		const paths = soloCrewPaths();
+		const steward = await readySteward();
+		// Closed when first read, then opened there at login before it came off the list.
+		vi.mocked(deviceAgentStatus)
+			.mockResolvedValueOnce(stopped)
+			.mockResolvedValueOnce({...running, state: 'waiting'});
+		await expect(save({id: steward.id, name: 'renamed'})).rejects.toThrow('Stop the Steward before renaming it');
+		expect((await readSoloCrewConfig(paths)).stewards).toMatchObject([{name: steward.name}]);
+		// Back on the list as it was.
+		expect(restoreOnDevice).toHaveBeenCalledTimes(1);
+	});
+
+	it('marks one Steward resident: this Mac’s once it is set up, one on a device while its record is there, or none', async () => {
+		const paths = soloCrewPaths();
+		const setResident = (value: unknown) => call(SOLOCREW_CHANNELS.setResident, value) as Promise<SoloCrewState>;
+		rmSync(paths.spriteStateDir, {recursive: true, force: true});
+		rmSync(path.join(home, 'data', 'sprite'), {recursive: true, force: true});
+		const notSetUp = 'This Mac’s Steward isn’t set up';
+		await expect(setResident('local')).rejects.toThrow(notSetUp);
+		const steward = await readySteward();
+		await expect(setResident(steward.id)).resolves.toMatchObject({resident: steward.id, stewards: [steward]});
+		for (const value of ['studio', 7, undefined]) await expect(setResident(value)).rejects.toThrow('Invalid Steward');
+		await expect(setResident(randomUUID())).rejects.toThrow('Unknown Steward');
+		// This Mac's Steward once its crew, channel and token are saved, as the window counts it set up.
+		const config = await readSoloCrewConfig(paths);
+		const bot = {claudeConfig: OWN, applicationId: '8', botId: '82', ownerId: '5', apiUrl: SERVER, channelId: '40'};
+		await writeSoloCrewConfig(paths, {...config, sprite: mergeSprite(null, bot)});
+		await expect(setResident('local')).rejects.toThrow(notSetUp);
+		await writeSoloCrewConfig(paths, {...config, sprite: mergeSprite(null, {...bot, guildId: '30'})});
+		await expect(setResident('local')).rejects.toThrow(notSetUp);
+		await writeSpriteEnv(paths.spriteStateDir, TOKEN, SERVER);
+		await expect(setResident('local')).resolves.toMatchObject({resident: 'local'});
+		await expect(setResident(steward.id)).resolves.toMatchObject({resident: steward.id});
+		// A Steward whose device was removed keeps the mark.
+		const paired = await readSoloCrewConfig(paths);
+		await writeSoloCrewConfig(paths, {...paired, devices: [MINI]});
+		await expect(call(SOLOCREW_CHANNELS.state)).resolves.toMatchObject({
+			resident: steward.id,
+			stewards: [{id: steward.id, device: STUDIO.id}],
+		});
+		await expect(setResident(null)).resolves.toMatchObject({resident: null});
+		expect(JSON.parse(readFileSync(paths.configFile, 'utf8'))).not.toHaveProperty('resident');
+		// A token file that can't be read fails the call, whatever it marks, before anything is written, as
+		// reading the window's state would fail after it. Root reads a file whatever its mode: nothing to
+		// check then.
+		if (process.getuid?.() !== 0) {
+			// Another Steward resident, which each of these would change.
+			const {id: other} = await save({device: MINI.id, name: 'mini-steward', claudeConfig: THERE});
+			await setResident(other);
+			const env = path.join(paths.spriteStateDir, '.env');
+			chmodSync(env, 0o000);
+			try {
+				for (const value of ['local', null, steward.id]) await expect(setResident(value)).rejects.toThrow('EACCES');
+			} finally {
+				chmodSync(env, 0o600);
+			}
+			expect(JSON.parse(readFileSync(paths.configFile, 'utf8'))).toHaveProperty('resident', other);
+		}
 	});
 });

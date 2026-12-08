@@ -89,7 +89,14 @@ function fakeDesktop(failOn?: (update: SoloCrewSpriteUpdate) => boolean) {
 				hasToken: false,
 			};
 			sprite = {...base, ...fields, hasToken: base.hasToken || token !== undefined};
-			return {workspace: '/Users/someone/SoloCrew', claudeConfigs: [], sprite, agents: []};
+			return {
+				workspace: '/Users/someone/SoloCrew',
+				claudeConfigs: [],
+				sprite,
+				agents: [],
+				stewards: [],
+				resident: null,
+			};
 		},
 	};
 }

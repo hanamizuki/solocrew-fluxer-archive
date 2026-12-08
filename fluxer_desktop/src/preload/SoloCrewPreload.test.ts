@@ -80,4 +80,35 @@ describe('createSoloCrewPreloadAPI', () => {
 			[SOLOCREW_CHANNELS.newDeviceConfig, id, 'writer'],
 		]);
 	});
+
+	it('sends each call for Stewards on devices, and the resident mark, through its own channel', async () => {
+		const calls: Array<Array<unknown>> = [];
+		const invoke = async (...args: Array<unknown>) => {
+			calls.push(args);
+			return null;
+		};
+		const api = createSoloCrewPreloadAPI({invoke}, 'darwin').soloCrew;
+		const id = '0b5e7c2a-4d1f-4c3e-9a8b-1f2e3d4c5b6a';
+		const first = {device: id, name: 'studio-steward', claudeConfig: '/Users/someone/.claude'};
+		await api?.saveDeviceSteward(first);
+		await api?.saveDeviceSteward({id, skipPermissions: true});
+		await api?.deviceStewardStatus(id);
+		await api?.startDeviceSteward(id);
+		await api?.stopDeviceSteward(id);
+		await api?.restartDeviceSteward(id);
+		await api?.setResident('local');
+		await api?.setResident(id);
+		await api?.setResident(null);
+		expect(calls).toEqual([
+			[SOLOCREW_CHANNELS.saveDeviceSteward, first],
+			[SOLOCREW_CHANNELS.saveDeviceSteward, {id, skipPermissions: true}],
+			[SOLOCREW_CHANNELS.deviceStewardStatus, id],
+			[SOLOCREW_CHANNELS.startDeviceSteward, id],
+			[SOLOCREW_CHANNELS.stopDeviceSteward, id],
+			[SOLOCREW_CHANNELS.restartDeviceSteward, id],
+			[SOLOCREW_CHANNELS.setResident, 'local'],
+			[SOLOCREW_CHANNELS.setResident, id],
+			[SOLOCREW_CHANNELS.setResident, null],
+		]);
+	});
 });

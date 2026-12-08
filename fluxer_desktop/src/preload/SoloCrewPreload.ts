@@ -12,6 +12,8 @@ import {
 	type SoloCrewDevice,
 	type SoloCrewDeviceReach,
 	type SoloCrewDeviceRecord,
+	type SoloCrewDeviceSteward,
+	type SoloCrewDeviceStewardUpdate,
 	type SoloCrewDiscovery,
 	type SoloCrewFolders,
 	type SoloCrewHomebrewInstall,
@@ -85,6 +87,13 @@ export function createSoloCrewPreloadAPI(
 				) as Promise<SoloCrewHomebrewInstall>,
 			newDeviceConfig: (device: string, name: string) =>
 				renderer.invoke(SOLOCREW_CHANNELS.newDeviceConfig, device, name) as Promise<SoloCrewNewConfig>,
+			saveDeviceSteward: (update: SoloCrewDeviceStewardUpdate) =>
+				renderer.invoke(SOLOCREW_CHANNELS.saveDeviceSteward, update) as Promise<SoloCrewDeviceSteward>,
+			deviceStewardStatus: (id: string) => status(SOLOCREW_CHANNELS.deviceStewardStatus, id),
+			startDeviceSteward: (id: string) => status(SOLOCREW_CHANNELS.startDeviceSteward, id),
+			stopDeviceSteward: (id: string) => status(SOLOCREW_CHANNELS.stopDeviceSteward, id),
+			restartDeviceSteward: (id: string) => status(SOLOCREW_CHANNELS.restartDeviceSteward, id),
+			setResident: (resident: string | null) => state(SOLOCREW_CHANNELS.setResident, resident),
 		}),
 	});
 }

@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // fork: SoloCrew's files on this Mac. SOLOCREW_HOME (default ~/.solocrew) holds config.json,
-// with the workspace folder, the Claude configs the user added, the Steward, the agents and the
-// paired devices, data/steward/, the Discord channel plugin's state folder (.env with the bot token,
-// access.json), data/agents/<id>/, each agent's own, bin/, where SoloCrew keeps the bun it
-// downloads when the Mac has none, and ssh/, with a key pair for each device. Agents work in
-// folders under the SoloCrew folder's workspace/.
+// with the workspace folder, the Claude configs the user added, the Steward, the agents, the paired
+// devices, the Stewards on them and which Steward is resident, data/steward/, the Discord channel
+// plugin's state folder (.env with the bot token, access.json), data/agents/<id>/, each agent's own
+// and each device Steward's, bin/, where SoloCrew keeps the bun it downloads when the Mac has none,
+// and ssh/, with a key pair for each device. Agents work in folders under the SoloCrew folder's
+// workspace/.
 
 import fs from 'node:fs/promises';
 import net from 'node:net';
@@ -19,6 +20,8 @@ import {
 	type SoloCrewAgentRecord,
 	type SoloCrewAgentUpdate,
 	type SoloCrewDeviceRecord,
+	type SoloCrewDeviceStewardRecord,
+	type SoloCrewDeviceStewardUpdate,
 	type SoloCrewFolders,
 	type SoloCrewSpriteRecord,
 	type SoloCrewSpriteUpdate,
@@ -40,6 +43,10 @@ export interface SoloCrewConfig {
 	readonly agents: ReadonlyArray<SoloCrewAgentRecord>;
 	/** Read only when there is one, so the many configs written without a device still compare equal. */
 	readonly devices?: ReadonlyArray<SoloCrewDeviceRecord>;
+	/** The Stewards on devices, likewise read only when there is one. */
+	readonly stewards?: ReadonlyArray<SoloCrewDeviceStewardRecord>;
+	/** The resident Steward, THIS_MAC or a device Steward's ID; absent while none is. */
+	readonly resident?: string;
 }
 
 const MAX_PATH_LENGTH = 1024;
@@ -114,6 +121,15 @@ export function isAgentId(value: unknown): value is string {
 	return typeof value === 'string' && AGENT_ID.test(value);
 }
 
+/**
+ * A name for what a window is named after, an agent or a Steward on a device: tmux keeps a run of #
+ * before [ as written (a style), where it halves any other, so such a name would come back from tmux
+ * as another.
+ */
+function isWindowName(value: unknown): value is string {
+	return isSpriteName(value) && !value.includes('#[');
+}
+
 export function isDeviceUser(value: unknown): value is string {
 	return typeof value === 'string' && DEVICE_USER.test(value);
 }
@@ -170,9 +186,8 @@ const UPDATE_CHECKS: Readonly<Record<keyof SoloCrewSpriteUpdate, Check>> = {...S
 
 const AGENT_UPDATE_CHECKS: Readonly<Record<keyof SoloCrewAgentUpdate, Check>> = {
 	...SHARED_CHECKS,
-	// The window is named after the agent, and tmux keeps a run of # before [ as written (a style),
-	// where it halves any other: such a name would come back from tmux as another.
-	name: (value) => isSpriteName(value) && !value.includes('#['),
+	// The window is named after the agent.
+	name: isWindowName,
 	id: isAgentId,
 	mainFolder: isAbsolutePathValue,
 	extraFolders: isExtraFolders,
@@ -181,6 +196,15 @@ const AGENT_UPDATE_CHECKS: Readonly<Record<keyof SoloCrewAgentUpdate, Check>> = 
 	effort: isEffort,
 	// This Mac, or a device's ID; the IPC handler checks that device is paired.
 	device: (value) => value === THIS_MAC || isAgentId(value),
+};
+
+const DEVICE_STEWARD_UPDATE_CHECKS: Readonly<Record<keyof SoloCrewDeviceStewardUpdate, Check>> = {
+	...SHARED_CHECKS,
+	// Its window there is named after it, as an agent's is.
+	name: isWindowName,
+	id: isAgentId,
+	// A device's ID, never this Mac; the IPC handler checks that device is paired.
+	device: isAgentId,
 };
 
 /** The update, or null when any key is unknown or any value is malformed, or the config isn't offered. */
@@ -209,6 +233,14 @@ export function readAgentUpdate(value: unknown, claudeConfigs: ReadonlyArray<str
 	return readUpdate(value, AGENT_UPDATE_CHECKS, claudeConfigs) as SoloCrewAgentUpdate | null;
 }
 
+/** Checks the shape only, with the configs its device offers: the IPC handler checks the device. */
+export function readDeviceStewardUpdate(
+	value: unknown,
+	claudeConfigs: ReadonlyArray<string>,
+): SoloCrewDeviceStewardUpdate | null {
+	return readUpdate(value, DEVICE_STEWARD_UPDATE_CHECKS, claudeConfigs) as SoloCrewDeviceStewardUpdate | null;
+}
+
 export function soloCrewPaths(env: NodeJS.ProcessEnv = process.env, homedir: string = os.homedir()): SoloCrewPaths {
 	const configured = env.SOLOCREW_HOME;
 	const home = configured && isAbsolutePathValue(configured) ? configured : path.join(homedir, '.solocrew');
@@ -224,7 +256,10 @@ export function defaultWorkspace(homedir: string = os.homedir()): string {
 	return path.join(homedir, 'SoloCrew');
 }
 
-/** An agent's own plugin state folder, as data/steward/ is the Steward's. */
+/**
+ * An agent's own plugin state folder, as data/steward/ is the Steward's; a Steward on a device keeps
+ * its token in one too, under its own ID.
+ */
 export function agentStateDir(paths: SoloCrewPaths, id: string): string {
 	return path.join(paths.home, 'data', 'agents', id);
 }
@@ -285,6 +320,16 @@ function readAgentRecord(record: unknown): SoloCrewAgentRecord | null {
 	};
 }
 
+function readDeviceStewardRecord(record: unknown): SoloCrewDeviceStewardRecord | null {
+	if (!isRecord(record)) return null;
+	// As an agent's, any string but this Mac names its device, which may be gone (removed since): the
+	// Steward stays there, unreachable.
+	const {id, name, claudeConfig, device} = record;
+	if (!isAgentId(id) || !isSpriteName(name) || !isAbsolutePathValue(claudeConfig)) return null;
+	if (typeof device !== 'string' || device === THIS_MAC) return null;
+	return {id, name, claudeConfig, device, ...botFields(record)};
+}
+
 function readDeviceRecord(record: unknown): SoloCrewDeviceRecord | null {
 	if (!isRecord(record)) return null;
 	const {id, name, address, user, hostKey, pairedAt} = record;
@@ -321,6 +366,21 @@ export async function readSoloCrewConfig(
 			devices.push(device);
 		}
 	}
+	const stewards: Array<SoloCrewDeviceStewardRecord> = [];
+	for (const value of Array.isArray(parsed.stewards) ? parsed.stewards : []) {
+		const steward = readDeviceStewardRecord(value);
+		if (steward === null) continue;
+		// One per device, and an ID no agent or other Steward has: a copy would share its state folder,
+		// token and window.
+		const repeats =
+			[...agents, ...stewards].some((other) => other.id === steward.id) ||
+			stewards.some((other) => other.device === steward.device);
+		if (!repeats) stewards.push(steward);
+	}
+	// Kept while that Steward's record is, whatever became of its device.
+	const {resident} = parsed;
+	const residentKept =
+		typeof resident === 'string' && (resident === THIS_MAC || stewards.some((steward) => steward.id === resident));
 	return {
 		workspace: isAbsolutePathValue(parsed.workspace) ? parsed.workspace : defaultWorkspace(homedir),
 		claudeConfigs: [...new Set(claudeConfigs)],
@@ -328,6 +388,8 @@ export async function readSoloCrewConfig(
 		sprite: readSpriteRecord(parsed.steward ?? parsed.sprite),
 		agents,
 		...(devices.length > 0 && {devices}),
+		...(stewards.length > 0 && {stewards}),
+		...(residentKept && {resident}),
 	};
 }
 
@@ -383,6 +445,18 @@ export function mergeAgent(
 	update: Omit<SoloCrewAgentUpdate, 'id' | 'token'>,
 ): SoloCrewAgentRecord | null {
 	return current !== null ? {...current, ...update} : readAgentRecord({...update, id});
+}
+
+/**
+ * As mergeAgent, for a Steward on a device: a new one with `id` needs its device, a name and a
+ * Claude config.
+ */
+export function mergeDeviceSteward(
+	current: SoloCrewDeviceStewardRecord | null,
+	id: string,
+	update: Omit<SoloCrewDeviceStewardUpdate, 'id' | 'token'>,
+): SoloCrewDeviceStewardRecord | null {
+	return current !== null ? {...current, ...update} : readDeviceStewardRecord({...update, id});
 }
 
 /**

@@ -1,15 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// fork: agents on a paired device. Only this Mac runs SoloCrew: everything on the device happens over
-// its key-only SSH login (SoloCrewDevices) as a fixed /bin/sh script. The device's login shell only
-// ever parses DEVICE_SHELL, which holds no value; the script comes on ssh's standard input, its values
-// first, as `set -- '<value>' …`, each in single quotes for /bin/sh, so no login shell (zsh, bash,
-// fish, csh) reads any of them, whatever they hold. An agent there runs as it would here, from the same
-// window script and values (SoloCrewSprite), in a tmux server of its own (`tmux -L solocrew`), started
-// over SSH or by a LaunchAgent with SessionCreate: both see the login keychain locked, as the SSH
-// session the config was signed in from did, so Claude Code reads and renews that sign-in in the
-// config's .credentials.json. In a session with the keychain open it would move the sign-in into the
-// keychain at its first renewal, where SSH, and this Mac's checks, no longer find it.
+// fork: agents on a paired device, and its Steward, which runs there as one. Only this Mac runs
+// SoloCrew: everything on the device happens over its key-only SSH login (SoloCrewDevices) as a fixed
+// /bin/sh script. The device's login shell only ever parses DEVICE_SHELL, which holds no value; the
+// script comes on ssh's standard input, its values first, as `set -- '<value>' …`, each in single
+// quotes for /bin/sh, so no login shell (zsh, bash, fish, csh) reads any of them, whatever they hold.
+// An agent there runs as it would here, from the same window script and values (SoloCrewSprite), in a
+// tmux server of its own (`tmux -L solocrew`), started over SSH or by a LaunchAgent with
+// SessionCreate: both see the login keychain locked, as the SSH session the config was signed in from
+// did, so Claude Code reads and renews that sign-in in the config's .credentials.json. In a session
+// with the keychain open it would move the sign-in into the keychain at its first renewal, where SSH,
+// and this Mac's checks, no longer find it.
 
 import {createChildLogger} from '@electron/common/Logger';
 import {
@@ -441,8 +442,10 @@ finish`;
 // main folder, the plugin (from the main folder, as claude would load it there), every copy of it in
 // the config's cache, the settings files whose \`env\` reaches its sessions there (the config's, the
 // Mac's managed settings and the main folder's own), and Claude's state
-// file (links followed, eight at most).
+// file (links followed, eight at most). A Steward's folder comes empty: it runs in the SoloCrew folder
+// there, made when missing, as this Mac makes its own, and said as `workspace`.
 const INSPECT = String.raw`probe=$1 brew_dirs=$2 socket=$3 session=$4 agent=$5 format=$6 config=$7 main=$8 managed=$9
+[ -n "$main" ] || { main="$HOME/SoloCrew"; mkdir -p "$main"; }
 search=$(tools_path)
 tmux=$(find_tool tmux); claude=$(find_tool claude)
 bun=$(find_tool bun) && "$bun" --version >/dev/null 2>&1 || bun=
@@ -451,6 +454,7 @@ list=
 state_path
 section values
 say home "$HOME"
+say workspace "$main"
 say real_home "$(cd -P "$HOME" && pwd -P)"
 say shell "${'$'}{SHELL:-/bin/zsh}"
 say search "$search"
@@ -1042,7 +1046,9 @@ async function prepareStateOnDevice(
  * Starts the agent on its device with what this Mac's start reads (SpriteStart): the same checks,
  * bun, the plugin installed and patched (read over SSH, patched here with the same code, written back),
  * the first-run preparation, the state folder and a window with the same values, so it runs there as
- * it would here; then puts it on the list the LaunchAgent starts at login.
+ * it would here; then puts it on the list the LaunchAgent starts at login. A Steward there starts the
+ * same way, marked as an agent, with `start.workspace` '': it runs in the device's SoloCrew folder,
+ * which the device makes when it's missing.
  */
 export async function startOnDevice(
 	tools: DeviceTools,
@@ -1054,16 +1060,18 @@ export async function startOnDevice(
 ): Promise<SoloCrewStatus> {
 	if (device === null) return unreachable(DEVICE_REMOVED);
 	const {socket, session} = deviceTmux();
-	const {claudeConfig, workspace: main} = start;
+	const {claudeConfig, workspace: folder} = start;
 	const inspected = await askDevice(
 		tools,
 		paths,
 		device,
 		INSPECT,
-		[PROBE_SCRIPT, setting.brewDirs, socket, session, owner.value, PANE_FORMAT, claudeConfig, main, MANAGED_SETTINGS],
+		[PROBE_SCRIPT, setting.brewDirs, socket, session, owner.value, PANE_FORMAT, claudeConfig, folder, MANAGED_SETTINGS],
 		TIMEOUTS.start,
 	);
 	if (!inspected.ok) return notAnswered(inspected);
+	// Where claude runs: an agent's main folder, or a Steward's, the SoloCrew folder there as the device said it.
+	const main = folder === '' ? first(inspected, 'workspace') : folder;
 	for (const [name, encoded] of inspected.sections) {
 		const file = name.startsWith('settings:') ? name.slice('settings:'.length) : null;
 		if (file !== null && settingsAddPluginFolders(Buffer.from(encoded, 'base64').toString('utf8'))) {
@@ -1081,8 +1089,9 @@ export async function startOnDevice(
 		const loginCommand = deviceLoginCommand(tools, paths, device, home, claudeConfig, claude);
 		return {...failedStatus('not-logged-in'), loginCommand};
 	}
-	// Made again here, it would be empty, and the agent would run there.
+	// Made again here, it would be empty, and the agent would run there. A Steward's the device made.
 	const realMain = first(inspected, 'main').normalize('NFC');
+	if (realMain === '' && folder === '') throw new Error(`The SoloCrew folder ${main} couldn’t be made`);
 	if (realMain === '') throw new Error(`The main folder ${main} isn’t there`);
 	// Each copy claude may load is patched, or the start fails: an unpatched one sends the token to Discord.
 	let copies = await loadableCopies(tools, paths, device, inspected);

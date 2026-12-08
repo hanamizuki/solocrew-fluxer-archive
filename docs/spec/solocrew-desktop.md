@@ -36,8 +36,9 @@ local half.
   folder, main folder, extra folders, device (`local` for this Mac, else a paired device's ID;
   see Agents on devices), chat mode, model, effort, bot
   application and user IDs, crew, channel, owner, the server's API address and whether it
-  asks before each action, and the paired devices (under `devices`; see Devices). It never
-  holds a bot token or a password.
+  asks before each action, the paired devices (under `devices`; see Devices), the Stewards on
+  them (under `stewards`) and which Steward is resident (under `resident`; see Stewards on
+  devices). It never holds a bot token or a password.
 - `data/steward/`, the state folder of Claude's Discord channel plugin: `.env` with
   `DISCORD_BOT_TOKEN` and `DISCORD_API_URL`, `access.json`, which lets only the owner
   through: by direct message on an allowlist, and in the Steward's channel without having
@@ -47,7 +48,7 @@ local half.
   `data/steward/` and removes the old file.
 - `data/agents/<agent ID>/`: each agent's own state folder for the plugin, with the same
   `.env`, `access.json` (for that agent's owner and channel) and `claude-settings.json` as
-  the Steward's.
+  the Steward's. A Steward on a device keeps its `.env` in one too, under its own ID.
 - `bin/`: the `bun` SoloCrew downloads when the Mac has none (see Running the Steward).
 - `ssh/`: each device's key pair in `<device ID>/` (`id_ed25519` and `id_ed25519.pub`), the
   devices' host keys in `known_hosts`, and `askpass`, the script that hands ssh the password
@@ -284,10 +285,11 @@ Agent and listed on the Agents tab, both through the settings API.
   extra folders of that device's. A bot is
   recorded only with the agent's owner and server, which then can't change, and a bot token
   is saved only with its bot, so it is held to them too; a save that records another bot
-  needs that bot's token with it. No two agents, nor an agent and the Steward, have the same
-  bot on one server, since its direct messages would reach them all (either of a bot's IDs
-  names it, as a Fluxer bot's user has its application's ID); saving the Steward likewise
-  refuses a bot an agent has on its server. A save is refused only when it gives the record
+  needs that bot's token with it. No two of the agents, the Steward and the Stewards on
+  devices have the same bot on one server, since its direct messages would reach them all
+  (either of a bot's IDs names it, as a Fluxer bot's user has its application's ID); saving the
+  Steward likewise refuses a bot an agent or a Steward on a device has on its server. A save is
+  refused only when it gives the record
   that bot, so records an older build saved with one bot (it compared servers as written) can
   still be edited. For this check servers are compared by their address in one spelling, so a
   default port, a capital letter in the host, `localhost` for `127.0.0.1` or another `/v<n>`
@@ -298,11 +300,15 @@ Agent and listed on the Agents tab, both through the settings API.
   that had no token is left without one, and an agent given another bot gets back the token
   of the bot it keeps; one that can't be read still counts as saved, so a setup doesn't make
   another bot over it, and starting the agent says why. Each agent's window is named after
-  it, so no two agents share a name, none is called `steward` and none has `#[` in it (tmux
-  keeps a run of `#` before `[` as written, so the window wouldn't keep the name), and an
-  agent can't be renamed or given another bot while its window is open, since the window
-  keeps the name and the bot token it opened with. Its permission choice can be saved on its
-  own at any time (for an agent on a device, while the device can be reached), and its next
+  it, so no two agents, nor an agent and a Steward on a device, share a name, compared ignoring
+  case and Unicode form (`normalize('NFC')`, then lowercase), since such names also share a folder
+  on the Mac's disk; none is called `steward` (exactly, as tmux compares it) and none has `#[` in
+  it (tmux keeps a run of `#` before `[` as written, so the window wouldn't keep the name). Saving
+  the Steward likewise refuses the name of a Steward on a device. Only a save that gives a record
+  its name is refused, so two records an older build saved with names that differ only in case can
+  still be edited. An agent can't be renamed or given another bot while its window is open, since
+  the window keeps the name and the bot token it opened with. Its permission choice can be saved
+  on its own at any time (for an agent on a device, while the device can be reached), and its next
   start uses it.
 - Folders: the main folder is a folder inside the SoloCrew folder's `workspace/`, and claude
   runs there. One reached through a symbolic link is saved as the folder inside `workspace/`
@@ -683,9 +689,9 @@ the user can't see.
   `workspace/` once symbolic links are resolved, never `workspace/` itself; its extra
   folders are existing folders, together short enough for one tmux command (4 KB); a new
   folder's name has no `/` and doesn't start with `.`. Once a bot is recorded, the owner and
-  the API address can't change, and an agent's bot is recorded only with both and only for
-  that agent: no other agent, nor the Steward, has it on that server, and the Steward's bot
-  isn't one an agent has there.
+  the API address can't change, and an agent's bot, or a device Steward's, is recorded only with
+  both and only for that record: no agent, Steward or Steward on a device has another's bot on
+  that server.
 - On this Mac, commands are fixed programs with argument lists. Values never go into a shell
   string, but for the password login's `ProxyCommand`, which ssh runs with `/bin/sh`: it
   holds only the interface name (letters and digits) and this Mac's Tailscale address (an
@@ -711,6 +717,9 @@ the user can't see.
   `-` and `_`, not starting with `-`, so it names one folder in `harness/claude/`); its folders
   are checked there; device IDs are ones the Mac app made, and only
   paired devices are reached. The bot token goes only into the agent's `.env` there (0600).
+  The same holds for a Steward on a device, whose IDs the Mac app makes too, whose config is one
+  its device offers, and whose instructions are fixed text with the device's name as pairing
+  recorded it.
 - The password for installing Homebrew on a device: the window asks for it in a `type=password`
   field kept only in that dialog's state, which Install clears as it hands the password over (to the
   macOS app, not to what the window keeps of the device's installs), and
@@ -970,7 +979,7 @@ here, with the same window, values and plugin patch.
   `~/.solocrew/bin`, which are also last on the agent window's PATH.
 - Claude configs: a device offers its SoloCrew folder's own (`~/SoloCrew/harness/claude/steward`,
   listed before it exists), `~/.claude` when it exists, the other folders in
-  `~/SoloCrew/harness/claude/`, and those its agents use. The check runs there as here and also
+  `~/SoloCrew/harness/claude/`, and those its agents and its Steward use. The check runs there as here and also
   says whether Homebrew is there. Over SSH the device's keychain is locked, so `claude auth login`
   there keeps the sign-in in the config's `.credentials.json` (Anthropic's authentication docs); the
   check gives a command for this Mac's Terminal that opens an SSH session to the device with this
@@ -1093,10 +1102,83 @@ here, with the same window, values and plugin patch.
 - Removing the device leaves its agents running there, with their state folders and bot tokens; this
   Mac can't reach them any more.
 
+### Stewards on devices
+
+Besides this Mac's Steward, each paired device can have a Steward of its own: Claude Code in that
+device's SoloCrew folder, with a bot and a channel of its own, which keeps running while this Mac is
+closed and looks after that device's agents. It runs there as an agent on a device does (see Agents
+on devices); the main process and the settings API do it, and the Steward tab's list and form for it
+come later.
+
+- Records: `config.json` keeps them under `stewards`, apart from the agents: each with the ID the Mac
+  app gave it at its first save, its device (a paired device's ID, never `local`), name, Claude config,
+  bot application and user IDs, crew, channel, owner, owner name, the server's API address and whether
+  it asks before each action. They aren't agents and are never listed with them. A device has one
+  Steward at most: reading `config.json` drops a second one for a device, one whose ID another record
+  has, and one that doesn't validate.
+- Saving: as an agent's, each save sends what the last setup step got and is merged in, so a setup that
+  stopped part way resumes; the first, without an ID, needs the device, a name and a Claude config that
+  device offers (asked over SSH before the save's turn, as for an agent), and the Mac app gives the
+  Steward its ID. A save is refused for a device that isn't paired, for this Mac, for a device that has
+  a Steward already and for a config the device doesn't offer; the device can't change afterwards, and
+  its first channel is recorded only while that device is paired, as an agent's. The bot rules are an
+  agent's: a bot is recorded only with the owner and server, which then can't change, a token only with
+  its bot and another bot only with its token, a server on this Mac (`http://`), which the device can't
+  reach, is refused, and no two of the agents, this Mac's Steward and the Stewards on devices have one
+  bot on one server. It can't be renamed or given another bot while its window there may be open, and a
+  save that changes what it starts with (its name, bot, channel, Claude config or permission choice)
+  takes it off the device's login list first, or is refused while the device can't be reached, and puts
+  it back when the save is refused, as for an agent. Its permission choice can be saved on its own. The
+  token is written to `data/agents/<Steward ID>/.env` on this Mac and sent to the device by each start.
+- Names: an agent's rules (see Agents): not `steward`, and not the name of an agent, another Steward on
+  a device or this Mac's Steward (they are listed together as Stewards), ignoring case and Unicode form.
+  Saving this Mac's Steward likewise refuses the name of a Steward on a device, only when the save gives
+  it that name.
+- Folder: the device's SoloCrew folder, `~/SoloCrew` there, which a start makes when it's missing (0700,
+  as the device's other scripts make it); no extra folders. The plugin is turned on for that folder,
+  which is trusted, as an agent's main folder is.
+- Running: start, stop, restart and status work as for an agent on a device, with the same checks,
+  scripts and problems (Device unreachable included), the command that opens its window for this Mac's
+  Terminal, and its entry `~/.solocrew/autostart/<Steward ID>`, which brings it back at login. Its
+  window, in `tmux -L solocrew`, session `solocrew`, is named after it and marked as an agent's,
+  `@solocrew_agent` set to its ID, so the device's scripts treat it as one, and its plugin state folder
+  is `~/.solocrew/data/agents/<Steward ID>/` there, written as an agent's. A restart that can't reach
+  the device to stop it fails instead of starting it.
+- Window values: as this Mac's Steward's, no `--model`, no effort (it keeps what it inherits) and no
+  `--add-dir`; but `--append-system-prompt` with fixed English instructions on one line, made by the Mac
+  app with the device's name, which reach the window as an agent's chat-mode instructions do: that it is
+  the SoloCrew Steward on that Mac, and the app runs on the owner's main Mac; that it looks after
+  SoloCrew's agents there, which run in tmux (`env -u TMUX_TMPDIR tmux -L solocrew`, as the attach
+  command names it, session `solocrew`, one window each named after the agent, its own among them);
+  that `~/.solocrew/start-agents.sh`, run with the clean environment the app's scripts get (`/usr/bin/env
+  -i HOME="$HOME" SHELL="$SHELL" USER="$USER" LOGNAME="$LOGNAME" /bin/sh ~/.solocrew/start-agents.sh`, so
+  its own window's `CLAUDE_CONFIG_DIR` doesn't change which plugin copies the script checks), opens the
+  window of each agent listed in `~/.solocrew/autostart/` that has none, so closing an agent's window and
+  running that restarts it, except one whose plugin may no longer be patched, which waits for a start
+  from the app and is noted in `~/.solocrew/autostart.log`; that their plugin state is in
+  `~/.solocrew/data/agents/`; and that making bots or channels, adding them to crews and changing who
+  can see a forum need the owner's account in the app on the main Mac, so it says those wait until that
+  Mac is open.
+- Settings API: `saveDeviceSteward` (with only its ID and `skipPermissions` for the permission choice),
+  `deviceStewardStatus`, `startDeviceSteward`, `stopDeviceSteward` and `restartDeviceSteward` by the
+  Steward's ID, and `setResident`. The state lists the Stewards on devices, each with whether its token
+  is saved, and the resident choice. Their saves, starts, stops and restarts take turns as an agent's
+  on a device do (see Agents on devices); a start also waits for that device's other starts.
+- Resident: `config.json` records which Steward is resident under `resident`: this Mac's (`local`), a
+  Steward on a device (its ID), or none, the default. `setResident` takes `local` only while this Mac's
+  Steward is set up (its crew, channel and token saved, as the window counts it), a device Steward's ID
+  only while that record exists, and null for none. A Steward whose device was removed keeps the mark.
+  Nothing runs differently on the resident Steward yet.
+- Removing the device leaves its Steward running there, as its agents are; this Mac can't reach it any
+  more.
+
 ### Not yet
 
 The Steward doesn't start at login and can't be removed from these settings. On this Mac, the app
 doesn't create a Claude config, nor install tmux or Claude Code. Agents run only with Claude
 Code; those on this Mac don't start at login, and agents can't be removed from these settings,
 where only their permission choice can be changed. An agent stays on its device once its channel is
-made: one whose device was removed then can't be moved or given another bot.
+made: one whose device was removed then can't be moved or given another bot. Stewards on devices
+can't be removed or moved, and nothing shows them in the window yet. A Mac removed and paired again
+is a new device, which may get a Steward of its own while the old one still runs there, unreachable
+from this Mac.

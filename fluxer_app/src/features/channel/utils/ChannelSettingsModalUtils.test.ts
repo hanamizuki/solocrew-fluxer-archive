@@ -70,7 +70,14 @@ function tabs(channelId: string): Array<string> {
 }
 
 async function loadAgents(agents: ReadonlyArray<SoloCrewAgent>): Promise<void> {
-	const state: SoloCrewState = {workspace: '/Users/someone/SoloCrew', claudeConfigs: [], sprite: null, agents};
+	const state: SoloCrewState = {
+		workspace: '/Users/someone/SoloCrew',
+		claudeConfigs: [],
+		sprite: null,
+		agents,
+		stewards: [],
+		resident: null,
+	};
 	await soloCrewAgents.load({state: async () => state});
 }
 
