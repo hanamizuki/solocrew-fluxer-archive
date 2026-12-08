@@ -3,6 +3,7 @@ import 'package:fluxer_app/core/build/push_provider_guard.dart';
 import 'package:fluxer_app/core/providers/instance/active_instance_provider.dart';
 import 'package:fluxer_app/core/push/relay_consent/push_relay_consent_logic.dart';
 import 'package:fluxer_app/core/push/relay_consent/push_relay_consent_prompt_provider.dart';
+import 'package:fluxer_app/core/push/web_push/web_push_relay.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -14,6 +15,11 @@ const String _kPushRelayConsentDeclinedUsersKey =
 
 bool pushRelayConsentIsAvailable() {
   if (!PushProviderGuard.isApple && !PushProviderGuard.isFirebaseMessaging) {
+    return false;
+  }
+  // fork: an iOS build with its own relay never uses Fluxer's
+  // (web_push_relay.dart), so it has no relay setting to show.
+  if (PushProviderGuard.isApple && usesOwnApnsRelay) {
     return false;
   }
   return defaultTargetPlatform == TargetPlatform.iOS ||

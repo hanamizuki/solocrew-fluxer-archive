@@ -58,15 +58,22 @@ dart run build_runner build
 # iOS only replaces an installed app when the build number goes up, and a timestamp always does.
 # FLUXER_BASE_URL makes a fresh install open on our server instead of Fluxer's. <origin>/api is the
 # API base our instance announces in /.well-known/fluxer (api_client), as a self-hosted one does.
+# SOLOCREW_PUSH_RELAY_ORIGIN registers message pushes with our server, which sends them with its
+# own APNs key ("Push notifications" in fork/README.md).
 build_number="$(date +%Y%m%d.%H%M)"
 flutter build ios --release --flavor stable \
   --dart-define-from-file=tool/dart_defines/stable.json \
   --dart-define="SOLOCREW_SOURCE_URL=https://github.com/hanamizuki/solocrew-fluxer/tree/$(git rev-parse HEAD)" \
   --dart-define="FLUXER_BASE_URL=${FLUXER_PUBLIC_URL}/api" \
+  --dart-define="SOLOCREW_PUSH_RELAY_ORIGIN=${FLUXER_PUBLIC_URL}" \
   --build-number="$build_number"
 
 app=build/ios/iphoneos/Runner.app
 codesign --verify --deep --strict "$app"
+# Without the APNs entitlement the app builds fine and never gets a push. Redoing the identity
+# commit's edits after an upstream pull would drop it again ("Push notifications" in fork/README.md).
+aps="$(codesign -d --entitlements - --xml "$app" 2>/dev/null | plutil -extract aps-environment raw - 2>/dev/null || true)"
+[[ "$aps" == development ]] || { echo "Runner.app isn't signed for push (aps-environment: ${aps:-none})" >&2; exit 1; }
 bundle_id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")"
 version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Info.plist")"
 

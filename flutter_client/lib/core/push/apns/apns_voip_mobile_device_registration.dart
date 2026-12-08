@@ -98,6 +98,11 @@ class ApnsVoipMobileDeviceRegistration
     if (!Platform.isIOS || !PushProviderGuard.isApple) {
       return false;
     }
+    // fork: only Fluxer's relay rings calls, and it can't reach this build
+    // (web_push_relay.dart).
+    if (usesOwnApnsRelay) {
+      return false;
+    }
     return true;
   }
 
