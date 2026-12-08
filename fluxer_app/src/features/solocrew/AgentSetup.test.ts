@@ -1015,6 +1015,9 @@ describe('Search or make a folder', () => {
 		// Only one of them, and only where it leads: a folder called workspace stays.
 		assert.strictEqual(folderSearch('workspace/workspace/notes', [ROOT]), 'workspace/notes');
 		assert.strictEqual(folderSearch('notes/workspace/', [ROOT]), 'notes/workspace');
+		// Either ignoring case, as the Mac's disk names the same folder either way.
+		assert.strictEqual(folderSearch('Workspace/nana', [ROOT]), 'nana');
+		assert.strictEqual(folderSearch(`${ROOT.replace('workspace', 'Workspace')}/nana`, [ROOT]), 'nana');
 		// The full path only once the list says where workspace/ is.
 		assert.strictEqual(folderSearch(`${ROOT}/nana`, []), `${ROOT}/nana`);
 	});

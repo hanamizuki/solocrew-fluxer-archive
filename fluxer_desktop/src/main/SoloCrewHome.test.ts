@@ -653,9 +653,12 @@ describe('workspace folders', () => {
 		await expect(createWorkspaceFolder(workspace, 'link-out')).rejects.toThrow(/isn’t a folder inside it/);
 		// A file part way down the path, and a path too long for the disk: nothing is made, nor left.
 		await expect(createWorkspaceFolder(workspace, 'notes.txt/inner')).rejects.toThrow(/isn’t a folder inside it/);
-		const long = Array.from({length: 8}, () => '寫'.repeat(80)).join('/');
-		await expect(createWorkspaceFolder(workspace, long)).rejects.toThrow();
-		expect(await readdir(workspace)).not.toContain('寫'.repeat(80));
+		// Too long only on macOS, whose paths stop at 1,023 bytes; Linux takes this one.
+		if (process.platform === 'darwin') {
+			const long = Array.from({length: 8}, () => '寫'.repeat(80)).join('/');
+			await expect(createWorkspaceFolder(workspace, long)).rejects.toThrow();
+			expect(await readdir(workspace)).not.toContain('寫'.repeat(80));
+		}
 		expect(await readFile(path.join(workspace, 'notes.txt'), 'utf8')).toBe('mine');
 		expect(await createWorkspaceFolder(workspace, 'link-in')).toEqual({
 			folder: path.join(workspace, 'scout'),

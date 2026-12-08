@@ -1040,6 +1040,14 @@ describe('agents', () => {
 		await call(SOLOCREW_CHANNELS.removeFolder, 'projects/Notes');
 		expect(existsSync(path.join(ROOT, 'projects', 'Notes'))).toBe(false);
 		expect(existsSync(path.join(ROOT, 'projects'))).toBe(true);
+		// So is an extra folder kept as typed, with a trailing /.
+		mkdirSync(path.join(ROOT, 'Shelf'));
+		await save({name: 'Shelver', claudeConfig: OWN, mainFolder: MAIN, extraFolders: [`${path.join(ROOT, 'Shelf')}/`]});
+		rmdirSync(path.join(ROOT, 'Shelf'));
+		await call(SOLOCREW_CHANNELS.createFolder, 'Shelf/Notes');
+		await call(SOLOCREW_CHANNELS.removeFolder, 'Shelf/Notes');
+		expect(existsSync(path.join(ROOT, 'Shelf', 'Notes'))).toBe(false);
+		expect(existsSync(path.join(ROOT, 'Shelf'))).toBe(true);
 		// One removed by hand since is skipped, and those above it still go.
 		await call(SOLOCREW_CHANNELS.createFolder, 'Gone/Leaf');
 		rmdirSync(path.join(ROOT, 'Gone', 'Leaf'));

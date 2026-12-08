@@ -1275,12 +1275,13 @@ export function registerSoloCrewHandlers(): void {
 			// The folders the path's createFolder made, the deepest first, up to one an agent has, which
 			// stays with those above it. Whether an agent took one is read in the queue, after every save
 			// asked before it.
-			// Compared as the Mac's disk compares names, case and Unicode form ignored: an agent may name
-			// workspace/Projects while a later call made it again as projects.
+			// Compared as the Mac's disk compares names, case, Unicode form and a trailing / ignored: an agent
+			// may name workspace/Projects while a later call made it again as projects, and a device agent's
+			// extra folders are kept as typed, workspace/Projects/ too.
 			// ponytail: on a case-sensitive disk this keeps an empty folder that differs only in case;
 			// comparing the folders themselves (inode) would need another SSH round trip for a device.
-			const same = (one: string, other: string) =>
-				one.normalize('NFC').toLowerCase() === other.normalize('NFC').toLowerCase();
+			const fold = (value: string) => value.replace(/\/+$/, '').normalize('NFC').toLowerCase();
+			const same = (one: string, other: string) => fold(one) === fold(other);
 			const free = (config: SoloCrewConfig, made: ReadonlyArray<string> = []) => {
 				const taken = made.findIndex((folder) =>
 					config.agents.some(

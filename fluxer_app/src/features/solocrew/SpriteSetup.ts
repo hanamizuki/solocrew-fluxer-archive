@@ -307,13 +307,15 @@ export const foldName = (value: string) => value.normalize('NFC').toLowerCase();
  * The text of Search or make a folder as a path under workspace/: trimmed, with the first of `roots` it
  * starts with, else a leading workspace/, and a trailing / dropped, so a path typed either way finds the
  * folder it names. `roots` are workspace/'s own path once a list gave it, and on a device also
- * ~/SoloCrew/workspace, how the form names it there.
+ * ~/SoloCrew/workspace, how the form names it there. Each is matched ignoring case, as the Mac's disk
+ * names the same folder either way; what follows stays as typed.
  */
 export function folderSearch(filter: string, roots: ReadonlyArray<string>): string {
 	let search = filter.trim();
-	const root = roots.find((each) => search.startsWith(`${each}/`));
+	const leads = (prefix: string) => search.slice(0, prefix.length).toLowerCase() === prefix.toLowerCase();
+	const root = roots.find((each) => leads(`${each}/`));
 	if (root !== undefined) search = search.slice(root.length + 1);
-	else if (search.startsWith('workspace/')) search = search.slice('workspace/'.length);
+	else if (leads('workspace/')) search = search.slice('workspace/'.length);
 	return search.endsWith('/') ? search.slice(0, -1) : search;
 }
 
