@@ -244,9 +244,9 @@ if (command === 'auth status') {
 
 // The tools that install Homebrew there, each a node program in the test's world logging its call to
 // tools.jsonl: never the password, only whether a variable of its environment holds it, as told by the
-// password's SHA-256. Flag files in the device's home (.test-<flag>) make the account no administrator,
-// sudo refuse it without asking, or the installer wait for .test-go, print the password it was given or
-// fail.
+// password's SHA-256. Flag files in the device's home (.test-<flag>) make the account no administrator or
+// one dseditgroup can't look up, sudo hold a cached credential or refuse the account before or after
+// asking, or the installer wait for .test-go, print the password it was given or fail.
 const TOOL_LOG = String.raw`
 const fs = require('node:fs');
 const path = require('node:path');
@@ -270,9 +270,10 @@ const logged = (tool, code) => {
 
 // sudo as far as the script and the installer use it: -k alone forgets; -A asks the askpass helper, up to
 // three times as sudo's passwd_tries, stopping once it gives no answer, and checks the answer against the
-// password's SHA-256; then runs the command, if any. With .test-sudo-cached, a credential sudo cached
-// earlier answers instead, unless -k says to ignore it. It notes the helper's mode, its folder's, whether
-// the helper's text holds the answer, and whether any process's arguments do right then.
+// password's SHA-256, then says how many wrong ones it got, as sudo does; then runs the command, if any.
+// With .test-sudo-cached, a credential sudo cached earlier answers instead, unless -k says to ignore it. It
+// notes the helper's mode, its folder's, whether the helper's text holds the answer, and whether any
+// process's arguments do right then.
 const FAKE_SUDO = String.raw`${TOOL_LOG}
 if (call.args[0] === '-k' && call.args.length === 1) logged('sudo', 0);
 if (call.args[0] !== '-A' || call.askpass === null) logged('sudo', 1);
@@ -296,7 +297,13 @@ while (!right && call.prompts < 3) {
 	if (!right) process.stderr.write('Sorry, try again.\n');
 }
 if (!right) {
-	process.stderr.write('sudo: 1 incorrect password attempt\n');
+	const wrong = call.prompts;
+	process.stderr.write(wrong === 0 ? 'sudo: no password was provided\n' : 'sudo: ' + wrong + ' incorrect password attempt' + (wrong === 1 ? '' : 's') + '\n');
+	logged('sudo', 1);
+}
+// The account isn't allowed by sudoers: sudo asks for the password first.
+if (flag('sudo-denies-after-asking')) {
+	process.stderr.write('Sorry, user someone may not run sudo on studio.\n');
 	logged('sudo', 1);
 }
 const command = call.args.slice(1).filter((arg) => arg !== '-v' && arg !== '-k');
@@ -863,6 +870,17 @@ describe.skipIf(!MAC)('installing Homebrew and tmux on a device', () => {
 			outcome: 'failed',
 			reason: expect.stringContaining('may not run sudo'),
 		});
+		expect(toolCalls().map(({tool}) => tool)).toEqual(['dseditgroup', 'sudo', 'sudo']);
+	});
+
+	it('tells a sudo that refused after a right password from a wrong password', async () => {
+		const device = setDevice({tmux: false});
+		flag('sudo-denies-after-asking');
+		await expect(install(device)).resolves.toEqual({
+			outcome: 'failed',
+			reason: expect.stringContaining('may not run sudo'),
+		});
+		expect(toolCalls()[1]).toMatchObject({args: ['-A', '-k', '-v'], prompts: 1});
 		expect(toolCalls().map(({tool}) => tool)).toEqual(['dseditgroup', 'sudo', 'sudo']);
 	});
 

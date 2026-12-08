@@ -51,6 +51,7 @@ import {Input} from '@app/features/ui/components/form/FormInput';
 import {Spinner} from '@app/features/ui/components/Spinner';
 import {RadioGroup} from '@app/features/ui/radio_group/RadioGroup';
 import {SegmentedTabs} from '@app/features/ui/segmented_tabs/SegmentedTabs';
+import {usePopOwningModal} from '@app/features/ui/utils/ModalUtils';
 import Users from '@app/features/user/state/Users';
 import {
 	type SoloCrewAgent,
@@ -309,10 +310,15 @@ function HomebrewPasswordModal({
 	const {i18n} = useLingui();
 	const [password, setPassword] = useState('');
 	const field = useRef<HTMLInputElement>(null);
+	// This dialog, not whatever is on top: a second click while it slides out closes nothing else.
+	const popSelf = usePopOwningModal();
+	const close = () => {
+		setPassword('');
+		popSelf();
+	};
 	const install = () => {
 		if (password === '') return;
-		setPassword('');
-		ModalCommands.pop();
+		close();
 		onInstall(password);
 	};
 	return (
@@ -352,7 +358,7 @@ function HomebrewPasswordModal({
 			<Modal.Footer data-flx="solocrew.solo-crew-settings-modal.homebrew-password-modal.footer">
 				<Button
 					variant="secondary"
-					onClick={() => ModalCommands.pop()}
+					onClick={close}
 					data-flx="solocrew.solo-crew-settings-modal.homebrew-password-modal.button.cancel"
 				>
 					{i18n._(CANCEL_DESCRIPTOR)}
@@ -620,7 +626,11 @@ export function ClaudeConfigChoice({
 				</>
 			)}
 			{installing !== null && device !== null && (
-				<p className={styles.description} data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.installing">
+				<p
+					className={styles.description}
+					role="status"
+					data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.installing"
+				>
 					{installing === 'homebrew'
 						? i18n._(M.INSTALLING_HOMEBREW_ON_DEVICE_DESCRIPTOR, {device: device.name})
 						: i18n._(M.INSTALLING_ON_DEVICE_DESCRIPTOR, {tool: TOOL_NAMES[installing], device: device.name})}
@@ -633,6 +643,7 @@ export function ClaudeConfigChoice({
 					<>
 						<p
 							className={styles.problem}
+							role="alert"
 							data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.install-failed"
 						>
 							{installFailed.text}

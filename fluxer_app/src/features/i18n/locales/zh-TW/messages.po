@@ -868,7 +868,7 @@ msgstr "在 {device} 安裝 Homebrew 和 tmux"
 #. Shown above the button that installs Homebrew and tmux on another Mac that lacks both. {device} is that Mac’s name; Command Line Tools is the name of Apple’s developer tools, keep it as Apple does in your language.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "Homebrew, which tmux is installed with, isn’t on {device}. This Mac can install Homebrew there, with Apple’s Command Line Tools if they’re missing, then tmux: it asks once for the password of the account it uses on {device}, for the steps that need an administrator, and can take several minutes."
-msgstr "{device} 上沒有安裝 tmux 要用的 Homebrew。這台 Mac 可以在那裡安裝 Homebrew（缺少 Apple 的 Command Line Tools 時會一併安裝），再裝 tmux：過程中會詢問一次它在 {device} 上所用帳號的密碼，用在需要管理者權限的步驟，可能要花好幾分鐘。"
+msgstr "{device} 上沒有安裝 tmux 要用的 Homebrew。這台 Mac 可以在那裡安裝 Homebrew（缺少 Apple 的 Command Line Tools 時會一併安裝），再裝 tmux：開始前會詢問一次它在 {device} 上所用帳號的密碼，用在需要管理者權限的步驟，可能要花好幾分鐘。"
 
 #. Title of the dialog that asks for the password before installing Homebrew and tmux on another Mac. {device} is that Mac’s name.
 #: src/features/solocrew/SoloCrewMessages.ts

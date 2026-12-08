@@ -314,9 +314,10 @@ if ! brew=$(find_tool brew); then
 	# The password goes in front of a program alone: before a function or a special builtin, a POSIX
 	# shell would keep it exported afterwards.
 	e=$(SOLOCREW_SUDO_ONCE="$w/once" SOLOCREW_SUDO_PASSWORD=$password SUDO_ASKPASS=$h "$sudo" -A -k -v 2>&1) || {
-		# sudo that never ran the helper failed for another reason than the password.
-		[ -e "$w/once" ] && failed
-		outcome wrong-password; finish
+		# Only sudo's own count of a wrong one (in English: no locale reaches it) is a wrong password; any
+		# other refusal, before asking or after a right one (sudoers, an expired password), says why.
+		case $e in *'incorrect password attempt'*) outcome wrong-password; finish ;; esac
+		failed
 	}
 	umask 022
 	e=$(/usr/bin/curl --disable -fsSL --max-time 120 -o "$w/install.sh" "$installer" 2>&1) || failed

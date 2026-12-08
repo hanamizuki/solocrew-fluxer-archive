@@ -986,7 +986,9 @@ here, with the same window, values and plugin patch.
   asks for the password of the device's account in a dialog (see Security). The device's script
   stops before installing anything when the account isn't an administrator there
   (`dseditgroup -o checkmember`), checks the password with `sudo -A -k -v`, asked afresh whatever
-  sudo has cached and tried once, so a wrong one fails once and the dialog asks again, then downloads
+  sudo has cached and tried once, so a wrong one fails once and the dialog asks again (only sudo's
+  own count of an incorrect password attempt is a wrong password; any other refusal, before asking
+  or after a right password, is a failure with sudo's message), then downloads
   Homebrew's official installer
   (`https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh`) and runs it with bash,
   `NONINTERACTIVE=1` and `SUDO_ASKPASS`, then `brew install tmux` with the brew it finds, and
