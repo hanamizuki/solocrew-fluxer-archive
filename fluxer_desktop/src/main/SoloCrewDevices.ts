@@ -104,7 +104,7 @@ function deviceScript(prepare: ReadonlyArray<string>, steps: ReadonlyArray<strin
 
 // What each script prints, on a line of its own, once it has done its part: an account whose logins
 // run another command (sshd's ForceCommand, say) can end ssh with 0 without running it.
-const DONE = 'solocrew-done';
+export const DONE = 'solocrew-done';
 // After an empty line, so what the account's shell files print without a newline can't run into it.
 const SAY_DONE = `echo; echo ${DONE}`;
 
@@ -294,7 +294,23 @@ interface DeviceRun {
 }
 
 // A script that ended well without saying so never ran: something else answered the login.
-const NOT_RUN = 'The Mac ran another command instead of SoloCrew’s (a forced command, say)';
+export const NOT_RUN = 'The Mac ran another command instead of SoloCrew’s (a forced command, say)';
+
+/** A script for ssh's standard input, and how long and how much it may answer with. */
+export interface DeviceInput {
+	readonly script: string;
+	readonly timeoutMs: number;
+	readonly maxBuffer: number;
+}
+
+/** What a command on the device came to: ssh's exit code (null when killed or never run) and output. */
+export interface DeviceOutput {
+	readonly problem: SshProblem | null;
+	/** ssh's or the command's last line on stderr, when it failed. */
+	readonly reason: string | null;
+	readonly code: number | null;
+	readonly stdout: string;
+}
 
 /** Runs `command` on the device; with a password, ssh gets it from our askpass and nowhere else. */
 export async function onDevice(
@@ -304,6 +320,19 @@ export async function onDevice(
 	login: DeviceLogin,
 	command: string,
 ): Promise<DeviceRun> {
+	const {problem, reason, stdout} = await runOnDevice(tools, paths, target, login, command);
+	return {problem, reason, done: stdout.split('\n').some((line) => line.trim() === DONE)};
+}
+
+/** Runs `command` on the device, `input` on its standard input when given; what it came to. */
+export async function runOnDevice(
+	tools: DeviceTools,
+	paths: SoloCrewPaths,
+	target: DeviceTarget,
+	login: DeviceLogin,
+	command: string,
+	input?: DeviceInput,
+): Promise<DeviceOutput> {
 	const env: NodeJS.ProcessEnv = {...process.env};
 	for (const name of ['SSH_ASKPASS', 'SSH_ASKPASS_REQUIRE', PASSWORD_VARIABLE, ONCE_VARIABLE]) delete env[name];
 	// The user's shell could read the ProxyCommand line differently.
@@ -326,12 +355,14 @@ export async function onDevice(
 		// lookup and nc's connect, would carry the login; a transport through Tailscale's own daemon
 		// would close that if it ever matters.
 		const via = target.tailnet === undefined ? undefined : tailscaleInterface(target.tailnet.ownIp);
-		if (via === null) return {problem: 'offline', reason: TAILSCALE_DOWN, done: false};
-		result = await run(tools.ssh, sshArgs(paths, target, login, command, via), env, limitsOf(login).timeoutMs);
+		if (via === null) return {problem: 'offline', reason: TAILSCALE_DOWN, code: null, stdout: ''};
+		const timeoutMs = input?.timeoutMs ?? limitsOf(login).timeoutMs;
+		const args = sshArgs(paths, target, login, command, via);
+		result = await run(tools.ssh, args, env, timeoutMs, undefined, input?.script, input?.maxBuffer);
 	} catch (error) {
 		// ssh couldn't be run: a SOLOCREW_HOME it would misread, say, no askpass written, or this Mac's
 		// Tailscale address on two interfaces.
-		return {problem: 'failed', reason: errorMessage(error).slice(0, MAX_REASON_LENGTH), done: false};
+		return {problem: 'failed', reason: errorMessage(error).slice(0, MAX_REASON_LENGTH), code: null, stdout: ''};
 	} finally {
 		// Its answer took it away already unless no prompt came; failing to, it must not cost ssh's result.
 		if (once !== null) {
@@ -345,8 +376,8 @@ export async function onDevice(
 	const problem = sshProblem(result, `${target.user}@${target.tailnet?.ip ?? target.address}: Permission denied (`);
 	// Killed by the timeout, its last line can be nc's word that it connected.
 	const said = result.code === null ? 'No answer in time' : result.stderr.trim().split('\n').at(-1)?.trim();
-	const done = result.stdout.split('\n').some((line) => line.trim() === DONE);
-	return {problem, reason: problem === null || !said ? null : said.slice(0, MAX_REASON_LENGTH), done};
+	const reason = problem === null || !said ? null : said.slice(0, MAX_REASON_LENGTH);
+	return {problem, reason, code: result.code, stdout: result.stdout};
 }
 
 // Names SoloCrew and this Mac in the device's authorized_keys.

@@ -409,6 +409,22 @@ describe('readAgentUpdate', () => {
 		}
 	});
 
+	it('takes this Mac or a device’s ID as the device, and reads a record’s as it is, this Mac when it has none', async () => {
+		expect(readAgentUpdate({device: 'local'}, offered)).toEqual({device: 'local'});
+		expect(readAgentUpdate({device: OTHER}, offered)).toEqual({device: OTHER});
+		expect(readAgentUpdate({device: OTHER.toUpperCase()}, offered)).toBeNull();
+		const paths = soloCrewPaths({SOLOCREW_HOME: root});
+		const agent = (id: string, device: unknown) => ({
+			id,
+			name: id.slice(0, 4),
+			claudeConfig: CONFIG,
+			mainFolder: MAIN,
+			device,
+		});
+		await writeFile(paths.configFile, JSON.stringify({agents: [agent(AGENT, OTHER), agent(OTHER, 'studio')]}));
+		expect((await readSoloCrewConfig(paths)).agents.map(({device}) => device)).toEqual([OTHER, 'studio']);
+	});
+
 	it.each([
 		['an id the app didn’t make', {id: 'scout'}],
 		['an id in capitals', {id: AGENT.toUpperCase()}],
@@ -421,7 +437,7 @@ describe('readAgentUpdate', () => {
 			{extraFolders: [1, 2, 3, 4, 5].map((n) => `/${'x'.repeat(900)}${n}`)},
 		],
 		['a harness, which the app sets itself', {harness: 'claude'}],
-		['a device', {device: 'local'}],
+		['a device that is neither this Mac nor a device’s ID', {device: 'studio'}],
 		['a created-crew flag, which only the Steward has', {guildCreated: true}],
 		['a name with a control character', {name: 'Scout\u0007'}],
 		['a name with #[, which tmux would keep doubled', {name: '#[x]a'}],

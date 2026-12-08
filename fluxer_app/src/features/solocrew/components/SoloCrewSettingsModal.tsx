@@ -6,6 +6,7 @@
 // the devices (Devices).
 
 import {Routes} from '@app/app/Routes';
+import {ConfirmModal} from '@app/features/app/components/dialogs/ConfirmModal';
 import * as Modal from '@app/features/app/components/dialogs/Modal';
 import RuntimeConfig from '@app/features/app/state/RuntimeConfig';
 import Authentication from '@app/features/auth/state/Authentication';
@@ -18,7 +19,7 @@ import {Command} from '@app/features/solocrew/components/Command';
 // ponytail: CreateAgentForm imports this file's shared parts too. Neither uses the other's exports
 // before render, so the cycle is safe; move the shared parts to a file of their own if that changes.
 import {AgentForm} from '@app/features/solocrew/components/CreateAgentForm';
-import {DevicesPage} from '@app/features/solocrew/components/Devices';
+import {DevicesPage, deviceLabel, useDevices} from '@app/features/solocrew/components/Devices';
 import styles from '@app/features/solocrew/components/SoloCrewSettingsModal.module.css';
 import {forumConversion, oldChannelName} from '@app/features/solocrew/ForumConversion';
 import * as M from '@app/features/solocrew/SoloCrewMessages';
@@ -46,16 +47,18 @@ import {Spinner} from '@app/features/ui/components/Spinner';
 import {RadioGroup} from '@app/features/ui/radio_group/RadioGroup';
 import {SegmentedTabs} from '@app/features/ui/segmented_tabs/SegmentedTabs';
 import Users from '@app/features/user/state/Users';
-import type {
-	SoloCrewAgent,
-	SoloCrewCheck,
-	SoloCrewDesktopAPI,
-	SoloCrewProblem,
-	SoloCrewSprite,
-	SoloCrewSpriteState,
-	SoloCrewState,
-	SoloCrewStatus,
-	SoloCrewTool,
+import {
+	type SoloCrewAgent,
+	type SoloCrewCheck,
+	type SoloCrewDesktopAPI,
+	type SoloCrewDevice,
+	type SoloCrewProblem,
+	type SoloCrewSprite,
+	type SoloCrewSpriteState,
+	type SoloCrewState,
+	type SoloCrewStatus,
+	type SoloCrewTool,
+	THIS_MAC,
 } from '@fluxer/desktop_ipc/src/SoloCrewContract';
 import type {MessageDescriptor} from '@lingui/core';
 import {useLingui} from '@lingui/react/macro';
@@ -73,6 +76,11 @@ const INSTALL_COMMANDS: Readonly<Record<SoloCrewTool, string>> = {
 	tmux: 'brew install tmux',
 	claude: 'curl -fsSL https://claude.ai/install.sh | bash',
 };
+// For another Mac without Homebrew, to run in Terminal there: Homebrew's own installer (brew.sh).
+const HOMEBREW_INSTALL_COMMAND =
+	'/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"';
+// Claude Code's and tmux's names, which stay as they are in every language.
+const TOOL_NAMES: Readonly<Record<SoloCrewTool, string>> = {claude: 'Claude Code', tmux: 'tmux'};
 
 const STATE_LABELS: Readonly<Record<SoloCrewSpriteState, MessageDescriptor>> = {
 	running: M.SPRITE_RUNNING_DESCRIPTOR,
@@ -80,6 +88,7 @@ const STATE_LABELS: Readonly<Record<SoloCrewSpriteState, MessageDescriptor>> = {
 	waiting: M.SPRITE_WAITING_DESCRIPTOR,
 	starting: M.SPRITE_STARTING_DESCRIPTOR,
 	failed: M.SPRITE_FAILED_DESCRIPTOR,
+	unreachable: M.AGENT_UNREACHABLE_DESCRIPTOR,
 };
 
 type PermissionNoteTexts = Readonly<Record<PermissionNote, {text: MessageDescriptor; warning: boolean}>>;
@@ -108,6 +117,7 @@ const PROBLEMS: Readonly<Record<SoloCrewProblem, MessageDescriptor>> = {
 	'tmux-failed': M.PROBLEM_TMUX_DESCRIPTOR,
 	'window-taken': M.PROBLEM_WINDOW_TAKEN_DESCRIPTOR,
 	'start-error': M.PROBLEM_START_ERROR_DESCRIPTOR,
+	'device-unreachable': M.PROBLEM_DEVICE_UNREACHABLE_DESCRIPTOR,
 };
 
 /** The Steward's problems, with the agent's name where they name the Steward. */
@@ -207,14 +217,22 @@ export function SkipPermissionsChoice({
 	);
 }
 
-/** A check result belongs to the folder it checked. */
+/** A check belongs to the folder it checked, on the Mac it checked it on; one that failed says why. */
 interface FolderCheck {
-	readonly folder: string;
-	readonly result: SoloCrewCheck;
+	readonly key: string;
+	readonly result: SoloCrewCheck | null;
+	readonly error: string | null;
 }
 
-/** Checks the chosen Claude config whenever the choice changes, and again on request. */
-export function useClaudeConfigCheck(desktop: SoloCrewDesktopAPI, claudeConfig: string | null) {
+/**
+ * Checks the chosen Claude config, on this Mac or on the agent's device, whenever the choice changes,
+ * and again on request.
+ */
+export function useClaudeConfigCheck(
+	desktop: SoloCrewDesktopAPI,
+	claudeConfig: string | null,
+	device: SoloCrewDevice = THIS_MAC,
+) {
 	const [check, setCheck] = useState<FolderCheck | null>(null);
 	const [checkingFolder, setCheckingFolder] = useState<string | null>(null);
 	// Only the latest check counts, even of the same folder: an earlier one that answers last mustn't
@@ -224,30 +242,44 @@ export function useClaudeConfigCheck(desktop: SoloCrewDesktopAPI, claudeConfig: 
 		async (folder: string) => {
 			const run = ++latest.current;
 			setCheckingFolder(folder);
-			let result: FolderCheck | null = null;
+			let result: FolderCheck;
 			try {
-				result = {folder, result: await desktop.check(folder)};
-			} catch {}
+				result = {key: `${device}\n${folder}`, result: await desktop.check(folder, device), error: null};
+			} catch (error) {
+				result = {key: `${device}\n${folder}`, result: null, error: errorReason(error)};
+			}
 			if (latest.current === run) {
 				setCheck(result);
 				setCheckingFolder(null);
 			}
 		},
-		[desktop],
+		[desktop, device],
 	);
 	useEffect(() => {
 		if (claudeConfig !== null) void runCheck(claudeConfig);
 	}, [claudeConfig, runCheck]);
-	// Only a finished check of the folder chosen right now counts.
-	const checked = checkingFolder === null && check !== null && check.folder === claudeConfig ? check.result : null;
+	// Only a finished check of the folder chosen right now, where the agent runs, counts.
+	const current =
+		checkingFolder === null && check !== null && check.key === `${device}\n${claudeConfig}` ? check : null;
+	const checked = current?.result ?? null;
 	const passed = checked !== null && checked.missing.length === 0 && checked.loggedIn === true;
-	return {checked, checkingFolder, runCheck, passed};
+	return {checked, checkingFolder, runCheck, passed, error: current?.error ?? null};
+}
+
+/** The Mac an agent runs on, when it isn't this one. */
+export interface AgentDevice {
+	readonly id: string;
+	readonly name: string;
 }
 
 interface ClaudeConfigChoiceProps {
 	readonly desktop: SoloCrewDesktopAPI;
 	readonly state: SoloCrewState;
 	readonly onState: (state: SoloCrewState) => void;
+	/** The configs on offer, when not this Mac's own in `state`: a device's. */
+	readonly configs?: ReadonlyArray<string>;
+	/** The device the agent runs on, whose config this is; none for this Mac. */
+	readonly device?: AgentDevice | null;
 	readonly claudeConfig: string | null;
 	readonly onPick: (folder: string) => void;
 	readonly check: ReturnType<typeof useClaudeConfigCheck>;
@@ -256,18 +288,59 @@ interface ClaudeConfigChoiceProps {
 	readonly pluginNote: MessageDescriptor;
 }
 
-/** The Claude configs on offer, a way to add one, and what checking the chosen one found. */
+/**
+ * The Claude configs on offer, a way to add one, and what checking the chosen one found. On a device:
+ * that Mac's configs, the tools it lacks installed there once the user confirms, and the command that
+ * signs a config in there from this Mac's Terminal.
+ */
 export function ClaudeConfigChoice({
 	desktop,
 	state,
 	onState,
+	configs = state.claudeConfigs,
+	device = null,
 	claudeConfig,
 	onPick,
-	check: {checked, checkingFolder, runCheck},
+	check: {checked, checkingFolder, runCheck, error},
 	disabled,
 	pluginNote,
 }: ClaudeConfigChoiceProps) {
 	const {i18n} = useLingui();
+	const [installing, setInstalling] = useState<SoloCrewTool | null>(null);
+	const [installFailed, setInstallFailed] = useState<{tool: SoloCrewTool; reason: string} | null>(null);
+	// Each install's end checks the config shown then, not the one shown when it began.
+	const [installsDone, setInstallsDone] = useState(0);
+	useEffect(() => {
+		if (installsDone > 0 && claudeConfig !== null) void runCheck(claudeConfig);
+	}, [installsDone]);
+	const install = (target: AgentDevice, tool: SoloCrewTool) =>
+		ModalCommands.push(
+			ModalCommands.modal(() => (
+				<ConfirmModal
+					title={i18n._(M.INSTALL_CONFIRM_TITLE_DESCRIPTOR, {tool: TOOL_NAMES[tool], device: target.name})}
+					description={i18n._(
+						tool === 'claude' ? M.INSTALL_CLAUDE_CONFIRM_DESCRIPTOR : M.INSTALL_TMUX_CONFIRM_DESCRIPTOR,
+						{
+							device: target.name,
+						},
+					)}
+					primaryText={i18n._(M.INSTALL_DESCRIPTOR)}
+					// Closes at once; the install takes minutes, and this Mac says when it ends.
+					onPrimary={() => {
+						setInstalling(tool);
+						setInstallFailed(null);
+						void desktop
+							.installOnDevice(target.id, tool)
+							.catch((failure: unknown) => setInstallFailed({tool, reason: errorReason(failure)}))
+							.finally(() => {
+								setInstalling(null);
+								setInstallsDone((count) => count + 1);
+							});
+					}}
+					data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.install.confirm-modal"
+				/>
+			)),
+		);
 	const addClaudeConfig = async () => {
 		const next = await desktop.addClaudeConfig();
 		onState(next);
@@ -279,14 +352,22 @@ export function ClaudeConfigChoice({
 			<h3 className={styles.heading} data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.heading">
 				{i18n._(M.CLAUDE_CONFIG_DESCRIPTOR)}
 			</h3>
-			{state.claudeConfigs.length === 0 ? (
+			{device !== null && (
+				<p
+					className={styles.description}
+					data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.device-config"
+				>
+					{i18n._(M.DEVICE_CONFIG_DESCRIPTION_DESCRIPTOR, {device: device.name})}
+				</p>
+			)}
+			{configs.length === 0 ? (
 				<p className={styles.description} data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.description">
 					{i18n._(M.NO_CLAUDE_CONFIG_DESCRIPTOR)}
 				</p>
 			) : (
 				<RadioGroup
 					aria-label={i18n._(M.CLAUDE_CONFIG_DESCRIPTOR)}
-					options={state.claudeConfigs.map((folder) => ({value: folder, name: folder}))}
+					options={configs.map((folder) => ({value: folder, name: folder}))}
 					value={claudeConfig}
 					onChange={onPick}
 					disabled={disabled}
@@ -294,15 +375,18 @@ export function ClaudeConfigChoice({
 				/>
 			)}
 			<div className={styles.actions} data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.actions">
-				<Button
-					variant="secondary"
-					small
-					disabled={disabled}
-					onClick={addClaudeConfig}
-					data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.button.add-claude-config"
-				>
-					{i18n._(M.ADD_CLAUDE_CONFIG_DESCRIPTOR)}
-				</Button>
+				{/* The folder picker shows this Mac's folders only. */}
+				{device === null && (
+					<Button
+						variant="secondary"
+						small
+						disabled={disabled}
+						onClick={addClaudeConfig}
+						data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.button.add-claude-config"
+					>
+						{i18n._(M.ADD_CLAUDE_CONFIG_DESCRIPTOR)}
+					</Button>
+				)}
 				{claudeConfig !== null && (
 					<Button
 						variant="secondary"
@@ -324,7 +408,12 @@ export function ClaudeConfigChoice({
 					{i18n._(M.CHECKING_DESCRIPTOR)}
 				</p>
 			)}
-			{checked !== null && checked.missing.length > 0 && (
+			{checked === null && claudeConfig !== null && checkingFolder === null && error !== null && device !== null && (
+				<p className={styles.problem} data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.check-failed">
+					{i18n._(M.DEVICE_CONFIG_CHECK_FAILED_DESCRIPTOR, {device: device.name, reason: error})}
+				</p>
+			)}
+			{checked !== null && checked.missing.length > 0 && device === null && (
 				<>
 					<p className={styles.problem} data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.problem">
 						{i18n._(M.MISSING_TOOLS_DESCRIPTOR, {tools: checked.missing.join(', ')})}
@@ -338,10 +427,78 @@ export function ClaudeConfigChoice({
 					))}
 				</>
 			)}
+			{checked !== null && checked.missing.length > 0 && device !== null && (
+				<>
+					<p
+						className={styles.problem}
+						data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.missing-on-device"
+					>
+						{i18n._(M.MISSING_TOOLS_ON_DEVICE_DESCRIPTOR, {device: device.name, tools: checked.missing.join(', ')})}
+					</p>
+					{/* tmux comes from Homebrew; without it, the commands for Terminal there. */}
+					{checked.missing.includes('tmux') && checked.homebrew === false && (
+						<>
+							<p
+								className={styles.description}
+								data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.no-homebrew"
+							>
+								{i18n._(M.NO_HOMEBREW_DESCRIPTOR, {device: device.name})}
+							</p>
+							<Command
+								value={HOMEBREW_INSTALL_COMMAND}
+								data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.homebrew-command"
+							/>
+							<Command
+								value={INSTALL_COMMANDS.tmux}
+								data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.tmux-command"
+							/>
+						</>
+					)}
+					<div className={styles.actions} data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.install">
+						{checked.missing
+							.filter((tool) => tool === 'claude' || checked.homebrew === true)
+							.map((tool) => (
+								<Button
+									key={tool}
+									variant="secondary"
+									small
+									submitting={installing === tool}
+									disabled={disabled || (installing !== null && installing !== tool)}
+									onClick={() => install(device, tool)}
+									data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.button.install"
+								>
+									{i18n._(
+										tool === 'claude' ? M.INSTALL_CLAUDE_ON_DEVICE_DESCRIPTOR : M.INSTALL_TMUX_ON_DEVICE_DESCRIPTOR,
+										{
+											device: device.name,
+										},
+									)}
+								</Button>
+							))}
+					</div>
+				</>
+			)}
+			{installing !== null && device !== null && (
+				<p className={styles.description} data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.installing">
+					{i18n._(M.INSTALLING_ON_DEVICE_DESCRIPTOR, {tool: TOOL_NAMES[installing], device: device.name})}
+				</p>
+			)}
+			{/* Only while the tool is still missing: one installed since, another way, needs no word. */}
+			{installFailed !== null && device !== null && checked?.missing.includes(installFailed.tool) === true && (
+				<p className={styles.problem} data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.install-failed">
+					{i18n._(M.INSTALL_FAILED_DESCRIPTOR, {
+						tool: TOOL_NAMES[installFailed.tool],
+						device: device.name,
+						reason: installFailed.reason,
+					})}
+				</p>
+			)}
 			{checked !== null && checked.loggedIn === false && (
 				<>
 					<p className={styles.problem} data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.problem--2">
-						{i18n._(M.NOT_SIGNED_IN_DESCRIPTOR)}
+						{device === null
+							? i18n._(M.NOT_SIGNED_IN_DESCRIPTOR)
+							: i18n._(M.DEVICE_NOT_SIGNED_IN_DESCRIPTOR, {device: device.name})}
 					</p>
 					<Command
 						value={checked.loginCommand}
@@ -413,6 +570,8 @@ interface BotStatusProps {
 	readonly onEdit?: () => void;
 	/** Something else to say about it, after its problems. */
 	readonly notice?: React.ReactNode;
+	/** Where it runs, said under its community. */
+	readonly place?: React.ReactNode;
 	/** Leaves out the button that opens its channel, for a page that is that channel's own settings. */
 	readonly hideOpenChannel?: boolean;
 }
@@ -428,6 +587,7 @@ const BotStatusView = observer((props: BotStatusProps) => {
 		onSkipPermissions,
 		onEdit,
 		notice,
+		place,
 		hideOpenChannel,
 	} = props;
 	const {i18n} = useLingui();
@@ -518,6 +678,7 @@ const BotStatusView = observer((props: BotStatusProps) => {
 					</p>
 				)
 			)}
+			{place}
 			{problem !== null && (
 				<p className={styles.problem} data-flx="solocrew.solo-crew-settings-modal.bot-status-view.problem">
 					{i18n._(problems[problem], {reason: status.reason ?? '', name: record.name})}
@@ -681,6 +842,8 @@ export function AgentStatusView({
 	onEdit?: () => void;
 	hideOpenChannel?: boolean;
 }) {
+	const {i18n} = useLingui();
+	const devices = useDevices(desktop);
 	const actions = useMemo<BotActions>(() => {
 		// A window that starts now reads what is saved, and one seen down starts with it next time, so
 		// neither needs the restart an edit asked for. A save while it starts asks again.
@@ -711,6 +874,16 @@ export function AgentStatusView({
 			}
 			onEdit={onEdit}
 			hideOpenChannel={hideOpenChannel}
+			place={
+				<p className={styles.description} data-flx="solocrew.solo-crew-settings-modal.agent-status-view.device">
+					<strong data-flx="solocrew.solo-crew-settings-modal.agent-status-view.device-label">
+						{i18n._(M.DEVICE_DESCRIPTOR)}
+					</strong>{' '}
+					<span data-flx="solocrew.solo-crew-settings-modal.agent-status-view.device-name">
+						{deviceLabel(i18n, devices, agent.device)}
+					</span>
+				</p>
+			}
 			notice={
 				<OldChannelNotice
 					agent={agent}
@@ -984,7 +1157,13 @@ export const SoloCrewSettingsModal = observer(({desktop}: {desktop: SoloCrewDesk
 	let page: React.ReactNode = <Spinner data-flx="solocrew.solo-crew-settings-modal.spinner" />;
 	// The devices come from their own call, so their tab doesn't wait for the settings.
 	if (tab === 'devices') {
-		page = <DevicesPage desktop={desktop} data-flx="solocrew.solo-crew-settings-modal.devices-page" />;
+		page = (
+			<DevicesPage
+				desktop={desktop}
+				agents={state?.agents ?? null}
+				data-flx="solocrew.solo-crew-settings-modal.devices-page"
+			/>
+		);
 	} else if (state !== null && tab === 'folder') {
 		page = (
 			<FolderPage

@@ -14,6 +14,7 @@ import {
 	agentMainFolder,
 	canAddAgent,
 	canMakeFolder,
+	deviceChoices,
 	isAgentName,
 	isChannelName,
 	NEW_AGENT_SETTINGS,
@@ -31,6 +32,7 @@ import type {
 	SoloCrewAgent,
 	SoloCrewAgentUpdate,
 	SoloCrewDesktopAPI,
+	SoloCrewDeviceRecord,
 	SoloCrewState,
 	SoloCrewStatus,
 } from '@fluxer/desktop_ipc/src/SoloCrewContract';
@@ -55,6 +57,7 @@ const AGENT_UPDATE_KEYS: Readonly<Record<keyof SoloCrewAgentUpdate, true>> = {
 	chatMode: true,
 	model: true,
 	effort: true,
+	device: true,
 };
 const API_URL = 'https://chat.example.com/api/v10';
 
@@ -68,6 +71,7 @@ const request: AgentSetupRequest = {
 	ownerName: 'someone',
 	apiUrl: API_URL,
 	skipPermissions: true,
+	device: 'local',
 	chatMode: 'direct',
 	model: null,
 	effort: 'max',
@@ -105,12 +109,13 @@ function fakeDesktop(
 			sprite: null,
 			agents: [...agents.values()],
 		}),
-		createFolder: async (name: string): Promise<string> => {
-			created.push(name);
+		// A device's folder is noted with its ID; this Mac's by its name alone.
+		createFolder: async (name: string, device?: string): Promise<string> => {
+			created.push(device === undefined || device === 'local' ? name : `${device}:${name}`);
 			return `${WORKSPACE}/${name}`;
 		},
-		removeFolder: async (name: string): Promise<void> => {
-			removed.push(name);
+		removeFolder: async (name: string, device?: string): Promise<void> => {
+			removed.push(device === undefined || device === 'local' ? name : `${device}:${name}`);
 		},
 		saveAgent: async (update: SoloCrewAgentUpdate): Promise<SoloCrewAgent> => {
 			// The Mac app gets a copy, as IPC makes one; a MobX proxy can't be copied.
@@ -336,6 +341,7 @@ describe('setUpAgent', () => {
 				ownerName: asked.ownerName,
 				apiUrl: asked.apiUrl,
 				skipPermissions: asked.skipPermissions,
+				device: asked.device,
 				chatMode: asked.chatMode,
 				model: asked.model,
 				effort: asked.effort,
@@ -343,6 +349,18 @@ describe('setUpAgent', () => {
 			assert.strictEqual(agent.guildId, asked.guildId);
 			assert.deepStrictEqual(desktop.created, mainFolder === null ? ['Writer'] : []);
 		}
+	});
+
+	it('puts an agent on the device chosen, makes its folder there, and takes it back there when refused', async () => {
+		const device = '9b2f6a5e-3c1d-4e8f-a7b6-5d4c3b2a1f0e';
+		const desktop = fakeDesktop();
+		const agent = await setUpAgent(fakeServer().post, desktop, {...request, device});
+		assert.strictEqual(desktop.saved[0]?.device, device);
+		assert.strictEqual(agent.device, device);
+		assert.deepStrictEqual(desktop.created, [`${device}:Writer`]);
+		const refusing = fakeDesktop({failSave: (update) => update.name !== undefined && update.id === undefined});
+		await assert.rejects(setUpAgent(fakeServer().post, refusing, {...request, device}), /disk full/);
+		assert.deepStrictEqual([refusing.created, refusing.removed], [[`${device}:Writer`], [`${device}:Writer`]]);
 	});
 
 	it('takes back the folder it made when the Mac app refuses the agent, and makes nothing for a bad name', async () => {
@@ -867,10 +885,40 @@ describe('canAddAgent', () => {
 	});
 });
 
+describe('deviceChoices', () => {
+	const device = (id: string): SoloCrewDeviceRecord => ({
+		id,
+		name: id,
+		address: `${id}.tailnet.example`,
+		user: 'someone',
+		hostKey: `SHA256:${'A'.repeat(43)}`,
+		pairedAt: '2026-12-08T00:00:00.000Z',
+	});
+
+	it('offers only a device this Mac reaches now, and none while it is being checked', () => {
+		const devices = ['studio', 'mini', 'air', 'old'].map(device);
+		const reach = new Map([
+			['studio', 'reachable'],
+			['mini', 'offline'],
+			['air', 'denied'],
+		] as const);
+		assert.deepStrictEqual(
+			deviceChoices(devices, reach).map(({device: {id}, reach, available}) => ({id, reach, available})),
+			[
+				{id: 'studio', reach: 'reachable', available: true},
+				{id: 'mini', reach: 'offline', available: false},
+				{id: 'air', reach: 'denied', available: false},
+				{id: 'old', reach: null, available: false},
+			],
+		);
+	});
+});
+
 describe('switchSettings', () => {
 	it('keeps the settings after the name with the agent the name picks', () => {
 		const own: AgentSettings = {...NEW_AGENT_SETTINGS, claudeConfig: '/Users/someone/.claude-work'};
 		const writer: AgentSettings = {
+			device: 'local',
 			chatMode: 'thread',
 			claudeConfig: '/Users/someone/.claude',
 			model: 'opus',

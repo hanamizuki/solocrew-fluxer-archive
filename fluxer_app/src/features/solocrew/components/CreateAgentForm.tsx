@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // fork: Create an Agent, a view of the add-a-community dialog on the Mac. On one page it asks for the
-// crew, name, chat mode, Claude config, model, effort and folders of a Claude Code agent with a bot of
-// its own, sets it up with the user's sign-in and has the Mac app start it (SoloCrewContract). The
+// device, crew, name, chat mode, Claude config, model, effort and folders of a Claude Code agent with a
+// bot of its own, sets it up with the user's sign-in and has the Mac app start it (SoloCrewContract), on
+// this Mac or on a paired one, whose configs and folders the fields then read over SSH. The
 // setup lives outside the view (SpriteSetupState), so closing the dialog doesn't stop it and opening
 // the view again shows it. The same fields edit a set-up agent, on SoloCrew settings' Agents tab,
 // where a text-channel agent may also move to a forum (ForumConversion).
@@ -21,7 +22,9 @@ import {formatList} from '@app/features/i18n/utils/IntlCache';
 import Permission from '@app/features/permissions/state/Permission';
 import {getPermissionTitleDescriptor} from '@app/features/permissions/utils/PermissionLabelDescriptors';
 import {useDebouncedAsyncResource} from '@app/features/platform/hooks/useDebouncedAsyncResource';
+import {deviceLabel, REACH_LABELS, useDevices} from '@app/features/solocrew/components/Devices';
 import {
+	type AgentDevice,
 	AgentStatusView,
 	ClaudeConfigChoice,
 	currentApiUrl,
@@ -41,6 +44,8 @@ import {
 	canMakeFolder,
 	chatModeChoices,
 	chosenClaudeConfig,
+	type DeviceChoice,
+	deviceChoices,
 	errorReason,
 	fableIncluded,
 	isAgentName,
@@ -68,9 +73,13 @@ import {
 	type SoloCrewChatMode,
 	type SoloCrewCheck,
 	type SoloCrewDesktopAPI,
+	type SoloCrewDevice,
+	type SoloCrewDeviceReach,
+	type SoloCrewDeviceRecord,
 	type SoloCrewEffort,
 	type SoloCrewModel,
 	type SoloCrewState,
+	THIS_MAC,
 } from '@fluxer/desktop_ipc/src/SoloCrewContract';
 import type {I18n, MessageDescriptor} from '@lingui/core';
 import {useLingui} from '@lingui/react/macro';
@@ -189,25 +198,179 @@ function useSoloCrewState(desktop: SoloCrewDesktopAPI, trigger: unknown) {
 	return {state, setState, failed, retry: () => setAttempt((current) => current + 1)};
 }
 
+/** How many typed extra folders are being checked on a device, and what counts their checks. */
+function useFolderChecks(): [number, (step: number) => void] {
+	const [checking, setChecking] = useState(0);
+	return [checking, (step) => setChecking((count) => count + step)];
+}
+
 /**
- * The folders under workspace/ whose path holds `filter`. The Mac app walks them for each filter, so
- * it is asked once typing pauses, and again on `retry` after it couldn't.
+ * The folders under workspace/ whose path holds `filter`, on the Mac the agent runs on. The Mac app
+ * walks them for each filter, so it is asked once typing pauses, and again on `retry` after it couldn't.
  */
-function useFolderList(desktop: SoloCrewDesktopAPI) {
+function useFolderList(desktop: SoloCrewDesktopAPI, device: SoloCrewDevice) {
 	const [filter, setFilter] = useState('');
 	const [attempt, setAttempt] = useState(0);
 	const request = useMemo(
-		() => ({input: filter, load: (input: string) => desktop.listFolders(input)}),
-		[desktop, filter, attempt],
+		() => ({
+			input: filter,
+			// The list says which Mac it is of: one read before the device changed isn't this one's.
+			load: async (input: string) => ({device, folders: await desktop.listFolders(input, device)}),
+		}),
+		[desktop, filter, attempt, device],
 	);
 	const list = useDebouncedAsyncResource(request, FILTER_DELAY_MS, () => undefined);
 	return {
 		filter,
 		setFilter,
-		folders: list?.value ?? null,
+		folders: list?.value?.device === device ? list.value.folders : null,
 		failed: list?.status === 'failed',
 		retry: () => setAttempt((current) => current + 1),
 	};
+}
+
+/**
+ * The Claude configs on offer where the agent runs: this Mac's come with the state, a device's are
+ * asked for there, again on `retry` after it couldn't say.
+ */
+function useClaudeConfigs(desktop: SoloCrewDesktopAPI, state: SoloCrewState | null, device: SoloCrewDevice) {
+	const [read, setRead] = useState<{
+		device: SoloCrewDevice;
+		configs: ReadonlyArray<string> | null;
+		error: string | null;
+	} | null>(null);
+	const [attempt, setAttempt] = useState(0);
+	useEffect(() => {
+		if (device === THIS_MAC) return;
+		let shown = true;
+		setRead(null);
+		desktop.deviceClaudeConfigs(device).then(
+			(configs) => shown && setRead({device, configs, error: null}),
+			(error: unknown) => shown && setRead({device, configs: null, error: errorReason(error)}),
+		);
+		return () => {
+			shown = false;
+		};
+	}, [desktop, device, attempt]);
+	const retry = () => setAttempt((current) => current + 1);
+	if (device === THIS_MAC) return {configs: state?.claudeConfigs ?? null, error: null, retry};
+	const current = read?.device === device ? read : null;
+	return {configs: current?.configs ?? null, error: current?.error ?? null, retry};
+}
+
+/** The config chosen where the agent runs: on this Mac as the Steward's setup chooses, on a device among its own. */
+function claudeConfigOn(
+	device: SoloCrewDevice,
+	picked: string | null,
+	state: SoloCrewState | null,
+	configs: ReadonlyArray<string> | null,
+): string | null {
+	if (state === null || configs === null) return null;
+	return chosenClaudeConfig(picked, device === THIS_MAC ? state : {claudeConfigs: configs, sprite: null});
+}
+
+/** The device the fields read from, or null for this Mac. */
+function agentDevice(
+	i18n: I18n,
+	devices: ReadonlyArray<SoloCrewDeviceRecord> | null,
+	device: SoloCrewDevice,
+): AgentDevice | null {
+	return device === THIS_MAC ? null : {id: device, name: deviceLabel(i18n, devices, device)};
+}
+
+/**
+ * The Device field: This Mac, then each paired device, checked when the form opens and on Check again.
+ * One this Mac can't reach now can't be chosen, and says why; none can once the agent's channel is made.
+ */
+function DeviceField({
+	desktop,
+	devices,
+	value,
+	onChange,
+	fixedFor,
+	disabled,
+}: {
+	desktop: SoloCrewDesktopAPI;
+	devices: ReadonlyArray<SoloCrewDeviceRecord> | null;
+	value: SoloCrewDevice;
+	onChange: (device: SoloCrewDevice) => void;
+	/** The agent's name once its channel is made, after which it stays on its device. */
+	fixedFor: string | null;
+	disabled: boolean;
+}) {
+	const {i18n} = useLingui();
+	const [reach, setReach] = useState<ReadonlyMap<string, SoloCrewDeviceReach>>(new Map());
+	const [checks, setChecks] = useState(0);
+	useEffect(() => {
+		if (devices === null) return;
+		let shown = true;
+		setReach(new Map());
+		for (const device of devices) {
+			const found = (result: SoloCrewDeviceReach) =>
+				shown && setReach((current) => new Map(current).set(device.id, result));
+			desktop.checkDevice(device.id).then(found, () => found('failed'));
+		}
+		return () => {
+			shown = false;
+		};
+	}, [desktop, devices, checks]);
+	const choices = deviceChoices(devices ?? [], reach);
+	const describe = ({device, reach: found, available}: DeviceChoice) => {
+		if (found === null) return i18n._(M.DEVICE_CHECKING_DESCRIPTOR);
+		if (available) return `${device.user}@${device.address}`;
+		return i18n._(M.DEVICE_UNAVAILABLE_DESCRIPTOR, {reason: i18n._(REACH_LABELS[found])});
+	};
+	const fixed = fixedFor !== null;
+	return (
+		<>
+			<h3 className={styles.heading} data-flx="solocrew.create-agent-form.device-field.heading">
+				{i18n._(M.DEVICE_DESCRIPTOR)}
+			</h3>
+			<p className={styles.description} data-flx="solocrew.create-agent-form.device-field.description">
+				{i18n._(M.DEVICE_FIELD_DESCRIPTION_DESCRIPTOR)}
+			</p>
+			{devices === null ? (
+				<Spinner data-flx="solocrew.create-agent-form.device-field.spinner" />
+			) : (
+				<RadioGroup
+					aria-label={i18n._(M.DEVICE_DESCRIPTOR)}
+					options={[
+						{value: THIS_MAC, name: i18n._(M.THIS_MAC_DESCRIPTOR)},
+						// The one chosen stays chosen when a check finds it out of reach: its config's check then
+						// holds Create back, and says why.
+						...choices.map((choice) => ({
+							value: choice.device.id,
+							name: choice.device.name,
+							desc: describe(choice),
+							disabled: !choice.available && choice.device.id !== value,
+						})),
+					]}
+					value={value}
+					onChange={onChange}
+					disabled={disabled || fixed}
+					data-flx="solocrew.create-agent-form.device-field.radio-group"
+				/>
+			)}
+			{fixed && (
+				<p className={styles.description} data-flx="solocrew.create-agent-form.device-field.fixed">
+					{i18n._(M.AGENT_DEVICE_FIXED_DESCRIPTOR, {name: fixedFor})}
+				</p>
+			)}
+			{!fixed && choices.some((choice) => choice.reach !== null && !choice.available) && (
+				<div className={styles.actions} data-flx="solocrew.create-agent-form.device-field.actions">
+					<Button
+						variant="secondary"
+						small
+						disabled={disabled}
+						onClick={() => setChecks((current) => current + 1)}
+						data-flx="solocrew.create-agent-form.device-field.button.check-again"
+					>
+						{i18n._(M.CHECK_AGAIN_DESCRIPTOR)}
+					</Button>
+				</div>
+			)}
+		</>
+	);
 }
 
 const NewAgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktopAPI; onStartOver: () => void}) => {
@@ -219,10 +382,12 @@ const NewAgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktop
 	const created = isMine(agentSetup.created) ? agentSetup.created : null;
 	const [guildId, setGuildId] = useState<string | null>(kept?.guildId ?? null);
 	const [name, setName] = useState(kept?.name ?? '');
-	// The settings after the name, a kept try's own when the form opens on one.
+	// The settings besides the crew and the name, a kept try's own when the form opens on one.
 	const [settings, setSettings] = useState<AgentSettings>(kept ?? NEW_AGENT_SETTINGS);
-	const folderList = useFolderList(desktop);
+	const devices = useDevices(desktop);
+	const folderList = useFolderList(desktop, settings.device);
 	const {folders} = folderList;
+	const [foldersChecking, onFolderCheck] = useFolderChecks();
 	// One agent is created at a time, so the form waits for one still running, whoever started it.
 	const creating = agentSetup.setup.running;
 	const error = kept === null ? null : agentSetup.setup.error;
@@ -244,8 +409,9 @@ const NewAgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktop
 	const account = ownerId === null ? null : {ownerId, apiUrl: currentApiUrl()};
 	const agents = state?.agents ?? [];
 	const crews = Guilds.getGuilds().filter((guild) => canAddAgent(Permission.getGuildPermissions(guild.id) ?? 0n));
-	const claudeConfig = state === null ? null : chosenClaudeConfig(settings.claudeConfig, state);
-	const check = useClaudeConfigCheck(desktop, claudeConfig);
+	const claudeConfigs = useClaudeConfigs(desktop, state, settings.device);
+	const claudeConfig = claudeConfigOn(settings.device, settings.claudeConfig, state, claudeConfigs.configs);
+	const check = useClaudeConfigCheck(desktop, claudeConfig, settings.device);
 	const subscription = check.checked?.subscription ?? null;
 	// What a try made stays, so this shows what Create will do: once the bot is made, which is named
 	// after the agent, the name stays, and once its channel is, the crew it is in and its kind.
@@ -278,8 +444,9 @@ const NewAgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktop
 		config: claudeConfig !== null && check.passed,
 		model: modelProblem(settings.model, subscription) === null,
 		folder: settings.mainFolder !== null || canMakeFolder(trimmed),
-		// Create also waits for the folder list, whose root gives the new folder's path.
-		create: folders !== null && ownerId !== null,
+		// Create also waits for the folder list, whose root gives the new folder's path, and for an extra
+		// folder being checked on the device, which would be left out.
+		create: folders !== null && ownerId !== null && foldersChecking === 0,
 	};
 	const ready = Object.values(valid).every(Boolean);
 
@@ -303,10 +470,11 @@ const NewAgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktop
 		if (!ready || claudeConfig === null || ownerId === null || crewId === null) return;
 		// Field by field: the settings may be a kept request or an agent, whose other fields the Mac
 		// app would refuse in an update.
-		const {chatMode, model, effort, mainFolder, extraFolders, skipPermissions} = settings;
+		const {device, chatMode, model, effort, mainFolder, extraFolders, skipPermissions} = settings;
 		await withSignedInPost(ownerId, (post, apiUrl) =>
 			agentSetup.create(post, desktop, {
 				name: trimmed,
+				device,
 				claudeConfig,
 				chatMode,
 				model,
@@ -376,10 +544,6 @@ const NewAgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktop
 
 	return (
 		<section className={styles.section} data-flx="solocrew.create-agent-form.section--2">
-			<p className={styles.description} data-flx="solocrew.create-agent-form.description--2">
-				<strong data-flx="solocrew.create-agent-form.strong">{i18n._(M.DEVICE_DESCRIPTOR)}</strong>{' '}
-				<span data-flx="solocrew.create-agent-form.span">{i18n._(M.THIS_MAC_DESCRIPTOR)}</span>
-			</p>
 			{creating && kept !== null && (
 				<p className={styles.description} data-flx="solocrew.create-agent-form.description--9">
 					{i18n._(M.CREATING_AGENT_DESCRIPTOR, {name: kept.name})}
@@ -402,6 +566,19 @@ const NewAgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktop
 					</div>
 				</>
 			)}
+
+			{/* Its config and folders are that Mac's, so another device starts them afresh. */}
+			<DeviceField
+				desktop={desktop}
+				devices={devices}
+				value={settings.device}
+				onChange={(device) =>
+					setSettings((current) => ({...current, device, claudeConfig: null, mainFolder: null, extraFolders: []}))
+				}
+				fixedFor={continued?.channelId == null ? null : trimmed}
+				disabled={creating}
+				data-flx="solocrew.create-agent-form.new-agent-form.device-field"
+			/>
 
 			<h3 className={styles.heading} data-flx="solocrew.create-agent-form.heading">
 				{i18n._(M.COMMUNITY_DESCRIPTOR)}
@@ -466,7 +643,9 @@ const NewAgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktop
 				</p>
 			)}
 
+			{/* Afresh for another device or unfinished agent: what was typed is that Mac's path, for that agent. */}
 			<AgentSettingsFields
+				key={`${settings.device}\n${target ?? ''}`}
 				desktop={desktop}
 				name={trimmed}
 				settings={settings}
@@ -476,11 +655,14 @@ const NewAgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktop
 				stateFailed={stateFailed}
 				onRetryState={retryState}
 				onState={setState}
+				device={agentDevice(i18n, devices, settings.device)}
+				claudeConfigs={claudeConfigs}
 				claudeConfig={claudeConfig}
 				check={check}
 				folderList={folderList}
 				valid={valid}
 				folderProblem={trimmed !== '' && !valid.folder ? i18n._(M.NEW_FOLDER_UNUSABLE_DESCRIPTOR) : null}
+				onFolderCheck={onFolderCheck}
 				disabled={creating}
 				data-flx="solocrew.create-agent-form.new-agent-form.agent-settings-fields"
 			/>
@@ -503,6 +685,9 @@ interface AgentSettingsFieldsProps {
 	readonly stateFailed: boolean;
 	readonly onRetryState: () => void;
 	readonly onState: (state: SoloCrewState) => void;
+	/** The device the agent runs on, whose configs and folders these are; null for this Mac. */
+	readonly device: AgentDevice | null;
+	readonly claudeConfigs: ReturnType<typeof useClaudeConfigs>;
 	readonly claudeConfig: string | null;
 	readonly check: ReturnType<typeof useClaudeConfigCheck>;
 	readonly folderList: ReturnType<typeof useFolderList>;
@@ -510,6 +695,8 @@ interface AgentSettingsFieldsProps {
 	readonly valid: {readonly chatMode: boolean; readonly model: boolean; readonly folder: boolean};
 	/** What keeps the main folder from being used, said under it. */
 	readonly folderProblem: string | null;
+	/** Told when a typed extra folder's check on the device starts (1) and ends (-1): saving waits for it. */
+	readonly onFolderCheck: (step: number) => void;
 	readonly disabled: boolean;
 	readonly hidePermissionChoice?: boolean;
 }
@@ -529,16 +716,66 @@ function AgentSettingsFields({
 	stateFailed,
 	onRetryState,
 	onState,
+	device,
+	claudeConfigs,
 	claudeConfig,
 	check,
 	folderList,
 	valid,
 	folderProblem,
+	onFolderCheck,
 	disabled,
 	hidePermissionChoice,
 }: AgentSettingsFieldsProps) {
 	const {i18n} = useLingui();
 	const change = (next: Partial<AgentSettings>) => setSettings((current) => ({...current, ...next}));
+	// An extra folder on a device, typed as its full path there, and what checking it there found.
+	const [typed, setTyped] = useState('');
+	const [typedProblem, setTypedProblem] = useState<string | null>(null);
+	const [checkingTyped, setCheckingTyped] = useState(false);
+	// A check that answers once these fields are gone (another device or unfinished agent) adds nothing.
+	// Nor does it hold up Create and Save once they are, for the fields that took their place.
+	const shown = useRef(true);
+	const checking = useRef(0);
+	useEffect(() => {
+		shown.current = true;
+		return () => {
+			shown.current = false;
+			onFolderCheck(-checking.current);
+			checking.current = 0;
+		};
+	}, []);
+	const addDeviceFolder = async (target: AgentDevice) => {
+		const folder = typed.trim();
+		if (folder === '') return;
+		setCheckingTyped(true);
+		checking.current += 1;
+		onFolderCheck(1);
+		setTypedProblem(null);
+		try {
+			const there = await desktop.isDeviceFolder(target.id, folder);
+			if (!shown.current) return;
+			if (!there) {
+				setTypedProblem(i18n._(M.DEVICE_FOLDER_NOT_THERE_DESCRIPTOR, {folder, device: target.name}));
+				return;
+			}
+			setTyped('');
+			setSettings((current) =>
+				current.extraFolders.includes(folder) ? current : {...current, extraFolders: [...current.extraFolders, folder]},
+			);
+		} catch (error) {
+			if (!shown.current) return;
+			setTypedProblem(
+				i18n._(M.DEVICE_CONFIG_CHECK_FAILED_DESCRIPTOR, {device: target.name, reason: errorReason(error)}),
+			);
+		} finally {
+			setCheckingTyped(false);
+			if (shown.current) {
+				checking.current -= 1;
+				onFolderCheck(-1);
+			}
+		}
+	};
 	const subscription = check.checked?.subscription ?? null;
 	const {filter, setFilter, folders} = folderList;
 	// A picker the Mac app couldn't open counts as cancelled.
@@ -604,11 +841,31 @@ function AgentSettingsFields({
 					</Button>
 				</div>
 			)}
-			{state !== null && (
+			{state !== null && claudeConfigs.configs === null && claudeConfigs.error === null && (
+				<Spinner data-flx="solocrew.create-agent-form.agent-settings-fields.configs-spinner" />
+			)}
+			{state !== null && device !== null && claudeConfigs.error !== null && (
+				<div className={styles.row} data-flx="solocrew.create-agent-form.agent-settings-fields.configs-failed">
+					<p className={styles.problem} data-flx="solocrew.create-agent-form.agent-settings-fields.configs-problem">
+						{i18n._(M.DEVICE_CONFIGS_FAILED_DESCRIPTOR, {device: device.name, reason: claudeConfigs.error})}
+					</p>
+					<Button
+						variant="secondary"
+						small
+						onClick={claudeConfigs.retry}
+						data-flx="solocrew.create-agent-form.agent-settings-fields.button.configs-retry"
+					>
+						{i18n._(TRY_AGAIN_DESCRIPTOR)}
+					</Button>
+				</div>
+			)}
+			{state !== null && claudeConfigs.configs !== null && (
 				<ClaudeConfigChoice
 					desktop={desktop}
 					state={state}
 					onState={onState}
+					configs={claudeConfigs.configs}
+					device={device}
 					claudeConfig={claudeConfig}
 					onPick={(picked) => change({claudeConfig: picked})}
 					check={check}
@@ -660,7 +917,9 @@ function AgentSettingsFields({
 				{i18n._(M.MAIN_FOLDER_DESCRIPTOR)}
 			</h3>
 			<p className={styles.description} data-flx="solocrew.create-agent-form.description--6">
-				{i18n._(M.MAIN_FOLDER_DESCRIPTION_DESCRIPTOR)}
+				{device === null
+					? i18n._(M.MAIN_FOLDER_DESCRIPTION_DESCRIPTOR)
+					: i18n._(M.DEVICE_MAIN_FOLDER_DESCRIPTION_DESCRIPTOR, {device: device.name})}
 			</p>
 			{/* The folder as it is saved, the new one included once the list gives workspace/'s path. */}
 			{root !== null && valid.folder && (
@@ -717,23 +976,28 @@ function AgentSettingsFields({
 					</Button>
 				</div>
 			)}
-			<div className={styles.actions} data-flx="solocrew.create-agent-form.actions">
-				<Button
-					variant="secondary"
-					small
-					disabled={disabled}
-					onClick={chooseMainFolder}
-					data-flx="solocrew.create-agent-form.button.choose-main-folder"
-				>
-					{i18n._(M.CHOOSE_FOLDER_DESCRIPTOR)}
-				</Button>
-			</div>
+			{/* The folder picker shows this Mac's folders only. */}
+			{device === null && (
+				<div className={styles.actions} data-flx="solocrew.create-agent-form.actions">
+					<Button
+						variant="secondary"
+						small
+						disabled={disabled}
+						onClick={chooseMainFolder}
+						data-flx="solocrew.create-agent-form.button.choose-main-folder"
+					>
+						{i18n._(M.CHOOSE_FOLDER_DESCRIPTOR)}
+					</Button>
+				</div>
+			)}
 
 			<h3 className={styles.heading} data-flx="solocrew.create-agent-form.heading--4">
 				{i18n._(M.EXTRA_FOLDERS_DESCRIPTOR)}
 			</h3>
 			<p className={styles.description} data-flx="solocrew.create-agent-form.description--8">
-				{i18n._(M.EXTRA_FOLDERS_DESCRIPTION_DESCRIPTOR)}
+				{device === null
+					? i18n._(M.EXTRA_FOLDERS_DESCRIPTION_DESCRIPTOR)
+					: i18n._(M.DEVICE_EXTRA_FOLDERS_DESCRIPTION_DESCRIPTOR, {device: device.name})}
 			</p>
 			{settings.extraFolders.map((folder) => (
 				<div key={folder} className={styles.row} data-flx="solocrew.create-agent-form.row">
@@ -757,17 +1021,47 @@ function AgentSettingsFields({
 					</Button>
 				</div>
 			))}
-			<div className={styles.actions} data-flx="solocrew.create-agent-form.actions--2">
-				<Button
-					variant="secondary"
-					small
-					disabled={disabled}
-					onClick={addExtraFolder}
-					data-flx="solocrew.create-agent-form.button.add-extra-folder"
-				>
-					{i18n._(M.ADD_FOLDER_DESCRIPTOR)}
-				</Button>
-			</div>
+			{device === null ? (
+				<div className={styles.actions} data-flx="solocrew.create-agent-form.actions--2">
+					<Button
+						variant="secondary"
+						small
+						disabled={disabled}
+						onClick={addExtraFolder}
+						data-flx="solocrew.create-agent-form.button.add-extra-folder"
+					>
+						{i18n._(M.ADD_FOLDER_DESCRIPTOR)}
+					</Button>
+				</div>
+			) : (
+				<>
+					<Input
+						label={i18n._(M.DEVICE_FOLDER_LABEL_DESCRIPTOR, {device: device.name})}
+						value={typed}
+						maxLength={1024}
+						disabled={disabled || checkingTyped}
+						onChange={(event: React.ChangeEvent<HTMLInputElement>) => setTyped(event.target.value)}
+						data-flx="solocrew.create-agent-form.input.device-folder"
+					/>
+					{typedProblem !== null && (
+						<p className={styles.problem} data-flx="solocrew.create-agent-form.device-folder-problem">
+							{typedProblem}
+						</p>
+					)}
+					<div className={styles.actions} data-flx="solocrew.create-agent-form.actions--3">
+						<Button
+							variant="secondary"
+							small
+							submitting={checkingTyped}
+							disabled={disabled || typed.trim() === ''}
+							onClick={() => void addDeviceFolder(device)}
+							data-flx="solocrew.create-agent-form.button.add-device-folder"
+						>
+							{i18n._(M.ADD_FOLDER_DESCRIPTOR)}
+						</Button>
+					</div>
+				</>
+			)}
 
 			{!hidePermissionChoice && (
 				<SkipPermissionsChoice
@@ -803,15 +1097,18 @@ const EditAgentForm = observer((props: EditAgentFormProps) => {
 	const [opened] = useState(agent);
 	const [settings, setSettings] = useState<AgentSettings>(opened);
 	const {state, setState, failed: stateFailed, retry: retryState} = useSoloCrewState(desktop, null);
-	const folderList = useFolderList(desktop);
-	const claudeConfig = state === null ? null : chosenClaudeConfig(settings.claudeConfig, state);
-	const check = useClaudeConfigCheck(desktop, claudeConfig);
+	// Where it runs stays: its configs and folders are that Mac's.
+	const devices = useDevices(desktop);
+	const folderList = useFolderList(desktop, opened.device);
+	const claudeConfigs = useClaudeConfigs(desktop, state, opened.device);
+	const claudeConfig = claudeConfigOn(opened.device, settings.claudeConfig, state, claudeConfigs.configs);
+	const check = useClaudeConfigCheck(desktop, claudeConfig, opened.device);
 	// Whether saving still takes the agent's own main folder, which may have been removed since: null
 	// until the Mac app says, or when it couldn't, and the save then says why it refuses.
 	const [folderThere, setFolderThere] = useState<boolean | null>(null);
 	useEffect(() => {
-		desktop.isMainFolder(opened.mainFolder).then(setFolderThere, () => setFolderThere(null));
-	}, [desktop, opened.mainFolder]);
+		desktop.isMainFolder(opened.mainFolder, opened.device).then(setFolderThere, () => setFolderThere(null));
+	}, [desktop, opened.mainFolder, opened.device]);
 	const folderGone = folderThere === false && settings.mainFolder === opened.mainFolder;
 	const [saving, setSaving] = useState(false);
 	// Why the Mac app refused the last save; the form keeps what it was asked to save.
@@ -830,7 +1127,9 @@ const EditAgentForm = observer((props: EditAgentFormProps) => {
 		model: modelProblem(settings.model, check.checked?.subscription ?? null) === null,
 		folder: settings.mainFolder === null ? canMakeFolder(opened.name) : !folderGone,
 	};
-	const ready = Object.values(valid).every(Boolean);
+	const [foldersChecking, onFolderCheck] = useFolderChecks();
+	// Save also waits for an extra folder being checked on the device, which would be left out.
+	const ready = Object.values(valid).every(Boolean) && foldersChecking === 0;
 	let folderProblem: string | null = null;
 	if (folderGone) folderProblem = i18n._(M.MAIN_FOLDER_GONE_DESCRIPTOR, {folder: opened.mainFolder});
 	else if (!valid.folder) folderProblem = i18n._(M.NEW_FOLDER_UNUSABLE_DESCRIPTOR);
@@ -847,7 +1146,7 @@ const EditAgentForm = observer((props: EditAgentFormProps) => {
 		const {ownerId} = opened;
 		if (ownerId === null) return;
 		// ponytail: a new main folder made here stays when the move then fails; Try again finds it.
-		const mainFolder = settings.mainFolder ?? (await desktop.createFolder(opened.name));
+		const mainFolder = settings.mainFolder ?? (await desktop.createFolder(opened.name, opened.device));
 		const edit = agentEdit(opened, {...settings, claudeConfig, mainFolder});
 		await withSignedInPost(ownerId, async (post, _apiUrl, patch, remove) => {
 			const moved = await forumConversion.run(post, patch, remove, desktop, opened, edit, channelName);
@@ -919,7 +1218,9 @@ const EditAgentForm = observer((props: EditAgentFormProps) => {
 			)}
 			<p className={styles.description} data-flx="solocrew.create-agent-form.edit-agent-form.description">
 				<strong data-flx="solocrew.create-agent-form.edit-agent-form.strong">{i18n._(M.DEVICE_DESCRIPTOR)}</strong>{' '}
-				<span data-flx="solocrew.create-agent-form.edit-agent-form.span">{i18n._(M.THIS_MAC_DESCRIPTOR)}</span>
+				<span data-flx="solocrew.create-agent-form.edit-agent-form.span">
+					{deviceLabel(i18n, devices, opened.device)}
+				</span>
 			</p>
 			<p className={styles.description} data-flx="solocrew.create-agent-form.edit-agent-form.description--2">
 				<strong data-flx="solocrew.create-agent-form.edit-agent-form.strong--2">
@@ -971,11 +1272,14 @@ const EditAgentForm = observer((props: EditAgentFormProps) => {
 				stateFailed={stateFailed}
 				onRetryState={retryState}
 				onState={setState}
+				device={agentDevice(i18n, devices, opened.device)}
+				claudeConfigs={claudeConfigs}
 				claudeConfig={claudeConfig}
 				check={check}
 				folderList={folderList}
 				valid={valid}
 				folderProblem={folderProblem}
+				onFolderCheck={onFolderCheck}
 				disabled={busy}
 				hidePermissionChoice={hidePermissionChoice}
 				data-flx="solocrew.create-agent-form.edit-agent-form.agent-settings-fields"

@@ -22,6 +22,7 @@ import {
 	type SoloCrewFolders,
 	type SoloCrewSpriteRecord,
 	type SoloCrewSpriteUpdate,
+	THIS_MAC,
 } from '@fluxer/desktop_ipc/src/SoloCrewContract';
 import {isRecord} from '@fluxer/record_utils/src/RecordGuards';
 
@@ -178,6 +179,8 @@ const AGENT_UPDATE_CHECKS: Readonly<Record<keyof SoloCrewAgentUpdate, Check>> = 
 	chatMode: isChatMode,
 	model: (value) => value === null || isModel(value),
 	effort: isEffort,
+	// This Mac, or a device's ID; the IPC handler checks that device is paired.
+	device: (value) => value === THIS_MAC || isAgentId(value),
 };
 
 /** The update, or null when any key is unknown or any value is malformed, or the config isn't offered. */
@@ -256,10 +259,13 @@ function readSpriteRecord(record: unknown): SoloCrewSpriteRecord | null {
 
 function readAgentRecord(record: unknown): SoloCrewAgentRecord | null {
 	if (!isRecord(record)) return null;
-	const {id, name, claudeConfig, mainFolder} = record;
+	// Records before devices have none, later ones `local`. Any other string names a device, which may be
+	// gone (removed since) or never paired: the agent stays there, unreachable, never this Mac's.
+	const {id, name, claudeConfig, mainFolder, device = THIS_MAC} = record;
 	if (!isAgentId(id) || !isSpriteName(name) || !isAbsolutePathValue(claudeConfig) || !isAbsolutePathValue(mainFolder)) {
 		return null;
 	}
+	if (typeof device !== 'string') return null;
 	const extraFolders = Array.isArray(record.extraFolders) ? record.extraFolders.filter(isAbsolutePathValue) : [];
 	return {
 		id,
@@ -268,7 +274,7 @@ function readAgentRecord(record: unknown): SoloCrewAgentRecord | null {
 		claudeConfig,
 		mainFolder,
 		extraFolders,
-		device: 'local',
+		device,
 		// An agent saved before these settings, or with a value this build doesn't know, keeps no
 		// instructions and the config's own model, and gets max effort rather than whatever the
 		// environment it starts in would give it.
@@ -420,12 +426,17 @@ export async function readSpriteToken(stateDir: string): Promise<string | null> 
 	return null;
 }
 
-/** The plugin's .env: the bot token and the server's API address, readable by the owner only. */
-export async function writeSpriteEnv(stateDir: string, token: string, apiUrl: string | null): Promise<void> {
-	await fs.mkdir(stateDir, {recursive: true, mode: 0o700});
+/** What the plugin's .env holds: the bot token and the server's API address. */
+export function spriteEnvText(token: string, apiUrl: string | null): string {
 	const lines = [`DISCORD_BOT_TOKEN=${token}`];
 	if (apiUrl !== null) lines.push(`DISCORD_API_URL=${apiUrl}`);
-	await writeFileAtomically(path.join(stateDir, ENV_FILE), `${lines.join('\n')}\n`, 0o600);
+	return `${lines.join('\n')}\n`;
+}
+
+/** The plugin's .env, readable by the owner only. */
+export async function writeSpriteEnv(stateDir: string, token: string, apiUrl: string | null): Promise<void> {
+	await fs.mkdir(stateDir, {recursive: true, mode: 0o700});
+	await writeFileAtomically(path.join(stateDir, ENV_FILE), spriteEnvText(token, apiUrl), 0o600);
 	// The token now lives here; the copy the build before the rename kept would otherwise come back.
 	if (path.basename(stateDir) === 'steward')
 		await fs.rm(path.join(path.dirname(stateDir), 'sprite', ENV_FILE), {force: true});
@@ -440,10 +451,14 @@ export function spriteAccess(ownerId: string, channelId: string): Record<string,
 	};
 }
 
+/** access.json as it is written. */
+export function spriteAccessText(ownerId: string, channelId: string): string {
+	return `${JSON.stringify(spriteAccess(ownerId, channelId), null, 2)}\n`;
+}
+
 export async function writeSpriteAccess(stateDir: string, ownerId: string, channelId: string): Promise<void> {
 	await fs.mkdir(stateDir, {recursive: true, mode: 0o700});
-	const contents = `${JSON.stringify(spriteAccess(ownerId, channelId), null, 2)}\n`;
-	await writeFileAtomically(path.join(stateDir, ACCESS_FILE), contents, 0o600);
+	await writeFileAtomically(path.join(stateDir, ACCESS_FILE), spriteAccessText(ownerId, channelId), 0o600);
 }
 
 /** The SoloCrew folder's workspace/, where agents' main folders are. */
@@ -489,7 +504,7 @@ export async function createWorkspaceFolder(root: string, name: string): Promise
 	return inside;
 }
 
-const FOLDER_LIMITS = {folders: 200, visits: 5_000};
+export const FOLDER_LIMITS = {folders: 200, visits: 5_000};
 
 /**
  * Folders under workspace/ at any depth, in path order; a list cut short keeps the shallowest ones.

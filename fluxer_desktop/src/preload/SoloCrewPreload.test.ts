@@ -38,23 +38,42 @@ describe('createSoloCrewPreloadAPI', () => {
 		await api?.pairDevice(pairing);
 		await api?.checkDevice(id);
 		await api?.removeDevice(id);
+		await api?.check('/Users/someone/.claude');
+		await api?.check('/Users/someone/.claude', id);
+		await api?.listFolders('ledger', id);
+		await api?.isMainFolder('/Users/someone/SoloCrew/workspace/Scout', id);
+		await api?.createFolder('Scout', id);
+		await api?.removeFolder('Scout', id);
+		await api?.deviceClaudeConfigs(id);
+		await api?.isDeviceFolder(id, '/Users/someone/Notes');
+		await api?.installOnDevice(id, 'tmux');
 		expect(calls).toEqual([
 			[SOLOCREW_CHANNELS.saveAgent, {name: 'Scout'}],
 			[SOLOCREW_CHANNELS.agentStatus, id],
 			[SOLOCREW_CHANNELS.startAgent, id],
 			[SOLOCREW_CHANNELS.stopAgent, id],
 			[SOLOCREW_CHANNELS.restartAgent, id],
-			[SOLOCREW_CHANNELS.listFolders, 'ledger'],
-			[SOLOCREW_CHANNELS.listFolders, undefined],
-			[SOLOCREW_CHANNELS.isMainFolder, '/Users/someone/SoloCrew/workspace/Scout'],
-			[SOLOCREW_CHANNELS.createFolder, 'Scout'],
-			[SOLOCREW_CHANNELS.removeFolder, 'Scout'],
+			// Without a device, this Mac's.
+			[SOLOCREW_CHANNELS.listFolders, 'ledger', undefined],
+			[SOLOCREW_CHANNELS.listFolders, undefined, undefined],
+			[SOLOCREW_CHANNELS.isMainFolder, '/Users/someone/SoloCrew/workspace/Scout', undefined],
+			[SOLOCREW_CHANNELS.createFolder, 'Scout', undefined],
+			[SOLOCREW_CHANNELS.removeFolder, 'Scout', undefined],
 			[SOLOCREW_CHANNELS.chooseExtraFolder],
 			[SOLOCREW_CHANNELS.devices],
 			[SOLOCREW_CHANNELS.discoverDevices],
 			[SOLOCREW_CHANNELS.pairDevice, pairing],
 			[SOLOCREW_CHANNELS.checkDevice, id],
 			[SOLOCREW_CHANNELS.removeDevice, id],
+			[SOLOCREW_CHANNELS.check, '/Users/someone/.claude', undefined],
+			[SOLOCREW_CHANNELS.check, '/Users/someone/.claude', id],
+			[SOLOCREW_CHANNELS.listFolders, 'ledger', id],
+			[SOLOCREW_CHANNELS.isMainFolder, '/Users/someone/SoloCrew/workspace/Scout', id],
+			[SOLOCREW_CHANNELS.createFolder, 'Scout', id],
+			[SOLOCREW_CHANNELS.removeFolder, 'Scout', id],
+			[SOLOCREW_CHANNELS.deviceClaudeConfigs, id],
+			[SOLOCREW_CHANNELS.isDeviceFolder, id, '/Users/someone/Notes'],
+			[SOLOCREW_CHANNELS.installOnDevice, id, 'tmux'],
 		]);
 	});
 });

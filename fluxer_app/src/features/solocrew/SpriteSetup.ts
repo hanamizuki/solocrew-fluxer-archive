@@ -24,11 +24,15 @@ import {
 	type SoloCrewAgentUpdate,
 	type SoloCrewChatMode,
 	type SoloCrewDesktopAPI,
+	type SoloCrewDevice,
+	type SoloCrewDeviceReach,
+	type SoloCrewDeviceRecord,
 	type SoloCrewEffort,
 	type SoloCrewModel,
 	type SoloCrewSprite,
 	type SoloCrewSpriteUpdate,
 	type SoloCrewState,
+	THIS_MAC,
 } from '@fluxer/desktop_ipc/src/SoloCrewContract';
 import {ChannelNameType, GeneralChannelNameType} from '@fluxer/schema/src/primitives/ChannelValidators';
 
@@ -295,8 +299,10 @@ export function canMakeFolder(name: string): boolean {
 	return name !== '' && !name.includes('/') && !name.startsWith('.');
 }
 
-/** The settings Create an Agent asks for after the name. */
+/** The settings Create an Agent asks for besides the crew and the name. */
 export interface AgentSettings {
+	/** This Mac, or a paired device the agent runs on; its config and folders are that device's. */
+	readonly device: SoloCrewDevice;
 	readonly chatMode: SoloCrewChatMode;
 	readonly claudeConfig: string | null;
 	/** null: the Claude config's own model. */
@@ -313,6 +319,7 @@ export interface AgentSettings {
  * model, the most effort, nothing chosen yet, and asking before each action.
  */
 export const NEW_AGENT_SETTINGS: AgentSettings = {
+	device: THIS_MAC,
 	chatMode: 'forum',
 	claudeConfig: null,
 	model: null,
@@ -342,6 +349,25 @@ export function switchSettings(
 /** The main folder Create an Agent shows and saves: the chosen one, or the new one named after it. */
 export function agentMainFolder(request: Pick<AgentSetupRequest, 'mainFolder' | 'name'>, workspace: string): string {
 	return request.mainFolder ?? `${workspace}/${request.name}`;
+}
+
+/** A paired device as the Device field offers it: chosen only while this Mac reaches it now. */
+export interface DeviceChoice {
+	readonly device: SoloCrewDeviceRecord;
+	/** null while it is being checked. */
+	readonly reach: SoloCrewDeviceReach | null;
+	readonly available: boolean;
+}
+
+/** The paired devices for the Device field, after This Mac: each that this Mac reaches now can be chosen. */
+export function deviceChoices(
+	devices: ReadonlyArray<SoloCrewDeviceRecord>,
+	reach: ReadonlyMap<string, SoloCrewDeviceReach>,
+): Array<DeviceChoice> {
+	return devices.map((device) => {
+		const found = reach.get(device.id) ?? null;
+		return {device, reach: found, available: found === 'reachable'};
+	});
 }
 
 /** Whether the signed-in account may edit the agent: one it set up, on the server signed in now. */
@@ -400,11 +426,12 @@ export async function saveAgentEdit(
 	agent: SoloCrewAgent,
 	settings: AgentSettings,
 ): Promise<SoloCrewAgent> {
-	const mainFolder = settings.mainFolder ?? (await desktop.createFolder(agent.name));
+	// On the agent's own device: an edit never moves it.
+	const mainFolder = settings.mainFolder ?? (await desktop.createFolder(agent.name, agent.device));
 	try {
 		return await desktop.saveAgent(agentEdit(agent, {...settings, mainFolder}));
 	} catch (error) {
-		if (settings.mainFolder === null) await desktop.removeFolder(agent.name).catch(() => undefined);
+		if (settings.mainFolder === null) await desktop.removeFolder(agent.name, agent.device).catch(() => undefined);
 		throw error;
 	}
 }
@@ -622,7 +649,7 @@ export async function setUpAgent(
 	let mainFolder = request.mainFolder;
 	if (mainFolder === null) {
 		try {
-			mainFolder = await desktop.createFolder(request.name);
+			mainFolder = await desktop.createFolder(request.name, request.device);
 		} catch (error) {
 			throw new SpriteSaveError(undefined, error, 'make the agent’s folder');
 		}
@@ -640,6 +667,7 @@ export async function setUpAgent(
 				ownerName: request.ownerName,
 				apiUrl: request.apiUrl,
 				skipPermissions: request.skipPermissions,
+				device: request.device,
 				chatMode: request.chatMode,
 				model: request.model,
 				effort: request.effort,
@@ -649,7 +677,7 @@ export async function setUpAgent(
 	} catch (error) {
 		// The Mac app takes back the folder made for an agent it then refused, if it just made it
 		// and it is still empty.
-		if (request.mainFolder === null) await desktop.removeFolder(request.name).catch(() => undefined);
+		if (request.mainFolder === null) await desktop.removeFolder(request.name, request.device).catch(() => undefined);
 		throw error;
 	}
 	return setUpBot(
