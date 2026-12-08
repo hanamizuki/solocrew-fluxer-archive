@@ -17,6 +17,7 @@ export interface GuildMemberUpdatePayload extends GuildMemberData {
 }
 
 export function handleGuildMemberUpdate(data: GuildMemberUpdatePayload, _context: GatewayHandlerContext): void {
+	const tag = Users.getUser(data.user.id)?.tag;
 	Users.handleUserUpdate(data.user as User);
 	GuildMembers.handleMemberAdd(data.guild_id, data);
 	Permission.handleGuildMemberUpdate(data.user.id);
@@ -27,6 +28,11 @@ export function handleGuildMemberUpdate(data: GuildMemberUpdatePayload, _context
 		guildId: data.guild_id,
 		member: data,
 	});
+	// fork: a user renamed elsewhere, such as an agent's bot renamed while its agent is stopped, reaches
+	// this client only in a member update: its messages outside this guild, direct ones among them, too.
+	if (tag !== undefined && Users.getUser(data.user.id)?.tag !== tag) {
+		Messages.handleUserUpdate({user: {id: data.user.id}});
+	}
 	GuildVerification.handleGuildMemberUpdate(data.guild_id);
 	MemberSearch.handleMemberUpdate(data.guild_id, data.user.id);
 }

@@ -116,8 +116,8 @@ msgstr "選擇資料夾…"
 
 #. Explains the community field of Create an Agent.
 #: src/features/solocrew/SoloCrewMessages.ts
-msgid "Choose the community the agent joins. Only communities where you can add its bot and make its channel are listed."
-msgstr "選擇 Agent 要加入的社群。只會列出你能加入 Agent 的機器人並建立它的頻道的社群。"
+msgid "Choose the community the agent joins. Only communities where you can add its bot, make its channel and give it its nickname are listed."
+msgstr "選擇 Agent 要加入的社群。只會列出你能加入 Agent 的機器人、建立它的頻道並設定它的暱稱的社群。"
 
 #. Heading above the list of Claude Code config folders the Steward can use.
 #: src/features/solocrew/SoloCrewMessages.ts
@@ -1035,6 +1035,36 @@ msgstr "主機金鑰"
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "{name} is added. From now on, this Mac uses its own key to connect to it, so you won’t need the password again."
 msgstr "{name} 已新增。之後這台 Mac 會用自己的金鑰連到它，不用再輸入密碼。"
+
+#. Under the username field of an agent’s bot, in Create an Agent and in an agent’s edit. Direct messages have no community, so they show the username; in the community the bot’s nickname is the agent’s name, cut to the server’s 32-character limit for nicknames.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Its bot’s username, which its direct messages, such as its permission requests, show. In its community, the bot shows the agent’s name, up to its first 32 characters."
+msgstr "它的機器人的使用者名稱，私訊（例如權限請求）會顯示這個名稱；在它的社群裡，機器人則顯示 Agent 的名稱（最多前 32 個字元）。"
+
+#. Under the username field of an agent’s bot when the server wouldn’t take what was typed. Keep fluxer, everyone and here as they are: the server refuses those words.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Use 1 to 32 letters (A to Z), digits or _, without fluxer, and not everyone or here."
+msgstr "請用 1 到 32 個英文字母（A 到 Z）、數字或 _，不能包含 fluxer，也不能是 everyone 或 here。"
+
+#. Under the username field in Create an Agent when the agent’s name has nothing the username can be made from, such as a name of emoji only.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "This name gives no username. Type one for its bot."
+msgstr "這個名稱轉不出使用者名稱，請替它的機器人輸入一個。"
+
+#. Under the username field of an agent’s bot, or where an agent moved from when that field is gone, when the server refused the username, for example after five changes in three hours. {username} is the username refused; {reason} is the server’s reason.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "The server didn’t take the username {username}: {reason}"
+msgstr "伺服器不接受使用者名稱 {username}：{reason}"
+
+#. Under the username field in an agent’s edit when the server couldn’t say the bot’s username, next to a Try again button. {reason} is the error.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Couldn’t read its bot’s username: {reason}"
+msgstr "無法讀取它的機器人的使用者名稱：{reason}"
+
+#. Under the agent’s name in its edit, under “{name} is set up.” once Create an Agent has finished, or where an agent moved from, when giving its bot the agent’s name as its nickname in the community failed. {name} is the agent’s name, {reason} the server’s reason.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Couldn’t give its bot {name} as its nickname in its community: {reason}"
+msgstr "無法在它的社群裡將機器人的暱稱設為 {name}：{reason}"
 
 #. placeholder {0}: guild.member_count
 #: src/features/discovery/discovery/DiscoveryGuildCard.tsx

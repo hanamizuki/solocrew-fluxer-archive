@@ -1,20 +1,26 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import assert from 'node:assert/strict';
+import {readdirSync, readFileSync} from 'node:fs';
 import {describe, it} from 'node:test';
 import {HttpError} from '@app/features/platform/types/EndpointError';
 import {
 	agentEdit,
+	agentNickname,
 	belongsElsewhere,
+	botUsername,
 	canAddAgent,
 	canEdit,
 	chatModeChoices,
 	chosenClaudeConfig,
+	describeSetupError,
+	editBotNames,
 	fableIncluded,
 	modelProblem,
 	needsRestart,
 	postWhile,
 	SPRITE_PERMISSIONS,
+	type SpritePatch,
 	type SpritePost,
 	SpriteSaveError,
 	type SpriteSetupRequest,
@@ -421,7 +427,11 @@ describe('canAddAgent', () => {
 	it('needs Create Public Threads and Send Messages in Threads besides the bot’s permissions', () => {
 		const {CREATE_PUBLIC_THREADS, SEND_MESSAGES_IN_THREADS} = ThreadPermissionFlags;
 		const rest =
-			Permissions.MANAGE_GUILD | BigInt(SPRITE_PERMISSIONS) | Permissions.MANAGE_CHANNELS | Permissions.MANAGE_ROLES;
+			Permissions.MANAGE_GUILD |
+			BigInt(SPRITE_PERMISSIONS) |
+			Permissions.MANAGE_CHANNELS |
+			Permissions.MANAGE_ROLES |
+			Permissions.MANAGE_NICKNAMES;
 		assert.strictEqual(canAddAgent(rest | SEND_MESSAGES_IN_THREADS), false, 'without Create Public Threads');
 		assert.strictEqual(canAddAgent(rest | CREATE_PUBLIC_THREADS), false, 'without Send Messages in Threads');
 		assert.strictEqual(canAddAgent(rest | CREATE_PUBLIC_THREADS | SEND_MESSAGES_IN_THREADS), true);
@@ -599,5 +609,166 @@ describe('saveAgentEdit', () => {
 		const chosen = editDesktop(true);
 		await assert.rejects(saveAgentEdit(chosen, writer, writer));
 		assert.deepStrictEqual(chosen.calls, ['save'], 'a folder it didn’t make stays');
+	});
+});
+
+describe('editBotNames', () => {
+	/** Records each PATCH; `refuse` makes the calls to paths ending with it fail as the server says. */
+	function namesServer(refuse?: string) {
+		const patches: Array<{path: string; body: Record<string, unknown>}> = [];
+		const patch: SpritePatch = async <T>(path: string, body: Record<string, unknown>): Promise<T> => {
+			patches.push({path, body});
+			if (refuse !== undefined && path.endsWith(refuse)) {
+				throw new HttpError({
+					method: 'PATCH',
+					path,
+					status: 400,
+					body: {
+						code: 'INVALID_FORM_BODY',
+						message: 'Input Validation Error',
+						errors: [{path: 'username', code: 'USERNAME_CHANGED_TOO_MANY_TIMES', message: 'Too many changes.'}],
+					},
+				});
+			}
+			return (path.endsWith('/bot') ? {id: '200', username: body.username} : {nick: body.nick}) as T;
+		};
+		return {patch, patches};
+	}
+	const named = {username: 'Writer', nick: 'Writer'};
+
+	it('sends nothing when the username is the bot’s and the crew shows the agent’s name', async () => {
+		const server = namesServer();
+		const result = await editBotNames(server.patch, writer, named, 'Writer');
+		assert.deepStrictEqual(server.patches, []);
+		assert.deepStrictEqual(result, {names: named, problems: {username: null, nickname: null}});
+	});
+
+	it('sends a username only when it changed, then the nickname, whose member update takes it to the crew', async () => {
+		const server = namesServer();
+		const result = await editBotNames(server.patch, writer, named, 'Writer_Bot');
+		assert.deepStrictEqual(server.patches, [
+			{path: '/oauth2/applications/200/bot', body: {username: 'Writer_Bot'}},
+			{path: '/guilds/300/members/200', body: {nick: 'Writer'}},
+		]);
+		assert.deepStrictEqual(result.names, {username: 'Writer_Bot', nick: 'Writer'});
+		const refused = namesServer('/bot');
+		await editBotNames(refused.patch, writer, named, 'Writer_Bot');
+		assert.strictEqual(refused.patches.length, 1, 'a refused username sends no nickname the crew shows already');
+	});
+
+	it('gives an agent set up before nicknames the agent’s name in its crew', async () => {
+		for (const nick of [null, 'Someone else']) {
+			const server = namesServer();
+			const result = await editBotNames(server.patch, writer, {username: 'Writer', nick}, 'Writer');
+			assert.deepStrictEqual(server.patches, [{path: '/guilds/300/members/200', body: {nick: 'Writer'}}]);
+			assert.deepStrictEqual(result.names, named);
+		}
+	});
+
+	it('sends the nickname once the username is settled, as its member update carries the bot’s user', async () => {
+		const order: Array<string> = [];
+		const patch: SpritePatch = async <T>(path: string, body: Record<string, unknown>): Promise<T> => {
+			order.push(`start ${path}`);
+			await new Promise((resolve) => setTimeout(resolve, 1));
+			order.push(`end ${path}`);
+			return (path.endsWith('/bot') ? {id: '200', username: body.username} : {nick: body.nick}) as T;
+		};
+		await editBotNames(patch, writer, {username: 'Writer', nick: null}, 'Writer_Bot');
+		assert.deepStrictEqual(order, [
+			'start /oauth2/applications/200/bot',
+			'end /oauth2/applications/200/bot',
+			'start /guilds/300/members/200',
+			'end /guilds/300/members/200',
+		]);
+	});
+
+	// It resolves whatever fails, so the form's local save, which comes next, always runs.
+	it('returns why a call failed without stopping the other', async () => {
+		const server = namesServer('/bot');
+		const result = await editBotNames(server.patch, writer, {username: 'Writer', nick: null}, 'Writer_Bot');
+		assert.deepStrictEqual(result, {
+			names: {username: 'Writer', nick: 'Writer'},
+			problems: {username: {tried: 'Writer_Bot', reason: 'Too many changes.'}, nickname: null},
+		});
+		assert.strictEqual(server.patches.length, 2, 'the nickname is still sent');
+		const nickname = await editBotNames(namesServer('/members/200').patch, writer, {...named, nick: null}, 'Writer');
+		assert.deepStrictEqual(nickname.problems, {username: null, nickname: 'Too many changes.'});
+	});
+});
+
+describe('describeSetupError', () => {
+	it('says the reasons the server gives for the fields it refused, once each, else its message', () => {
+		const refused = (body: unknown) =>
+			new HttpError({method: 'PATCH', path: '/oauth2/applications/200/bot', status: 400, body});
+		assert.strictEqual(
+			describeSetupError(
+				refused({
+					code: 'INVALID_FORM_BODY',
+					message: 'Input Validation Error',
+					errors: [
+						{path: 'username', message: 'Too long.'},
+						{path: 'username', message: 'Taken.'},
+						{path: 'username', message: 'Too long.'},
+					],
+				}),
+			),
+			'Too long. Taken.',
+		);
+		assert.strictEqual(
+			describeSetupError(refused({code: 'MISSING_PERMISSIONS', message: 'Missing Permissions'})),
+			'Missing Permissions',
+		);
+		assert.strictEqual(describeSetupError(refused(null)), '[400] PATCH /oauth2/applications/200/bot');
+		assert.strictEqual(describeSetupError(new Error('disk full')), 'disk full');
+	});
+});
+
+describe('botUsername', () => {
+	it('gives what the server’s deriveUsernameFromDisplayName gives', async () => {
+		const {transliterate} = await import('transliteration');
+		// Each value is what fluxer_api's deriveUsernameFromDisplayName returned for the name, run once, as
+		// the request's normalizeString leaves it (it strips the U+202E between か and its dakuten).
+		const server: ReadonlyArray<[string, string | null]> = [
+			['簡報師', 'Jian_Bao_Shi'],
+			['Dungeon Keeper', 'Dungeon_Keeper'],
+			['Tavern Crew Builder (Night Shift)', 'Tavern_Crew_Builder_Night_Shift'],
+			['The Quite Remarkably Long Tavern Crew Builder', 'The_Quite_Remarkably_Long_Tavern'],
+			['Fluxer Helper', 'Helper'],
+			['my-fluxer.bot', 'my_bot'],
+			['system message keeper', 'keeper'],
+			['Café déjà vu', 'Cafe_deja_vu'],
+			['Ⅻ ｆｕｌｌ ｗｉｄｔｈ', 'XII_full_width'],
+			['한국어 작가', 'hangugeo_jagga'],
+			['__x__', 'x'],
+			['か\u202E\u3099', 'ga'],
+			['🎨🧙', null],
+			['everyone', null],
+		];
+		for (const [name, username] of server) assert.strictEqual(botUsername(name, transliterate), username, name);
+	});
+
+	it('gets transliteration from Create an Agent’s dynamic import; no file imports it statically', () => {
+		const source = (file: string) => readFileSync(new URL(file, import.meta.url), 'utf8');
+		assert.match(source('./components/CreateAgentForm.tsx'), /\bimport\('transliteration'\)/);
+		const root = new URL('../../', import.meta.url);
+		const files = readdirSync(root, {recursive: true, encoding: 'utf8'}).filter((file) => /\.tsx?$/.test(file));
+		assert.ok(files.length > 100);
+		assert.deepStrictEqual(
+			files.filter((file) =>
+				/^import\s+(?!type\b)[^;]*from\s+'transliteration'|require\('transliteration'\)/m.test(source(`../../${file}`)),
+			),
+			[],
+		);
+	});
+});
+
+describe('agentNickname', () => {
+	it('cuts the name to the server’s 32 characters without splitting one', () => {
+		assert.strictEqual(agentNickname('簡報師'), '簡報師');
+		assert.strictEqual(agentNickname('A forty character name for one agent ok'.padEnd(40, '.')).length, 32);
+		assert.strictEqual(agentNickname(`${'a'.repeat(31)}🎨 and more`), 'a'.repeat(31));
+		assert.strictEqual(agentNickname(`${'a'.repeat(31)} more`), 'a'.repeat(31), 'no space left at the end');
+		// The server strips U+202E from a nickname before it counts it.
+		assert.strictEqual(agentNickname(`${'\u202E'.repeat(32)}Agent`), 'Agent');
 	});
 });

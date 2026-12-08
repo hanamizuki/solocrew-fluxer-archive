@@ -221,7 +221,7 @@ export const CREATE_AGENT_DESCRIPTOR = msg({
 });
 export const AGENT_COMMUNITY_DESCRIPTION_DESCRIPTOR = msg({
 	message:
-		'Choose the community the agent joins. Only communities where you can add its bot and make its channel are listed.',
+		'Choose the community the agent joins. Only communities where you can add its bot, make its channel and give it its nickname are listed.',
 	comment: 'Explains the community field of Create an Agent.',
 });
 export const NO_AGENT_COMMUNITIES_DESCRIPTOR = msg({
@@ -252,6 +252,37 @@ export const AGENT_NAME_FIXED_DESCRIPTOR = msg({
 	message: 'Its bot was already made with this name, so the name stays.',
 	comment:
 		'Under the agent name in Create an Agent, which can’t be changed because an earlier try that failed already made the agent’s bot under this name, and under the name of an agent being edited.',
+});
+export const USERNAME_DESCRIPTION_DESCRIPTOR = msg({
+	message:
+		'Its bot’s username, which its direct messages, such as its permission requests, show. In its community, the bot shows the agent’s name, up to its first 32 characters.',
+	comment:
+		'Under the username field of an agent’s bot, in Create an Agent and in an agent’s edit. Direct messages have no community, so they show the username; in the community the bot’s nickname is the agent’s name, cut to the server’s 32-character limit for nicknames.',
+});
+export const USERNAME_INVALID_DESCRIPTOR = msg({
+	message: 'Use 1 to 32 letters (A to Z), digits or _, without fluxer, and not everyone or here.',
+	comment:
+		'Under the username field of an agent’s bot when the server wouldn’t take what was typed. Keep fluxer, everyone and here as they are: the server refuses those words.',
+});
+export const USERNAME_NEEDED_DESCRIPTOR = msg({
+	message: 'This name gives no username. Type one for its bot.',
+	comment:
+		'Under the username field in Create an Agent when the agent’s name has nothing the username can be made from, such as a name of emoji only.',
+});
+export const USERNAME_REFUSED_DESCRIPTOR = msg({
+	message: 'The server didn’t take the username {username}: {reason}',
+	comment:
+		'Under the username field of an agent’s bot, or where an agent moved from when that field is gone, when the server refused the username, for example after five changes in three hours. {username} is the username refused; {reason} is the server’s reason.',
+});
+export const BOT_NAMES_READ_FAILED_DESCRIPTOR = msg({
+	message: 'Couldn’t read its bot’s username: {reason}',
+	comment:
+		'Under the username field in an agent’s edit when the server couldn’t say the bot’s username, next to a Try again button. {reason} is the error.',
+});
+export const NICKNAME_FAILED_DESCRIPTOR = msg({
+	message: 'Couldn’t give its bot {name} as its nickname in its community: {reason}',
+	comment:
+		'Under the agent’s name in its edit, under “{name} is set up.” once Create an Agent has finished, or where an agent moved from, when giving its bot the agent’s name as its nickname in the community failed. {name} is the agent’s name, {reason} the server’s reason.',
 });
 export const AGENT_PLUGIN_WILL_INSTALL_DESCRIPTOR = msg({
 	message:

@@ -9,6 +9,7 @@
 
 import {Endpoints} from '@app/features/app/constants/Endpoints';
 import {HttpError} from '@app/features/platform/types/EndpointError';
+import {failureCode, failureMessage, failureValidationErrors} from '@app/features/platform/utils/ResponseInspection';
 import {APIErrorCodes} from '@fluxer/constants/src/ApiErrorCodes';
 import {canAuthorizeBotInvite} from '@fluxer/constants/src/BotPermissionUtils';
 import {ChannelOverwriteTypes, ChannelTypes, Permissions} from '@fluxer/constants/src/ChannelConstants';
@@ -36,8 +37,15 @@ import {
 	THIS_MAC,
 } from '@fluxer/desktop_ipc/src/SoloCrewContract';
 import {ChannelNameType, GeneralChannelNameType} from '@fluxer/schema/src/primitives/ChannelValidators';
+import {normalizeString} from '@fluxer/schema/src/primitives/SchemaPrimitives';
+import {UsernameType} from '@fluxer/schema/src/primitives/UserValidators';
 
 export const SPRITE_CHANNEL_NAME = 'steward';
+
+/** The longest username the server makes from a name, as deriveUsernameFromDisplayName cuts it. */
+const USERNAME_MAX = 32;
+/** The longest crew nickname the server takes, in UTF-16 units. */
+const NICKNAME_MAX = 32;
 
 /** What the plugin needs in its channel: read, write, react and attach. */
 export const SPRITE_PERMISSIONS = (
@@ -60,14 +68,17 @@ export const AGENT_CHANNEL_ALLOW: string = (BigInt(SPRITE_PERMISSIONS) | AGENT_T
 export const FORUM_AUTO_ARCHIVE_MINUTES = Math.max(...THREAD_AUTO_ARCHIVE_DURATIONS);
 
 /**
- * Making the agent's channel with the bot's overwrite takes these, besides adding the bot: the server
- * refuses an overwrite that allows what its maker lacks, the thread permissions included.
+ * Besides adding the bot, the setup takes these: making the agent's channel with the bot's overwrite,
+ * as the server refuses an overwrite that allows what its maker lacks, the thread permissions
+ * included, and giving the bot the agent's name as its nickname in the crew.
  */
-const AGENT_CHANNEL_PERMISSIONS = Permissions.MANAGE_CHANNELS | Permissions.MANAGE_ROLES | AGENT_THREAD_PERMISSIONS;
+const AGENT_CREW_PERMISSIONS =
+	Permissions.MANAGE_CHANNELS | Permissions.MANAGE_ROLES | AGENT_THREAD_PERMISSIONS | Permissions.MANAGE_NICKNAMES;
 
 /**
  * Every permission canAddAgent needs in a crew without Administrator, one by one in the order the
- * user reads them: adding the bot (Manage Crew and each permission the bot gets), then its channel.
+ * user reads them: adding the bot (Manage Crew and each permission the bot gets), then its channel,
+ * then its nickname.
  */
 export const AGENT_PERMISSIONS: ReadonlyArray<bigint> = [
 	Permissions.MANAGE_GUILD,
@@ -81,6 +92,7 @@ export const AGENT_PERMISSIONS: ReadonlyArray<bigint> = [
 	Permissions.EMBED_LINKS,
 	ThreadPermissionFlags.CREATE_PUBLIC_THREADS,
 	ThreadPermissionFlags.SEND_MESSAGES_IN_THREADS,
+	Permissions.MANAGE_NICKNAMES,
 ];
 
 /**
@@ -145,6 +157,10 @@ export interface SpriteSetupRequest {
  */
 export interface AgentSetupRequest extends AgentSettings {
 	readonly name: string;
+	/** The username its bot gets, which its direct messages show; in its crew it shows the name. */
+	readonly username: string;
+	/** Whether the user typed the username: one they didn't follows the name when a retry changes it. */
+	readonly usernameTyped?: boolean;
 	readonly claudeConfig: string;
 	readonly guildId: string;
 	readonly ownerId: string;
@@ -181,6 +197,24 @@ export function errorReason(cause: unknown): string {
 		/^Error invoking remote method '[^']+': (Error: )?/,
 		'',
 	);
+}
+
+/**
+ * Why a setup or an edit stopped, as the server says it when it answered: the reasons it gives for
+ * the fields it refused, its body's message being a generic one then, else that message.
+ */
+export function describeSetupError(error: unknown): string {
+	const reasons = failureValidationErrors(error)?.map((fault) => fault.message);
+	if (reasons !== undefined) return [...new Set(reasons)].join(' ');
+	return failureMessage(error) ?? errorReason(error);
+}
+
+/** The server refused the username asked for an agent's bot: Create an Agent says why under that field. */
+export class UsernameRefused extends Error {
+	constructor(refusal: HttpError) {
+		super(describeSetupError(refusal), {cause: refusal});
+		this.name = 'UsernameRefused';
+	}
 }
 
 /**
@@ -261,9 +295,10 @@ export function isSetUp<R extends BotRecord>(record: R | null): record is R & {g
 /**
  * Whether someone with these permissions in a community may create an agent there: add a bot with
  * the Steward's permissions, as the server checks it (the same function and mask as its consent
- * handler: Manage Community or Administrator, and every permission the bot gets), and make the bot's
+ * handler: Manage Community or Administrator, and every permission the bot gets), make the bot's
  * channel with its overwrite, which takes Manage Channels, Manage Roles and, since the server refuses
- * an overwrite allowing what its maker lacks, Create Public Threads and Send Messages in Threads.
+ * an overwrite allowing what its maker lacks, Create Public Threads and Send Messages in Threads, and
+ * give the bot its nickname there, which takes Manage Nicknames.
  */
 export function canAddAgent(guildPermissions: bigint): boolean {
 	// Administrator implies every permission, as it does for the server.
@@ -273,7 +308,7 @@ export function canAddAgent(guildPermissions: bigint): boolean {
 			userPermissions: permissions,
 			requestedPermissions: BigInt(SPRITE_PERMISSIONS),
 			mask: THREAD_AWARE_ALL_PERMISSIONS,
-		}) && (permissions & AGENT_CHANNEL_PERMISSIONS) === AGENT_CHANNEL_PERMISSIONS
+		}) && (permissions & AGENT_CREW_PERMISSIONS) === AGENT_CREW_PERMISSIONS
 	);
 }
 
@@ -352,6 +387,44 @@ export function typedFolderOptions(
 	if (typed !== null && !(canMakeFolder(name) && same(typed, name)) && !same(typed, before)) offered.push(typed);
 	if (before !== null) offered.push(before);
 	return offered;
+}
+
+/**
+ * Writes text in Latin letters, as the transliteration package does. Only Create an Agent needs the
+ * package, which it loads with a dynamic import as it opens: a chunk of its own, out of the app's
+ * first load.
+ */
+export type Transliterate = (text: string) => string;
+
+/**
+ * The username the server gives a bot named `name`, or null when nothing usable is left, where the
+ * server picks a random one. A port of deriveUsernameFromDisplayName in
+ * fluxer_api/src/api/utils/UsernameSuggestionUtils.ts, step for step and with the same package, on the
+ * name as the server reads it from the request (normalizeString strips some invisible characters and
+ * trims), so Create an Agent suggests the username the bot would get anyway.
+ */
+export function botUsername(name: string, transliterate: Transliterate): string | null {
+	const tidy = (value: string) => value.replace(/_+/g, '_').replace(/^_+|_+$/g, '');
+	// ponytail: the server's empty-string guards are left out: transliterate('') is '', and UsernameType refuses ''.
+	const latin = transliterate(normalizeString(name).normalize('NFKC').trim())
+		.replace(/[\s\-.]+/g, '_')
+		.replace(/[^a-zA-Z0-9_]/g, '');
+	const candidate = tidy(tidy(latin.slice(0, USERNAME_MAX)).replace(/fluxer|system_?message/giu, '_'));
+	return UsernameType.safeParse(candidate).success ? candidate : null;
+}
+
+/** `text` cut to `max` UTF-16 units, as the server counts them, without splitting a character. */
+export function cutUtf16(text: string, max: number): string {
+	return text.slice(0, max).replace(/[\uD800-\uDBFF]$/, '');
+}
+
+/**
+ * The nickname an agent's bot gets in its crew, where the client shows it in place of the username:
+ * the agent's name as the server reads a nickname (normalizeString strips some invisible characters
+ * and trims), cut to its limit, and without a space the cut leaves at its end, which it would trim.
+ */
+export function agentNickname(name: string): string {
+	return cutUtf16(normalizeString(name), NICKNAME_MAX).trimEnd();
 }
 
 /** The settings Create an Agent asks for besides the crew and the name. */
@@ -488,10 +561,68 @@ export function needsRestart(before: SoloCrewAgent, after: SoloCrewAgent): boole
 	return START_SETTINGS.some((key) => before[key] !== after[key]) || folders(before) !== folders(after);
 }
 
+/** An agent's bot's username, and its nickname in the agent's crew, as the server has them. */
+export interface BotNames {
+	readonly username: string;
+	readonly nick: string | null;
+}
+
+/** What an edit couldn't change: the username it tried, with the server's reason, and why the nickname failed. */
+export interface BotNameProblems {
+	readonly username: {readonly tried: string; readonly reason: string} | null;
+	readonly nickname: string | null;
+}
+
 /**
  * Saves an edit; no server call. A new main folder, typed or named after the agent, is made first,
  * as the setup makes it, and taken back when the Mac app then refuses the save, if it made it just
  * now and it is still empty.
+ * The server half of an agent's edit, sent before its save: the bot's username when `username` isn't
+ * the one it has, and its crew nickname, the agent's name, when the member's isn't that, as for an
+ * agent set up before the setup gave one, or the username changed. A call that fails stops neither the
+ * other nor the save:
+ * its reason comes back, with the names as the server has them after.
+ */
+export async function editBotNames(
+	patch: SpritePatch,
+	agent: Pick<SoloCrewAgent, 'name' | 'applicationId' | 'botId' | 'guildId'>,
+	current: BotNames,
+	username: string,
+): Promise<{names: BotNames; problems: BotNameProblems}> {
+	const {applicationId, botId, guildId} = agent;
+	const nick = agentNickname(agent.name);
+	// The username first: the member update the nickname makes carries the bot's user, which clients
+	// take as its latest, so it goes out once the username is settled. Neither's failure stops the other.
+	const [renamed] = await Promise.allSettled([
+		applicationId !== null && username !== current.username
+			? patch<{username: string}>(Endpoints.OAUTH_APPLICATION_BOT_PROFILE(applicationId), {username})
+			: null,
+	]);
+	// A new username sends the nickname too, even one the crew shows already: the server publishes it only
+	// through the bot's own connection, which a stopped agent hasn't, while that member update takes it
+	// to the crew's clients, its owner's included, whose direct messages with the bot show it.
+	const sendNick = current.nick !== nick || (renamed.status === 'fulfilled' && renamed.value !== null);
+	const [nicknamed] = await Promise.allSettled([
+		botId !== null && guildId !== null && sendNick
+			? patch(Endpoints.GUILD_MEMBER(guildId, botId), {nick}).then(() => nick)
+			: null,
+	]);
+	return {
+		names: {
+			username: renamed.status === 'fulfilled' && renamed.value !== null ? renamed.value.username : current.username,
+			nick: nicknamed.status === 'fulfilled' && nicknamed.value !== null ? nicknamed.value : current.nick,
+		},
+		problems: {
+			username: renamed.status === 'rejected' ? {tried: username, reason: describeSetupError(renamed.reason)} : null,
+			nickname: nicknamed.status === 'rejected' ? describeSetupError(nicknamed.reason) : null,
+		},
+	};
+}
+
+/**
+ * Saves an edit; no server call (editBotNames comes first). A main folder left as a new one named
+ * after the agent is made first, as the setup makes it, and taken back when the Mac app then refuses
+ * the save, if it made it just now and it is still empty.
  */
 export async function saveAgentEdit(
 	desktop: Pick<SoloCrewDesktopAPI, 'saveAgent' | 'createFolder' | 'removeFolder'>,
@@ -673,11 +804,13 @@ export async function setUpSprite(
 }
 
 /**
- * Saves the agent, then makes its bot, adds it to its crew and gives it a channel named after it.
- * With `id` it continues that agent, whose saved bot, community and channel it keeps.
+ * Saves the agent, then makes its bot, adds it to its crew and gives it a channel named after it,
+ * and the bot its username and, in the crew, the agent's name as its nickname. With `id` it
+ * continues that agent, whose saved bot, community and channel it keeps.
  */
 export async function setUpAgent(
 	post: SpritePost,
+	patch: SpritePatch,
 	desktop: Pick<SoloCrewDesktopAPI, 'saveAgent' | 'createFolder' | 'removeFolder' | 'stopAgent'>,
 	request: AgentSetupRequest,
 	options: {
@@ -689,6 +822,8 @@ export async function setUpAgent(
 		readonly onReplayed?: () => void;
 		/** After each save, with the agent as saved. */
 		readonly onSaved?: (agent: SoloCrewAgent) => void;
+		/** Why the server refused the bot's nickname in the crew, which the setup went on without. */
+		readonly onNicknameRefused?: (reason: string) => void;
 	} = {},
 ): Promise<SoloCrewAgent> {
 	// The Mac app won't give a running agent another bot, so the save that does stops the agent's
@@ -750,7 +885,7 @@ export async function setUpAgent(
 		if (main.asked !== null) await desktop.removeFolder(main.asked, request.device).catch(() => undefined);
 		throw error;
 	}
-	return setUpBot(
+	const made = await setUpBot(
 		post,
 		agent,
 		// An agent never makes its community, and the Mac app refuses a key an agent doesn't have.
@@ -764,4 +899,30 @@ export async function setUpAgent(
 			addAgain: true,
 		},
 	);
+	// The bot's names, on every run, so a retry after any failure ends as the first run does: the
+	// server keeps a username the bot has already as it is, without counting a change. setUpBot has
+	// just added the bot to the crew, or found it there, so it has a nickname to give there.
+	const {applicationId, botId, guildId} = made;
+	if (applicationId === null || botId === null || guildId === null) {
+		throw new Error('The setup has no bot or community yet');
+	}
+	try {
+		await patch(Endpoints.OAUTH_APPLICATION_BOT_PROFILE(applicationId), {username: request.username});
+	} catch (error) {
+		// The server refusing the name itself (taken, too many changes, blocked) is the field's to say;
+		// anything else, such as a signed-out session, the setup's.
+		const refused =
+			error instanceof HttpError && (error.status === 400 || failureCode(error) === APIErrorCodes.CONTENT_BLOCKED);
+		throw refused ? new UsernameRefused(error) : error;
+	}
+	// A nickname the server refuses (one it blocks, or one the user may not give) would stop every
+	// retry too, the agent's name being its bot's for good: the setup goes on without it, its crew
+	// showing the bot's username, and says why. Edit's Save gives the nickname again.
+	try {
+		await patch(Endpoints.GUILD_MEMBER(guildId, botId), {nick: agentNickname(request.name)});
+	} catch (error) {
+		if (!(error instanceof HttpError && (error.status === 400 || error.status === 403))) throw error;
+		options.onNicknameRefused?.(describeSetupError(error));
+	}
+	return made;
 }
