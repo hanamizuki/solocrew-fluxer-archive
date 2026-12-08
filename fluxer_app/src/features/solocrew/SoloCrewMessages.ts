@@ -1010,7 +1010,7 @@ export const REMOVE_DEVICE_AGENTS_BODY_DESCRIPTOR = msg({
 	message:
 		'This Mac takes its key off {name} when it can reach it, then forgets it; adding it again takes its password. {agents} keep running on {name}, and their data stays, but this Mac can’t reach them any more.',
 	comment:
-		'Body of the confirmation before removing a device that agents run on. {name} is the Mac’s name; {agents} is a list of agent names.',
+		'Body of the confirmation before removing a device with agents or a Steward on it. {name} is the Mac’s name; {agents} is a list of the names of the agents and the Steward on it.',
 });
 export const ADD_DEVICE_STEWARD_DESCRIPTOR = msg({
 	message: 'Add a Steward on another device',

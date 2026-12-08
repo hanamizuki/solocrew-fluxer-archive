@@ -1740,7 +1740,7 @@ export const SoloCrewSettingsModal = observer(({desktop}: {desktop: SoloCrewDesk
 		page = (
 			<DevicesPage
 				desktop={desktop}
-				agents={state?.agents ?? null}
+				bots={state === null ? null : [...state.agents, ...state.stewards]}
 				data-flx="solocrew.solo-crew-settings-modal.devices-page"
 			/>
 		);

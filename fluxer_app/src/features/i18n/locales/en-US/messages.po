@@ -1015,7 +1015,7 @@ msgstr "Device unreachable"
 msgid "This Mac can’t reach the Mac {name} runs on, so it can’t start, stop or check it: {reason}"
 msgstr "This Mac can’t reach the Mac {name} runs on, so it can’t start, stop or check it: {reason}"
 
-#. Body of the confirmation before removing a device that agents run on. {name} is the Mac’s name; {agents} is a list of agent names.
+#. Body of the confirmation before removing a device with agents or a Steward on it. {name} is the Mac’s name; {agents} is a list of the names of the agents and the Steward on it.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "This Mac takes its key off {name} when it can reach it, then forgets it; adding it again takes its password. {agents} keep running on {name}, and their data stays, but this Mac can’t reach them any more."
 msgstr "This Mac takes its key off {name} when it can reach it, then forgets it; adding it again takes its password. {agents} keep running on {name}, and their data stays, but this Mac can’t reach them any more."

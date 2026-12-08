@@ -1034,8 +1034,9 @@ there only the tab offers it); both open the same form.
   again, so a password typed for one Mac never goes to another, and when Back leaves the form.
   Closing the form drops it. Each Mac gets its own password field, so one shown as text for one Mac
   starts hidden for the next.
-- Removing: Remove asks first, naming the device and the agents on it, which keep running there
-  with their data but which this Mac can't reach any more. Confirming closes the question at once, and the device's Remove shows it
+- Removing: Remove asks first, naming the device, and the agents and the Steward on it, which keep
+  running there with their data but which this Mac can't reach any more. Confirming closes the
+  question at once, and the device's Remove shows it
   working until the Mac app answers; meanwhile the other devices' Remove waits, since the Mac app
   removes one at a time. Opening Add a Device or another tab meanwhile doesn't stop it, and a list
   shown before it ends reads the devices once it has. The tab then shows the devices the Mac app has

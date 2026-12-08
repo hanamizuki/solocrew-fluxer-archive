@@ -1015,7 +1015,7 @@ msgstr "裝置連不上"
 msgid "This Mac can’t reach the Mac {name} runs on, so it can’t start, stop or check it: {reason}"
 msgstr "這台 Mac 連不上 {name} 執行的那台 Mac，所以沒辦法啟動、停止或檢查它：{reason}"
 
-#. Body of the confirmation before removing a device that agents run on. {name} is the Mac’s name; {agents} is a list of agent names.
+#. Body of the confirmation before removing a device with agents or a Steward on it. {name} is the Mac’s name; {agents} is a list of the names of the agents and the Steward on it.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "This Mac takes its key off {name} when it can reach it, then forgets it; adding it again takes its password. {agents} keep running on {name}, and their data stays, but this Mac can’t reach them any more."
 msgstr "這台 Mac 連得上 {name} 時會把自己的金鑰從那裡拿掉，然後忘記它；之後要再新增，需要再輸入一次它的密碼。{agents} 會繼續在 {name} 上執行，資料也會留著，但這台 Mac 就連不到它們了。"

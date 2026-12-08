@@ -483,13 +483,16 @@ let removalUnderWay: Promise<unknown> = Promise.resolve();
 
 interface DeviceListProps {
 	readonly desktop: SoloCrewDesktopAPI;
-	/** The agents as the settings window read them, which a removal names; null until it has. */
-	readonly agents: ReadonlyArray<SoloCrewAgent> | null;
+	/**
+	 * The agents and the Stewards on devices as the settings window read them, which a removal names;
+	 * null until it has.
+	 */
+	readonly bots: ReadonlyArray<Pick<SoloCrewAgent, 'device' | 'name'>> | null;
 	readonly onAdd: () => void;
 }
 
 /** The paired devices, the last removal's notice, and Add a Device, also while there are none. */
-function DeviceList({desktop, agents, onAdd}: DeviceListProps) {
+function DeviceList({desktop, bots, onAdd}: DeviceListProps) {
 	const {i18n} = useLingui();
 	const [devices, setDevices] = useState<ReadonlyArray<SoloCrewDeviceRecord> | null>(null);
 	const [failed, setFailed] = useState(false);
@@ -527,14 +530,14 @@ function DeviceList({desktop, agents, onAdd}: DeviceListProps) {
 		}
 	};
 	const remove = async (device: SoloCrewDeviceRecord) => {
-		// The agents on it, which keep running there; none said when the Mac app couldn't tell.
+		// The agents and the Steward on it, which keep running there; none said when the Mac app couldn't tell.
 		const known =
-			agents ??
+			bots ??
 			(await desktop.state().then(
-				(state) => state.agents,
+				(state) => [...state.agents, ...state.stewards],
 				() => [],
 			));
-		const names = known.filter((agent) => agent.device === device.id).map((agent) => agent.name);
+		const names = known.filter((bot) => bot.device === device.id).map((bot) => bot.name);
 		const list = formatList(names, {locale: i18n.locale, style: 'long', type: 'conjunction'});
 		ModalCommands.push(
 			ModalCommands.modal(() => (
@@ -626,7 +629,7 @@ function DeviceList({desktop, agents, onAdd}: DeviceListProps) {
 }
 
 /** The Devices tab: the paired Macs, or Add a Device while one is being added. */
-export function DevicesPage({desktop, agents}: Omit<DeviceListProps, 'onAdd'>) {
+export function DevicesPage({desktop, bots}: Omit<DeviceListProps, 'onAdd'>) {
 	const [adding, setAdding] = useState(false);
 	// Back from adding, the list is read and checked afresh.
 	const back = () => setAdding(false);
@@ -640,7 +643,7 @@ export function DevicesPage({desktop, agents}: Omit<DeviceListProps, 'onAdd'>) {
 	) : (
 		<DeviceList
 			desktop={desktop}
-			agents={agents}
+			bots={bots}
 			onAdd={() => setAdding(true)}
 			data-flx="solocrew.devices.devices-page.device-list"
 		/>
