@@ -2,15 +2,15 @@
 
 // fork: agents on a paired device, and its Steward, which runs there as one. Only this Mac runs
 // SoloCrew: everything on the device happens over its key-only SSH login (SoloCrewDevices) as a fixed
-// /bin/sh script. The device's login shell only
-// ever parses DEVICE_SHELL, which holds no value; the script comes on ssh's standard input, its values
-// first, as `set -- '<value>' …`, each in single quotes for /bin/sh, so no login shell (zsh, bash,
-// fish, csh) reads any of them, whatever they hold. An agent there runs as it would here, from the same
-// window script and values (SoloCrewSprite), in a tmux server of its own (`tmux -L solocrew`), started
-// over SSH or by a LaunchAgent with SessionCreate: both see the login keychain locked, as the SSH
-// session the config was signed in from did, so Claude Code reads and renews that sign-in in the
-// config's .credentials.json. In a session with the keychain open it would move the sign-in into the
-// keychain at its first renewal, where SSH, and this Mac's checks, no longer find it.
+// /bin/sh script. The device's login shell only ever parses DEVICE_SHELL, which holds no value; the
+// script comes on ssh's standard input, its values first, as `set -- '<value>' …`, each in single
+// quotes for /bin/sh, so no login shell (zsh, bash, fish, csh) reads any of them, whatever they hold.
+// An agent there runs as it would here, from the same window script and values (SoloCrewSprite), in a
+// tmux server of its own (`tmux -L solocrew`), started over SSH or by a LaunchAgent with
+// SessionCreate: both see the login keychain locked, as the SSH session the config was signed in from
+// did, so Claude Code reads and renews that sign-in in the config's .credentials.json. In a session
+// with the keychain open it would move the sign-in into the keychain at its first renewal, where SSH,
+// and this Mac's checks, no longer find it.
 
 import {createChildLogger} from '@electron/common/Logger';
 import {

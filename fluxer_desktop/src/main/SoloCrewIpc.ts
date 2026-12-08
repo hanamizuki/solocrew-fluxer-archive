@@ -340,10 +340,7 @@ async function startAgent(paths: SoloCrewPaths, agent: SoloCrewAgentRecord): Pro
 			if (remote === null && !(await isDirectory(agent.mainFolder))) {
 				throw new Error(`The main folder ${agent.mainFolder} isn’t there`);
 			}
-			// http is only ever to this Mac (isApiUrl), a server its device can't reach.
-			if (remote !== null && agent.apiUrl?.startsWith('http://')) {
-				throw new Error('The agent’s server runs on this Mac, which its device can’t reach');
-			}
+			refuseLocalServer(agent, 'agent');
 			// Checked when saved, but moving the SoloCrew folder can lengthen them past one tmux command.
 			if (!isExtraFolders(agent.extraFolders)) {
 				throw new Error('The extra folders are too long together to start the agent with');
@@ -380,6 +377,13 @@ async function checkSavedToken(
 	}
 }
 
+/** http is only ever to this Mac (isApiUrl), a server a device can't reach. */
+function refuseLocalServer(record: Pick<SoloCrewAgentRecord, 'device' | 'apiUrl'>, noun: Kind<Member>['noun']): void {
+	if (record.device !== THIS_MAC && record.apiUrl?.startsWith('http://')) {
+		throw new Error(`The ${noun}’s server runs on this Mac, which its device can’t reach`);
+	}
+}
+
 /**
  * Starts a Steward on its device as an agent there starts, with this Mac's Steward's values but for its
  * folder, the device's SoloCrew folder, and its instructions, made with the device's name.
@@ -390,10 +394,7 @@ async function startDeviceSteward(paths: SoloCrewPaths, steward: SoloCrewDeviceS
 		owner,
 		paths,
 		async () => {
-			// http is only ever to this Mac (isApiUrl), a server the device can't reach.
-			if (steward.apiUrl?.startsWith('http://')) {
-				throw new Error('The Steward’s server runs on this Mac, which its device can’t reach');
-			}
+			refuseLocalServer(steward, 'Steward');
 			await checkSavedToken(paths, steward, 'Steward');
 			return {
 				record: steward,
@@ -686,6 +687,8 @@ type Member = SoloCrewAgentRecord | SoloCrewDeviceStewardRecord;
 interface Kind<R extends Member> {
 	/** How the messages name one. */
 	readonly noun: 'agent' | 'Steward';
+	/** How a message that starts with one names it. */
+	readonly one: 'An agent' | 'A Steward';
 	readonly records: (config: SoloCrewConfig) => ReadonlyArray<R>;
 	readonly withRecords: (config: SoloCrewConfig, records: ReadonlyArray<R>) => SoloCrewConfig;
 	/** What of a save its device is asked about before the queue (askDeviceFacts). */
@@ -701,6 +704,7 @@ interface Kind<R extends Member> {
 
 const AGENTS: Kind<SoloCrewAgentRecord> = {
 	noun: 'agent',
+	one: 'An agent',
 	records: (config) => config.agents,
 	withRecords: (config, agents) => ({...config, agents}),
 	askedThere: ['device', 'claudeConfig', 'mainFolder', 'extraFolders'],
@@ -712,6 +716,7 @@ const AGENTS: Kind<SoloCrewAgentRecord> = {
 
 const STEWARDS: Kind<SoloCrewDeviceStewardRecord> = {
 	noun: 'Steward',
+	one: 'A Steward',
 	records: (config) => config.stewards ?? [],
 	withRecords: (config, stewards) => ({...config, stewards}),
 	// None of an agent's folders or settings: its window always opens in the device's SoloCrew folder.
@@ -832,6 +837,9 @@ async function saveDeviceSteward(
 	const {id = randomUUID(), token, ...sent} = update;
 	const current = stewards.find((steward) => steward.id === id) ?? null;
 	if (update.id !== undefined && current === null) throw new Error('Unknown Steward');
+	// As an agent's, its first channel is recorded only while its device is paired: this Mac can't start
+	// it on a device removed meanwhile (during its setup, say).
+	if (update.channelId != null && current?.channelId == null) deviceNamed(config, deviceId);
 	// Its window, state folder and login entry are that device's: it isn't moved.
 	if (current !== null && update.device !== undefined && update.device !== current.device) {
 		throw new Error('A Steward stays on the device it was added on');
@@ -864,8 +872,7 @@ async function saveRecord<R extends Member>(
 	facts: DeviceFacts,
 ): Promise<R & {readonly hasToken: boolean}> {
 	const {id} = record;
-	const {noun} = kind;
-	const one = noun === 'agent' ? 'An agent' : 'A Steward';
+	const {noun, one} = kind;
 	// The owner lock only holds a bot to an owner and server recorded with it, and a token only
 	// through its bot: one saved alone could be sent to any server a later save names.
 	const hasBot = record.applicationId !== null || record.botId !== null;
@@ -873,11 +880,8 @@ async function saveRecord<R extends Member>(
 		throw new Error(`${one}’s bot needs its owner and server saved with it`);
 	}
 	if (token !== undefined && !hasBot) throw new Error(`${one}’s bot token needs its bot saved with it`);
-	// http is only ever to this Mac (isApiUrl), a server a device can't reach: refused at the setup's
-	// first save, before a bot or channel is made for it there.
-	if (record.device !== THIS_MAC && record.apiUrl?.startsWith('http://')) {
-		throw new Error(`The ${noun}’s server runs on this Mac, which its device can’t reach`);
-	}
+	// Refused at the setup's first save, before a bot or channel is made for it there.
+	refuseLocalServer(record, noun);
 	// The recorded bot is the one whose token is saved, so another bot comes with its own token.
 	const newBot = replacesBot(current, record);
 	if (newBot && token === undefined) throw new Error(`${one}’s new bot needs its token saved with it`);
@@ -1144,6 +1148,13 @@ export function registerSoloCrewHandlers(): void {
 		if (takesBot(config.sprite, sprite, config.stewards ?? [])) {
 			throw new Error('A Steward on a device already has that bot');
 		}
+		// Listed together as Stewards, it doesn't take a device Steward's name either, compared as
+		// saveRecord compares. Only a save that gives it the name is refused, so a name it already shares
+		// keeps it editable.
+		const named = sprite.name !== config.sprite?.name;
+		if (named && (config.stewards ?? []).some((steward) => fold(steward.name) === fold(sprite.name))) {
+			throw new Error('A Steward on a device already has that name');
+		}
 		// ponytail: unlike an agent, a running Steward isn't refused another bot. Its setup gives it one
 		// only when its token is gone, from a page with no Stop.
 		// The token first: a recorded bot without its token would make a retried setup create another.
@@ -1177,13 +1188,11 @@ export function registerSoloCrewHandlers(): void {
 	handle(SOLOCREW_CHANNELS.setResident, async (_event, value) => {
 		const paths = soloCrewPaths();
 		const config = await readSoloCrewConfig(paths);
-		let resident: string | null = null;
+		let resident: string | undefined;
 		if (value === THIS_MAC) {
-			// Set up as the window counts it: its crew, channel and token saved (one that can't be read counts).
-			const saved = await readSpriteToken(paths.spriteStateDir).then(
-				(token) => token !== null,
-				() => true,
-			);
+			// Set up as the window counts it: its crew, channel and token saved. A token file that can't be
+			// read fails here, before anything is written, as reading the window's state would fail after it.
+			const saved = (await readSpriteToken(paths.spriteStateDir)) !== null;
 			if (config.sprite?.guildId == null || config.sprite.channelId === null || !saved) {
 				throw new Error('This Mac’s Steward isn’t set up');
 			}
@@ -1192,8 +1201,8 @@ export function registerSoloCrewHandlers(): void {
 			// A Steward on a device as long as its record is there, whatever became of the device.
 			resident = (await findRecord(paths, value, STEWARDS)).id;
 		}
-		const {resident: _, ...rest} = config;
-		await writeSoloCrewConfig(paths, resident === null ? rest : {...rest, resident});
+		// With none resident, config.json gets no `resident`: JSON leaves out a key whose value is undefined.
+		await writeSoloCrewConfig(paths, {...config, resident});
 		return currentState(paths);
 	});
 	handle(

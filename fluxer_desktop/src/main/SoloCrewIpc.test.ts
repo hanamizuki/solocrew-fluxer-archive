@@ -1402,6 +1402,24 @@ describe('Stewards on devices', () => {
 		});
 	});
 
+	it('records its first channel only while its device is paired, as an agent’s', async () => {
+		const paths = soloCrewPaths();
+		const {id} = await save({
+			device: STUDIO.id,
+			name: 'studio-steward',
+			claudeConfig: THERE,
+			ownerId: '5',
+			apiUrl: SERVER,
+		});
+		await save({id, applicationId: '7', botId: '72', token: TOKEN, guildId: '3'});
+		// Its device removed during its setup: this Mac can't start it there any more.
+		const config = await readSoloCrewConfig(paths);
+		await writeSoloCrewConfig(paths, {...config, devices: [MINI]});
+		await expect(save({id, channelId: '4'})).rejects.toThrow('Unknown device');
+		// Its other settings still save.
+		await expect(save({id, ownerName: 'someone'})).resolves.toMatchObject({channelId: null, ownerName: 'someone'});
+	});
+
 	it('never shares a bot with an agent, this Mac’s Steward or another Steward on a device, on one server', async () => {
 		const paths = soloCrewPaths();
 		const main = path.join(ROOT, 'scout');
@@ -1498,6 +1516,14 @@ describe('Stewards on devices', () => {
 		const onMini = (await readSoloCrewConfig(paths)).stewards?.find((steward) => steward.device === MINI.id);
 		await expect(save({id: onMini?.id, name: 'BOSS'})).rejects.toThrow(stewardTaken);
 		await expect(agent('boss')).resolves.toMatchObject({name: 'boss'});
+		// Nor does this Mac's Steward take a device Steward's name, but one it shares already stays editable.
+		const spriteTaken = 'A Steward on a device already has that name';
+		await expect(call(SOLOCREW_CHANNELS.saveSprite, {name: 'MINI-STEWARD'})).rejects.toThrow(spriteTaken);
+		const shared = await readSoloCrewConfig(paths);
+		await writeSoloCrewConfig(paths, {...shared, sprite: mergeSprite(null, {claudeConfig: OWN, name: 'Mini-Steward'})});
+		await expect(
+			call(SOLOCREW_CHANNELS.saveSprite, {name: 'Mini-Steward', skipPermissions: true}),
+		).resolves.toMatchObject({sprite: {name: 'Mini-Steward', skipPermissions: true}});
 	});
 
 	it('starts, reads, stops and restarts it on its device, in the SoloCrew folder there with its instructions', async () => {
@@ -1614,5 +1640,17 @@ describe('Stewards on devices', () => {
 		});
 		await expect(setResident(null)).resolves.toMatchObject({resident: null});
 		expect(JSON.parse(readFileSync(paths.configFile, 'utf8'))).not.toHaveProperty('resident');
+		// A token file that can't be read fails the call before anything is written, as reading the
+		// window's state would fail after it. Root reads a file whatever its mode: nothing to check then.
+		if (process.getuid?.() !== 0) {
+			const env = path.join(paths.spriteStateDir, '.env');
+			chmodSync(env, 0o000);
+			try {
+				await expect(setResident('local')).rejects.toThrow('EACCES');
+			} finally {
+				chmodSync(env, 0o600);
+			}
+			expect(JSON.parse(readFileSync(paths.configFile, 'utf8'))).not.toHaveProperty('resident');
+		}
 	});
 });

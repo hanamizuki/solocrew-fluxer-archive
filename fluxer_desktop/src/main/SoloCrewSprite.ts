@@ -63,9 +63,9 @@ const LAUNCH_SCRIPT = [
 	'set -f; IFS="\t"; for dir in $SOLOCREW_ADD_DIRS; do set -- "$@" --add-dir "$dir"; done; unset IFS; set +f',
 	// An agent's effort, model and chat-mode instructions, and a device Steward's instructions; this
 	// Mac's Steward's are all empty, and no Steward has an effort, so it keeps the effort it inherits.
-	// Effort goes in CLAUDE_CODE_EFFORT_LEVEL, never --effort: the variable
-	// outranks the flag, and the tmux server or a login shell may export one. The flags land after
-	// --channels, where runsWithoutAsking doesn't read, and each value stays one argument as written.
+	// Effort goes in CLAUDE_CODE_EFFORT_LEVEL, never --effort: the variable outranks the flag, and the
+	// tmux server or a login shell may export one. The flags land after --channels, where
+	// runsWithoutAsking doesn't read, and each value stays one argument as written.
 	'[ -n "$SOLOCREW_EFFORT" ] && export CLAUDE_CODE_EFFORT_LEVEL="$SOLOCREW_EFFORT"',
 	'[ -n "$SOLOCREW_MODEL" ] && set -- "$@" --model "$SOLOCREW_MODEL"',
 	'[ -n "$SOLOCREW_INSTRUCTIONS" ] && set -- "$@" --append-system-prompt "$SOLOCREW_INSTRUCTIONS"',

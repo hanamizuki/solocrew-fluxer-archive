@@ -303,12 +303,12 @@ Agent and listed on the Agents tab, both through the settings API.
   it, so no two agents, nor an agent and a Steward on a device, share a name, compared ignoring
   case and Unicode form (`normalize('NFC')`, then lowercase), since such names also share a folder
   on the Mac's disk; none is called `steward` (exactly, as tmux compares it) and none has `#[` in
-  it (tmux keeps a run of `#` before `[` as written, so the window wouldn't keep the name). Only a
-  save that gives a record its name is refused, so two records an older build saved with names
-  that differ only in case can still be edited. An
-  agent can't be renamed or given another bot while its window is open, since the window
-  keeps the name and the bot token it opened with. Its permission choice can be saved on its
-  own at any time (for an agent on a device, while the device can be reached), and its next
+  it (tmux keeps a run of `#` before `[` as written, so the window wouldn't keep the name). Saving
+  the Steward likewise refuses the name of a Steward on a device. Only a save that gives a record
+  its name is refused, so two records an older build saved with names that differ only in case can
+  still be edited. An agent can't be renamed or given another bot while its window is open, since
+  the window keeps the name and the bot token it opened with. Its permission choice can be saved
+  on its own at any time (for an agent on a device, while the device can be reached), and its next
   start uses it.
 - Folders: the main folder is a folder inside the SoloCrew folder's `workspace/`, and claude
   runs there. One reached through a symbolic link is saved as the folder inside `workspace/`
@@ -1120,18 +1120,20 @@ come later.
   stopped part way resumes; the first, without an ID, needs the device, a name and a Claude config that
   device offers (asked over SSH before the save's turn, as for an agent), and the Mac app gives the
   Steward its ID. A save is refused for a device that isn't paired, for this Mac, for a device that has
-  a Steward already and for a config the device doesn't offer; the device can't change afterwards. The
-  bot rules are an agent's: a bot is recorded only with the owner and server, which then can't change, a
-  token only with its bot and another bot only with its token, a server on this Mac (`http://`), which
-  the device can't reach, is refused, and no two of the agents, this Mac's Steward and the Stewards on
-  devices have one bot on one server. It can't be renamed or given another bot while its window there
-  may be open, and a save that changes what it starts with (its name, bot, channel, Claude config or
-  permission choice) takes it off the device's login list first, or is refused while the device can't
-  be reached, and puts it back when the save is refused, as for an agent. Its permission choice can be
-  saved on its own. The token is written to `data/agents/<Steward ID>/.env` on this Mac and sent to the
-  device by each start.
+  a Steward already and for a config the device doesn't offer; the device can't change afterwards, and
+  its first channel is recorded only while that device is paired, as an agent's. The bot rules are an
+  agent's: a bot is recorded only with the owner and server, which then can't change, a token only with
+  its bot and another bot only with its token, a server on this Mac (`http://`), which the device can't
+  reach, is refused, and no two of the agents, this Mac's Steward and the Stewards on devices have one
+  bot on one server. It can't be renamed or given another bot while its window there may be open, and a
+  save that changes what it starts with (its name, bot, channel, Claude config or permission choice)
+  takes it off the device's login list first, or is refused while the device can't be reached, and puts
+  it back when the save is refused, as for an agent. Its permission choice can be saved on its own. The
+  token is written to `data/agents/<Steward ID>/.env` on this Mac and sent to the device by each start.
 - Names: an agent's rules (see Agents): not `steward`, and not the name of an agent, another Steward on
   a device or this Mac's Steward (they are listed together as Stewards), ignoring case and Unicode form.
+  Saving this Mac's Steward likewise refuses the name of a Steward on a device, only when the save gives
+  it that name.
 - Folder: the device's SoloCrew folder, `~/SoloCrew` there, which a start makes when it's missing (0700,
   as the device's other scripts make it); no extra folders. The plugin is turned on for that folder,
   which is trusted, as an agent's main folder is.
