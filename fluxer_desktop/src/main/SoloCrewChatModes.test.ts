@@ -2,7 +2,7 @@
 
 // fork: the instructions each chat mode gives an agent at start.
 
-import {chatModeInstructions} from '@electron/main/SoloCrewChatModes';
+import {chatModeInstructions, stewardInstructions} from '@electron/main/SoloCrewChatModes';
 import {describe, expect, it} from 'vitest';
 
 const CHANNEL = '1234567890123456789';
@@ -37,5 +37,24 @@ describe('chatModeInstructions', () => {
 
 	it('keeps each on one line', () => {
 		for (const mode of ['thread', 'forum'] as const) expect(chatModeInstructions(mode, CHANNEL)).not.toContain('\n');
+	});
+});
+
+describe('stewardInstructions', () => {
+	it('tells a Steward on a device where it is, how its agents run there and what waits for the main Mac', () => {
+		const text = stewardInstructions('Mac mini');
+		expect(text).toMatch(/^You are the SoloCrew Steward on this Mac, Mac mini\. /);
+		// What the device scripts use (SoloCrewRemote), which the device test of a Steward's start checks.
+		const parts = [
+			'`env -u TMUX_TMPDIR tmux -L solocrew`, session `solocrew`',
+			'your own window is one of them',
+			'`/usr/bin/env -i HOME="$HOME" SHELL="$SHELL" USER="$USER" LOGNAME="$LOGNAME" /bin/sh ~/.solocrew/start-agents.sh`',
+			'`~/.solocrew/autostart/`',
+			'`~/.solocrew/autostart.log`',
+			'`~/.solocrew/data/agents/`',
+			'wait until that Mac is open',
+		];
+		for (const part of parts) expect(text).toContain(part);
+		expect(text).not.toContain('\n');
 	});
 });

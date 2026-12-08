@@ -33,7 +33,7 @@ const writer: SoloCrewAgent = {
 
 /** The Mac app's state with these agents. */
 function stateWith(agents: ReadonlyArray<SoloCrewAgent>): SoloCrewState {
-	return {workspace: '/Users/someone/SoloCrew', claudeConfigs: [], sprite: null, agents};
+	return {workspace: '/Users/someone/SoloCrew', claudeConfigs: [], sprite: null, agents, stewards: [], resident: null};
 }
 
 describe('SoloCrewAgents', () => {

@@ -11,8 +11,10 @@ import {
 	isFolderName,
 	listWorkspaceFolders,
 	mergeAgent,
+	mergeDeviceSteward,
 	mergeSprite,
 	readAgentUpdate,
+	readDeviceStewardUpdate,
 	readSoloCrewConfig,
 	readSpriteToken,
 	readSpriteUpdate,
@@ -21,7 +23,7 @@ import {
 	writeSpriteAccess,
 	writeSpriteEnv,
 } from '@electron/main/SoloCrewHome';
-import type {SoloCrewAgentRecord} from '@fluxer/desktop_ipc/src/SoloCrewContract';
+import type {SoloCrewAgentRecord, SoloCrewDeviceStewardRecord} from '@fluxer/desktop_ipc/src/SoloCrewContract';
 import {afterEach, beforeEach, describe, expect, it} from 'vitest';
 
 const TOKEN = 'MTIzNDU2Nzg5MDEyMzQ1Njc4.GabcDE.fake_token-for-tests_only';
@@ -447,6 +449,125 @@ describe('readAgentUpdate', () => {
 		['a list', [MAIN]],
 	])('rejects %s', (_label, value) => {
 		expect(readAgentUpdate(value, offered)).toBeNull();
+	});
+});
+
+describe('Stewards on devices', () => {
+	const STUDIO = '3c2b1a0f-9e8d-4c7b-a6f5-e4d3c2b1a0f9';
+	const MINI = '9f8e7d6c-5b4a-4321-8fed-cba987654321';
+	const THIRD = '5a4b3c2d-1e0f-4a9b-8c7d-6e5f4a3b2c1d';
+	const made = mergeDeviceSteward(null, OTHER, {
+		device: STUDIO,
+		name: 'studio-steward',
+		claudeConfig: CONFIG,
+	}) as SoloCrewDeviceStewardRecord;
+	const agent = mergeAgent(null, AGENT, {name: 'Scout', claudeConfig: CONFIG, mainFolder: MAIN}) as SoloCrewAgentRecord;
+
+	it('makes one with its device, a name and a config, then merges what a retried setup sends', () => {
+		expect(mergeDeviceSteward(null, OTHER, {name: 'studio-steward', claudeConfig: CONFIG})).toBeNull();
+		expect(mergeDeviceSteward(null, OTHER, {device: STUDIO, claudeConfig: CONFIG})).toBeNull();
+		expect(mergeDeviceSteward(null, OTHER, {device: STUDIO, name: 'studio-steward'})).toBeNull();
+		expect(made).toEqual({
+			id: OTHER,
+			name: 'studio-steward',
+			claudeConfig: CONFIG,
+			device: STUDIO,
+			applicationId: null,
+			botId: null,
+			guildId: null,
+			channelId: null,
+			ownerId: null,
+			ownerName: null,
+			apiUrl: null,
+			skipPermissions: false,
+		});
+		const withBot = mergeDeviceSteward(made, OTHER, {applicationId: '1', botId: '2', ownerId: '5', apiUrl: API_URL});
+		expect(mergeDeviceSteward(withBot, OTHER, {guildId: '3', channelId: '4'})).toEqual({
+			...made,
+			applicationId: '1',
+			botId: '2',
+			ownerId: '5',
+			apiUrl: API_URL,
+			guildId: '3',
+			channelId: '4',
+		});
+		expect(changesSpriteOwner(withBot, {ownerId: '6'})).toBe(true);
+	});
+
+	it('takes a paired device’s ID, never this Mac, an agent’s name rules and none of an agent’s settings', () => {
+		const update = {
+			id: OTHER,
+			device: STUDIO,
+			name: 'studio-steward',
+			claudeConfig: CONFIG,
+			applicationId: '1',
+			botId: '2',
+			token: TOKEN,
+			guildId: '3',
+			channelId: '4',
+			ownerId: '5',
+			ownerName: 'someone',
+			apiUrl: API_URL,
+			skipPermissions: true,
+		};
+		expect(readDeviceStewardUpdate(update, [CONFIG])).toEqual(update);
+		const refused = [
+			{device: 'local'},
+			{device: STUDIO.toUpperCase()},
+			{name: '#[x]a'},
+			{name: 'Scout\u0007'},
+			{name: ' padded'},
+			{claudeConfig: '/tmp/elsewhere'},
+			{mainFolder: MAIN},
+			{extraFolders: []},
+			{chatMode: 'direct'},
+			{model: null},
+			{effort: 'max'},
+			{harness: 'claude'},
+			{guildCreated: true},
+		];
+		for (const value of refused) expect(readDeviceStewardUpdate(value, [CONFIG])).toBeNull();
+	});
+
+	it('round-trips them and the resident mark, one per device, each with an ID no other record has', async () => {
+		const paths = soloCrewPaths({SOLOCREW_HOME: root});
+		const config = {workspace: '/Users/someone/Work', claudeConfigs: [], sprite: null, agents: [agent]};
+		await writeSoloCrewConfig(paths, {...config, stewards: [made], resident: OTHER});
+		expect(await readSoloCrewConfig(paths)).toEqual({...config, stewards: [made], resident: OTHER});
+		expect((await stat(paths.configFile)).mode & 0o777).toBe(0o600);
+		const raw = JSON.parse(await readFile(paths.configFile, 'utf8'));
+		expect(raw.agents).toEqual([agent]);
+		const onMini = {...made, id: THIRD, device: MINI};
+		raw.stewards = [
+			made,
+			// A second one for the studio, one with an agent's ID, and ones that don't validate.
+			{...made, id: THIRD},
+			{...made, id: AGENT, device: MINI},
+			{...made, id: THIRD, device: 'local'},
+			{...made, id: THIRD, device: MINI, name: ''},
+			'junk',
+			onMini,
+			{...onMini, name: 'copy'},
+		];
+		await writeFile(paths.configFile, JSON.stringify(raw));
+		expect((await readSoloCrewConfig(paths)).stewards).toEqual([made, onMini]);
+		// Its device is gone from the records: the Steward stays, unreachable there, and keeps its mark.
+		expect((await readSoloCrewConfig(paths)).resident).toBe(OTHER);
+	});
+
+	it('keeps the resident mark only for this Mac or a Steward it has, and reads none by default', async () => {
+		const paths = soloCrewPaths({SOLOCREW_HOME: root});
+		const marked = async (resident: unknown, stewards: Array<unknown> = [made]) => {
+			await writeFile(paths.configFile, JSON.stringify({agents: [agent], stewards, resident}));
+			return (await readSoloCrewConfig(paths)).resident;
+		};
+		expect(await marked('local')).toBe('local');
+		expect(await marked(OTHER)).toBe(OTHER);
+		for (const value of [THIRD, AGENT, 'studio', 7, null]) expect(await marked(value)).toBeUndefined();
+		expect(await marked(OTHER, [])).toBeUndefined();
+		const config = await readSoloCrewConfig(soloCrewPaths({SOLOCREW_HOME: path.join(root, 'fresh')}));
+		expect(config).not.toHaveProperty('stewards');
+		expect(config).not.toHaveProperty('resident');
 	});
 });
 

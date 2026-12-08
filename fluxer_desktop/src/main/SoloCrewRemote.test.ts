@@ -24,6 +24,7 @@ import {
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import {stewardInstructions} from '@electron/main/SoloCrewChatModes';
 import {deviceKey, makeDeviceKey} from '@electron/main/SoloCrewDevices';
 import {readSoloCrewConfig, soloCrewPaths, writeSoloCrewConfig} from '@electron/main/SoloCrewHome';
 import {FLUXER_ENDPOINT_MARKER} from '@electron/main/SoloCrewPluginPatch';
@@ -51,6 +52,7 @@ import {
 	SOLOCREW_CHANNELS,
 	type SoloCrewAgent,
 	type SoloCrewDeviceRecord,
+	type SoloCrewDeviceSteward,
 	type SoloCrewStatus,
 } from '@fluxer/desktop_ipc/src/SoloCrewContract';
 import {afterAll, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
@@ -1347,6 +1349,127 @@ describe.skipIf(!MAC || TMUX === undefined)('an agent on a device', () => {
 	});
 });
 
+describe.skipIf(!MAC || TMUX === undefined)('a Steward on a device', () => {
+	function stewardOn(device: SoloCrewDeviceRecord, config: string): SoloCrewDeviceSteward {
+		return {
+			id: randomUUID(),
+			name: 'studio-steward',
+			claudeConfig: config,
+			device: device.id,
+			applicationId: '7',
+			botId: '7',
+			guildId: '3',
+			channelId: '4',
+			ownerId: '5',
+			ownerName: USER,
+			apiUrl: API_URL,
+			skipPermissions: false,
+			hasToken: true,
+		};
+	}
+
+	/** What the IPC's start of a Steward on a device hands startOnDevice. */
+	function stewardStart(steward: SoloCrewDeviceSteward): SpriteStart {
+		return {
+			claudeConfig: steward.claudeConfig,
+			workspace: '',
+			extraFolders: [],
+			stateDir: path.join(paths.home, 'data', 'agents', steward.id),
+			paths,
+			token: TOKEN,
+			apiUrl: API_URL,
+			ownerId: '5',
+			channelId: '4',
+			skipPermissions: false,
+			model: null,
+			effort: null,
+			instructions: stewardInstructions('studio'),
+		};
+	}
+
+	it('runs in the device’s SoloCrew folder, made when missing, with its instructions and none of an agent’s settings', async () => {
+		const device = setDevice();
+		const home = deviceHome();
+		// A config outside the SoloCrew folder, so nothing has made that folder yet.
+		const config = signedIn(path.join(home, 'configs', 'steward'));
+		const folder = path.join(home, 'SoloCrew');
+		expect(existsSync(folder)).toBe(false);
+		const steward = stewardOn(device, config);
+		const status = await startOnDevice(fake.tools, paths, device, agentWindow(steward), stewardStart(steward), SETTING);
+		expect(status).toMatchObject({state: 'waiting', problem: null});
+		// Made under the device scripts' umask, as their other folders in it are.
+		expect(statSync(folder).mode & 0o777).toBe(0o700);
+		const [run] = await claudeRuns();
+		expect(run.cwd).toBe(folder);
+		expect(after(run.args, '--add-dir')).toEqual([]);
+		expect(after(run.args, '--model')).toEqual([]);
+		expect(after(run.args, '--append-system-prompt')).toEqual([stewardInstructions('studio')]);
+		expect(run.args).not.toContain('--dangerously-skip-permissions');
+		// Its plugin state folder there is named as an agent's, by its ID; it keeps the effort it inherits.
+		const stateDir = path.join(home, '.solocrew', 'data', 'agents', steward.id);
+		expect(run.env).toMatchObject({
+			CLAUDE_CONFIG_DIR: config,
+			DISCORD_STATE_DIR: stateDir,
+			CLAUDE_CODE_EFFORT_LEVEL: null,
+		});
+		expect(readFileSync(path.join(stateDir, '.env'), 'utf8')).toBe(
+			`DISCORD_BOT_TOKEN=${TOKEN}\nDISCORD_API_URL=${API_URL}\n`,
+		);
+		expect(JSON.parse(readFileSync(path.join(stateDir, 'access.json'), 'utf8'))).toEqual({
+			dmPolicy: 'allowlist',
+			allowFrom: ['5'],
+			groups: {'4': {requireMention: false, allowFrom: ['5']}},
+		});
+		expect(existsSync(path.join(stateDir, 'claude-settings.json'))).toBe(false);
+		// Its window is named after it and marked as an agent's, which is how the device's scripts find one.
+		expect(tmux('list-panes', '-s', '-t', '=solocrew-test:', '-F', '#{window_name}\t#{@solocrew_agent}').trim()).toBe(
+			`${steward.name}\t${steward.id}`,
+		);
+		// The plugin is turned on for that folder alone, and the folder is trusted.
+		const installs = JSON.parse(readFileSync(path.join(config, 'plugins', 'test-installs.json'), 'utf8'));
+		expect(installs).toEqual([{projectPath: folder, enabled: true}]);
+		const state = JSON.parse(readFileSync(path.join(config, '.claude.json'), 'utf8'));
+		expect(state.projects[folder]).toEqual({hasTrustDialogAccepted: true});
+		// What its instructions name: its entry on the autostart list, which brings it back at login in that
+		// folder, and start-agents.sh, run as they say from a shell like its own window's, whose
+		// CLAUDE_CONFIG_DIR is its config's.
+		const entry = path.join(home, '.solocrew', 'autostart', steward.id);
+		expect(execFileSync('/bin/sh', ['-c', '. "$1"; printf "%s" "$main"', 'sh', entry], {encoding: 'utf8'})).toBe(
+			folder,
+		);
+		const rerun = /`(\/usr\/bin\/env -i [^`]*start-agents\.sh)`/.exec(stewardInstructions('studio'))?.[1] ?? '';
+		tmux('kill-server');
+		execFileSync('/bin/sh', ['-c', rerun], {
+			env: {
+				HOME: home,
+				SHELL: path.join(world, 'login-shell'),
+				USER,
+				LOGNAME: USER,
+				PATH: '/usr/bin:/bin',
+				CLAUDE_CONFIG_DIR: path.join(home, 'elsewhere'),
+			},
+		});
+		const runs = await claudeRuns(2);
+		expect(runs[1]).toEqual(run);
+		expect(tmux('list-panes', '-s', '-t', '=solocrew-test:', '-F', '#{@solocrew_agent}').trim()).toBe(steward.id);
+		await expect(stopOnDevice(fake.tools, paths, device, agentWindow(steward), SETTING)).resolves.toMatchObject({
+			state: 'stopped',
+		});
+		expect(existsSync(entry)).toBe(false);
+	});
+
+	it('says so when the SoloCrew folder can’t be made there', async () => {
+		const device = setDevice();
+		const home = deviceHome();
+		const steward = stewardOn(device, signedIn(path.join(home, 'configs', 'steward')));
+		writeFileSync(path.join(home, 'SoloCrew'), 'a file in the way');
+		await expect(
+			startOnDevice(fake.tools, paths, device, agentWindow(steward), stewardStart(steward), SETTING),
+		).rejects.toThrow(`The SoloCrew folder ${path.join(home, 'SoloCrew')} couldn’t be made`);
+		expect(existsSync(path.join(home, 'claude-runs.jsonl'))).toBe(false);
+	});
+});
+
 describe.skipIf(!MAC)('the settings API for devices', () => {
 	it('checks a device agent’s config and folders on its device when saving, and keeps it on that device', async () => {
 		const device = setDevice();
@@ -1433,6 +1556,53 @@ describe.skipIf(!MAC)('the settings API for devices', () => {
 		);
 		expect((await readSoloCrewConfig(paths)).agents[0]?.device).toBe(device.id);
 	});
+
+	it.skipIf(TMUX === undefined)(
+		'adds a Steward on a paired device, one each, then starts, holds and stops it there',
+		async () => {
+			const device = setDevice();
+			const home = deviceHome();
+			// A bun of the device's own, so its start downloads none.
+			executable(path.join(deviceBin(), 'bun'), '#!/bin/sh\necho 1.4.5\n');
+			await writeSoloCrewConfig(paths, {
+				workspace: path.join(root, 'user', 'SoloCrew'),
+				claudeConfigs: [],
+				sprite: null,
+				agents: [],
+				devices: [device],
+			});
+			// The device's own config, which it offers before it exists; signed in here.
+			const config = signedIn(path.join(home, 'SoloCrew', 'harness', 'claude', 'steward'));
+			const first = {device: device.id, name: 'studio-steward', claudeConfig: config, ownerId: '5', apiUrl: API_URL};
+			const saved = (await call(SOLOCREW_CHANNELS.saveDeviceSteward, first)) as SoloCrewDeviceSteward;
+			expect(saved).toMatchObject({device: device.id, claudeConfig: config, hasToken: false});
+			await expect(call(SOLOCREW_CHANNELS.saveDeviceSteward, {...first, name: 'other'})).rejects.toThrow(
+				'That device has a Steward already',
+			);
+			await expect(
+				call(SOLOCREW_CHANNELS.saveDeviceSteward, {id: saved.id, claudeConfig: path.join(home, 'x')}),
+			).rejects.toThrow('Invalid Steward update');
+			const bot = {id: saved.id, applicationId: '7', botId: '7', token: TOKEN, guildId: '3', channelId: '4'};
+			await call(SOLOCREW_CHANNELS.saveDeviceSteward, bot);
+			await expect(call(SOLOCREW_CHANNELS.startDeviceSteward, saved.id)).resolves.toMatchObject({
+				state: 'waiting',
+				problem: null,
+			});
+			const [run] = await claudeRuns();
+			expect(run.cwd).toBe(path.join(home, 'SoloCrew'));
+			expect(after(run.args, '--append-system-prompt')).toEqual([stewardInstructions('studio')]);
+			await expect(call(SOLOCREW_CHANNELS.deviceStewardStatus, saved.id)).resolves.toMatchObject({state: 'waiting'});
+			// Its permission choice alone takes it off the list started at login, which has the old one.
+			const entry = path.join(home, '.solocrew', 'autostart', saved.id);
+			expect(existsSync(entry)).toBe(true);
+			await expect(
+				call(SOLOCREW_CHANNELS.saveDeviceSteward, {id: saved.id, skipPermissions: true}),
+			).resolves.toMatchObject({skipPermissions: true});
+			expect(existsSync(entry)).toBe(false);
+			await expect(call(SOLOCREW_CHANNELS.stopDeviceSteward, saved.id)).resolves.toMatchObject({state: 'stopped'});
+			expect(sshCalls().every((ssh) => ssh.command === DEVICE_SHELL)).toBe(true);
+		},
+	);
 
 	it('refuses a device that isn’t paired and a tool it doesn’t install', async () => {
 		await expect(call(SOLOCREW_CHANNELS.deviceClaudeConfigs, 'studio')).rejects.toThrow('Invalid device');

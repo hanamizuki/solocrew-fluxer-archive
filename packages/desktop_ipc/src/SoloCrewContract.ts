@@ -3,8 +3,8 @@
 // fork: SoloCrew's own settings, the workspace folder, the default Sprite (a Claude Code
 // session in tmux that talks to the server through Claude's Discord channel plugin) and the
 // agents, more such sessions, each with a bot of its own, on this Mac or on a device, and the devices,
-// other Macs this one reaches over SSH. Only the macOS app exposes this API; the web app shows the
-// settings button only when it exists.
+// other Macs this one reaches over SSH, each with a Steward of its own if the owner adds one. Only the
+// macOS app exposes this API; the web app shows the settings button only when it exists.
 
 export const SOLOCREW_CHANNELS = {
 	state: 'solocrew:state',
@@ -36,6 +36,12 @@ export const SOLOCREW_CHANNELS = {
 	installOnDevice: 'solocrew:install-on-device',
 	installHomebrewOnDevice: 'solocrew:install-homebrew-on-device',
 	newDeviceConfig: 'solocrew:new-device-config',
+	saveDeviceSteward: 'solocrew:save-device-steward',
+	deviceStewardStatus: 'solocrew:device-steward-status',
+	startDeviceSteward: 'solocrew:start-device-steward',
+	stopDeviceSteward: 'solocrew:stop-device-steward',
+	restartDeviceSteward: 'solocrew:restart-device-steward',
+	setResident: 'solocrew:set-resident',
 } as const;
 
 /** What the user installs; the macOS app fetches bun itself when the Mac has none. */
@@ -102,11 +108,31 @@ export interface SoloCrewAgent extends SoloCrewAgentRecord {
 	readonly hasToken: boolean;
 }
 
+/**
+ * A Steward on a paired device, as config.json records it under `stewards`: Claude Code in that
+ * device's SoloCrew folder, with a bot and channel of its own, run there as an agent on a device is.
+ * It isn't an agent and is never listed with them. Like the others, its bot token is kept only in its
+ * state folder.
+ */
+export interface SoloCrewDeviceStewardRecord extends Omit<SoloCrewSpriteRecord, 'guildCreated'> {
+	/** Made by the macOS app when the Steward is first saved; it names its state folder. */
+	readonly id: string;
+	/** The paired device it runs on, never this Mac; a device has one Steward at most. */
+	readonly device: SoloCrewDevice;
+}
+
+export interface SoloCrewDeviceSteward extends SoloCrewDeviceStewardRecord {
+	readonly hasToken: boolean;
+}
+
 export interface SoloCrewState {
 	readonly workspace: string;
 	readonly claudeConfigs: ReadonlyArray<string>;
 	readonly sprite: SoloCrewSprite | null;
 	readonly agents: ReadonlyArray<SoloCrewAgent>;
+	readonly stewards: ReadonlyArray<SoloCrewDeviceSteward>;
+	/** The resident Steward: this Mac's (`local`), a device Steward's ID, or null while none is. */
+	readonly resident: string | null;
 }
 
 /** What the setup step sends after each server call, so a failed setup resumes where it stopped. */
@@ -140,6 +166,17 @@ export interface SoloCrewAgentUpdate extends Omit<SoloCrewSpriteUpdate, 'guildCr
 	/** null clears it. */
 	readonly model?: SoloCrewModel | null;
 	readonly effort?: SoloCrewEffort;
+}
+
+/**
+ * What adding a Steward on a device sends after each server call, so a failed setup resumes where it
+ * stopped. Without an id it creates the Steward, which then needs its device, a name and a Claude config
+ * that device offers.
+ */
+export interface SoloCrewDeviceStewardUpdate extends Omit<SoloCrewSpriteUpdate, 'guildCreated'> {
+	readonly id?: string;
+	/** A paired device's ID, the one it is made on: a Steward stays there. */
+	readonly device?: SoloCrewDevice;
 }
 
 /** Folders under the SoloCrew folder's workspace/, for choosing an agent's main folder. */
@@ -387,8 +424,9 @@ export interface SoloCrewDesktopAPI {
 	 */
 	removeDevice(id: string): Promise<SoloCrewRemoval>;
 	/**
-	 * The Claude configs a device offers an agent: its SoloCrew folder's own (listed before it exists),
-	 * ~/.claude and the other folders in ~/SoloCrew/harness/claude/ there, and those its agents use.
+	 * The Claude configs a device offers an agent or its Steward: its SoloCrew folder's own (listed before
+	 * it exists), ~/.claude and the other folders in ~/SoloCrew/harness/claude/ there, and those its agents
+	 * and its Steward use.
 	 */
 	deviceClaudeConfigs(device: string): Promise<ReadonlyArray<string>>;
 	/** Whether `folder`, an absolute path, is a folder on the device: an extra folder typed in. */
@@ -410,4 +448,15 @@ export interface SoloCrewDesktopAPI {
 	 * take, before anything runs there.
 	 */
 	newDeviceConfig(device: string, name: string): Promise<SoloCrewNewConfig>;
+	/**
+	 * Creates a Steward on a device when the update has no id, else merges into it; returns the saved
+	 * Steward. Its permission choice alone is `{id, skipPermissions}`.
+	 */
+	saveDeviceSteward(update: SoloCrewDeviceStewardUpdate): Promise<SoloCrewDeviceSteward>;
+	deviceStewardStatus(id: string): Promise<SoloCrewStatus>;
+	startDeviceSteward(id: string): Promise<SoloCrewStatus>;
+	stopDeviceSteward(id: string): Promise<SoloCrewStatus>;
+	restartDeviceSteward(id: string): Promise<SoloCrewStatus>;
+	/** Marks this Mac's Steward (`local`) or a device Steward (its ID) resident, or none (null). */
+	setResident(resident: string | null): Promise<SoloCrewState>;
 }

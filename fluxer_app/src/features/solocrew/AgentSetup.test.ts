@@ -108,6 +108,8 @@ function fakeDesktop(
 			claudeConfigs: [],
 			sprite: null,
 			agents: [...agents.values()],
+			stewards: [],
+			resident: null,
 		}),
 		// A device's folder is noted with its ID; this Mac's by its name alone.
 		createFolder: async (name: string, device?: string): Promise<string> => {
