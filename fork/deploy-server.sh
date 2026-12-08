@@ -117,7 +117,8 @@ if [[ "$built" != yes ]]; then
   trap 'rm -rf "$tmp"' EXIT
   echo "==> downloading $tag"
   gh release download "$tag" --repo "$repo" --dir "$tmp" --pattern "$tarball" --pattern SHA256SUMS --pattern Dockerfile
-  (cd "$tmp" && grep -E "  ${tarball}\$" SHA256SUMS | shasum -a 256 -c -)
+  sha256=(shasum -a 256); command -v shasum >/dev/null || sha256=(sha256sum) # macOS has shasum; some Linux only sha256sum
+  (cd "$tmp" && grep -E "  ${tarball}\$" SHA256SUMS | "${sha256[@]}" -c -)
   echo "==> copying it to the server"
   for f in "dist/$tarball" SHA256SUMS Dockerfile; do # server paths; locally all three sit in $tmp
     fluxer_remote "cd ~ && cd $(printf %q "$FLUXER_SERVER_DIR") && mkdir -p $(printf %q "$work/dist") && cat >$(printf %q "$work/$f")" <"$tmp/${f#dist/}"
