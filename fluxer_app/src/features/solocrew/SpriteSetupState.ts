@@ -5,11 +5,11 @@
 // so switching tabs or closing the window while it runs, or after it failed, can't lead to a second
 // bot, community or channel.
 
-import {HttpError} from '@app/features/platform/types/EndpointError';
 import {
 	type AgentSetupRequest,
-	errorReason,
+	describeSetupError,
 	isSetUp,
+	type SpritePatch,
 	type SpritePost,
 	SpriteSaveError,
 	setUpAgent,
@@ -23,24 +23,22 @@ import type {
 } from '@fluxer/desktop_ipc/src/SoloCrewContract';
 import {makeAutoObservable, runInAction} from 'mobx';
 
-export function describeSetupError(error: unknown): string {
-	if (error instanceof HttpError) {
-		const message = (error.body as {message?: unknown} | null)?.message;
-		return typeof message === 'string' ? message : error.message;
-	}
-	return errorReason(error);
-}
-
 /** One setup's progress: whether it runs, why it last stopped, and what the Mac app has yet to save. */
 export class SetupState<U extends SoloCrewSpriteUpdate | SoloCrewAgentUpdate> {
 	running = false;
-	error: string | null = null;
+	/** Why the last try stopped, as thrown, or null; a form may say some failures under their field. */
+	failure: unknown = null;
 	/** What the last try got from the server but the Mac app couldn't save; the next try saves it first. */
 	unsaved: U | undefined = undefined;
 
 	constructor() {
 		// Shallow: a deep observable would turn what goes to the Mac app into a proxy, which IPC can't copy.
 		makeAutoObservable(this, {}, {autoBind: true, deep: false});
+	}
+
+	/** Why the last try stopped, as the user reads it, or null. */
+	get error(): string | null {
+		return this.failure === null ? null : describeSetupError(this.failure);
 	}
 
 	/** Runs `setUp`, then `start` with its result. False when another setup is running or this one failed. */
@@ -50,7 +48,7 @@ export class SetupState<U extends SoloCrewSpriteUpdate | SoloCrewAgentUpdate> {
 	): Promise<boolean> {
 		if (this.running) return false;
 		this.running = true;
-		this.error = null;
+		this.failure = null;
 		try {
 			const result = await setUp(this.unsaved);
 			runInAction(() => {
@@ -61,7 +59,7 @@ export class SetupState<U extends SoloCrewSpriteUpdate | SoloCrewAgentUpdate> {
 		} catch (failure) {
 			runInAction(() => {
 				if (failure instanceof SpriteSaveError) this.unsaved = failure.update as U | undefined;
-				this.error = describeSetupError(failure);
+				this.failure = failure;
 			});
 			return false;
 		} finally {
@@ -90,6 +88,8 @@ export class AgentSetupState {
 	agentId: string | null = null;
 	/** The agent once it is set up and started, until the form that shows it is left. */
 	created: SoloCrewAgent | null = null;
+	/** Why the server refused the bot's nickname in the crew on the last try, which went on without it. */
+	nicknameRefused: string | null = null;
 	/** Each agent as the last try read or saved it, which tells starting over what a kept result does. */
 	private readonly seen = new Map<string, SoloCrewAgent>();
 
@@ -99,6 +99,7 @@ export class AgentSetupState {
 
 	async create(
 		post: SpritePost,
+		patch: SpritePatch,
 		desktop: Pick<
 			SoloCrewDesktopAPI,
 			'state' | 'saveAgent' | 'createFolder' | 'removeFolder' | 'startAgent' | 'stopAgent'
@@ -108,6 +109,7 @@ export class AgentSetupState {
 		if (this.setup.running) return false;
 		this.request = request;
 		this.created = null;
+		this.nicknameRefused = null;
 		return this.setup.run(
 			async (unsaved) => {
 				const {agents} = await desktop.state();
@@ -120,7 +122,7 @@ export class AgentSetupState {
 				if (saved?.applicationId != null && saved.name !== request.name) {
 					throw new Error(`The agent’s bot was already made as ${saved.name}, so the agent keeps that name.`);
 				}
-				return setUpAgent(post, desktop, request, {
+				return setUpAgent(post, patch, desktop, request, {
 					id: this.continued(agents, request)?.id,
 					unsaved: kept,
 					agents,
@@ -130,6 +132,10 @@ export class AgentSetupState {
 						runInAction(() => {
 							this.seen.set(agent.id, agent);
 							if (isOf(agent, request)) this.agentId = agent.id;
+						}),
+					onNicknameRefused: (reason) =>
+						runInAction(() => {
+							this.nicknameRefused = reason;
 						}),
 				});
 			},
@@ -205,6 +211,7 @@ export class AgentSetupState {
 		this.request = null;
 		this.agentId = null;
 		this.created = null;
+		this.nicknameRefused = null;
 	}
 }
 

@@ -433,7 +433,10 @@ dialog's menu.
    permission the bot gets) on the permissions the app has worked out for the user there.
    Making the bot's channel also takes Manage Channels and Manage Roles, and, since the server
    refuses an overwrite allowing what its maker lacks, Create Public Threads and Send Messages
-   in Threads (Administrator implies them all), so a crew without them isn't offered either.
+   in Threads, and giving the bot its nickname there takes Manage Nicknames (Administrator
+   implies them all), so a crew without them isn't offered either. The server also lets only
+   someone who outranks the bot set its nickname, and it makes the bot's role the lowest, so
+   a crew where the user is neither the owner nor has a role of their own isn't offered.
    With no such crew, the field says so and names those permissions. For an agent whose
    channel already exists the crew is the channel's: while none or another is picked, the
    field names that crew and says it stays there. Create needs the crew the setup uses to pass
@@ -449,17 +452,31 @@ dialog's menu.
    result the Mac app couldn't save yet, the name can't change, and a try asking for another
    name is refused before any request. If the Mac app can't give its state, the page says so
    where the Claude config waits for it, with Try again.
-4. Chat mode: Direct (it replies right in its channel), A thread for each message (it starts
+4. Username: the username of the agent's bot. Until the user types in it, it follows the name,
+   made from it by the server's own rule for a bot's username (the server's
+   `deriveUsernameFromDisplayName`: the name in Latin letters by the `transliteration` package,
+   spaces, `-` and `.` as `_`, anything but letters, digits and `_` dropped, cut to 32
+   characters, and `fluxer` and `system message` taken out), so it shows what the server would
+   name the bot. The package is loaded with a dynamic import when the page opens, so it isn't in
+   the app's first load. A name that leaves nothing usable (only emoji, say) leaves the field
+   empty, with a note asking for one. What it shows is checked with the server's username rule
+   (1 to 32 letters, digits or `_`, not `everyone` or `here`, nothing with `fluxer`), which the
+   field says under it until it passes. Unlike the name, it can still change after a try has
+   made the bot. A failed try keeps whether the username was typed: reopened, a typed one stays
+   when the name changes, and one that followed the name follows it again. In the crew the bot shows the agent's name, its nickname there; direct
+   messages have no crew, so the bot's direct messages (its permission requests, for one) show
+   this username.
+5. Chat mode: Direct (it replies right in its channel), A thread for each message (it starts
    a thread on each message in its channel and answers there) or Forum (its channel is a
    forum, one post per piece of work); Forum by default. A channel is a text channel or a
    forum for good, so once a try has made the agent's channel, even one whose result the Mac
    app couldn't save yet, only the modes of that channel's kind are offered, and the others
    say why. Moving a text-channel agent to a forum isn't part of creating it.
-5. Claude config: chosen and checked as for the Steward, with the same list, folder picker,
+6. Claude config: chosen and checked as for the Steward, with the same list, folder picker,
    missing tools and sign-in command; the plugin is turned on for the agent's main folder
    only. On a device the list is that device's configs, with New config on <device>… in place of
    the folder picker, and the check runs there (see Agents on devices).
-6. Model: Default (the Claude config's own model, chosen at first), Opus, Sonnet, Haiku or
+7. Model: Default (the Claude config's own model, chosen at first), Opus, Sonnet, Haiku or
    Fable, Claude Code's aliases for each one's latest version. It comes after the Claude
    config because Fable is offered only when the check of the chosen config says its plan is
    Max or Ultra, which count Fable toward the plan up to half of the weekly limit, and the
@@ -470,9 +487,9 @@ dialog's menu.
    checked, it says nothing about Fable. A Fable that a kept try or an unfinished agent brings
    back, with a config whose plan doesn't include it, is shown as the field's problem, and
    Create waits for another model or config.
-7. Effort: low, medium, high, xhigh or max, max by default; a model that doesn't support a
+8. Effort: low, medium, high, xhigh or max, max by default; a model that doesn't support a
    level uses its highest one.
-8. Main folder: by default a new folder named after the agent, `workspace/<name>/`, made
+9. Main folder: by default a new folder named after the agent, `workspace/<name>/`, made
    when the agent is created and offered when the name has no `/` and doesn't start with
    `.`; for another name the field says to choose a folder. Otherwise a folder under
    `workspace/` from the Mac app's list, narrowed by typing part of its path in Search or
@@ -501,10 +518,10 @@ dialog's menu.
    folder inside `workspace/` and it is still empty; one that was there already stays, and one
    already gone is skipped. On a device, `workspace/` is that device's `~/SoloCrew/workspace/`,
    listed and made there, and there is no folder picker.
-9. Extra folders: optional, added with the folder picker and removable until the agent is
+10. Extra folders: optional, added with the folder picker and removable until the agent is
    created. On a device each is typed as its full path there and added once the device says
    it is a folder the account can list over SSH.
-10. "Don't ask before each action", off by default.
+11. "Don't ask before each action", off by default.
 
 Create saves the agent before any request, with its name, device, Claude config, folders, owner,
 server, permission choice, chat mode, model and effort. The app then makes a bot application
@@ -515,9 +532,24 @@ auto-archive duration of 10080 minutes, the longest the server takes), else a te
 it the bot also gets a member overwrite allowing those permissions plus Create Public Threads
 and Send Messages in Threads, whatever the chat mode, so clients can tell the channel is the
 bot's, and the agent can start threads and reply in threads and posts in any mode it may later
-switch to. Then it starts the agent. As for the Steward, each result is saved before the next
-request, so trying again continues where it stopped without a second bot or channel; as for
-the Steward, a request the server carried out whose answer never arrived is made again. A
+switch to. It then gives the bot the username from the field, and in the crew a nickname, the
+agent's name as the server reads a nickname (without the invisible characters it strips), cut to
+the server's 32 characters as it counts them (UTF-16 units, without splitting a character).
+Then it starts the agent. It gives both names on every try, so a retry after any failure ends as
+the first try does; the server keeps a username the bot already has as it is, without counting
+it as a change. When the server refuses the username itself (one it blocks or finds taken, say,
+or after five changes in three hours), the try stops there and says why under the Username
+field while it holds that username; the field stays open to change for Try again. When it
+refuses the nickname (one it blocks, or one the user may not give), which no retry could change,
+the agent's name being its bot's for good, the try goes on without it: the crew shows the bot's
+username, the page says why once the agent is set up, and Edit's Save gives the nickname again.
+A try that stops at either call for any other reason has made the agent's channel but not
+started it: Try again finishes it, and after the app quits it is on the Agents tab, where Start
+starts it and Edit's Save gives its bot the agent's name as its nickname (a username typed in
+Create isn't kept there; type it in Edit). As for the Steward, each result is saved before the
+next request, so trying again continues where it stopped without a second bot or channel; as
+for the Steward, a request the
+server carried out whose answer never arrived is made again. A
 channel already made is kept, whatever chat mode a retry asks for; the Mac app refuses a mode
 of the other kind for it, and the page doesn't offer one. Trying again continues the user's
 own agent on this server whose setup didn't finish under the name asked for, else the one the
@@ -532,9 +564,12 @@ gets an old one's settings, and only a change of name switches them, so reopenin
 keeps what it asked for. A switch of account or server starts the form afresh. Another
 account's agent, or one that is set up, is left alone, and the Mac app refuses a second agent
 with its name. Each retry adds the bot to the crew again once the channel exists, a bot
-already there counting as added. After a failure the page says why at its top, which it brings
-into view, and also offers Create a different agent, which starts the form afresh: the agent
-that failed stays unfinished, and asking for its name again finishes it. A server result the
+already there counting as added. After a failure the page says why at its top, or under the
+Username field when the server refused the username, and brings that into view, and also
+offers Create a different agent, which starts the form afresh: the agent that failed stays
+unfinished, and asking for its name again finishes it, unless the try had made its channel (it
+stopped at the bot's names or the start): that agent is set up, so its name is taken, and the
+Agents tab has it, where Start starts it and Edit gives its bot its names. A server result the
 Mac app couldn't save is kept until it is saved, its agent is gone, or the user starts over,
 which tries it once more and then lets it go, as quitting the app would, so a save the Mac app
 keeps refusing can't hold up another agent; the new form doesn't wait for that try, which the
@@ -595,7 +630,14 @@ channel saved) also has Edit, which puts its form in the tab's place, with Back;
 account's agent, one on another server and one whose setup didn't finish, which Create an
 Agent finishes, have none. The form is Create an Agent's page for that agent: the device, its
 crew and name as text, since its bot and channel were made with them, then the same fields,
-filled with its settings, and Save at the end. A forum agent's chat mode offers Forum alone; a
+filled with its settings, and Save at the end. The Username field shows the bot's username as
+the server has it, read with its member in the crew when the form opens (a read that fails says
+why under the field, with Try again, and until it works the field can't change and Save leaves
+the bot's names alone, still saying what the last save couldn't change on them). The form the
+page opens right after a save the server didn't take a username for shows the username tried,
+with the reason while the field holds it; a reset of the
+page's edits, or any later opening, starts from the bot's own. A forum agent's chat mode offers
+Forum alone; a
 text-channel agent's offers Direct, A thread for each message and Forum, which moves it to a
 forum (below), and never back. The Claude config is checked when
 the form opens and whenever another is chosen, and Fable follows the chosen config's plan, as
@@ -607,8 +649,22 @@ app then refuses the save, as when creating, while a move to a forum (below) tha
 keeps it, and its Try again finds it. Save is one save with the agent's ID and every setting on
 the page (Claude config, main folder, extra folders, chat mode, model and effort, and the permission choice when it changed,
 so one the agent's status is saving meanwhile isn't put back), never its crew,
-name, bot or channel, and makes no request to the server, unless it moves the agent to a forum
-(below). While it runs, Save shows progress
+name, bot or channel. Before it, with the user's sign-in, Save changes the bot's username when
+the field differs from the bot's, then sets the bot's nickname in the crew to the agent's name
+when the member's isn't that already (an agent set up before the setup gave one) or the username
+changed: the server publishes a bot's new username only through the bot's own connection, which
+a stopped agent hasn't, while the member update a nickname makes carries the bot's user, which the
+crew's clients, its owner's included, take as its latest (a passive session in a crew of over 250
+members doesn't get it, so the window that saved also takes the new username and nickname from
+the server's answers, as Create an Agent's does; a window that gets the member update shows the
+new username on the bot's messages everywhere, its direct messages included). Neither call stops
+the other or the save; each that fails says why under its field (the nickname's under the name),
+for example the server's limit of five username changes in three hours, and the Agents tab then
+opens the form again on what was saved.
+After a save whose call failed, the next Save sends the nickname again: it may have been taking a
+new username to the crew, or a rename whose answer was lost may have landed. Otherwise Save makes
+no request to the server,
+unless it moves the agent to a forum (below). While it runs, Save shows progress
 and nothing on the page can change, Back included, since the save may wait behind another
 agent's start and only the form can say it was refused; a refused save says why above Save
 and keeps the form as it was. A save returns to the list, which shows what was saved, the permission choice
@@ -690,14 +746,16 @@ the agent's form, as Edit opens it but without Back and without the permission c
 status has already, so the page has one control for it, and a change there keeps the form's
 unsaved edits. Edits not saved yet, or a save under way, hold the tab as the other channel
 settings tabs hold theirs: leaving it or closing the settings first shows their unsaved-changes
-banner, which resets or saves them. A save from the form opens the form again on what was saved. A
+banner, which resets or saves them; a username typed counts. A save from the form opens the form
+again on what was saved, still saying why the server didn't take the bot's names, if it didn't. A
 move to a forum made anywhere updates the agents the window keeps. A text-channel agent moved to a
 forum from the tab shows the move's progress in the form, which holds the tab, until the move
 ends; the old channel's settings then say that the agent moved to another channel, above its
 status, without the form: its button opens the new channel, a rename of the old channel that
 failed is offered again there, and a later step that failed, such as the restart, is said too,
-with the status's own Start or Restart. The tab stays while it is open; once the user leaves it
-the old channel has none, while the forum's settings have it.
+with the status's own Start or Restart, as is what the save couldn't change on the bot's names,
+whether the move finished or not. The tab stays while it is open; once the user leaves it the old channel has none, while the
+forum's settings have it.
 
 SoloCrew settings' Agents tab stays, listing every agent, even one whose channel is gone or that
 the user can't see.

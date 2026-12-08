@@ -33,6 +33,7 @@ import {deviceStewardSetup, residentMark} from '@app/features/solocrew/DeviceSte
 import {forumConversion, oldChannelName} from '@app/features/solocrew/ForumConversion';
 import * as M from '@app/features/solocrew/SoloCrewMessages';
 import {
+	type BotNameProblems,
 	belongsElsewhere,
 	canEdit,
 	chosenClaudeConfig,
@@ -205,8 +206,10 @@ export async function withSignedInPost(
 	const signedIn = () => !ticket.isStale && Authentication.currentUserId === ownerId && currentApiUrl() === apiUrl;
 	const post: SpritePost = async <T,>(path: string, body: Record<string, unknown>) =>
 		(await http.post<T>(path, {body})).body;
+	// A refusal of blocked content is said on the page, as each setup and edit says why it stopped: the
+	// generic modal would also say a setup failed that went on without a refused nickname.
 	const patch: SpritePatch = async <T,>(path: string, body: Record<string, unknown>) =>
-		(await http.patch<T>(path, {body})).body;
+		(await http.patch<T>(path, {body, suppressContentBlockedModal: true})).body;
 	const remove: SpriteRemove = async (path) => (await http.delete(path)).body;
 	try {
 		await work(postWhile(post, signedIn), apiUrl, postWhile(patch, signedIn), removeWhile(remove, signedIn));
@@ -1338,25 +1341,36 @@ interface AgentsPageProps extends Omit<PageProps, 'onState'> {
 
 const AgentsPage = observer(({desktop, state, onAgent}: AgentsPageProps) => {
 	const {i18n} = useLingui();
-	// The agent whose edit takes the tab's place, while it may still be edited.
+	// The agent whose edit takes the tab's place, while it may still be edited, and its form's opening:
+	// a save the server didn't take the bot's names for opens it anew on what was saved.
 	const [editing, setEditing] = useState<string | null>(null);
+	const [opening, setOpening] = useState(0);
+	// What that save couldn't change, for the form opened anew; an edit opened from the list starts clean.
+	const [handed, setHanded] = useState<BotNameProblems | null>(null);
 	const account = currentAccount();
 	const edited = state.agents.find((agent) => agent.id === editing);
 	if (edited !== undefined && canEdit(edited, account)) {
 		return (
 			<AgentForm
 				// A new form once its move to a forum gives it a new channel, which a form opened before can't show.
-				key={`${edited.id}:${edited.channelId}`}
+				key={`${edited.id}:${edited.channelId}:${opening}`}
 				desktop={desktop}
 				mode={{
 					kind: 'edit',
 					agent: edited,
 					// Into the window's state, so the list shows what was saved, then back to it, unless
-					// the window left this edit while the save ran.
-					onSaved: (saved) => {
+					// the window left this edit while the save ran. When the server didn't take the bot's
+					// names, the form opens again on what was saved, saying why under their fields.
+					onSaved: (saved, problems) => {
 						onAgent(saved);
-						setEditing((current) => (current === saved.id ? null : current));
+						setHanded(problems);
+						if (problems !== null) setOpening((current) => current + 1);
+						else setEditing((current) => (current === saved.id ? null : current));
 					},
+					problems: handed,
+					// Known before a move, too: one whose restart fails ends without onSaved, while its forum
+					// still opens the form anew.
+					onNames: setHanded,
 					onBack: () => setEditing(null),
 				}}
 				data-flx="solocrew.solo-crew-settings-modal.agents-page.agent-form"
@@ -1383,7 +1397,14 @@ const AgentsPage = observer(({desktop, state, onAgent}: AgentsPageProps) => {
 					onSaved={isSetUp(agent) ? onAgent : undefined}
 					// Only this account's set-up agents on this server: Create an Agent finishes an unfinished
 					// one, and another account's isn't this one's to change.
-					onEdit={canEdit(agent, account) ? () => setEditing(agent.id) : undefined}
+					onEdit={
+						canEdit(agent, account)
+							? () => {
+									setHanded(null);
+									setEditing(agent.id);
+								}
+							: undefined
+					}
 					data-flx="solocrew.solo-crew-settings-modal.agents-page.agent-status-view"
 				/>
 			))}
