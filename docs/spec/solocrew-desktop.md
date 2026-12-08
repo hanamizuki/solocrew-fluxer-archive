@@ -716,11 +716,13 @@ the user can't see.
   it is in neither Mac's process arguments; the app doesn't log or keep it, and masks it in what
   comes back should anything there print it. On the device it stays a variable of the script's shell,
   put only in the environment of `sudo -A -k -v` and of `lockf` running Homebrew's installer, and so
-  of what the installer starts (processes of the account whose password it is), whose sudo runs the askpass
-  helper: a script made for that install, mode 0700, in a new `mktemp -d` folder that a trap removes
-  on every exit, which prints the password from its environment and holds none of it. The login
-  shell's PATH probe, `dseditgroup`, the installer's download and `brew install tmux` don't get it,
-  and nothing writes it to a file.
+  of what the installer starts (processes of the account whose password it is), whose sudo runs the
+  askpass helper: a script made for that install, mode 0700, in a new `mktemp -d` folder that a trap
+  removes on every exit, which prints the password from its environment and holds none of it. The
+  login shell's PATH probe, `dseditgroup`, the installer's download and `brew install tmux` don't get
+  it, and nothing writes it to a file.
+- What a device downloads to run (Claude Code's and Homebrew's installers, bun) comes through
+  `curl --disable`, so the account's `~/.curlrc` there, which could turn TLS checks off, isn't read.
 - A start, here or on a device, refuses a Claude config whose settings (`settings.json` in it,
   the Mac's managed settings, or the main folder's own `.claude/settings.json` and
   `.claude/settings.local.json`) set `CLAUDE_CODE_PLUGIN_DIRS` or `CLAUDE_CODE_PLUGIN_SEED_DIR` in

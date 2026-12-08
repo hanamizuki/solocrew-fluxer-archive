@@ -258,14 +258,15 @@ const HOMEBREW_LOCK = '/usr/bin/lockf -k -s -t 0 "$HOME/.solocrew/.homebrew-lock
 
 // Claude Code with Anthropic's installer, fetched to a file first so a failed download runs nothing,
 // or tmux with Homebrew; both with the umask they expect. What they print goes to standard error,
-// whose last line says why when they fail.
+// whose last line says why when they fail. Every download of what runs there is curl --disable: the
+// account's ~/.curlrc, which could turn TLS checks off, isn't read.
 const INSTALL = `tool=$1 probe=$2 brew_dirs=$3 installer=$4
 search=$(tools_path)
 umask 022
 case $tool in
 	claude)
 		w=$(mktemp -d) || exit 3
-		/usr/bin/curl -fsSL --max-time 120 -o "$w/install.sh" "$installer" >&2 && /bin/bash "$w/install.sh" >&2; r=$?
+		/usr/bin/curl --disable -fsSL --max-time 120 -o "$w/install.sh" "$installer" >&2 && /bin/bash "$w/install.sh" >&2; r=$?
 		rm -rf "$w"; [ $r = 0 ] || exit 3 ;;
 	tmux) brew=$(find_tool brew) || { echo 'Homebrew isn’t on this Mac' >&2; exit 3; }
 		(umask 077; mkdir -p "$HOME/.solocrew") || exit 3
@@ -318,7 +319,7 @@ if ! brew=$(find_tool brew); then
 		outcome wrong-password; finish
 	}
 	umask 022
-	e=$(/usr/bin/curl -fsSL --max-time 120 -o "$w/install.sh" "$installer" 2>&1) || failed
+	e=$(/usr/bin/curl --disable -fsSL --max-time 120 -o "$w/install.sh" "$installer" 2>&1) || failed
 	e=$(NONINTERACTIVE=1 SOLOCREW_SUDO_PASSWORD=$password SUDO_ASKPASS=$h \\
 		${HOMEBREW_LOCK} /bin/bash "$w/install.sh" 2>&1 > /dev/null)
 	locked $?
@@ -468,7 +469,7 @@ download_bun() {
 	mkdir -p "$HOME/.solocrew/bin" || return 1
 	w=$(mktemp -d "$HOME/.solocrew/bun-download-XXXXXX") || return 1
 	r=1
-	/usr/bin/curl -fsSL --max-time 120 -o "$w/$b.zip" "$bun_url/$b.zip" && /usr/bin/unzip -oqd "$w" "$w/$b.zip" &&
+	/usr/bin/curl --disable -fsSL --max-time 120 -o "$w/$b.zip" "$bun_url/$b.zip" && /usr/bin/unzip -oqd "$w" "$w/$b.zip" &&
 		chmod 755 "$w/$b/bun" && "$w/$b/bun" --version >/dev/null 2>&1 && mv -f "$w/$b/bun" "$HOME/.solocrew/bin/bun" && r=0
 	rm -rf "$w"
 	return $r

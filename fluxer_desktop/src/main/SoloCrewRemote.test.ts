@@ -801,6 +801,13 @@ describe.skipIf(!MAC)('installing Homebrew and tmux on a device', () => {
 		expect(toolCalls().map(({tool}) => tool)).toEqual(['dseditgroup']);
 	});
 
+	it('downloads the installer without the account’s curl settings', async () => {
+		const device = setDevice({tmux: false});
+		// Read, it would refuse every protocol, the installer's download among them.
+		writeFileSync(path.join(deviceHome(), '.curlrc'), 'proto = "-all"\n');
+		await expect(install(device)).resolves.toEqual({outcome: 'installed', reason: null});
+	});
+
 	it('only runs brew install tmux when Homebrew is there', async () => {
 		const device = setDevice({tmux: false, brew: true});
 		await expect(install(device)).resolves.toEqual({outcome: 'installed', reason: null});
