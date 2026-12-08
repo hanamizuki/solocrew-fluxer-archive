@@ -983,18 +983,20 @@ here, with the same window, values and plugin patch.
   (Apple's Command Line Tools too, which Homebrew's installer installs when they're missing), and
   asks for the password of the device's account in a dialog (see Security). The device's script
   stops before installing anything when the account isn't an administrator there
-  (`dseditgroup -o checkmember`), checks the password with `sudo -A -v`, tried once, so a wrong one
-  fails once and the dialog asks again, then downloads Homebrew's official installer
+  (`dseditgroup -o checkmember`), checks the password with `sudo -A -k -v`, asked afresh whatever
+  sudo has cached and tried once, so a wrong one fails once and the dialog asks again, then downloads
+  Homebrew's official installer
   (`https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh`) and runs it with bash,
   `NONINTERACTIVE=1` and `SUDO_ASKPASS`, then `brew install tmux` with the brew it finds, and
   `sudo -k`. It doesn't change the account's shell files. When Homebrew is there by then, only
   `brew install tmux` runs. While it runs the form says so; it can take many minutes. It ends
   installed (and the config is checked again), stopped for a wrong password or an account that isn't
   an administrator, unable to reach the device, failed (the download, the installer or brew, with
-  the last lines of their error output), or without an answer in 30 minutes, when it may still be
-  running there. The installer runs under `~/.solocrew/.homebrew-lock` there, so while one is still
-  running (from a try this Mac stopped waiting for, or another Mac's), a new one stops and says so.
-  One install runs on a device at a time from this Mac; another asked for meanwhile is refused.
+  the last lines of their error output, kept in memory there, never in a file), or without an answer
+  in 30 minutes, when it may still be running there. The installer and every `brew install tmux`
+  there run under `~/.solocrew/.homebrew-lock` (lockf, not waiting), so while one is still running
+  (from a try this Mac stopped waiting for, or another Mac's), a new one stops and says so. One
+  install runs on a device at a time from this Mac; another asked for meanwhile is refused.
 - Folders: the main folder is a folder inside the device's `~/SoloCrew/workspace/` once links are
   resolved there, whose real path a save would accept; the list offers what this Mac's list would
   (hidden folders left out, links not followed but a linked workspace itself, the folders in those

@@ -257,18 +257,19 @@ const logged = (tool, code) => {
 };
 `;
 
-// sudo as far as the script and the installer use it: -k forgets; -A asks the askpass helper, up to three
-// times as sudo's passwd_tries, stopping once it gives no answer, and checks the answer against the
-// password's SHA-256; then runs the command, if any. It notes the helper's mode, its folder's, whether the
-// helper's text holds the answer, and whether any process's arguments do right then.
+// sudo as far as the script and the installer use it: -k alone forgets; -A asks the askpass helper, up to
+// three times as sudo's passwd_tries, stopping once it gives no answer, and checks the answer against the
+// password's SHA-256; then runs the command, if any. With .test-sudo-cached, a credential sudo cached
+// earlier answers instead, unless -k says to ignore it. It notes the helper's mode, its folder's, whether
+// the helper's text holds the answer, and whether any process's arguments do right then.
 const FAKE_SUDO = String.raw`${TOOL_LOG}
-if (call.args[0] === '-k') logged('sudo', 0);
+if (call.args[0] === '-k' && call.args.length === 1) logged('sudo', 0);
 if (call.args[0] !== '-A' || call.askpass === null) logged('sudo', 1);
 if (flag('sudo-refuses')) {
 	process.stderr.write('Sorry, user someone may not run sudo on studio.\n');
 	logged('sudo', 1);
 }
-let right = false;
+let right = flag('sudo-cached') && !call.args.includes('-k');
 call.prompts = 0;
 while (!right && call.prompts < 3) {
 	let answer = '';
@@ -287,7 +288,7 @@ if (!right) {
 	process.stderr.write('sudo: 1 incorrect password attempt\n');
 	logged('sudo', 1);
 }
-const command = call.args.slice(1).filter((arg) => arg !== '-v');
+const command = call.args.slice(1).filter((arg) => arg !== '-v' && arg !== '-k');
 if (command.length > 0) execFileSync(command[0], command.slice(1), {stdio: 'inherit'});
 logged('sudo', 0);
 `;
@@ -309,7 +310,11 @@ execFileSync(path.join(__dirname, 'sudo'), ['-A', '/usr/bin/true'], {stdio: 'inh
 for (let waited = 0; flag('waits') && !flag('go') && waited < 300; waited += 1) {
 	Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
 }
-if (flag('echoes')) process.stderr.write('The password: ' + process.env.SOLOCREW_SUDO_PASSWORD + '\n');
+if (flag('echoes')) {
+	process.stderr.write('The password: ' + process.env.SOLOCREW_SUDO_PASSWORD + '\n');
+	const folder = path.dirname(process.env.SUDO_ASKPASS);
+	call.passwordInFolder = fs.readdirSync(folder).some((file) => fs.readFileSync(path.join(folder, file), 'utf8').includes(process.env.SOLOCREW_SUDO_PASSWORD));
+}
 if (flag('fails')) {
 	process.stderr.write('==> Installing Command Line Tools for Xcode\nFailed during: /usr/bin/sudo -A /usr/sbin/softwareupdate -i Command Line Tools for Xcode\n');
 	logged('installer', 1);
@@ -399,8 +404,9 @@ function tmux(...args: Array<string>): string {
 	return execFileSync(TMUX as string, ['-u', '-L', SOCKET, ...args], {encoding: 'utf8'});
 }
 
-function sshCalls(): Array<{host: string; command: string}> {
-	const log = path.join(world, 'ssh.jsonl');
+/** A JSON-lines log in the test's world, one record per line; none before the first. */
+function jsonLines<T>(name: string): Array<T> {
+	const log = path.join(world, name);
 	return existsSync(log)
 		? readFileSync(log, 'utf8')
 				.trim()
@@ -408,6 +414,8 @@ function sshCalls(): Array<{host: string; command: string}> {
 				.map((line) => JSON.parse(line))
 		: [];
 }
+
+const sshCalls = () => jsonLines<{host: string; command: string}>('ssh.jsonl');
 
 /** How the fake claude on the device was started, once it has been. */
 async function claudeRuns(count = 1): Promise<Array<{args: Array<string>; cwd: string; env: Record<string, string>}>> {
@@ -681,15 +689,7 @@ interface ToolCall {
 	readonly [detail: string]: unknown;
 }
 
-function toolCalls(): Array<ToolCall> {
-	const log = path.join(world, 'tools.jsonl');
-	return existsSync(log)
-		? readFileSync(log, 'utf8')
-				.trim()
-				.split('\n')
-				.map((line) => JSON.parse(line))
-		: [];
-}
+const toolCalls = () => jsonLines<ToolCall>('tools.jsonl');
 
 /** Every file's text under `folder`, links not followed. */
 function textsUnder(folder: string): Array<string> {
@@ -728,7 +728,7 @@ describe.skipIf(!MAC)('installing Homebrew and tmux on a device', () => {
 		const calls = toolCalls();
 		expect(calls.map(({tool, args}) => [tool, ...args])).toEqual([
 			['dseditgroup', '-o', 'checkmember', '-m', USER, 'admin'],
-			['sudo', '-A', '-v'],
+			['sudo', '-A', '-k', '-v'],
 			// The installer's own sudo, through the same helper.
 			['sudo', '-A', '/usr/bin/true'],
 			['installer'],
@@ -759,7 +759,7 @@ describe.skipIf(!MAC)('installing Homebrew and tmux on a device', () => {
 		const calls = toolCalls();
 		expect(calls.map(({tool, args}) => [tool, ...args])).toEqual([
 			['dseditgroup', '-o', 'checkmember', '-m', USER, 'admin'],
-			['sudo', '-A', '-v'],
+			['sudo', '-A', '-k', '-v'],
 			['sudo', '-k'],
 		]);
 		expect(calls[1]).toMatchObject({prompts: 1, helper: {holdsPassword: false}});
@@ -790,11 +790,12 @@ describe.skipIf(!MAC)('installing Homebrew and tmux on a device', () => {
 		expect(failed.reason).toContain(
 			'Failed during: /usr/bin/sudo -A /usr/sbin/softwareupdate -i Command Line Tools for Xcode',
 		);
-		// The installer printed the password it was given: it comes back hidden.
+		// The installer printed the password it was given: never into a file there, and it comes back hidden.
 		expect(failed.reason).toContain('The password: …');
 		expect(failed.reason).not.toContain(DEVICE_PASSWORD);
 		const calls = toolCalls();
 		expect(calls.map(({tool}) => tool)).toEqual(['dseditgroup', 'sudo', 'sudo', 'installer', 'sudo']);
+		expect(calls[3]).toMatchObject({passwordInFolder: false});
 		expect(existsSync(path.dirname(String(calls[1]?.askpass)))).toBe(false);
 	});
 
@@ -827,21 +828,39 @@ describe.skipIf(!MAC)('installing Homebrew and tmux on a device', () => {
 		expect(toolCalls().map(({tool}) => tool)).toEqual(['dseditgroup', 'sudo', 'sudo']);
 	});
 
-	it('leaves an earlier install still running there alone', async () => {
+	it('asks sudo for the password afresh, whatever it has cached', async () => {
 		const device = setDevice({tmux: false});
-		const lock = path.join(deviceHome(), '.solocrew', '.homebrew-lock');
-		mkdirSync(path.dirname(lock), {recursive: true});
-		// Homebrew's installer from a try this Mac stopped waiting for.
-		const earlier = spawn('/usr/bin/lockf', ['-k', lock, '/bin/sleep', '30'], {detached: true, stdio: 'ignore'});
-		try {
+		flag('sudo-cached');
+		await expect(install(device, 'not the password')).resolves.toEqual({outcome: 'wrong-password', reason: null});
+		expect(toolCalls()[1]).toMatchObject({args: ['-A', '-k', '-v'], prompts: 1});
+	});
+
+	it('leaves an earlier install still running there alone, with or without Homebrew there yet', async () => {
+		// Homebrew's installer, or brew, from a try this Mac stopped waiting for or from another Mac.
+		const holders: Array<ChildProcess> = [];
+		const holdLock = async () => {
+			const lock = path.join(deviceHome(), '.solocrew', '.homebrew-lock');
+			mkdirSync(path.dirname(lock), {recursive: true});
+			holders.push(spawn('/usr/bin/lockf', ['-k', lock, '/bin/sleep', '30'], {detached: true, stdio: 'ignore'}));
 			await vi.waitFor(() =>
 				expect(spawnSync('/usr/bin/lockf', ['-k', '-t', '0', lock, '/usr/bin/true']).status).toBe(75),
 			);
+		};
+		try {
+			const device = setDevice({tmux: false});
+			await holdLock();
 			await expect(install(device)).resolves.toEqual({outcome: 'busy', reason: null});
 			// sudo -v, then sudo -k on the way out: no installer ran.
 			expect(toolCalls().map(({tool}) => tool)).toEqual(['dseditgroup', 'sudo', 'sudo']);
+			const brewed = setDevice({tmux: false, brew: true});
+			await holdLock();
+			await expect(install(brewed)).resolves.toEqual({outcome: 'busy', reason: null});
+			await expect(installOnDevice(fake.tools, paths, brewed, 'tmux', setting)).rejects.toThrow(
+				'Homebrew is still being installed there by an earlier try',
+			);
+			expect(existsSync(path.join(deviceBin(), 'tmux'))).toBe(false);
 		} finally {
-			if (earlier.pid !== undefined) process.kill(-earlier.pid);
+			for (const holder of holders) if (holder.pid !== undefined) process.kill(-holder.pid);
 		}
 	});
 

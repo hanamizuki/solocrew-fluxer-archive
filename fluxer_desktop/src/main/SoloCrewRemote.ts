@@ -247,6 +247,11 @@ if [ -n "$claude" ] && [ -d "$config" ]; then
 fi
 finish`;
 
+// Where every brew install there runs, and Homebrew's installer: one at a time on a device, from this
+// Mac or another, also when this Mac stopped waiting for an earlier one. lockf takes it or gives up at
+// once (75).
+const HOMEBREW_LOCK = '/usr/bin/lockf -k -t 0 "$HOME/.solocrew/.homebrew-lock"';
+
 // Claude Code with Anthropic's installer, fetched to a file first so a failed download runs nothing,
 // or tmux with Homebrew; both with the umask they expect. What they print goes to standard error,
 // whose last line says why when they fail.
@@ -259,7 +264,10 @@ case $tool in
 		/usr/bin/curl -fsSL --max-time 120 -o "$w/install.sh" "$installer" >&2 && /bin/bash "$w/install.sh" >&2; r=$?
 		rm -rf "$w"; [ $r = 0 ] || exit 3 ;;
 	tmux) brew=$(find_tool brew) || { echo 'Homebrew isn’t on this Mac' >&2; exit 3; }
-		PATH=$search "$brew" install tmux >&2 || exit 3 ;;
+		mkdir -p "$HOME/.solocrew" || exit 3
+		PATH=$search ${HOMEBREW_LOCK} "$brew" install tmux >&2; r=$?
+		[ $r = 75 ] && echo 'Homebrew is still being installed there by an earlier try' >&2
+		[ $r = 0 ] || exit 3 ;;
 	*) exit 3 ;;
 esac
 # Claude Code goes into ~/.local/bin and tmux beside brew, both already searched.
@@ -274,11 +282,10 @@ finish`;
 // password, the last value, stays a variable of this shell, put only in the environment of sudo -v and
 // of the installer, and so of what the installer starts, whose sudo runs the helper: never an argument,
 // never in a file, nor in the environment of the login shell's probe, dseditgroup, curl or brew install.
-// sudo -v tries it once (the helper answers once while SOLOCREW_SUDO_ONCE names a file), so a wrong one
-// fails once, before the installer runs. The installer runs under ~/.solocrew/.homebrew-lock, so one still
-// running there, from a try this Mac stopped waiting for or from another Mac, is never joined by a second.
-// The installer's and brew's error output goes to a log in that folder, whose last lines tell why one
-// failed.
+// sudo -k -v asks for it afresh, never trusting a cached sudo, and once (the helper answers once while
+// SOLOCREW_SUDO_ONCE names a file), so a wrong one fails once, before the installer runs. The installer
+// and brew install run under HOMEBREW_LOCK. What each step prints on its error output is kept in memory,
+// never in a file, as the installer's could hold anything; its last lines tell why one failed.
 const HOMEBREW = `probe=$1 brew_dirs=$2 installer=$3 sudo=$4 groups=$5 password=$6; set --
 search=$(tools_path)
 w=$(mktemp -d) || exit 3
@@ -286,33 +293,35 @@ asked=
 trap '[ -z "$asked" ] || "$sudo" -k 2>/dev/null; rm -rf "$w"' EXIT
 # A connection that closed shows when the script next writes: SIGPIPE, then the EXIT trap.
 trap 'exit 3' HUP INT TERM PIPE
-log="$w/log"
+e=
 outcome() { section values; say outcome "$1"; }
-failed() { [ -z "$1" ] || echo "$1" >> "$log"; outcome failed; section error; tail -n 15 "$log" | /usr/bin/base64; finish; }
+failed() { [ -z "$1" ] || e=$1; outcome failed; section error; printf '%s\\n' "$e" | tail -n 15 | /usr/bin/base64; finish; }
+locked() { case $1 in 0) ;; 75) outcome busy; finish ;; *) failed ;; esac; }
+mkdir -p "$HOME/.solocrew" || exit 3
 if ! brew=$(find_tool brew); then
 	"$groups" -o checkmember -m "$USER" admin >/dev/null 2>&1 || { outcome not-admin; finish; }
 	h="$w/askpass"
 	printf '%s\\n' '#!/bin/sh' '[ -z "$SOLOCREW_SUDO_ONCE" ] || /bin/rm "$SOLOCREW_SUDO_ONCE" 2>/dev/null || exit 1' \\
-		'printf "%s\\n" "$SOLOCREW_SUDO_PASSWORD"' > "$h" && chmod 700 "$h" && : > "$w/once" &&
-		mkdir -p "$HOME/.solocrew" || exit 3
+		'printf "%s\\n" "$SOLOCREW_SUDO_PASSWORD"' > "$h" && chmod 700 "$h" && : > "$w/once" || exit 3
 	asked=1
 	# The password goes in front of a program alone: before a function or a special builtin, a POSIX
 	# shell would keep it exported afterwards.
-	SOLOCREW_SUDO_ONCE="$w/once" SOLOCREW_SUDO_PASSWORD=$password SUDO_ASKPASS=$h "$sudo" -A -v 2>> "$log" || {
+	e=$(SOLOCREW_SUDO_ONCE="$w/once" SOLOCREW_SUDO_PASSWORD=$password SUDO_ASKPASS=$h "$sudo" -A -k -v 2>&1) || {
 		# sudo that never ran the helper failed for another reason than the password.
 		[ -e "$w/once" ] && failed
 		outcome wrong-password; finish
 	}
 	umask 022
-	/usr/bin/curl -fsSL --max-time 120 -o "$w/install.sh" "$installer" 2>> "$log" || failed
-	NONINTERACTIVE=1 SOLOCREW_SUDO_PASSWORD=$password SUDO_ASKPASS=$h \\
-		/usr/bin/lockf -k -t 0 "$HOME/.solocrew/.homebrew-lock" /bin/bash "$w/install.sh" > /dev/null 2>> "$log"
-	case $? in 0) ;; 75) outcome busy; finish ;; *) failed ;; esac
+	e=$(/usr/bin/curl -fsSL --max-time 120 -o "$w/install.sh" "$installer" 2>&1) || failed
+	e=$(NONINTERACTIVE=1 SOLOCREW_SUDO_PASSWORD=$password SUDO_ASKPASS=$h \\
+		${HOMEBREW_LOCK} /bin/bash "$w/install.sh" 2>&1 > /dev/null)
+	locked $?
 	brew=$(find_tool brew) || failed 'No brew was found after Homebrew’s installer ended'
 fi
 password=
 umask 022
-PATH=$search "$brew" install tmux > /dev/null 2>> "$log" || failed
+e=$(PATH=$search ${HOMEBREW_LOCK} "$brew" install tmux 2>&1 > /dev/null)
+locked $?
 outcome installed
 say path "$(find_tool tmux)"
 finish`;

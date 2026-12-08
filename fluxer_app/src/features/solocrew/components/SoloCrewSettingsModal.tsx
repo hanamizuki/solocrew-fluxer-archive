@@ -633,25 +633,27 @@ export function ClaudeConfigChoice({
 						: i18n._(M.INSTALLING_ON_DEVICE_DESCRIPTOR, {tool: TOOL_NAMES[installing], device: device.name})}
 				</p>
 			)}
-			{/* Only while the tool is still missing: one installed since, another way, needs no word. */}
-			{installFailed !== null && device !== null && checked?.missing.includes(installFailed.tool) === true && (
-				<>
-					<p
-						className={styles.problem}
-						data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.install-failed"
-					>
-						{installFailed.text}
-					</p>
-					{installFailed.lines !== null && (
-						<pre
-							className={styles.lastLines}
-							data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.install-failed-lines"
+			{/* While the tool is still missing, or no check says otherwise: one installed since, another way, needs no word. */}
+			{installFailed !== null &&
+				device !== null &&
+				(checked === null || checked.missing.includes(installFailed.tool)) && (
+					<>
+						<p
+							className={styles.problem}
+							data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.install-failed"
 						>
-							{installFailed.lines}
-						</pre>
-					)}
-				</>
-			)}
+							{installFailed.text}
+						</p>
+						{installFailed.lines !== null && (
+							<pre
+								className={styles.lastLines}
+								data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.install-failed-lines"
+							>
+								{installFailed.lines}
+							</pre>
+						)}
+					</>
+				)}
 			{checked !== null && checked.loggedIn === false && (
 				<>
 					<p className={styles.problem} data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.problem--2">
