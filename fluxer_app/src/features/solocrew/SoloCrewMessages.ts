@@ -1034,7 +1034,7 @@ export const NO_DEVICE_FOR_STEWARD_DESCRIPTOR = msg({
 });
 export const STEWARD_COMMUNITY_DESCRIPTION_DESCRIPTOR = msg({
 	message:
-		'Choose the community its bot joins, where its channel is made. Only communities where you can add its bot and make its channel are listed.',
+		'Choose the community its bot joins, where its channel is made. Only communities where you can create an agent are listed.',
 	comment: 'Explains the community field of the form that adds a Steward on another Mac.',
 });
 export const NO_STEWARD_COMMUNITIES_DESCRIPTOR = msg({
@@ -1056,6 +1056,10 @@ export const DEVICE_STEWARD_PROBLEM_NOT_SET_UP_DESCRIPTOR = msg({
 	message: '{name} isn’t fully set up. Add a Steward on its device again to finish it.',
 	comment:
 		'Why a Steward on another Mac didn’t start: its setup stopped part way. {name} is the Steward’s name; Add a Steward on another device is the button under the list.',
+});
+export const DEVICE_STEWARD_PROBLEM_MISSING_TOOLS_DESCRIPTOR = msg({
+	message: 'tmux or Claude Code is missing on the Mac {name} runs on.',
+	comment: 'Why a Steward on another Mac didn’t start. {name} is the Steward’s name.',
 });
 export const DEVICE_STEWARD_PROBLEM_WINDOW_TAKEN_DESCRIPTOR = msg({
 	message:

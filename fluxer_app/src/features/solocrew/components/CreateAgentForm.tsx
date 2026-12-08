@@ -42,7 +42,6 @@ import {
 } from '@app/features/solocrew/components/SoloCrewSettingsModal';
 import styles from '@app/features/solocrew/components/SoloCrewSettingsModal.module.css';
 import {deviceInstalls} from '@app/features/solocrew/DeviceInstalls';
-import {isNameTaken} from '@app/features/solocrew/DeviceStewardSetup';
 import {forumConversion, hasOwnAudience, oldChannelName} from '@app/features/solocrew/ForumConversion';
 import * as M from '@app/features/solocrew/SoloCrewMessages';
 import {
@@ -67,6 +66,7 @@ import {
 	foldName,
 	isAgentName,
 	isChannelName,
+	isNameTaken,
 	mainFolderFor,
 	modelProblem,
 	NEW_AGENT_SETTINGS,
@@ -135,7 +135,7 @@ const MODEL_NAMES: Readonly<Record<SoloCrewModel, string>> = {
 };
 
 /** The permissions creating an agent takes, as the permission settings name them. */
-function permissionNames(i18n: I18n): string {
+export function permissionNames(i18n: I18n): string {
 	const names = AGENT_PERMISSIONS.flatMap((permission) => {
 		const label = getPermissionTitleDescriptor(permission);
 		return label === null ? [] : [i18n._(label)];
@@ -437,9 +437,9 @@ export function DeviceField({
 			<p className={styles.description} data-flx="solocrew.create-agent-form.device-field.description">
 				{i18n._(description)}
 			</p>
-			{devices === null ? (
-				<Spinner data-flx="solocrew.create-agent-form.device-field.spinner" />
-			) : (
+			{devices === null && <Spinner data-flx="solocrew.create-agent-form.device-field.spinner" />}
+			{/* Without This Mac there may be nothing to offer, which the caller says. */}
+			{devices !== null && (withThisMac || devices.length > 0) && (
 				<RadioGroup
 					aria-label={i18n._(M.DEVICE_DESCRIPTOR)}
 					options={[
@@ -603,10 +603,7 @@ const NewAgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktop
 	// The Mac app refuses the Steward's window name, another agent's name and a device Steward's, and two
 	// names that differ only in case or Unicode form share a folder on the Mac's disk.
 	const others = [...agents.filter((agent) => agent.id !== continued?.id), ...(state?.stewards ?? [])];
-	const nameTaken = isNameTaken(
-		trimmed,
-		others.map((other) => other.name),
-	);
+	const nameTaken = isNameTaken(trimmed, others);
 	// The username the server would give a bot of this name, until one is typed; none for a name it
 	// can't make one from, or while the rule loads (or when it couldn't).
 	const suggested = rule === null || rule === 'failed' ? null : botUsername(trimmed, rule.transliterate);

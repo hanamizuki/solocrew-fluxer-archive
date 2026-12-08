@@ -9,12 +9,11 @@ import {HttpError} from '@app/features/platform/types/EndpointError';
 import {
 	type DeviceStewardSetupRequest,
 	DeviceStewardSetupState,
-	isNameTaken,
 	residentMark,
 	setUpDeviceSteward,
 	stewardName,
 } from '@app/features/solocrew/DeviceStewardSetup';
-import {agentChannelBody, SPRITE_PERMISSIONS, type SpritePost} from '@app/features/solocrew/SpriteSetup';
+import {agentChannelBody, isNameTaken, SPRITE_PERMISSIONS, type SpritePost} from '@app/features/solocrew/SpriteSetup';
 import type {
 	SoloCrewDeviceRecord,
 	SoloCrewDeviceSteward,
@@ -239,10 +238,10 @@ describe('isNameTaken', () => {
 		assert.strictEqual(isNameTaken('steward', []), true);
 		// tmux compares the window's name exactly, so only another record's name stops this one.
 		assert.strictEqual(isNameTaken('Steward', []), false);
-		assert.strictEqual(isNameTaken('Steward', ['steward']), true);
+		assert.strictEqual(isNameTaken('Steward', [{name: 'steward'}]), true);
 		// Café composed, then decomposed and in capitals: one folder on the Mac's disk.
-		assert.strictEqual(isNameTaken('CAFÉ', ['café']), true);
-		assert.strictEqual(isNameTaken('mini-steward', ['studio-steward', 'Scout']), false);
+		assert.strictEqual(isNameTaken('CAFÉ', [{name: 'café'}]), true);
+		assert.strictEqual(isNameTaken('mini-steward', [{name: 'studio-steward'}, {name: 'Scout'}]), false);
 	});
 });
 

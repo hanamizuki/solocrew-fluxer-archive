@@ -339,6 +339,16 @@ export function canMakeFolder(name: string): boolean {
 export const foldName = (value: string) => value.normalize('NFC').toLowerCase();
 
 /**
+ * Whether the Mac app refuses `name` for an agent or a Steward on a device: the Steward window's name,
+ * `steward`, compared exactly as tmux compares it, or, ignoring case and Unicode form, the name of one of
+ * `others`. The caller says whose those are: a Steward's are every agent, every other device Steward and
+ * this Mac's Steward; an agent's are the other agents and the device Stewards.
+ */
+export function isNameTaken(name: string, others: ReadonlyArray<{readonly name: string}>): boolean {
+	return name === 'steward' || others.some((other) => foldName(other.name) === foldName(name));
+}
+
+/**
  * The text of Search or make a folder as a path under workspace/: trimmed and in NFC, with the first of `roots`
  * it starts with, else a leading workspace/, and a trailing / dropped, so a path typed either way finds the
  * folder it names. `roots` are workspace/'s own path once a list gave it, and on a device also

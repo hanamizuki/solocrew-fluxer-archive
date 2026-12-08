@@ -1042,8 +1042,8 @@ msgstr "沒有可以新增小精靈的已配對裝置。請先在「裝置」分
 
 #. Explains the community field of the form that adds a Steward on another Mac.
 #: src/features/solocrew/SoloCrewMessages.ts
-msgid "Choose the community its bot joins, where its channel is made. Only communities where you can add its bot and make its channel are listed."
-msgstr "選擇它的機器人要加入的社群，它的頻道會建在那裡。只會列出你能加入它的機器人並建立它的頻道的社群。"
+msgid "Choose the community its bot joins, where its channel is made. Only communities where you can create an agent are listed."
+msgstr "選擇它的機器人要加入的社群，它的頻道會建在那裡。只會列出你能建立 Agent 的社群。"
 
 #. Shown in the form that adds a Steward on another Mac when no community the user is in lets them add its bot and make its channel. {permissions} lists the permissions’ names as the permission settings show them.
 #: src/features/solocrew/SoloCrewMessages.ts
@@ -1064,6 +1064,11 @@ msgstr "已經有 Agent 或其他小精靈使用這個名稱。"
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "{name} isn’t fully set up. Add a Steward on its device again to finish it."
 msgstr "{name} 還沒設定完成。在它的裝置上再新增一次小精靈就能接著完成。"
+
+#. Why a Steward on another Mac didn’t start. {name} is the Steward’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "tmux or Claude Code is missing on the Mac {name} runs on."
+msgstr "{name} 所在的 Mac 缺少 tmux 或 Claude Code。"
 
 #. Why a Steward on another Mac didn’t start: another tmux window there has its name. {name} is its name.
 #: src/features/solocrew/SoloCrewMessages.ts

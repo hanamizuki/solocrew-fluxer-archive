@@ -1269,8 +1269,9 @@ Steward), then its status (see Running the Steward), which also names its device
 each Steward on a device (see Stewards on devices) has its status as an agent has on the Agents tab: its
 name and status (Running, Waiting for you, Starting…, Stopped, Failed to start or Device unreachable),
 its crew, its device (a paired device's name, or a device removed since), why it didn't start (an
-agent's problems, naming it; one of this account whose setup didn't finish, and isn't being added right
-now, says so, and that adding a Steward on its device again finishes it), why the Mac app refused a
+agent's problems, naming it, with missing tools said as missing on the Mac it runs on rather than this
+one; one of this account whose setup didn't finish, and isn't being added right now, says so, and that
+adding a Steward on its device again finishes it), why the Mac app refused a
 Start, Stop, Restart or permission change, the sign-in command when its config isn't signed in, Start,
 Stop and Restart as an agent's, the window's last lines when it isn't running, the command that opens
 its window from this Mac's Terminal, the button that opens its channel and, once it is set up, its
@@ -1296,7 +1297,9 @@ status is asked for every five seconds, never while a request is pending.
      permissions, making its channel, and Manage Nicknames, which only an agent's bot uses), with this
      Mac's Steward's crew chosen first when it is one of them. The bot gets no nickname, so unlike
      Create an Agent the user needn't outrank it. A Steward being finished whose channel exists stays
-     in that channel's crew, which the field names instead.
+     in that channel's crew, which the field names instead. Every try adds the bot to the crew again,
+     so Create needs the crew the setup uses, the channel's included, to pass that check, and the field
+     says when it no longer does.
   3. Name: `<device name>-steward`, or the name of the Steward being finished, until the user types
      another: one the Mac app takes (trimmed, at most 80 characters, no control characters and no `#[`)
      and the server accepts for a text channel in the chosen crew, not `steward`, and not the name of an
@@ -1305,7 +1308,8 @@ status is asked for every five seconds, never while a request is pending.
   4. Claude config: the device's configs, read and checked there as for an agent on that device (tools,
      sign-in, the Homebrew and tmux installs), with New config on <device>…; first the config of a
      Steward being finished, else the device's SoloCrew folder's own. Create waits for a check of the
-     chosen config that passes, and for a config being made there.
+     chosen config that passes, and for a config being made on the chosen device; one still being made
+     on a device chosen before doesn't hold it.
   5. "Don't ask before each action", off by default.
 
   Create saves the Steward (its device, name, Claude config, owner, owner name, server and permission

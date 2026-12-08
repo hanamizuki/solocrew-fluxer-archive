@@ -156,10 +156,14 @@ const AGENT_PROBLEMS: Readonly<Record<SoloCrewProblem, MessageDescriptor>> = {
 	'start-error': M.AGENT_PROBLEM_START_ERROR_DESCRIPTOR,
 };
 
-/** An agent's problems, naming the Steward on a device where they name the agent's kind or its form. */
+/**
+ * An agent's problems, naming the Steward on a device where they name the agent's kind or its form, and
+ * its own Mac where they name this one.
+ */
 const DEVICE_STEWARD_PROBLEMS: Readonly<Record<SoloCrewProblem, MessageDescriptor>> = {
 	...AGENT_PROBLEMS,
 	'not-set-up': M.DEVICE_STEWARD_PROBLEM_NOT_SET_UP_DESCRIPTOR,
+	'missing-tools': M.DEVICE_STEWARD_PROBLEM_MISSING_TOOLS_DESCRIPTOR,
 	'window-taken': M.DEVICE_STEWARD_PROBLEM_WINDOW_TAKEN_DESCRIPTOR,
 };
 
@@ -1246,7 +1250,6 @@ export function AgentStatusView({
 	onEdit?: () => void;
 	hideOpenChannel?: boolean;
 }) {
-	const {i18n} = useLingui();
 	const devices = useDevices(desktop);
 	const actions = useMemo<BotActions>(() => {
 		// A window that starts now reads what is saved, and one seen down starts with it next time, so
@@ -1279,14 +1282,11 @@ export function AgentStatusView({
 			onEdit={onEdit}
 			hideOpenChannel={hideOpenChannel}
 			place={
-				<p className={styles.description} data-flx="solocrew.solo-crew-settings-modal.agent-status-view.device">
-					<strong data-flx="solocrew.solo-crew-settings-modal.agent-status-view.device-label">
-						{i18n._(M.DEVICE_DESCRIPTOR)}
-					</strong>{' '}
-					<span data-flx="solocrew.solo-crew-settings-modal.agent-status-view.device-name">
-						{deviceLabel(i18n, devices, agent.device)}
-					</span>
-				</p>
+				<DeviceLine
+					device={agent.device}
+					devices={devices}
+					data-flx="solocrew.solo-crew-settings-modal.agent-status-view.device-line"
+				/>
 			}
 			notice={
 				<OldChannelNotice
@@ -1625,10 +1625,10 @@ const StewardsPage = observer((props: StewardsPageProps) => {
 	};
 	// This Mac's Steward's status once it is set up, as before; its setup until then.
 	const sprite = isSetUp(state.sprite) && !spriteSetup.running ? state.sprite : null;
-	// The line about the mark goes with the marks: shown once any Steward has one.
+	// The line about the mark goes with the marks: shown once any Steward has one, as this Mac's always
+	// does once its status is shown, which is only when it is set up.
 	const marked =
-		(sprite !== null && residentMark(sprite, THIS_MAC, state.resident) !== null) ||
-		state.stewards.some((steward) => residentMark(steward, steward.id, state.resident) !== null);
+		sprite !== null || state.stewards.some((steward) => residentMark(steward, steward.id, state.resident) !== null);
 	return (
 		<>
 			{sprite !== null ? (
@@ -1666,7 +1666,11 @@ const StewardsPage = observer((props: StewardsPageProps) => {
 				</p>
 			)}
 			{refused !== null && (
-				<p className={styles.problem} data-flx="solocrew.solo-crew-settings-modal.stewards-page.resident-refused">
+				<p
+					className={styles.problem}
+					role="alert"
+					data-flx="solocrew.solo-crew-settings-modal.stewards-page.resident-refused"
+				>
 					{i18n._(M.RESIDENT_FAILED_DESCRIPTOR, refused)}
 				</p>
 			)}

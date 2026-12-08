@@ -15,7 +15,7 @@ import {
 	setUpBot,
 	strandsBot,
 } from '@app/features/solocrew/SpriteSetup';
-import {SetupState} from '@app/features/solocrew/SpriteSetupState';
+import {isOf, SetupState, withUnsaved} from '@app/features/solocrew/SpriteSetupState';
 import type {
 	SoloCrewDesktopAPI,
 	SoloCrewDeviceRecord,
@@ -28,21 +28,6 @@ import {makeAutoObservable, runInAction} from 'mobx';
 /** The name the form offers a device's Steward, until the user types another. */
 export function stewardName(deviceName: string): string {
 	return `${deviceName}-steward`;
-}
-
-/** Names that differ only in case or Unicode form share a folder on the Mac's disk. */
-function fold(name: string): string {
-	return name.normalize('NFC').toLowerCase();
-}
-
-/**
- * Whether the Mac app refuses `name` for an agent or a Steward on a device: the Steward window's name,
- * `steward`, compared exactly as tmux compares it, or, ignoring case and Unicode form, one of `others`.
- * The caller says whose names those are: a Steward's are every agent's, every other device Steward's and
- * this Mac's Steward's; an agent's are the other agents' and the device Stewards'.
- */
-export function isNameTaken(name: string, others: ReadonlyArray<string>): boolean {
-	return name === 'steward' || others.some((other) => fold(other) === fold(name));
 }
 
 /**
@@ -64,6 +49,8 @@ export interface DeviceStewardSetupRequest {
 	/** A paired device's ID: the Steward stays there. */
 	readonly device: string;
 	readonly name: string;
+	/** Whether the user typed the name instead of taking `<device name>-steward`; only the form reads it. */
+	readonly nameTyped?: boolean;
 	readonly claudeConfig: string;
 	/** The crew its bot joins, where its channel is made. */
 	readonly guildId: string;
@@ -156,11 +143,6 @@ export async function setUpDeviceSteward(
 
 type Account = Pick<DeviceStewardSetupRequest, 'ownerId' | 'apiUrl'>;
 
-/** Whether the Steward was saved by this account on this server: another's would be refused. */
-function isOf(steward: SoloCrewDeviceSteward, account: Account): boolean {
-	return steward.ownerId === account.ownerId && steward.apiUrl === account.apiUrl;
-}
-
 /**
  * The Steward being added on a device. One at a time; what was asked for stays after a failure, so the
  * form opened again shows it and Try again continues it.
@@ -234,10 +216,7 @@ export class DeviceStewardSetupState {
 		if (there === undefined || !isOf(there, request) || (isSetUp(there) && there.id !== this.stewardId)) {
 			return undefined;
 		}
-		const {unsaved} = this.setup;
-		if (unsaved?.id !== there.id) return there;
-		const {token: _token, ...made} = unsaved;
-		return {...there, ...made};
+		return withUnsaved(there, this.setup.unsaved);
 	}
 
 	/** The paired devices the form offers: those without a Steward, and those whose Steward a try continues. */

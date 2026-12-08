@@ -1042,8 +1042,8 @@ msgstr "No paired device is left without a Steward. Add a Mac on the Devices tab
 
 #. Explains the community field of the form that adds a Steward on another Mac.
 #: src/features/solocrew/SoloCrewMessages.ts
-msgid "Choose the community its bot joins, where its channel is made. Only communities where you can add its bot and make its channel are listed."
-msgstr "Choose the community its bot joins, where its channel is made. Only communities where you can add its bot and make its channel are listed."
+msgid "Choose the community its bot joins, where its channel is made. Only communities where you can create an agent are listed."
+msgstr "Choose the community its bot joins, where its channel is made. Only communities where you can create an agent are listed."
 
 #. Shown in the form that adds a Steward on another Mac when no community the user is in lets them add its bot and make its channel. {permissions} lists the permissions’ names as the permission settings show them.
 #: src/features/solocrew/SoloCrewMessages.ts
@@ -1064,6 +1064,11 @@ msgstr "An agent, or another Steward, already has this name."
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "{name} isn’t fully set up. Add a Steward on its device again to finish it."
 msgstr "{name} isn’t fully set up. Add a Steward on its device again to finish it."
+
+#. Why a Steward on another Mac didn’t start. {name} is the Steward’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "tmux or Claude Code is missing on the Mac {name} runs on."
+msgstr "tmux or Claude Code is missing on the Mac {name} runs on."
 
 #. Why a Steward on another Mac didn’t start: another tmux window there has its name. {name} is its name.
 #: src/features/solocrew/SoloCrewMessages.ts

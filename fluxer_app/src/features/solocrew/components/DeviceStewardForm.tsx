@@ -20,6 +20,7 @@ import {
 	claudeConfigOn,
 	DeviceField,
 	isMine,
+	permissionNames,
 	useClaudeConfigs,
 } from '@app/features/solocrew/components/CreateAgentForm';
 import {deviceLabel, useDevices} from '@app/features/solocrew/components/Devices';
@@ -34,9 +35,9 @@ import {
 } from '@app/features/solocrew/components/SoloCrewSettingsModal';
 import styles from '@app/features/solocrew/components/SoloCrewSettingsModal.module.css';
 import {deviceInstalls} from '@app/features/solocrew/DeviceInstalls';
-import {deviceStewardSetup, isNameTaken, stewardName} from '@app/features/solocrew/DeviceStewardSetup';
+import {deviceStewardSetup, stewardName} from '@app/features/solocrew/DeviceStewardSetup';
 import * as M from '@app/features/solocrew/SoloCrewMessages';
-import {canAddAgent, isAgentName, isChannelName} from '@app/features/solocrew/SpriteSetup';
+import {canAddAgent, isAgentName, isChannelName, isNameTaken} from '@app/features/solocrew/SpriteSetup';
 import {Button} from '@app/features/ui/button/Button';
 import {Input} from '@app/features/ui/components/form/FormInput';
 import {Spinner} from '@app/features/ui/components/Spinner';
@@ -46,7 +47,7 @@ import {type SoloCrewDesktopAPI, type SoloCrewState, THIS_MAC} from '@fluxer/des
 import {useLingui} from '@lingui/react/macro';
 import {observer} from 'mobx-react-lite';
 import type React from 'react';
-import {useEffect, useRef, useState} from 'react';
+import {useEffect, useId, useRef, useState} from 'react';
 
 interface DeviceStewardFormProps {
 	readonly desktop: SoloCrewDesktopAPI;
@@ -88,12 +89,13 @@ export const DeviceStewardForm = observer(({desktop, state, onState, onBack}: De
 		const own = state.sprite?.guildId ?? null;
 		return kept?.guildId ?? (crews.some((guild) => guild.id === own) ? own : null);
 	});
-	// What the user typed or chose; null while the field shows its default.
-	const [typedName, setTypedName] = useState<string | null>(kept?.name ?? null);
+	// What the user typed or chose; null while the field shows its default. A kept try's name only when
+	// typed there: a default one follows the device chosen, as the form showed it.
+	const [typedName, setTypedName] = useState<string | null>(kept?.nameTyped ? kept.name : null);
 	const [picked, setPicked] = useState<string | null>(kept?.claudeConfig ?? null);
 	const [skipChoice, setSkipChoice] = useState<boolean | null>(kept?.skipPermissions ?? null);
-	// How many configs are being made on the device: Create waits for them.
-	const [making, setMaking] = useState(0);
+	// The device each config being made is made on, once per config: Create waits for the chosen device's.
+	const [making, setMaking] = useState<ReadonlyArray<string>>([]);
 
 	const account = ownerId === null ? null : {ownerId, apiUrl};
 	const {stewards} = state;
@@ -119,10 +121,12 @@ export const DeviceStewardForm = observer(({desktop, state, onState, onBack}: De
 		...stewards.filter((steward) => steward.id !== continued?.id),
 		...(state.sprite === null ? [] : [state.sprite]),
 	];
-	const nameTaken = isNameTaken(
-		trimmed,
-		others.map((other) => other.name),
-	);
+	const nameTaken = isNameTaken(trimmed, others);
+	// What keeps the name from going ahead, said under it and linked to it.
+	const nameProblemId = useId();
+	let nameProblem: string | null = null;
+	if (trimmed !== '' && !usableName) nameProblem = i18n._(M.AGENT_NAME_UNUSABLE_DESCRIPTOR);
+	else if (usableName && nameTaken) nameProblem = i18n._(M.STEWARD_NAME_TAKEN_DESCRIPTOR);
 	// The device's configs and their check. Until a device is chosen there is no config: hooks run for
 	// this Mac then, without anything to check or show.
 	const claudeConfigs = useClaudeConfigs(desktop, state, device ?? THIS_MAC);
@@ -141,10 +145,12 @@ export const DeviceStewardForm = observer(({desktop, state, onState, onBack}: De
 	// Each field says under it what keeps Create from going ahead; Create waits for all of them.
 	const valid = {
 		device: device !== null && offered?.some((offer) => offer.id === device) === true,
-		crew: continued?.channelId != null || crews.some((guild) => guild.id === crewId),
+		// The crew the setup uses, the channel's once it has one: every try adds the bot there again,
+		// which the server refuses without these permissions.
+		crew: crews.some((guild) => guild.id === crewId),
 		name: trimmed !== '' && usableName && !nameTaken,
 		config: claudeConfig !== null && check.passed,
-		create: ownerId !== null && making === 0,
+		create: ownerId !== null && device !== null && !making.includes(device),
 	};
 	const ready = Object.values(valid).every(Boolean);
 
@@ -154,6 +160,7 @@ export const DeviceStewardForm = observer(({desktop, state, onState, onBack}: De
 			deviceStewardSetup.create(post, desktop, {
 				device,
 				name: trimmed,
+				nameTyped: typedName !== null,
 				claudeConfig,
 				guildId: crewId,
 				ownerId,
@@ -225,7 +232,7 @@ export const DeviceStewardForm = observer(({desktop, state, onState, onBack}: De
 				</p>
 			)}
 
-			{continued?.channelId == null ? (
+			{continued?.channelId == null && (
 				<CrewChoice
 					crews={crews}
 					value={guildId}
@@ -235,14 +242,26 @@ export const DeviceStewardForm = observer(({desktop, state, onState, onBack}: De
 					none={M.NO_STEWARD_COMMUNITIES_DESCRIPTOR}
 					data-flx="solocrew.device-steward-form.crew-choice"
 				/>
-			) : (
+			)}
+			{/* The crew the setup uses when the list doesn't show it: the channel's, or a picked one no longer allowed. */}
+			{crewId !== null && (continued?.channelId != null || !valid.crew) && (
 				<>
 					<p className={styles.description} data-flx="solocrew.device-steward-form.crew">
 						<strong data-flx="solocrew.device-steward-form.crew-label">{i18n._(M.COMMUNITY_DESCRIPTOR)}</strong>{' '}
 						<span data-flx="solocrew.device-steward-form.crew-name">{crew?.name ?? crewId}</span>
 					</p>
-					<p className={styles.description} data-flx="solocrew.device-steward-form.crew-fixed">
-						{i18n._(M.AGENT_COMMUNITY_FIXED_DESCRIPTOR, {name: trimmed})}
+					<p
+						className={valid.crew ? styles.description : styles.problem}
+						data-flx="solocrew.device-steward-form.crew-fixed"
+					>
+						{valid.crew
+							? i18n._(M.AGENT_COMMUNITY_FIXED_DESCRIPTOR, {name: trimmed})
+							: i18n._(
+									continued?.channelId == null
+										? M.COMMUNITY_NOT_ALLOWED_DESCRIPTOR
+										: M.AGENT_COMMUNITY_NOT_ALLOWED_DESCRIPTOR,
+									{name: trimmed, permissions: permissionNames(i18n)},
+								)}
 					</p>
 				</>
 			)}
@@ -253,19 +272,16 @@ export const DeviceStewardForm = observer(({desktop, state, onState, onBack}: De
 				maxLength={80}
 				disabled={fixedName !== null || creating}
 				onChange={(event: React.ChangeEvent<HTMLInputElement>) => setTypedName(event.target.value)}
+				aria-invalid={nameProblem !== null}
+				aria-describedby={nameProblem === null ? undefined : nameProblemId}
 				data-flx="solocrew.device-steward-form.input.name"
 			/>
 			<p className={styles.description} data-flx="solocrew.device-steward-form.name-description">
 				{i18n._(fixedName === null ? M.DEVICE_STEWARD_NAME_DESCRIPTION_DESCRIPTOR : M.AGENT_NAME_FIXED_DESCRIPTOR)}
 			</p>
-			{trimmed !== '' && !usableName && (
-				<p className={styles.problem} data-flx="solocrew.device-steward-form.name-unusable">
-					{i18n._(M.AGENT_NAME_UNUSABLE_DESCRIPTOR)}
-				</p>
-			)}
-			{usableName && nameTaken && (
-				<p className={styles.problem} data-flx="solocrew.device-steward-form.name-taken">
-					{i18n._(M.STEWARD_NAME_TAKEN_DESCRIPTOR)}
+			{nameProblem !== null && (
+				<p id={nameProblemId} className={styles.problem} data-flx="solocrew.device-steward-form.name-problem">
+					{nameProblem}
 				</p>
 			)}
 
@@ -309,7 +325,15 @@ export const DeviceStewardForm = observer(({desktop, state, onState, onBack}: De
 					claudeConfig={claudeConfig}
 					onPick={setPicked}
 					onConfigs={claudeConfigs.update}
-					onMaking={(step) => setMaking((current) => current + step)}
+					// An entry for this device while each config is made there. The chooser calls the onMaking its make
+					// started with, so a make that ends after another device is chosen takes off its own device's entry.
+					onMaking={(step) =>
+						setMaking((current) => {
+							if (step > 0) return [...current, target.id];
+							const at = current.indexOf(target.id);
+							return current.filter((_, index) => index !== at);
+						})
+					}
 					check={check}
 					disabled={creating}
 					pluginNote={M.PLUGIN_WILL_INSTALL_DESCRIPTOR}
