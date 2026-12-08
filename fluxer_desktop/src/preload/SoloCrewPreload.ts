@@ -15,6 +15,7 @@ import {
 	type SoloCrewDiscovery,
 	type SoloCrewFolders,
 	type SoloCrewHomebrewInstall,
+	type SoloCrewNewConfig,
 	type SoloCrewPairing,
 	type SoloCrewPairRequest,
 	type SoloCrewRemoval,
@@ -82,6 +83,8 @@ export function createSoloCrewPreloadAPI(
 					device,
 					password,
 				) as Promise<SoloCrewHomebrewInstall>,
+			newDeviceConfig: (device: string, name: string) =>
+				renderer.invoke(SOLOCREW_CHANNELS.newDeviceConfig, device, name) as Promise<SoloCrewNewConfig>,
 		}),
 	});
 }

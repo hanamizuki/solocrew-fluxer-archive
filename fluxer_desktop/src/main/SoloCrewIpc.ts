@@ -58,6 +58,7 @@ import {
 	installHomebrewOnDevice,
 	installOnDevice,
 	listDeviceFolders,
+	newDeviceConfig,
 	removeDeviceFolder,
 	restoreOnDevice,
 	startOnDevice,
@@ -1212,6 +1213,18 @@ function registerDeviceHandlers(): void {
 			// The error never repeats what was sent.
 			if (!isDevicePassword(password)) throw new Error('Invalid password');
 			return installHomebrewOnDevice(SYSTEM_OPENSSH, paths, device, password);
+		},
+		false,
+	);
+	handle(
+		SOLOCREW_CHANNELS.newDeviceConfig,
+		async (_event, value, name) => {
+			const paths = soloCrewPaths();
+			const config = await readSoloCrewConfig(paths);
+			const device = deviceNamed(config, value);
+			if (device === null) throw new Error('Invalid device');
+			// Over SSH, outside the shared queue, as reading the device's configs is; the name is checked there.
+			return newDeviceConfig(SYSTEM_OPENSSH, paths, device, name, configsOn(config, device.id));
 		},
 		false,
 	);

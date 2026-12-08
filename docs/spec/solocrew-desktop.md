@@ -443,8 +443,8 @@ dialog's menu.
    say why. Moving a text-channel agent to a forum isn't part of creating it.
 5. Claude config: chosen and checked as for the Steward, with the same list, folder picker,
    missing tools and sign-in command; the plugin is turned on for the agent's main folder
-   only. On a device the list is that device's configs, with no folder picker, and the check runs
-   there (see Agents on devices).
+   only. On a device the list is that device's configs, with New config on <device>… in place of
+   the folder picker, and the check runs there (see Agents on devices).
 6. Model: Default (the Claude config's own model, chosen at first), Opus, Sonnet, Haiku or
    Fable, Claude Code's aliases for each one's latest version. It comes after the Claude
    config because Fable is offered only when the check of the chosen config says its plan is
@@ -707,7 +707,9 @@ the user can't see.
   in, so a `grep` adding `-n` would number the lines a removal keeps), nor `GREP_OPTIONS`.
 - Agents on devices: every script there is fixed, and every value reaches it as an argument
   in single quotes (see Agents on devices). A device's config is one it offers or one of its
-  agents uses; its folders are checked there; device IDs are ones the Mac app made, and only
+  agents uses; a new config's name is checked before anything runs there (ASCII letters, digits,
+  `-` and `_`, not starting with `-`, so it stays one folder inside `harness/claude/`); its folders
+  are checked there; device IDs are ones the Mac app made, and only
   paired devices are reached. The bot token goes only into the agent's `.env` there (0600).
 - The password for installing Homebrew on a device: the window asks for it in a `type=password`
   field kept only in that dialog's state, which Install clears as it hands the password over, and
@@ -977,6 +979,15 @@ here, with the same window, values and plugin patch.
   is open, moves a config's sign-in into the keychain when it next writes it, where SSH can't read
   it, so the form asks for a config only agents use there. Signing in with a Console API key needs a
   writable keychain and doesn't work there.
+- New config on <device>… asks for a name in a dialog: 1 to 40 ASCII letters, digits, `-` and `_`,
+  not starting with `-`, and not `steward` in any case (the SoloCrew folder's own config, offered
+  already), checked as it is typed and again by the macOS app before anything runs there. The device
+  makes `~/SoloCrew/harness/claude/<name>`, 0700, with any parent it lacks (0700 too), and reads its
+  configs again in the same script; the form takes that list and chooses the new config, whose check
+  then gives the sign-in command. A folder of that name already there (in any case, on a volume that
+  ignores case, as macOS's does by default) is left as it is and chosen instead, and the form says so.
+  A device that can't be reached, and a folder that can't be made (with mkdir's error), are said in
+  the dialog, which stays open.
 - Installing: Claude Code with Anthropic's native installer (`https://claude.ai/install.sh`,
   downloaded first, then run with bash), and tmux with Homebrew (`brew install tmux`), each only after
   the user confirms, run there as its account with umask 022; once one ends, the config shown then
@@ -1071,8 +1082,8 @@ here, with the same window, values and plugin patch.
 
 ### Not yet
 
-The Steward doesn't start at login and can't be removed from these settings. The app doesn't
-create a Claude config, nor install tmux or Claude Code on this Mac. Agents run only with Claude
+The Steward doesn't start at login and can't be removed from these settings. On this Mac, the app
+doesn't create a Claude config, nor install tmux or Claude Code. Agents run only with Claude
 Code; those on this Mac don't start at login, and agents can't be removed from these settings,
 where only their permission choice can be changed. An agent stays on its device once its channel is
 made: one whose device was removed then can't be moved or given another bot.

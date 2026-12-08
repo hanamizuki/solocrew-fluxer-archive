@@ -41,6 +41,7 @@ import {
 	installOnDevice,
 	LAUNCH_AGENT,
 	listDeviceFolders,
+	newDeviceConfig,
 	startOnDevice,
 	stopOnDevice,
 	WINDOWS,
@@ -681,6 +682,100 @@ describe.skipIf(!MAC)('reading a device for the form', () => {
 		} finally {
 			chmodSync(kept, 0o755);
 		}
+	});
+});
+
+describe.skipIf(!MAC)('making a Claude config on a device', () => {
+	const harness = () => path.join(deviceHome(), 'SoloCrew', 'harness', 'claude');
+	const mode = (folder: string) => (statSync(folder).mode & 0o777).toString(8);
+
+	it('makes harness/claude/<name> there, 0700 with its parents, and chooses it among the configs read again', async () => {
+		const device = setDevice();
+		const recorded = path.join(deviceHome(), 'Configs', ODD);
+		const config = path.join(harness(), 'writer_2-b');
+		await expect(newDeviceConfig(fake.tools, paths, device, 'writer_2-b', [recorded])).resolves.toEqual({
+			outcome: 'created',
+			config,
+			configs: [path.join(harness(), 'steward'), config, recorded],
+		});
+		for (const folder of [path.join(deviceHome(), 'SoloCrew'), path.dirname(harness()), harness(), config]) {
+			expect(mode(folder)).toBe('700');
+		}
+		// The name went there only in the script on ssh's standard input, never in its arguments.
+		expect(sshCalls()).toEqual([expect.objectContaining({command: DEVICE_SHELL})]);
+		expect(JSON.stringify(sshCalls())).not.toContain('writer_2-b');
+		// Chosen, it is checked there as any config: not signed in, with the command that signs it in.
+		const checked = await checkOnDevice(fake.tools, paths, device, config, [], SETTING);
+		expect(checked.loggedIn).toBe(false);
+		expect(terminalWords(terminalWords(checked.loginCommand).at(-1) ?? '')).toContain(`CLAUDE_CONFIG_DIR=${config}`);
+	});
+
+	it('chooses a folder of that name there already instead of failing, and leaves it as it is', async () => {
+		const device = setDevice();
+		const there = path.join(harness(), 'writer');
+		mkdirSync(there, {recursive: true});
+		chmodSync(there, 0o755);
+		writeFileSync(path.join(there, 'settings.json'), '{}');
+		await expect(newDeviceConfig(fake.tools, paths, device, 'writer', [])).resolves.toMatchObject({
+			outcome: 'exists',
+			config: there,
+		});
+		expect(mode(there)).toBe('755');
+		expect(readdirSync(there)).toEqual(['settings.json']);
+		// On a volume that ignores case, as macOS's does by default, Writer is that folder.
+		if (existsSync(path.join(harness(), 'WRITER'))) {
+			await expect(newDeviceConfig(fake.tools, paths, device, 'Writer', [])).resolves.toMatchObject({
+				outcome: 'exists',
+				config: there,
+			});
+		}
+	});
+
+	it('refuses a name it doesn’t take before anything runs there', async () => {
+		const device = setDevice();
+		const shell = ['two words', "it's", '"quoted"', '$(touch pwned)', '`touch pwned`', 'a;b', 'a/b', '..'];
+		for (const name of [...shell, '', '-n', '.hidden', 'Café', 'x'.repeat(41), 'steward', 'Steward', 7, null]) {
+			await expect(newDeviceConfig(fake.tools, paths, device, name, [])).resolves.toEqual({
+				outcome: 'invalid',
+				reason: null,
+			});
+		}
+		expect(sshCalls()).toEqual([]);
+		expect(existsSync(path.join(deviceHome(), 'SoloCrew'))).toBe(false);
+		await expect(newDeviceConfig(fake.tools, paths, device, 'x'.repeat(40), [])).resolves.toMatchObject({
+			outcome: 'created',
+		});
+	});
+
+	it('says when the device can’t be reached, or mkdir’s error when the folder can’t be made there', async () => {
+		const offline = setDevice({offline: true});
+		await expect(newDeviceConfig(fake.tools, paths, offline, 'writer', [])).resolves.toEqual({
+			outcome: 'unreachable',
+			reason: expect.stringContaining('Operation timed out'),
+		});
+		const device = setDevice();
+		mkdirSync(path.dirname(harness()), {recursive: true});
+		writeFileSync(harness(), '');
+		await expect(newDeviceConfig(fake.tools, paths, device, 'writer', [])).resolves.toEqual({
+			outcome: 'failed',
+			reason: `mkdir: ${harness()}: File exists`,
+		});
+	});
+
+	it('takes the settings window’s call for a paired device only, and a name only as it checks one', async () => {
+		const device = setDevice();
+		await writeSoloCrewConfig(paths, {workspace: root, claudeConfigs: [], sprite: null, agents: [], devices: [device]});
+		await expect(call(SOLOCREW_CHANNELS.newDeviceConfig, 'local', 'writer')).rejects.toThrow('Invalid device');
+		await expect(call(SOLOCREW_CHANNELS.newDeviceConfig, randomUUID(), 'writer')).rejects.toThrow('Unknown device');
+		await expect(call(SOLOCREW_CHANNELS.newDeviceConfig, device.id, '$(touch pwned)')).resolves.toEqual({
+			outcome: 'invalid',
+			reason: null,
+		});
+		expect(sshCalls()).toEqual([]);
+		await expect(call(SOLOCREW_CHANNELS.newDeviceConfig, device.id, 'writer')).resolves.toMatchObject({
+			outcome: 'created',
+			config: path.join(harness(), 'writer'),
+		});
 	});
 });
 

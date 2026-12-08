@@ -935,6 +935,51 @@ msgstr "Couldn’t check {device}: {reason}"
 msgid "Couldn’t read the Claude configs on {device}: {reason}"
 msgstr "Couldn’t read the Claude configs on {device}: {reason}"
 
+#. Button under the Claude config choice of an agent on another Mac: it asks for a name, then makes a Claude config folder of that name on that Mac. {device} is that Mac’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "New config on {device}…"
+msgstr "New config on {device}…"
+
+#. Title of the dialog that makes a Claude config on another Mac. {device} is that Mac’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "New Claude config on {device}"
+msgstr "New Claude config on {device}"
+
+#. In the dialog that makes a Claude config on another Mac, above the name field. {device} is that Mac’s name; ~/SoloCrew/harness/claude is a path, keep it as it is.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "This Mac makes a folder of this name in ~/SoloCrew/harness/claude on {device}, a Claude config only agents there use, and chooses it. Then sign it in with the command shown."
+msgstr "This Mac makes a folder of this name in ~/SoloCrew/harness/claude on {device}, a Claude config only agents there use, and chooses it. Then sign it in with the command shown."
+
+#. Label of the name field in the dialog that makes a Claude config on another Mac.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Config name"
+msgstr "Config name"
+
+#. Shown under the name typed for a new Claude config on another Mac when the Mac app doesn’t take it.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Use 1 to 40 letters (A to Z), digits, - or _, not starting with -."
+msgstr "Use 1 to 40 letters (A to Z), digits, - or _, not starting with -."
+
+#. Shown when the name typed for a new Claude config on another Mac is steward, the config SoloCrew’s own folder has there already; keep steward as it is.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "steward is the SoloCrew folder’s own config, already in the list. Choose another name."
+msgstr "steward is the SoloCrew folder’s own config, already in the list. Choose another name."
+
+#. Shown in the dialog that makes a Claude config on another Mac when this Mac couldn’t reach it. {device} is that Mac’s name; {reason} is the error, in English.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Couldn’t reach {device}: {reason}"
+msgstr "Couldn’t reach {device}: {reason}"
+
+#. Shown in the dialog that makes a Claude config on another Mac when its folder couldn’t be made there. {name} is the config’s name, {device} that Mac’s; {reason} is the error, in English.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Couldn’t make {name} on {device}: {reason}"
+msgstr "Couldn’t make {name} on {device}: {reason}"
+
+#. Shown under the Claude config choice of an agent on another Mac when the config the user asked to make was there already, and is now the one chosen. {name} is the config’s name, {device} that Mac’s.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "{name} was already on {device}, so it’s chosen."
+msgstr "{name} was already on {device}, so it’s chosen."
+
 #. Explains the main folder field for an agent on another Mac; the folder’s full path follows. {device} is that Mac’s name; ~/SoloCrew/workspace/ is a path, keep it as it is.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "The agent works in this folder, inside ~/SoloCrew/workspace/ on {device}. An existing folder keeps what’s in it."

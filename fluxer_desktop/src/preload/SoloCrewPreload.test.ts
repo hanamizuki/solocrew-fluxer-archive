@@ -48,6 +48,7 @@ describe('createSoloCrewPreloadAPI', () => {
 		await api?.isDeviceFolder(id, '/Users/someone/Notes');
 		await api?.installOnDevice(id, 'tmux');
 		await api?.installHomebrewOnDevice(id, 'secret');
+		await api?.newDeviceConfig(id, 'writer');
 		expect(calls).toEqual([
 			[SOLOCREW_CHANNELS.saveAgent, {name: 'Scout'}],
 			[SOLOCREW_CHANNELS.agentStatus, id],
@@ -76,6 +77,7 @@ describe('createSoloCrewPreloadAPI', () => {
 			[SOLOCREW_CHANNELS.isDeviceFolder, id, '/Users/someone/Notes'],
 			[SOLOCREW_CHANNELS.installOnDevice, id, 'tmux'],
 			[SOLOCREW_CHANNELS.installHomebrewOnDevice, id, 'secret'],
+			[SOLOCREW_CHANNELS.newDeviceConfig, id, 'writer'],
 		]);
 	});
 });
