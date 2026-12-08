@@ -1,8 +1,14 @@
 import 'package:fluxer_app/core/build/push_provider_kind.dart';
+import 'package:fluxer_app/core/push/web_push/web_push_relay.dart';
 
 enum FluxerRelayDeliveryStatus { inUse, off, notUsed }
 
 bool _pushBuildUsesFluxerRelay(PushProviderKind kind) {
+  // fork: an iOS build with its own relay never uses Fluxer's
+  // (web_push_relay.dart).
+  if (kind == PushProviderKind.apple && usesOwnApnsRelay) {
+    return false;
+  }
   return kind == PushProviderKind.apple ||
       kind == PushProviderKind.firebaseMessaging;
 }

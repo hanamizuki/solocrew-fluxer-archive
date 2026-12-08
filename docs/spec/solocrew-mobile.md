@@ -56,6 +56,17 @@ bots is told to set up the Steward in SoloCrew settings on a Mac. Nothing on
 the screen changes the Mac or the bots. Its messages are in English and
 Traditional Chinese, as on the Mac.
 
+Builds from `fork/ios-ota.sh` get notifications from our own server once it
+has our APNs key: a message the phone should be told about shows as a banner,
+on the lock screen too, with the sender as the title and the message as the
+text, grouped by conversation; tapping it opens that conversation at the
+message, and holding it offers Reply and Mark as read. The server sends them to
+Apple itself, so Fluxer's push relay isn't involved: Notifications settings
+list it as not used and have no switch for it, the app never asks to use it,
+and a call rings only while the app is open. Apple can read the title and text of each
+notification on the way. The setup is in the
+[fork guide](../../fork/README.md#push-notifications).
+
 In builds from `fork/ios-ota.sh`, Settings → App licenses starts with
 "SoloCrew source code", marked "Built on Fluxer", which opens the source
 revision the build came from; the licenses of everything the app bundles
