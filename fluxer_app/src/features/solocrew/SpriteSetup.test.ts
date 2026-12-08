@@ -643,11 +643,17 @@ describe('editBotNames', () => {
 		assert.deepStrictEqual(result, {names: named, problems: {username: null, nickname: null}});
 	});
 
-	it('sends a username only when it changed', async () => {
+	it('sends a username only when it changed, then the nickname, whose member update takes it to the crew', async () => {
 		const server = namesServer();
 		const result = await editBotNames(server.patch, writer, named, 'Writer_Bot');
-		assert.deepStrictEqual(server.patches, [{path: '/oauth2/applications/200/bot', body: {username: 'Writer_Bot'}}]);
+		assert.deepStrictEqual(server.patches, [
+			{path: '/oauth2/applications/200/bot', body: {username: 'Writer_Bot'}},
+			{path: '/guilds/300/members/200', body: {nick: 'Writer'}},
+		]);
 		assert.deepStrictEqual(result.names, {username: 'Writer_Bot', nick: 'Writer'});
+		const refused = namesServer('/bot');
+		await editBotNames(refused.patch, writer, named, 'Writer_Bot');
+		assert.strictEqual(refused.patches.length, 1, 'a refused username sends no nickname the crew shows already');
 	});
 
 	it('gives an agent set up before nicknames the agent’s name in its crew', async () => {
@@ -657,6 +663,23 @@ describe('editBotNames', () => {
 			assert.deepStrictEqual(server.patches, [{path: '/guilds/300/members/200', body: {nick: 'Writer'}}]);
 			assert.deepStrictEqual(result.names, named);
 		}
+	});
+
+	it('sends the nickname once the username is settled, as its member update carries the bot’s user', async () => {
+		const order: Array<string> = [];
+		const patch: SpritePatch = async <T>(path: string, body: Record<string, unknown>): Promise<T> => {
+			order.push(`start ${path}`);
+			await new Promise((resolve) => setTimeout(resolve, 1));
+			order.push(`end ${path}`);
+			return (path.endsWith('/bot') ? {id: '200', username: body.username} : {nick: body.nick}) as T;
+		};
+		await editBotNames(patch, writer, {username: 'Writer', nick: null}, 'Writer_Bot');
+		assert.deepStrictEqual(order, [
+			'start /oauth2/applications/200/bot',
+			'end /oauth2/applications/200/bot',
+			'start /guilds/300/members/200',
+			'end /guilds/300/members/200',
+		]);
 	});
 
 	// It resolves whatever fails, so the form's local save, which comes next, always runs.

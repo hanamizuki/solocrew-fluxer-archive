@@ -7,7 +7,6 @@
 
 import {
 	type AgentSetupRequest,
-	type BotNameProblems,
 	describeSetupError,
 	isSetUp,
 	type SpritePatch,
@@ -241,12 +240,5 @@ class AgentRestarts {
 }
 
 export const agentRestarts = new AgentRestarts();
-
-/**
- * What an agent's saved edit couldn't change on the server, handed from the form that saved it to
- * the one its page opens next on the agent as saved, which takes it: both pages open the form anew
- * after a save, and the Agents tab stays on it for these.
- */
-export const botNameProblems = new Map<string, BotNameProblems>();
 
 export default new SetupState<SoloCrewSpriteUpdate>();

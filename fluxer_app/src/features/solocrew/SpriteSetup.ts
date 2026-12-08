@@ -576,7 +576,8 @@ export interface BotNameProblems {
  * now and it is still empty.
  * The server half of an agent's edit, sent before its save: the bot's username when `username` isn't
  * the one it has, and its crew nickname, the agent's name, when the member's isn't that, as for an
- * agent set up before the setup gave one. A call that fails stops neither the other nor the save:
+ * agent set up before the setup gave one, or the username changed. A call that fails stops neither the
+ * other nor the save:
  * its reason comes back, with the names as the server has them after.
  */
 export async function editBotNames(
@@ -587,12 +588,19 @@ export async function editBotNames(
 ): Promise<{names: BotNames; problems: BotNameProblems}> {
 	const {applicationId, botId, guildId} = agent;
 	const nick = agentNickname(agent.name);
-	// Neither waits for the other, and neither's failure stops the other.
-	const [renamed, nicknamed] = await Promise.allSettled([
+	// The username first: the member update the nickname makes carries the bot's user, which clients
+	// take as its latest, so it goes out once the username is settled. Neither's failure stops the other.
+	const [renamed] = await Promise.allSettled([
 		applicationId !== null && username !== current.username
 			? patch<{username: string}>(Endpoints.OAUTH_APPLICATION_BOT_PROFILE(applicationId), {username})
 			: null,
-		botId !== null && guildId !== null && current.nick !== nick
+	]);
+	// A new username sends the nickname too, even one the crew shows already: the server publishes it only
+	// through the bot's own connection, which a stopped agent hasn't, while that member update takes it
+	// to the crew's clients, its owner's included, whose direct messages with the bot show it.
+	const sendNick = current.nick !== nick || (renamed.status === 'fulfilled' && renamed.value !== null);
+	const [nicknamed] = await Promise.allSettled([
+		botId !== null && guildId !== null && sendNick
 			? patch(Endpoints.GUILD_MEMBER(guildId, botId), {nick}).then(() => nick)
 			: null,
 	]);

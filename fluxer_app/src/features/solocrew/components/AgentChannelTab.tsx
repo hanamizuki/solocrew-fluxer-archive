@@ -12,7 +12,6 @@ import {agentForChannel, soloCrewAgents} from '@app/features/solocrew/SoloCrewAg
 import {soloCrewDesktop} from '@app/features/solocrew/SoloCrewDesktop';
 import * as M from '@app/features/solocrew/SoloCrewMessages';
 import {type BotNameProblems, canEdit} from '@app/features/solocrew/SpriteSetup';
-import {botNameProblems} from '@app/features/solocrew/SpriteSetupState';
 import {
 	ChannelSettingsTabPending,
 	ChannelSettingsTabUnavailable,
@@ -34,9 +33,9 @@ const AgentChannelTab = observer(({channelId}: {channelId: string}) => {
 	}, [channelId]);
 	// Bumped by the form's own saves, which open it again even when the saved agent reads the same.
 	const [round, setRound] = useState(0);
-	// What the save that moved the agent couldn't change on its bot's names, which its form, gone once
-	// the agent moved, can't say.
-	const [movedNames, setMovedNames] = useState<BotNameProblems | null>(null);
+	// What the form's last save couldn't change on the bot's names: the form opened anew says it, or,
+	// once that save moved the agent, the notice that takes the form's place.
+	const [handed, setHanded] = useState<BotNameProblems | null>(null);
 	if (desktop === null) return null;
 	// The list kept from before may be older than the agent as the Mac app has it now: the form opens
 	// only on a read that answered, so it doesn't save older settings back.
@@ -75,17 +74,17 @@ const AgentChannelTab = observer(({channelId}: {channelId: string}) => {
 					{i18n._(M.MOVE_TO_FORUM_FAILED_DESCRIPTOR, {name: agent.name, reason: forumConversion.error})}
 				</p>
 			)}
-			{moved && movedNames?.username != null && (
+			{moved && handed?.username != null && (
 				<p className={styles.problem} data-flx="solocrew.agent-channel-tab.username-problem">
 					{i18n._(M.USERNAME_REFUSED_DESCRIPTOR, {
-						username: movedNames.username.tried,
-						reason: movedNames.username.reason,
+						username: handed.username.tried,
+						reason: handed.username.reason,
 					})}
 				</p>
 			)}
-			{moved && movedNames?.nickname != null && (
+			{moved && handed?.nickname != null && (
 				<p className={styles.problem} data-flx="solocrew.agent-channel-tab.nickname-problem">
-					{i18n._(M.NICKNAME_FAILED_DESCRIPTOR, {name: agent.name, reason: movedNames.nickname})}
+					{i18n._(M.NICKNAME_FAILED_DESCRIPTOR, {name: agent.name, reason: handed.nickname})}
 				</p>
 			)}
 			{/* Once moved to a forum from here, the status opens the new channel and keeps what is left on this one. */}
@@ -106,15 +105,13 @@ const AgentChannelTab = observer(({channelId}: {channelId: string}) => {
 					mode={{
 						kind: 'edit',
 						agent,
-						onSaved: (saved) => {
-							if (saved.channelId !== channelId) {
-								setMovedNames(botNameProblems.get(saved.id) ?? null);
-								botNameProblems.delete(saved.id);
-								return;
-							}
+						onSaved: (saved, problems) => {
+							setHanded(problems);
+							if (saved.channelId !== channelId) return;
 							soloCrewAgents.put(saved);
 							setRound((current) => current + 1);
 						},
+						problems: handed,
 						hidePermissionChoice: true,
 						unsavedChangesTab: 'agent',
 					}}

@@ -647,10 +647,12 @@ keeps it, and its Try again finds it. Save is one save with the agent's ID and e
 the page (Claude config, main folder, extra folders, chat mode, model and effort, and the permission choice when it changed,
 so one the agent's status is saving meanwhile isn't put back), never its crew,
 name, bot or channel. Before it, with the user's sign-in, Save changes the bot's username when
-the field differs from the bot's, and sets the bot's nickname in the crew to the agent's name
-when the member's isn't that already (an agent set up before the setup gave one). Neither call
-stops the other or the save, and neither waits for the other; each that fails says why under its
-field (the nickname's under the name), for example the server's limit of five username changes in
+the field differs from the bot's, then sets the bot's nickname in the crew to the agent's name
+when the member's isn't that already (an agent set up before the setup gave one) or the username
+changed: the server publishes a bot's new username only through the bot's own connection, which
+a stopped agent hasn't, while the member update a nickname makes carries the bot's user, which the
+crew's clients, its owner's included, take as its latest. Neither call stops the other or the save; each that fails says why
+under its field (the nickname's under the name), for example the server's limit of five username changes in
 three hours, and the Agents tab then opens the form again on what was saved. Otherwise Save makes
 no request to the server,
 unless it moves the agent to a forum (below). While it runs, Save shows progress

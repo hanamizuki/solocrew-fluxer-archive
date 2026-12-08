@@ -76,7 +76,7 @@ import {
 	typedFolderOptions,
 	UsernameRefused,
 } from '@app/features/solocrew/SpriteSetup';
-import {agentRestarts, agentSetup, botNameProblems} from '@app/features/solocrew/SpriteSetupState';
+import {agentRestarts, agentSetup} from '@app/features/solocrew/SpriteSetupState';
 import {Button} from '@app/features/ui/button/Button';
 import * as UnsavedChangesCommands from '@app/features/ui/commands/UnsavedChangesCommands';
 import {Combobox} from '@app/features/ui/components/form/FormCombobox';
@@ -162,7 +162,10 @@ export type AgentFormMode =
 	| {
 			readonly kind: 'edit';
 			readonly agent: SoloCrewAgent;
-			readonly onSaved: (agent: SoloCrewAgent) => void;
+			/** With what the save couldn't change on the bot's names, or null, for the form the page opens anew. */
+			readonly onSaved: (agent: SoloCrewAgent, problems: BotNameProblems | null) => void;
+			/** What the save before couldn't change on the bot's names, for the form a page opens anew after it. */
+			readonly problems?: BotNameProblems | null;
 			/** Back at the form's top, for a page the form takes the place of. It waits for a save. */
 			readonly onBack?: () => void;
 			/** Leaves out the permission choice, for a page whose agent status has it already. */
@@ -179,6 +182,7 @@ export const AgentForm = observer(({desktop, mode}: {desktop: SoloCrewDesktopAPI
 			desktop={desktop}
 			agent={mode.agent}
 			onSaved={mode.onSaved}
+			problems={mode.problems ?? null}
 			onBack={mode.onBack}
 			hidePermissionChoice={mode.hidePermissionChoice}
 			unsavedChangesTab={mode.unsavedChangesTab}
@@ -1246,7 +1250,8 @@ function AgentSettingsFields({
 interface EditAgentFormProps {
 	readonly desktop: SoloCrewDesktopAPI;
 	readonly agent: SoloCrewAgent;
-	readonly onSaved: (agent: SoloCrewAgent) => void;
+	readonly onSaved: (agent: SoloCrewAgent, problems: BotNameProblems | null) => void;
+	readonly problems: BotNameProblems | null;
 	readonly onBack?: () => void;
 	readonly hidePermissionChoice?: boolean;
 	readonly unsavedChangesTab?: string;
@@ -1259,7 +1264,7 @@ interface EditAgentFormProps {
  * the forum with the user's sign-in (ForumConversion); any other save makes no server call.
  */
 const EditAgentForm = observer((props: EditAgentFormProps) => {
-	const {desktop, agent, onSaved, onBack, hidePermissionChoice, unsavedChangesTab} = props;
+	const {desktop, agent, onSaved, problems: handed, onBack, hidePermissionChoice, unsavedChangesTab} = props;
 	const {i18n} = useLingui();
 	// The agent as the form opened it: the fields start from it, and a window started before runs with it.
 	const [opened] = useState(agent);
@@ -1289,12 +1294,9 @@ const EditAgentForm = observer((props: EditAgentFormProps) => {
 		setBotFailed(null);
 		readBotNames(guildId, botId).then(setBot, (error: unknown) => setBotFailed(describeSetupError(error)));
 	}, [opened, botReads]);
-	// What the last save couldn't change on the server, said under each field: the form the page opens
-	// anew after that save takes it, with the username tried, so a later opening starts clean.
-	const [nameProblems, setNameProblems] = useState(() => botNameProblems.get(opened.id) ?? null);
-	useEffect(() => {
-		botNameProblems.delete(opened.id);
-	}, [opened.id]);
+	// What the last save couldn't change on the server, said under each field: the page hands it, with the
+	// username tried, only to the form it opens anew after that save, so a later opening starts clean.
+	const [nameProblems, setNameProblems] = useState(handed);
 	const [typedUsername, setTypedUsername] = useState<string | null>(nameProblems?.username?.tried ?? null);
 	const usernameProblemId = useId();
 	const username = typedUsername ?? bot?.username ?? '';
@@ -1350,7 +1352,7 @@ const EditAgentForm = observer((props: EditAgentFormProps) => {
 		const edit = agentEdit(opened, {...settings, claudeConfig, mainFolder: folder});
 		await withSignedInPost(ownerId, async (post, _apiUrl, patch, remove) => {
 			const moved = await forumConversion.run(post, patch, remove, desktop, opened, edit, channelName);
-			if (moved !== null) finish(moved, problems);
+			if (moved !== null) onSaved(moved, problems);
 		});
 	};
 
@@ -1371,13 +1373,6 @@ const EditAgentForm = observer((props: EditAgentFormProps) => {
 		return failed;
 	};
 
-	// The agent as saved goes to the page, which opens the form anew on it; what the save couldn't change
-	// on the server goes to that form.
-	const finish = (agent: SoloCrewAgent, problems: BotNameProblems | null) => {
-		if (problems !== null) botNameProblems.set(agent.id, problems);
-		onSaved(agent);
-	};
-
 	const save = async () => {
 		// The same as Save's button, which a page's unsaved-changes banner bypasses: one move at a time,
 		// whichever agent's, so another's would have this one refused after its new folder was made.
@@ -1393,7 +1388,8 @@ const EditAgentForm = observer((props: EditAgentFormProps) => {
 			const saved = await saveAgentEdit(desktop, opened, {...settings, claudeConfig});
 			// A window that started before the save keeps what it started with until it starts again.
 			if (needsRestart(opened, saved)) agentRestarts.need(saved.id);
-			finish(saved, problems);
+			// The page opens the form anew on what was saved, with what the save couldn't change on the server.
+			onSaved(saved, problems);
 		} catch (error) {
 			setRefused(errorReason(error));
 		} finally {

@@ -30,6 +30,7 @@ import {type DeviceInstall, deviceInstalls, type InstallFailure} from '@app/feat
 import {forumConversion, oldChannelName} from '@app/features/solocrew/ForumConversion';
 import * as M from '@app/features/solocrew/SoloCrewMessages';
 import {
+	type BotNameProblems,
 	belongsElsewhere,
 	canEdit,
 	chosenClaudeConfig,
@@ -43,7 +44,7 @@ import {
 	setUpSprite,
 	spriteApiUrl,
 } from '@app/features/solocrew/SpriteSetup';
-import spriteSetup, {agentRestarts, agentSetup, botNameProblems} from '@app/features/solocrew/SpriteSetupState';
+import spriteSetup, {agentRestarts, agentSetup} from '@app/features/solocrew/SpriteSetupState';
 import {type PermissionNote, permissionNotes, pollSequentially} from '@app/features/solocrew/SpriteStatus';
 import {Button} from '@app/features/ui/button/Button';
 import {Checkbox} from '@app/features/ui/checkbox/Checkbox';
@@ -1248,6 +1249,8 @@ const AgentsPage = observer(({desktop, state, onAgent}: AgentsPageProps) => {
 	// a save the server didn't take the bot's names for opens it anew on what was saved.
 	const [editing, setEditing] = useState<string | null>(null);
 	const [opening, setOpening] = useState(0);
+	// What that save couldn't change, for the form opened anew; an edit opened from the list starts clean.
+	const [handed, setHanded] = useState<BotNameProblems | null>(null);
 	const account = currentAccount();
 	const edited = state.agents.find((agent) => agent.id === editing);
 	if (edited !== undefined && canEdit(edited, account)) {
@@ -1262,11 +1265,13 @@ const AgentsPage = observer(({desktop, state, onAgent}: AgentsPageProps) => {
 					// Into the window's state, so the list shows what was saved, then back to it, unless
 					// the window left this edit while the save ran. When the server didn't take the bot's
 					// names, the form opens again on what was saved, saying why under their fields.
-					onSaved: (saved) => {
+					onSaved: (saved, problems) => {
 						onAgent(saved);
-						if (botNameProblems.has(saved.id)) setOpening((current) => current + 1);
+						setHanded(problems);
+						if (problems !== null) setOpening((current) => current + 1);
 						else setEditing((current) => (current === saved.id ? null : current));
 					},
+					problems: handed,
 					onBack: () => setEditing(null),
 				}}
 				data-flx="solocrew.solo-crew-settings-modal.agents-page.agent-form"
@@ -1293,7 +1298,14 @@ const AgentsPage = observer(({desktop, state, onAgent}: AgentsPageProps) => {
 					onSaved={isSetUp(agent) ? onAgent : undefined}
 					// Only this account's set-up agents on this server: Create an Agent finishes an unfinished
 					// one, and another account's isn't this one's to change.
-					onEdit={canEdit(agent, account) ? () => setEditing(agent.id) : undefined}
+					onEdit={
+						canEdit(agent, account)
+							? () => {
+									setHanded(null);
+									setEditing(agent.id);
+								}
+							: undefined
+					}
 					data-flx="solocrew.solo-crew-settings-modal.agents-page.agent-status-view"
 				/>
 			))}
