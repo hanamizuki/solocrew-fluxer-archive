@@ -109,7 +109,8 @@ export function modelProblem(model: SoloCrewModel | null, subscription: string |
 
 /**
  * The chat modes an agent may take: any while it has no channel. A channel is a text channel or a
- * forum for good, so once one is recorded only the modes of its kind.
+ * forum for good, so once one is recorded only the modes of its kind; an agent's edit may still move
+ * a text-channel agent to a new forum (ForumConversion).
  */
 export function chatModeChoices(
 	agent: Pick<SoloCrewAgent, 'channelId' | 'chatMode'> | undefined,
@@ -147,6 +148,8 @@ export interface AgentSetupRequest extends AgentSettings {
 }
 
 export type SpritePost = <T>(path: string, body: Record<string, unknown>) => Promise<T>;
+/** A PATCH, sent like a post and behind the same guard. */
+export type SpritePatch = SpritePost;
 
 /** What a setup reads from the Steward's or an agent's record. */
 interface BotRecord {
@@ -342,8 +345,9 @@ export function canEdit(
 
 /**
  * The save of an edit: the agent's ID and every setting the form can change. Never its crew, name,
- * bot or channel, which the bot and channel already made fix. Field by field, as `settings` may be
- * an agent, whose other fields the Mac app would refuse in an update.
+ * bot or channel, which the bot and channel already made fix; a move to a forum adds the new channel
+ * itself (moveToForum). Field by field, as `settings` may be an agent, whose other fields the Mac app
+ * would refuse in an update.
  */
 export function agentEdit(
 	agent: SoloCrewAgent,
@@ -423,7 +427,7 @@ export function strandsBot(agent: SoloCrewAgent | undefined, update: SoloCrewAge
 }
 
 /** `save`, with a failure as a SpriteSaveError; `keep`: the update holds a server result, to send again. */
-function recorder<U extends SoloCrewSpriteUpdate | SoloCrewAgentUpdate, R>(
+export function recorder<U extends SoloCrewSpriteUpdate | SoloCrewAgentUpdate, R>(
 	save: (update: U) => Promise<R>,
 	action: string,
 ): (update: U, keep: boolean) => Promise<R> {

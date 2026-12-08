@@ -4,9 +4,11 @@
 // crew, name, chat mode, Claude config, model, effort and folders of a Claude Code agent with a bot of
 // its own, sets it up with the user's sign-in and has the Mac app start it (SoloCrewContract). The
 // setup lives outside the view (SpriteSetupState), so closing the dialog doesn't stop it and opening
-// the view again shows it. The same fields edit a set-up agent, on SoloCrew settings' Agents tab.
+// the view again shows it. The same fields edit a set-up agent, on SoloCrew settings' Agents tab,
+// where a text-channel agent may also move to a forum (ForumConversion).
 
 import Authentication from '@app/features/auth/state/Authentication';
+import Channels from '@app/features/channel/state/Channels';
 import {ModalFooterContext} from '@app/features/guild/components/modals/add_guild_modal/shared';
 import Guilds from '@app/features/guild/state/Guilds';
 import {
@@ -28,10 +30,12 @@ import {
 	withSignedInPost,
 } from '@app/features/solocrew/components/SoloCrewSettingsModal';
 import styles from '@app/features/solocrew/components/SoloCrewSettingsModal.module.css';
+import {forumConversion, hasOwnAudience, oldChannelName} from '@app/features/solocrew/ForumConversion';
 import * as M from '@app/features/solocrew/SoloCrewMessages';
 import {
 	AGENT_PERMISSIONS,
 	type AgentSettings,
+	agentEdit,
 	agentMainFolder,
 	canAddAgent,
 	canMakeFolder,
@@ -485,6 +489,8 @@ interface AgentSettingsFieldsProps {
 	readonly setSettings: React.Dispatch<React.SetStateAction<AgentSettings>>;
 	/** The chat modes the agent may take; the others say why not. */
 	readonly offeredModes: ReadonlyArray<SoloCrewChatMode>;
+	/** What saving the chosen chat mode will do, said under the field, if anything. */
+	readonly chatModeNote?: React.ReactNode;
 	/** The Mac app's state, which the Claude config waits for. */
 	readonly state: SoloCrewState | null;
 	readonly stateFailed: boolean;
@@ -510,6 +516,7 @@ function AgentSettingsFields({
 	settings,
 	setSettings,
 	offeredModes,
+	chatModeNote,
 	state,
 	stateFailed,
 	onRetryState,
@@ -570,6 +577,7 @@ function AgentSettingsFields({
 					{i18n._(M.CHANNEL_KIND_FIXED_DESCRIPTOR)}
 				</p>
 			)}
+			{chatModeNote}
 
 			{state === null && !stateFailed && <Spinner data-flx="solocrew.create-agent-form.spinner" />}
 			{state === null && stateFailed && (
@@ -771,8 +779,9 @@ interface EditAgentFormProps {
 
 /**
  * The edit of a set-up agent: the shared fields, filled with its settings, and Save at the end, so
- * the form fits any page. Its crew and name stay, as the bot and channel made with them do, and so
- * does its channel's kind. Saving makes no server call.
+ * the form fits any page. Its crew and name stay, as the bot and channel made with them do. A forum
+ * stays a forum, and a text-channel agent keeps its channel unless it moves to a forum, which makes
+ * the forum with the user's sign-in (ForumConversion); any other save makes no server call.
  */
 const EditAgentForm = observer(({desktop, agent, onSaved, onBack}: EditAgentFormProps) => {
 	const {i18n} = useLingui();
@@ -793,7 +802,14 @@ const EditAgentForm = observer(({desktop, agent, onSaved, onBack}: EditAgentForm
 	const [saving, setSaving] = useState(false);
 	// Why the Mac app refused the last save; the form keeps what it was asked to save.
 	const [refused, setRefused] = useState<string | null>(null);
-	const offeredModes = chatModeChoices(opened);
+	// A text-channel agent may also move to a forum; a forum stays one.
+	const offeredModes = opened.chatMode === 'forum' ? chatModeChoices(opened) : SOLOCREW_CHAT_MODES;
+	const moving = opened.chatMode !== 'forum' && settings.chatMode === 'forum';
+	// This agent's move outlives the form: it holds the form while it runs, and says why it failed.
+	const ownMove = forumConversion.agentId === opened.id;
+	const converting = ownMove && forumConversion.running;
+	const moveError = ownMove && !forumConversion.running ? forumConversion.error : null;
+	const busy = saving || converting;
 	const valid = {
 		chatMode: offeredModes.includes(settings.chatMode),
 		config: claudeConfig !== null && check.passed,
@@ -805,11 +821,35 @@ const EditAgentForm = observer(({desktop, agent, onSaved, onBack}: EditAgentForm
 	if (folderGone) folderProblem = i18n._(M.MAIN_FOLDER_GONE_DESCRIPTOR, {folder: opened.mainFolder});
 	else if (!valid.folder) folderProblem = i18n._(M.NEW_FOLDER_UNUSABLE_DESCRIPTOR);
 
+	const crew = opened.guildId === null ? undefined : Guilds.getGuild(opened.guildId);
+	// The old channel, read only with Forum chosen: its record is replaced with every message posted there.
+	const oldChannel = moving && opened.channelId !== null ? Channels.getChannel(opened.channelId) : undefined;
+	// The forum takes the old channel's name as it is now, else the agent's, which the channel was made with.
+	const channelName = oldChannel?.name ?? opened.name;
+
+	// The move, which stops the agent, makes its forum, saves it, renames the old channel and restarts
+	// it; the agent as saved goes to `onSaved` once it has moved.
+	const move = async (claudeConfig: string) => {
+		const {ownerId} = opened;
+		if (ownerId === null) return;
+		// ponytail: a new main folder made here stays when the move then fails; Try again finds it.
+		const mainFolder = settings.mainFolder ?? (await desktop.createFolder(opened.name));
+		const edit = agentEdit(opened, {...settings, claudeConfig, mainFolder});
+		await withSignedInPost(ownerId, async (post, _apiUrl, patch) => {
+			const moved = await forumConversion.run(post, patch, desktop, opened, edit, channelName);
+			if (moved !== null) onSaved(moved);
+		});
+	};
+
 	const save = async () => {
-		if (!ready || saving || claudeConfig === null) return;
+		if (!ready || busy || claudeConfig === null) return;
 		setSaving(true);
 		setRefused(null);
 		try {
+			if (moving) {
+				await move(claudeConfig);
+				return;
+			}
 			const saved = await saveAgentEdit(desktop, opened, {...settings, claudeConfig});
 			// A window that started before the save keeps what it started with until it starts again.
 			if (needsRestart(opened, saved)) agentRestarts.need(saved.id);
@@ -821,7 +861,6 @@ const EditAgentForm = observer(({desktop, agent, onSaved, onBack}: EditAgentForm
 		}
 	};
 
-	const crew = opened.guildId === null ? undefined : Guilds.getGuild(opened.guildId);
 	return (
 		<section className={styles.section} data-flx="solocrew.create-agent-form.edit-agent-form.section">
 			{/* Held while a save runs: it may wait behind a start, and only this form can say it was refused. */}
@@ -830,7 +869,7 @@ const EditAgentForm = observer(({desktop, agent, onSaved, onBack}: EditAgentForm
 					<Button
 						variant="secondary"
 						small
-						disabled={saving}
+						disabled={busy}
 						onClick={onBack}
 						data-flx="solocrew.create-agent-form.edit-agent-form.button.back"
 					>
@@ -866,6 +905,28 @@ const EditAgentForm = observer(({desktop, agent, onSaved, onBack}: EditAgentForm
 				settings={settings}
 				setSettings={setSettings}
 				offeredModes={offeredModes}
+				chatModeNote={
+					// Hidden while a save runs: the move renames the old channel before it ends, and the note would
+					// then name the forum after the -old name.
+					moving && !busy ? (
+						<>
+							<p className={styles.description} data-flx="solocrew.create-agent-form.edit-agent-form.description--7">
+								{i18n._(M.MOVE_TO_FORUM_NOTE_DESCRIPTOR, {
+									channel: channelName,
+									crew: crew?.name ?? opened.guildId ?? '',
+									name: opened.name,
+									oldName: oldChannelName(channelName),
+								})}
+							</p>
+							{/* An old channel the app doesn't know may be a private one. */}
+							{(oldChannel === undefined || hasOwnAudience(oldChannel, opened.botId)) && (
+								<p className={styles.problem} data-flx="solocrew.create-agent-form.edit-agent-form.problem--3">
+									{i18n._(M.MOVE_TO_FORUM_AUDIENCE_DESCRIPTOR, {crew: crew?.name ?? opened.guildId ?? ''})}
+								</p>
+							)}
+						</>
+					) : null
+				}
 				state={state}
 				stateFailed={stateFailed}
 				onRetryState={retryState}
@@ -875,7 +936,7 @@ const EditAgentForm = observer(({desktop, agent, onSaved, onBack}: EditAgentForm
 				folderList={folderList}
 				valid={valid}
 				folderProblem={folderProblem}
-				disabled={saving}
+				disabled={busy}
 				data-flx="solocrew.create-agent-form.edit-agent-form.agent-settings-fields"
 			/>
 			{refused !== null && (
@@ -883,14 +944,25 @@ const EditAgentForm = observer(({desktop, agent, onSaved, onBack}: EditAgentForm
 					{i18n._(M.SAVE_AGENT_FAILED_DESCRIPTOR, {name: opened.name, reason: refused})}
 				</p>
 			)}
+			{converting && (
+				<p className={styles.description} data-flx="solocrew.create-agent-form.edit-agent-form.description--6">
+					{i18n._(M.MOVING_TO_FORUM_DESCRIPTOR, {name: opened.name})}
+				</p>
+			)}
+			{moving && moveError !== null && (
+				<p className={styles.problem} data-flx="solocrew.create-agent-form.edit-agent-form.problem--2">
+					{i18n._(M.MOVE_TO_FORUM_FAILED_DESCRIPTOR, {name: opened.name, reason: moveError})}
+				</p>
+			)}
 			<div className={styles.actions} data-flx="solocrew.create-agent-form.edit-agent-form.actions">
+				{/* One move at a time, whichever agent's: another's would have this one refused. */}
 				<Button
-					submitting={saving}
-					disabled={!ready || saving}
+					submitting={busy}
+					disabled={!ready || busy || (moving && forumConversion.running)}
 					onClick={save}
 					data-flx="solocrew.create-agent-form.edit-agent-form.button.save"
 				>
-					{i18n._(SAVE_DESCRIPTOR)}
+					{i18n._(moving && moveError !== null ? TRY_AGAIN_DESCRIPTOR : SAVE_DESCRIPTOR)}
 				</Button>
 			</div>
 		</section>

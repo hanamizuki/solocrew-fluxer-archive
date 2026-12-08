@@ -765,6 +765,36 @@ msgstr "編輯"
 msgid "{folder} isn’t a folder in workspace/ any more. Choose another one."
 msgstr "{folder} 已經不是 workspace/ 裡的資料夾了，請改選別的資料夾。"
 
+#. Under the chat mode field when editing an agent whose channel is a text channel, once Forum is chosen: what Save will do. {channel} is the new forum’s name, the old channel’s; {crew} the name of the community it is made in; {name} the agent’s name; {oldName} the name the old channel gets.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Saving makes a forum called {channel} in {crew}. {name} moves there and restarts. The old channel and its messages stay, renamed {oldName}."
+msgstr "儲存後會在 {crew} 建立名為 {channel} 的 Forum，{name} 會搬過去並重新啟動。舊頻道和裡面的訊息都會留著，並重新命名為 {oldName}。"
+
+#. Above the Save button when editing an agent, while it moves from its text channel to a new forum. {name} is the agent’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Moving {name} to a forum…"
+msgstr "正在把 {name} 搬到 Forum…"
+
+#. Above the Try again button when editing an agent, when its move from its text channel to a new forum stopped part way; Try again continues it. {name} is the agent’s name, {reason} the error, in English.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Couldn’t move {name} to a forum: {reason}"
+msgstr "無法把 {name} 搬到 Forum：{reason}"
+
+#. Under the chat mode field when editing an agent whose text channel has permissions or a category of its own, once Forum is chosen: the new forum won’t have them. {crew} is the name of the community it is made in.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "The forum gets a new agent’s permissions at the top of {crew}, not the old channel’s own permissions or category, so more people may see it."
+msgstr "Forum 會用新 Agent 頻道的權限，建在 {crew} 的最上層，不沿用舊頻道自己的權限或分類，所以看得到的人可能比較多。"
+
+#. On the Agents tab, when an agent moved from its text channel to a new forum but its old channel couldn’t be renamed. {name} is the agent’s name, {oldName} the name the old channel should get, {reason} the error, in English.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "{name} moved to its forum, but its old channel couldn’t be renamed {oldName}: {reason}"
+msgstr "{name} 已經搬到 Forum，但舊頻道無法重新命名為 {oldName}：{reason}"
+
+#. Button on the Agents tab that tries again to rename an agent’s old channel after its move to a forum.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Rename again"
+msgstr "再重新命名一次"
+
 #. placeholder {0}: guild.member_count
 #: src/features/discovery/discovery/DiscoveryGuildCard.tsx
 msgid "{0, plural, one {# member} other {# members}}"

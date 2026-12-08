@@ -20,6 +20,7 @@ import {Command} from '@app/features/solocrew/components/Command';
 import {AgentForm} from '@app/features/solocrew/components/CreateAgentForm';
 import {DevicesPage} from '@app/features/solocrew/components/Devices';
 import styles from '@app/features/solocrew/components/SoloCrewSettingsModal.module.css';
+import {forumConversion, oldChannelName} from '@app/features/solocrew/ForumConversion';
 import * as M from '@app/features/solocrew/SoloCrewMessages';
 import {
 	belongsElsewhere,
@@ -28,6 +29,7 @@ import {
 	errorReason,
 	isSetUp,
 	postWhile,
+	type SpritePatch,
 	type SpritePost,
 	setUpSprite,
 	spriteApiUrl,
@@ -131,12 +133,13 @@ export function currentApiUrl(): string {
 }
 
 /**
- * Runs `work` with a post bound to the account and server signed in now: once either changes, or an
- * account switch starts, it sends nothing more. Does nothing while an account switch is under way.
+ * Runs `work` with a post and a patch bound to the account and server signed in now: once either
+ * changes, or an account switch starts, they send nothing more. Does nothing while an account switch
+ * is under way.
  */
 export async function withSignedInPost(
 	ownerId: string,
-	work: (post: SpritePost, apiUrl: string) => Promise<unknown>,
+	work: (post: SpritePost, apiUrl: string, patch: SpritePatch) => Promise<unknown>,
 ): Promise<void> {
 	const apiUrl = currentApiUrl();
 	let ticket: AccountScopedWorkTicket;
@@ -150,8 +153,10 @@ export async function withSignedInPost(
 	const signedIn = () => !ticket.isStale && Authentication.currentUserId === ownerId && currentApiUrl() === apiUrl;
 	const post: SpritePost = async <T,>(path: string, body: Record<string, unknown>) =>
 		(await http.post<T>(path, {body})).body;
+	const patch: SpritePatch = async <T,>(path: string, body: Record<string, unknown>) =>
+		(await http.patch<T>(path, {body})).body;
 	try {
-		await work(postWhile(post, signedIn), apiUrl);
+		await work(postWhile(post, signedIn), apiUrl, postWhile(patch, signedIn));
 	} finally {
 		ticket.dispose();
 	}
@@ -398,11 +403,13 @@ interface BotStatusProps {
 	readonly onSkipPermissions?: (skipPermissions: boolean) => Promise<void>;
 	/** Opens the agent's edit; without it the page has no Edit. */
 	readonly onEdit?: () => void;
+	/** Something else to say about it, after its problems. */
+	readonly notice?: React.ReactNode;
 }
 
 /** The Steward's or an agent's status, problem, controls, channel, window and permission choice. */
 const BotStatusView = observer((props: BotStatusProps) => {
-	const {record, actions, problems, ownedElsewhere, permissionTexts, onSkipPermissions, onEdit} = props;
+	const {record, actions, problems, ownedElsewhere, permissionTexts, onSkipPermissions, onEdit, notice} = props;
 	const {i18n} = useLingui();
 	const [status, setStatus] = useState<SoloCrewStatus | null>(null);
 	const [busy, setBusy] = useState(false);
@@ -509,6 +516,7 @@ const BotStatusView = observer((props: BotStatusProps) => {
 					{i18n._(M.AGENT_RESTART_TO_APPLY_DESCRIPTOR, {name: record.name})}
 				</p>
 			)}
+			{notice}
 			<div className={styles.actions} data-flx="solocrew.solo-crew-settings-modal.bot-status-view.actions">
 				{!live && !starting && (
 					<Button
@@ -680,10 +688,45 @@ export function AgentStatusView({
 				onSaved && (async (skipPermissions) => onSaved(await desktop.saveAgent({id: agent.id, skipPermissions})))
 			}
 			onEdit={onEdit}
+			notice={
+				<OldChannelNotice
+					agent={agent}
+					data-flx="solocrew.solo-crew-settings-modal.agent-status-view.old-channel-notice"
+				/>
+			}
 			data-flx="solocrew.solo-crew-settings-modal.agent-status-view.bot-status-view"
 		/>
 	);
 }
+
+/** The old channel the agent's move to a forum couldn't rename, for its owner to try again. */
+const OldChannelNotice = observer(({agent}: {agent: SoloCrewAgent}) => {
+	const {i18n} = useLingui();
+	const pending = forumConversion.pendingRename;
+	const {ownerId} = agent;
+	const account = {ownerId: Authentication.currentUserId, apiUrl: currentApiUrl()};
+	if (pending?.agentId !== agent.id || ownerId === null || !canEdit(agent, account)) return null;
+	return (
+		<div className={styles.row} data-flx="solocrew.solo-crew-settings-modal.old-channel-notice.row">
+			<p className={styles.problem} data-flx="solocrew.solo-crew-settings-modal.old-channel-notice.problem">
+				{i18n._(M.OLD_CHANNEL_RENAME_FAILED_DESCRIPTOR, {
+					name: agent.name,
+					oldName: oldChannelName(pending.name),
+					reason: pending.reason,
+				})}
+			</p>
+			<Button
+				variant="secondary"
+				small
+				submitting={forumConversion.renaming}
+				onClick={() => void withSignedInPost(ownerId, (_post, _apiUrl, patch) => forumConversion.retryRename(patch))}
+				data-flx="solocrew.solo-crew-settings-modal.old-channel-notice.button.rename-again"
+			>
+				{i18n._(M.RENAME_AGAIN_DESCRIPTOR)}
+			</Button>
+		</div>
+	);
+});
 
 interface AgentsPageProps extends Omit<PageProps, 'onState'> {
 	/** Puts an agent as the Mac app saved it into the window's state. */
@@ -699,7 +742,8 @@ const AgentsPage = observer(({desktop, state, onAgent}: AgentsPageProps) => {
 	if (edited !== undefined && canEdit(edited, account)) {
 		return (
 			<AgentForm
-				key={edited.id}
+				// A new form once its move to a forum gives it a new channel, which a form opened before can't show.
+				key={`${edited.id}:${edited.channelId}`}
 				desktop={desktop}
 				mode={{
 					kind: 'edit',
@@ -902,10 +946,12 @@ export const SoloCrewSettingsModal = observer(({desktop}: {desktop: SoloCrewDesk
 	const [pickedConfig, setPickedConfig] = useState<string | null>(null);
 	const settingUp = spriteSetup.running;
 	const creatingAgent = agentSetup.setup.running;
-	// Read again whenever a setup starts or ends, even one started from an earlier window.
+	const movingAgent = forumConversion.running;
+	// Read again whenever a setup or a move to a forum starts or ends, even one started from an earlier
+	// window.
 	useEffect(() => {
 		void desktop.state().then(setState, () => undefined);
-	}, [desktop, settingUp, creatingAgent]);
+	}, [desktop, settingUp, creatingAgent, movingAgent]);
 	let page: React.ReactNode = <Spinner data-flx="solocrew.solo-crew-settings-modal.spinner" />;
 	// The devices come from their own call, so their tab doesn't wait for the settings.
 	if (tab === 'devices') {
