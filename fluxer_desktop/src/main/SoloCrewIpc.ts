@@ -53,6 +53,7 @@ import {
 	deviceAgentStatus,
 	deviceClaudeConfigs,
 	devicePaths,
+	forgetOnDevice,
 	installOnDevice,
 	listDeviceFolders,
 	removeDeviceFolder,
@@ -221,6 +222,8 @@ interface Remote {
 	readonly read: () => Promise<SoloCrewStatus>;
 	readonly halt: () => Promise<SoloCrewStatus>;
 	readonly launch: (start: SpriteStart) => Promise<SoloCrewStatus>;
+	/** Takes it off the device's login list; false when the device can't be reached. */
+	readonly forget: () => Promise<boolean>;
 }
 
 /** An agent's window and, for one on a device, how to reach it there; null for this Mac's. */
@@ -238,6 +241,7 @@ async function windowsOf(
 			read: () => deviceAgentStatus(SYSTEM_OPENSSH, paths, device, owner),
 			halt: () => stopOnDevice(SYSTEM_OPENSSH, paths, device, owner),
 			launch: (spriteStart) => startOnDevice(SYSTEM_OPENSSH, paths, device, owner, spriteStart),
+			forget: () => forgetOnDevice(SYSTEM_OPENSSH, paths, device, owner),
 		},
 	};
 }
@@ -531,13 +535,18 @@ interface DeviceFacts {
 	readonly there: Awaited<ReturnType<typeof devicePaths>> | null;
 	/** The agent's window there, when the save may rename it or give it another bot. */
 	readonly open: SoloCrewStatus | null;
+	/** Whether the save changes what the agent starts with there, which took it off the login list. */
+	readonly relaunch: boolean;
 	/** The agent's starts asked for before the window was read; -1 while one was under way. */
 	readonly starts: number;
 }
 
 /**
  * The device the agent is on, or is put on, and what it says about the config and folders sent, which
- * are checked there, and about the agent's window, which a rename or another bot needs closed. It is
+ * are checked there, and about the agent's window, which a rename or another bot needs closed. A save
+ * that changes what the agent starts with there takes it off the device's login list first, or is
+ * refused while the device can't be reached, so its next login doesn't start it with the old values
+ * (no approvals asked, say, after they were turned back on); its next start puts it back. The device is
  * asked only for those, so an agent whose device was removed still saves the rest. The values are only
  * ever passed there as arguments; the save checks them as it reads them.
  */
@@ -548,10 +557,13 @@ async function askDeviceFacts(paths: SoloCrewPaths, value: unknown): Promise<Dev
 	const deviceId = asked.device ?? current?.device ?? THIS_MAC;
 	const checked = ['device', 'claudeConfig', 'mainFolder', 'extraFolders'].some((key) => asked[key] !== undefined);
 	const device = deviceId === THIS_MAC || !checked ? null : deviceNamed(config, deviceId);
-	const renames = (['name', 'applicationId', 'botId'] as const).some(
-		(key) => current !== undefined && asked[key] !== undefined && asked[key] !== current[key],
-	);
-	const remote = current === undefined || current.device === THIS_MAC || !renames ? null : current;
+	const changes = (keys: ReadonlyArray<keyof SoloCrewAgentRecord>) =>
+		current !== undefined &&
+		keys.some((key) => asked[key] !== undefined && JSON.stringify(asked[key]) !== JSON.stringify(current[key]));
+	const renames = changes(['name', 'applicationId', 'botId']);
+	const relaunch =
+		current !== undefined && current.device !== THIS_MAC && current.channelId !== null && changes(LAUNCH_FIELDS);
+	const remote = current === undefined || current.device === THIS_MAC || !(renames || relaunch) ? null : current;
 	const starts = remote === null || startsAsked.has(remote.id) ? -1 : (startRequests.get(remote.id) ?? 0);
 	const main = isAbsolutePathValue(asked.mainFolder) ? asked.mainFolder : '';
 	const extras = Array.isArray(asked.extraFolders) ? asked.extraFolders.filter(isAbsolutePathValue) : [];
@@ -562,9 +574,45 @@ async function askDeviceFacts(paths: SoloCrewPaths, value: unknown): Promise<Dev
 		device === null || (asked.mainFolder === undefined && asked.extraFolders === undefined)
 			? null
 			: devicePaths(SYSTEM_OPENSSH, paths, device, main, extras),
-		remote === null ? null : windowsOf(paths, remote).then((windows) => windows.remote?.read() ?? null),
+		remote === null ? null : onAgentDevice(paths, remote, renames, relaunch),
 	]);
-	return {deviceId, candidates, there, open, starts};
+	return {deviceId, candidates, there, open, starts, relaunch};
+}
+
+// What a start opens the agent's window with on a device, and the bot, channel and state folder it
+// runs with there, which its entry on the device's login list holds as they were at that start.
+const LAUNCH_FIELDS: ReadonlyArray<keyof SoloCrewAgentRecord> = [
+	'name',
+	'applicationId',
+	'botId',
+	'channelId',
+	'claudeConfig',
+	'mainFolder',
+	'extraFolders',
+	'skipPermissions',
+	'model',
+	'effort',
+	'chatMode',
+];
+
+/**
+ * The agent's window on its device, when a rename needs it closed; with `relaunch`, the agent is taken
+ * off the device's login list as well, unless its window is open, or can't be seen, for a rename the
+ * save then refuses.
+ */
+async function onAgentDevice(
+	paths: SoloCrewPaths,
+	agent: SoloCrewAgentRecord,
+	rename: boolean,
+	relaunch: boolean,
+): Promise<SoloCrewStatus | null> {
+	const {remote} = await windowsOf(paths, agent);
+	if (remote === null) return null;
+	const open = rename ? await remote.read() : null;
+	if (relaunch && (open === null || open.state === 'stopped') && !(await remote.forget())) {
+		throw new Error('This Mac can’t reach the agent’s device to change what it starts with there at login');
+	}
+	return open;
 }
 
 /** Saves an agent, in the shared queue, with what its device said before it (askDeviceFacts). */
@@ -603,6 +651,10 @@ async function saveAgent(paths: SoloCrewPaths, value: unknown, facts: DeviceFact
 		mainFolder = isAbsolutePathValue(there) ? there : null;
 	}
 	if (mainFolder === null) throw new Error('The main folder must be a folder inside the SoloCrew folder’s workspace');
+	// One a failed setup's cleanup is taking back there (removeFolder), outside this queue.
+	if (mainFolder !== undefined && removingDeviceFolders.has(`${String(deviceId)}\n${mainFolder}`)) {
+		throw new Error('The main folder was being removed; save it again');
+	}
 	const fields = mainFolder === undefined ? sent : {...sent, mainFolder};
 	// Each a folder the account can list where the agent runs: on a device, as it said before the queue.
 	for (const folder of fields.extraFolders ?? []) {
@@ -651,6 +703,20 @@ async function saveAgent(paths: SoloCrewPaths, value: unknown, facts: DeviceFact
 	}
 	// An open window keeps the name it opened with, which another agent could then save and not start
 	// under, and the bot token it started with, which would let another agent take the bot it runs.
+	// The device's login list lost the agent before the queue (askDeviceFacts) for a change of what it
+	// starts with there: a start asked since may have put it back with the old values, and a save
+	// meanwhile may have changed what this one does.
+	if (
+		current !== null &&
+		current.device !== THIS_MAC &&
+		current.channelId !== null &&
+		LAUNCH_FIELDS.some((key) => JSON.stringify(agent[key]) !== JSON.stringify(current[key]))
+	) {
+		if (startsAsked.has(id)) throw new Error('Wait for the agent’s start to end, then save again');
+		if (!facts.relaunch || facts.starts !== (startRequests.get(id) ?? 0)) {
+			throw new Error('The agent changed while it was saved; save it again');
+		}
+	}
 	if (current !== null && (agent.name !== current.name || newBot)) {
 		const stopFirst = newBot ? 'Stop the agent before giving it another bot' : 'Stop the agent before renaming it';
 		// A start under way opens a window with the name and bot it read; a device's runs outside this queue.
@@ -708,6 +774,9 @@ let registered = false;
 // only these, for a setup whose first save failed. A device's are kept by its ID and the name asked for.
 const madeFolders = new Set<string>();
 const madeDeviceFolders = new Map<string, string>();
+// A device's folders removeFolder takes back over SSH, outside the shared queue, by device ID and path:
+// a save meanwhile refuses one as a main folder.
+const removingDeviceFolders = new Set<string>();
 
 /** The device a call names: null for this Mac (named or not), else a paired one. */
 function deviceNamed(config: SoloCrewConfig, value: unknown): SoloCrewDeviceRecord | null {
@@ -939,14 +1008,19 @@ export function registerSoloCrewHandlers(): void {
 				});
 			}
 			const key = `${device.id}:${value}`;
-			const removable = await serialized(async () => {
+			const removing = await serialized(async () => {
 				const folder = madeDeviceFolders.get(key);
 				madeDeviceFolders.delete(key);
-				return folder !== undefined && !taken(await readSoloCrewConfig(paths), folder);
+				if (folder === undefined || taken(await readSoloCrewConfig(paths), folder)) return null;
+				removingDeviceFolders.add(`${device.id}\n${folder}`);
+				return `${device.id}\n${folder}`;
 			});
-			// ponytail: removed outside the queue, as SSH takes seconds; an agent saved onto that empty
-			// folder in between finds it gone at its start, and is given it again.
-			if (removable) await removeDeviceFolder(SYSTEM_OPENSSH, paths, device, value);
+			// Removed outside the queue, as SSH takes seconds; a save meanwhile refuses the folder.
+			if (removing !== null) {
+				await removeDeviceFolder(SYSTEM_OPENSSH, paths, device, value).finally(() =>
+					removingDeviceFolders.delete(removing),
+				);
+			}
 		},
 		false,
 	);

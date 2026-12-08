@@ -785,6 +785,20 @@ describe.skipIf(!MAC || TMUX === undefined)('an agent on a device', () => {
 		expect(readFileSync(path.join(copy, 'server.ts'), 'utf8')).toContain(FLUXER_ENDPOINT_MARKER);
 	});
 
+	it('prepares the legacy state file of a config Claude Code still keeps it in', async () => {
+		const device = setDevice();
+		const home = deviceHome();
+		const config = signedIn(path.join(home, 'SoloCrew', 'harness', 'claude', 'steward'));
+		writeFileSync(path.join(config, '.config.json'), JSON.stringify({legacy: true}));
+		const main = path.join(home, 'SoloCrew', 'workspace', 'Writer');
+		mkdirSync(main, {recursive: true});
+		const agent = {...agentOn(device, main, config), extraFolders: []};
+		await startOnDevice(fake.tools, paths, device, agentWindow(agent), startOf(agent), SETTING);
+		const legacy = JSON.parse(readFileSync(path.join(config, '.config.json'), 'utf8'));
+		expect(legacy).toMatchObject({legacy: true, hasCompletedOnboarding: true});
+		expect(legacy.projects[realpathSync(main)]).toEqual({hasTrustDialogAccepted: true});
+	});
+
 	it('brings a copy an earlier SoloCrew patched in part up to this patch', async () => {
 		const {device, config, agent} = await started();
 		await stopOnDevice(fake.tools, paths, device, agentWindow(agent), SETTING);
@@ -886,12 +900,22 @@ describe.skipIf(!MAC)('the settings API for devices', () => {
 			reason: 'The agent’s server runs on this Mac, which its device can’t reach',
 		});
 		await writeSoloCrewConfig(paths, written);
+		// A change of what it starts with takes it off the device's login list, whose entry has the old
+		// values; while the device can't be reached, the change is refused.
+		const entry = path.join(home, '.solocrew', 'autostart', saved.id);
+		mkdirSync(path.dirname(entry), {recursive: true});
+		writeFileSync(entry, 'set --\n');
+		await call(SOLOCREW_CHANNELS.saveAgent, {id: saved.id, skipPermissions: true});
+		expect(existsSync(entry)).toBe(false);
 		// Its status comes from the device, which says when it can't be reached; then it may be running
 		// there, so it isn't renamed.
 		writeFileSync(path.join(world, 'devices', `${STUDIO}.json`), JSON.stringify({offline: true}));
 		await expect(call(SOLOCREW_CHANNELS.agentStatus, saved.id)).resolves.toMatchObject({state: 'unreachable'});
 		await expect(call(SOLOCREW_CHANNELS.saveAgent, {id: saved.id, name: 'Scribe'})).rejects.toThrow(
 			'This Mac can’t reach the agent’s device to see that it’s stopped',
+		);
+		await expect(call(SOLOCREW_CHANNELS.saveAgent, {id: saved.id, skipPermissions: false})).rejects.toThrow(
+			'This Mac can’t reach the agent’s device to change what it starts with there at login',
 		);
 		// Nor restarted: the old window may still run there.
 		await expect(call(SOLOCREW_CHANNELS.restartAgent, saved.id)).rejects.toThrow(

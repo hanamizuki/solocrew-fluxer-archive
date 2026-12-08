@@ -301,7 +301,8 @@ Agent and listed on the Agents tab, both through the settings API.
   keeps a run of `#` before `[` as written, so the window wouldn't keep the name), and an
   agent can't be renamed or given another bot while its window is open, since the window
   keeps the name and the bot token it opened with. Its permission choice can be saved on its
-  own at any time, and its next start uses it.
+  own at any time (for an agent on a device, while the device can be reached), and its next
+  start uses it.
 - Folders: the main folder is a folder inside the SoloCrew folder's `workspace/`, and claude
   runs there. One reached through a symbolic link is saved as the folder inside `workspace/`
   it leads to, so it follows the SoloCrew folder when that changes. Extra folders may be
@@ -977,7 +978,8 @@ here, with the same window, values and plugin patch.
   every copy of the plugin in the config's cache, and any other copy claude lists, over SSH, patches
   each here with the same code and writes it back, each only while it is what was read; before the
   window opens, every copy has to carry the patch. It then prepares Claude's state file (onboarding
-  done, the main folder trusted) under Claude Code's own lock, writing it only over what it read and
+  done, the main folder trusted; the config's legacy `.config.json` where Claude Code still keeps it,
+  picked as here) under Claude Code's own lock, writing it only over what it read and
   reading it again after another session's change, three tries at most; writes the agent's state
   folder (`~/.solocrew/data/agents/<agent ID>/`, 0700, with `.env`, `access.json` and, while it
   doesn't ask before each action, `claude-settings.json`, all 0600); and opens the window with the
@@ -1003,7 +1005,11 @@ here, with the same window, values and plugin patch.
   and what it skips goes to `~/.solocrew/autostart.log`. Then, under the window lock, it reads the
   entry again, so a start or stop meanwhile is never undone, and opens the window unless the agent
   has one. Stop takes the agent off the list, and fails when it can't, since the agent would start
-  again. macOS lists the LaunchAgent in
+  again. So does a save that changes what the agent starts with there (its name, bot, channel, Claude
+  config, folders, permission choice, model, effort or chat mode), before it is saved, so the next
+  login doesn't start it with the old values; while the device can't be reached, such a save is
+  refused, as it is while a start of the agent is under way, until that start ends. The agent's next
+  start puts it back with the new values. macOS lists the LaunchAgent in
   Login Items as `sh`, and agents don't come back at login once it is turned off there; it runs only
   once the device's user is logged in (by hand, or with automatic login, which FileVault doesn't
   allow).

@@ -177,6 +177,18 @@ copy_lines() {
 copies() { section copies; copy_lines "$config"/plugins/cache/claude-plugins-official/discord/*/server.ts; }
 state_path() {
 	if [ "$config" = "$HOME/.claude" ]; then state="$HOME/.claude.json"; else state="$config/.claude.json"; fi
+	# A legacy .config.json in the config folder that Claude Code still uses, picked as this Mac's start
+	# picks it (SoloCrewSprite's resolveClaudeStateFile): one with something in it, or with a write bit,
+	# while the other is missing; one with something in it while the other is empty or not a file, or
+	# while the folder lists it by that exact name.
+	l="$config/.config.json"
+	if [ -f "$l" ]; then
+		p=$(stat -L -f %Lp "$l"); p=${'$'}{p#${'$'}{p%???}}
+		if [ -s "$l" ] || case $p in *[2367]*) true ;; *) false ;; esac; then
+			if [ ! -e "$state" ]; then state=$l
+			elif [ -s "$l" ] && { [ ! -f "$state" ] || [ ! -s "$state" ] || ls -a "$config" | grep -qxF .config.json; }; then state=$l; fi
+		fi
+	fi
 	s=$state; n=0
 	while [ -L "$s" ] && [ $n -lt 8 ]; do
 		l=$(readlink "$s") || break
@@ -315,6 +327,11 @@ else
 	rm -f "$e"
 	status_sections
 fi
+finish`;
+
+// Takes the agent off the list the LaunchAgent starts at login, leaving its window as it is.
+const FORGET = `entry="$HOME/.solocrew/autostart/$1"
+rm -f "$entry" "$entry.new" || { echo 'Couldn’t take the agent off the list started at login' >&2; exit 3; }
 finish`;
 
 // What a start needs to know before it changes anything: the window, the tools, the sign-in, bun, the
@@ -761,6 +778,22 @@ export async function stopOnDevice(
 	if (!answer.ok) return notAnswered(answer);
 	remember(device, answer);
 	return statusFrom(tools, paths, device, owner, answer);
+}
+
+/**
+ * Takes the agent off its device's login list, its window left running, so the next login doesn't start
+ * it with values a save changed since its start; false when the device can't be reached.
+ */
+export async function forgetOnDevice(
+	tools: DeviceTools,
+	paths: SoloCrewPaths,
+	device: SoloCrewDeviceRecord | null,
+	owner: WindowOwner,
+): Promise<boolean> {
+	if (device === null) return false;
+	const answer = await askDevice(tools, paths, device, FORGET, [owner.value]);
+	if (!answer.ok && !answer.unreachable) throw new Error(answer.reason);
+	return answer.ok;
 }
 
 interface PluginCopy {
