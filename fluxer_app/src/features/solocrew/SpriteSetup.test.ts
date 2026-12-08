@@ -500,13 +500,17 @@ describe('agentEdit', () => {
 			claudeConfig: '/Users/someone/work',
 			mainFolder: '/Users/someone/SoloCrew/workspace/Writer',
 			extraFolders: ['/Users/someone/Notes'],
-			skipPermissions: false,
 			chatMode: 'thread',
 			model: 'opus',
 			effort: 'max',
 		});
 		// No config chosen keeps the agent's own.
 		assert.strictEqual(agentEdit(writer, {...writer, claudeConfig: null}).claudeConfig, '/Users/someone/.claude');
+	});
+
+	it('sends the permission choice only when it changed, so one the status saves meanwhile stays', () => {
+		assert.strictEqual('skipPermissions' in agentEdit(writer, writer), false);
+		assert.strictEqual(agentEdit(writer, {...writer, skipPermissions: true}).skipPermissions, true);
 	});
 });
 

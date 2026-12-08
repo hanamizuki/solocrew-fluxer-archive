@@ -355,10 +355,11 @@ export function canEdit(
 }
 
 /**
- * The save of an edit: the agent's ID and every setting the form can change. Never its crew, name,
- * bot or channel, which the bot and channel already made fix; a move to a forum adds the new channel
- * itself (moveToForum). Field by field, as `settings` may be an agent, whose other fields the Mac app
- * would refuse in an update.
+ * The save of an edit: the agent's ID and every setting the form can change, the permission choice
+ * only when it changed, since the agent's status may be saving another one meanwhile, which this save
+ * would put back. Never its crew, name, bot or channel, which the bot and channel already made fix; a
+ * move to a forum adds the new channel itself (moveToForum). Field by field, as `settings` may be an
+ * agent, whose other fields the Mac app would refuse in an update.
  */
 export function agentEdit(
 	agent: SoloCrewAgent,
@@ -370,7 +371,7 @@ export function agentEdit(
 		claudeConfig: settings.claudeConfig ?? agent.claudeConfig,
 		mainFolder,
 		extraFolders,
-		skipPermissions,
+		...(skipPermissions === agent.skipPermissions ? {} : {skipPermissions}),
 		chatMode,
 		model,
 		effort,

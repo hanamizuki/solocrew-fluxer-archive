@@ -20,7 +20,8 @@ previous installable bundle are staged under the private staging directory’s
 On macOS the crew rail has a settings button after the Add a crew button. It
 opens SoloCrew settings, with a Folder tab, a Steward tab, an Agents tab and a Devices tab. The
 Add a crew dialog also offers Create an Agent and Add a Device there (see Creating an agent and
-The Devices tab). Windows, Linux and the web app show neither, because only the macOS app has the
+The Devices tab), and an agent's channel settings have an Agent tab (see The Agent tab in channel
+settings). Windows, Linux and the web app show none of them, because only the macOS app has the
 local half.
 
 ### Files
@@ -553,7 +554,8 @@ says it isn't a folder inside `workspace/` any more (it was removed, or the Solo
 moved without it), the field says so and Save waits for another; the new folder named after
 the agent is made when saving, and taken back if the Mac app then refuses the save, as when
 creating. Save is one save with the agent's ID and every setting on the page (Claude config,
-main folder, extra folders, permission choice, chat mode, model and effort), never its crew,
+main folder, extra folders, chat mode, model and effort, and the permission choice when it changed,
+so one the agent's status is saving meanwhile isn't put back), never its crew,
 name, bot or channel, and makes no request to the server, unless it moves the agent to a forum
 (below). While it runs, Save shows progress
 and nothing on the page can change, Back included, since the save may wait behind another
@@ -609,6 +611,36 @@ category's overwrites gives way to a forum everyone in the crew sees (the page s
 chat mode, before Save, when the old channel has a category or overwrites besides its bot's, or
 the app doesn't know it); and
 an old channel whose name already ends in `-old` gives the forum that name too.
+
+### The Agent tab in channel settings
+
+In the macOS app, the settings of an agent's channel have an Agent tab after Webhooks, for the
+agent's owner: it shows on the channel of an agent on this Mac that is set up and was made by the
+signed-in account on this server, the agents that have Edit on the Agents tab. No permission
+decides it, but channel settings open only for those who can manage the channel (or change a voice
+channel's region), so an owner who no longer can reaches the agent on the Agents tab. An agent's
+settings live on the Mac that runs it, so Windows, Linux, the web app and the phone have no such
+tab, and its code isn't loaded there; another account's agent isn't this one's to change, and the
+Steward's channel and every other channel have none either.
+
+The tab list is decided at once, so the window keeps the agents it last read from the Mac app and
+reads them again whenever channel settings open. The tab follows that read once it answers (the
+first time after the app starts, the tab shows only then), and a read that fails keeps the list
+from before. Opened while that read is under way, the tab waits for it, so its form never starts
+from older settings, which its save would put back.
+
+The tab holds the agent's status as the Agents tab shows it (its problems, Start, Stop and
+Restart, the command that opens its window, its "Don't ask before each action" choice and the
+note to restart it), without Edit, and under it the agent's form, as Edit opens it but without
+Back. Every save there, from the form or the permission choice, opens the form again on what was
+saved, so the two show the same choice and the next save starts from it. A text-channel agent
+moved to a forum from the tab leaves the old channel's settings saying that the agent moved to
+another channel, above its status, without the form: its button opens the new channel, and a
+rename of the old channel that failed is offered again there. The tab stays while it is open; once
+the user leaves it the old channel has none, while the forum's settings have it.
+
+SoloCrew settings' Agents tab stays, listing every agent, even one whose channel is gone or that
+the user can't see.
 
 ### Security
 
