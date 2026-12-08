@@ -1564,8 +1564,8 @@ interface StewardsPageProps extends SetupProps {
 
 /**
  * The Steward tab: this Mac's Steward, set up and then its status as before, each Steward on a device
- * with its status, the resident mark on each that is set up, and Add a Steward on another device, whose
- * form takes the tab's place.
+ * with its status, the resident mark on each that is set up and on the resident one, and Add a Steward on
+ * another device, whose form takes the tab's place.
  */
 const StewardsPage = observer((props: StewardsPageProps) => {
 	const {desktop, state, onState, onSteward, picked, onPick} = props;
@@ -1626,9 +1626,11 @@ const StewardsPage = observer((props: StewardsPageProps) => {
 	// This Mac's Steward's status once it is set up, as before; its setup until then.
 	const sprite = isSetUp(state.sprite) && !spriteSetup.running ? state.sprite : null;
 	// The line about the mark goes with the marks: shown once any Steward has one, as this Mac's always
-	// does once its status is shown, which is only when it is set up.
+	// does once its status is shown, which is only when it is set up, and above its setup while resident.
 	const marked =
-		sprite !== null || state.stewards.some((steward) => residentMark(steward, steward.id, state.resident) !== null);
+		sprite !== null ||
+		state.resident === THIS_MAC ||
+		state.stewards.some((steward) => residentMark(steward, steward.id, state.resident) !== null);
 	return (
 		<>
 			{sprite !== null ? (
@@ -1640,14 +1642,31 @@ const StewardsPage = observer((props: StewardsPageProps) => {
 					data-flx="solocrew.solo-crew-settings-modal.stewards-page.sprite-status-view"
 				/>
 			) : (
-				<SpriteSetupView
-					desktop={desktop}
-					state={state}
-					onState={onState}
-					picked={picked}
-					onPick={onPick}
-					data-flx="solocrew.solo-crew-settings-modal.stewards-page.sprite-setup-view"
-				/>
+				<>
+					{/* The resident one keeps its mark while it isn't set up, or is being set up again; in a
+					    paragraph, so the tab's flex column doesn't center it. */}
+					{state.resident === THIS_MAC && (
+						<p
+							className={styles.description}
+							data-flx="solocrew.solo-crew-settings-modal.stewards-page.sprite-resident"
+						>
+							<span
+								className={styles.mark}
+								data-flx="solocrew.solo-crew-settings-modal.stewards-page.sprite-resident-mark"
+							>
+								{i18n._(M.RESIDENT_DESCRIPTOR)}
+							</span>
+						</p>
+					)}
+					<SpriteSetupView
+						desktop={desktop}
+						state={state}
+						onState={onState}
+						picked={picked}
+						onPick={onPick}
+						data-flx="solocrew.solo-crew-settings-modal.stewards-page.sprite-setup-view"
+					/>
+				</>
 			)}
 			{state.stewards.map((steward) => (
 				<DeviceStewardStatusView

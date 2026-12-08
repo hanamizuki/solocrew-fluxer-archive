@@ -1285,7 +1285,8 @@ status is asked for every five seconds, never while a request is pending.
   step with the task files, so it should be on a Mac that stays on. Make resident moves the mark with
   one call (`setResident`), and the tab then shows the state the Mac app answers with; while it runs,
   every Make resident waits, and a refusal is said under the list. Nothing is resident until the owner
-  picks one. A Steward no longer set up, or whose device was removed, keeps the mark it has.
+  picks one. A Steward no longer set up, or whose device was removed, keeps the mark it has and still
+  shows it; this Mac's Steward shows it above its setup.
 - Add a Steward on another device, under the list, puts a form in the tab's place, on one page as
   Create an Agent is, with Back above it (held while a try runs); while this account's try runs,
   opening the tab shows the form. Each field says under it what keeps Create from going ahead:
@@ -1310,7 +1311,8 @@ status is asked for every five seconds, never while a request is pending.
      Steward being finished, else the device's SoloCrew folder's own. Create waits for a check of the
      chosen config that passes, and for a config being made on the chosen device; one still being made
      on a device chosen before doesn't hold it.
-  5. "Don't ask before each action", off by default.
+  5. "Don't ask before each action", off by default; for a Steward being finished it starts as that
+     Steward has it, and choosing another device starts it afresh, as it does the Claude config.
 
   Create saves the Steward (its device, name, Claude config, owner, owner name, server and permission
   choice), makes a bot application named after it, adds the bot to the crew with the Steward's
@@ -1319,7 +1321,8 @@ status is asked for every five seconds, never while a request is pending.
   again continues where it stopped without a second bot or channel, and a request the server carried out
   whose answer never arrived is made again. A try continues this account's Steward on the chosen device,
   since a device has one: one whose setup didn't finish, or the one the last try saved, so Try again
-  after its start failed starts it again. When a Steward being finished lost its bot token, the setup
+  after the Mac app refused its start starts it again; a start that failed on the device shows on its
+  status, with Start, as for an agent. When a Steward being finished lost its bot token, the setup
   makes it a new bot and stops its window on the old one right before saving it, as for an agent. A
   server result the Mac app couldn't save stays in the window's memory and is saved first by the next
   try for that Steward; one kept for another Steward is tried once and let go, as starting Create an
@@ -1336,8 +1339,9 @@ doesn't create a Claude config, nor install tmux or Claude Code. Agents run only
 Code; those on this Mac don't start at login, and agents can't be removed from these settings,
 where only their permission choice can be changed. An agent stays on its device once its channel is
 made: one whose device was removed then can't be moved or given another bot. Stewards on devices
-can't be removed, moved or renamed from these settings, and the resident mark can move but not be
-taken off. Their bots keep the username the server makes from the name, without a nickname, so the
-crew shows that username. A device whose Steward another account began, or set up on another server,
-stays that account's to finish. A Mac removed and paired again is a new device, which may get a Steward
-of its own while the old one still runs there, unreachable from this Mac.
+can't be removed, moved, renamed or given another Claude config from these settings, and the resident
+mark can move but not be taken off. Their bots keep the username the server makes from the name,
+without a nickname, so the crew shows that username. A device whose Steward another account began,
+or set up on another server, stays that account's to finish. A Mac removed and paired again is a new
+device, which may get a Steward of its own while the old one still runs there, unreachable from this
+Mac.

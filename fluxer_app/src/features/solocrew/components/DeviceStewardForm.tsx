@@ -215,10 +215,11 @@ export const DeviceStewardForm = observer(({desktop, state, onState, onBack}: De
 				desktop={desktop}
 				devices={offered}
 				value={device}
-				// Its configs are that Mac's, so another device starts the choice afresh.
+				// The configs and the permission choice are that Mac's, so another device starts them afresh.
 				onChange={(next) => {
 					setDevice(next);
 					setPicked(null);
+					setSkipChoice(null);
 				}}
 				fixedFor={null}
 				disabled={creating}
