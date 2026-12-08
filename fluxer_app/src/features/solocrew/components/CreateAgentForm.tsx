@@ -856,7 +856,9 @@ const EditAgentForm = observer((props: EditAgentFormProps) => {
 	};
 
 	const save = async () => {
-		if (!ready || busy || claudeConfig === null) return;
+		// The same as Save's button, which a page's unsaved-changes banner bypasses: one move at a time,
+		// whichever agent's, so another's would have this one refused after its new folder was made.
+		if (!ready || busy || claudeConfig === null || (moving && forumConversion.running)) return;
 		setSaving(true);
 		setRefused(null);
 		try {
