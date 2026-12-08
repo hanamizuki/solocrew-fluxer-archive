@@ -50,13 +50,17 @@ import {
 	deviceChoices,
 	errorReason,
 	fableIncluded,
+	folderSearch,
 	isAgentName,
 	isChannelName,
+	mainFolderFor,
 	modelProblem,
 	NEW_AGENT_SETTINGS,
 	needsRestart,
 	saveAgentEdit,
 	switchSettings,
+	type TypedFolder,
+	typedFolder,
 } from '@app/features/solocrew/SpriteSetup';
 import {agentRestarts, agentSetup} from '@app/features/solocrew/SpriteSetupState';
 import {Button} from '@app/features/ui/button/Button';
@@ -89,7 +93,10 @@ import {observer} from 'mobx-react-lite';
 import type React from 'react';
 import {useContext, useEffect, useMemo, useRef, useState} from 'react';
 
-/** The main folder option for a new folder named after the agent; a real choice is an absolute path. */
+/**
+ * The main folder option for a new folder named after the agent; a real choice is an absolute path, and a
+ * new folder at a typed path a TypedFolder.
+ */
 const NEW_FOLDER = '';
 const FILTER_DELAY_MS = 250;
 
@@ -207,25 +214,45 @@ function useFolderChecks(): [number, (step: number) => void] {
 }
 
 /**
- * The folders under workspace/ whose path holds `filter`, on the Mac the agent runs on. The Mac app
- * walks them for each filter, so it is asked once typing pauses, and again on `retry` after it couldn't.
+ * The folders under workspace/ whose path holds what was typed (folderSearch), on the Mac the agent runs
+ * on. The Mac app walks them for each search, so it is asked once typing pauses, and again on `retry`
+ * after it couldn't.
  */
 function useFolderList(desktop: SoloCrewDesktopAPI, device: SoloCrewDevice) {
 	const [filter, setFilter] = useState('');
 	const [attempt, setAttempt] = useState(0);
+	// workspace/'s own path on that Mac, from its last list, which a path typed in full starts with.
+	const [root, setRoot] = useState<{readonly device: SoloCrewDevice; readonly path: string} | null>(null);
+	const search = folderSearch(filter, root?.device === device ? root.path : null);
 	const request = useMemo(
 		() => ({
-			input: filter,
-			// The list says which Mac it is of: one read before the device changed isn't this one's.
-			load: async (input: string) => ({device, folders: await desktop.listFolders(input, device)}),
+			input: search,
+			// The list says which Mac and search it is of: one read before either changed isn't this one's.
+			load: async (input: string) => ({device, search: input, folders: await desktop.listFolders(input, device)}),
 		}),
-		[desktop, filter, attempt, device],
+		[desktop, search, attempt, device],
 	);
 	const list = useDebouncedAsyncResource(request, FILTER_DELAY_MS, () => undefined);
+	const shown = list?.value?.device === device ? list.value : null;
+	const listedRoot = shown?.folders.root ?? null;
+	useEffect(() => {
+		if (listedRoot !== null) setRoot({device, path: listedRoot});
+	}, [device, listedRoot]);
+	const folders = shown?.folders ?? null;
+	// The list shown, while the next one is on its way too, so the option doesn't come and go with each key;
+	// one it offers for a folder that is there is harmless: making it finds it, and never takes it back.
+	const typed = folders === null ? null : typedFolder(search, folders.folders);
+	// Only the list for what is typed now says nothing matches it.
+	const searched = shown?.search === search ? folders : null;
 	return {
 		filter,
 		setFilter,
-		folders: list?.value?.device === device ? list.value.folders : null,
+		folders,
+		/** The path typed, as a new folder to offer: no folder listed is it. */
+		typed,
+		/** Nothing typed is found, nor a new folder that path could be. */
+		noMatch:
+			searched !== null && search !== '' && searched.folders.length === 0 && !searched.truncated && typed === null,
 		failed: list?.status === 'failed',
 		retry: () => setAttempt((current) => current + 1),
 	};
@@ -805,9 +832,17 @@ function AgentSettingsFields({
 	const relative = (folder: string) =>
 		root !== null && folder.startsWith(`${root}/`) ? folder.slice(root.length + 1) : folder;
 	const listed = folders === null ? [] : folders.folders.map((folder) => `${folders.root}/${folder}`);
+	const {mainFolder} = settings;
 	// A folder chosen before stays on offer while the filter hides it.
-	const offered =
-		settings.mainFolder !== null && !listed.includes(settings.mainFolder) ? [settings.mainFolder, ...listed] : listed;
+	const offered = typeof mainFolder === 'string' && !listed.includes(mainFolder) ? [mainFolder, ...listed] : listed;
+	// The typed path as a new folder, unless it is the one named after the agent, offered already; and one
+	// chosen before while the search names another.
+	const typedPaths = [
+		...new Set([
+			folderList.typed === name && canMakeFolder(name) ? null : folderList.typed,
+			typeof mainFolder === 'object' ? (mainFolder?.typed ?? null) : null,
+		]),
+	].filter((typed) => typed !== null);
 	return (
 		<>
 			<h3 className={styles.heading} data-flx="solocrew.create-agent-form.heading--2">
@@ -949,14 +984,14 @@ function AgentSettingsFields({
 				</code>
 			)}
 			<Input
-				label={i18n._(M.SEARCH_FOLDERS_DESCRIPTOR)}
+				label={i18n._(M.SEARCH_OR_MAKE_FOLDER_DESCRIPTOR)}
 				value={filter}
 				maxLength={1024}
 				disabled={disabled}
 				onChange={(event: React.ChangeEvent<HTMLInputElement>) => setFilter(event.target.value)}
 				data-flx="solocrew.create-agent-form.input.set-filter"
 			/>
-			<RadioGroup
+			<RadioGroup<string | TypedFolder>
 				aria-label={i18n._(M.MAIN_FOLDER_DESCRIPTOR)}
 				options={[
 					{
@@ -964,13 +999,22 @@ function AgentSettingsFields({
 						name: i18n._(M.NEW_FOLDER_DESCRIPTOR, {folder: `workspace/${name || '…'}/`}),
 						disabled: !canMakeFolder(name),
 					},
+					...typedPaths.map((typed) => ({
+						value: {typed},
+						name: i18n._(M.NEW_FOLDER_DESCRIPTOR, {folder: `workspace/${typed}/`}),
+					})),
 					...offered.map((folder) => ({value: folder, name: relative(folder)})),
 				]}
-				value={settings.mainFolder ?? NEW_FOLDER}
+				value={mainFolder ?? NEW_FOLDER}
 				onChange={(value) => change({mainFolder: value === NEW_FOLDER ? null : value})}
 				disabled={disabled}
 				data-flx="solocrew.create-agent-form.radio-group.change--2"
 			/>
+			{folderList.noMatch && (
+				<p className={styles.description} data-flx="solocrew.create-agent-form.no-folder-matches">
+					{i18n._(M.NO_FOLDER_MATCHES_DESCRIPTOR)}
+				</p>
+			)}
 			{folderProblem !== null && (
 				<p className={styles.problem} data-flx="solocrew.create-agent-form.problem--5">
 					{folderProblem}
@@ -1167,8 +1211,8 @@ const EditAgentForm = observer((props: EditAgentFormProps) => {
 		const {ownerId} = opened;
 		if (ownerId === null) return;
 		// ponytail: a new main folder made here stays when the move then fails; Try again finds it.
-		const mainFolder = settings.mainFolder ?? (await desktop.createFolder(opened.name, opened.device));
-		const edit = agentEdit(opened, {...settings, claudeConfig, mainFolder});
+		const {folder} = await mainFolderFor(desktop, settings.mainFolder, opened.name, opened.device);
+		const edit = agentEdit(opened, {...settings, claudeConfig, mainFolder: folder});
 		await withSignedInPost(ownerId, async (post, _apiUrl, patch, remove) => {
 			const moved = await forumConversion.run(post, patch, remove, desktop, opened, edit, channelName);
 			if (moved !== null) onSaved(moved);

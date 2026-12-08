@@ -299,6 +299,44 @@ export function canMakeFolder(name: string): boolean {
 	return name !== '' && !name.includes('/') && !name.startsWith('.');
 }
 
+/**
+ * Whether the Mac app makes this path under workspace/ as a new main folder: one to eight folder names
+ * joined by '/', each trimmed, 1 to 80 characters, without a control character, and not hidden, so no
+ * empty part, '.', '..' or absolute path. The Mac app checks it again (isFolderPath).
+ */
+export function isFolderPath(path: string): boolean {
+	const names = path.split('/');
+	return (
+		names.length <= 8 &&
+		names.every((name) => name === name.trim() && name.length <= 80 && !/\p{Cc}/u.test(name) && canMakeFolder(name))
+	);
+}
+
+/**
+ * The text of Search or make a folder as a path under workspace/: a leading workspace/, or workspace/'s own path `root`
+ * once a list gave it, and a trailing / dropped, so a path typed either way finds the folder it names.
+ */
+export function folderSearch(filter: string, root: string | null): string {
+	let search = filter;
+	if (root !== null && search.startsWith(`${root}/`)) search = search.slice(root.length + 1);
+	else if (search.startsWith('workspace/')) search = search.slice('workspace/'.length);
+	return search.endsWith('/') ? search.slice(0, -1) : search;
+}
+
+/**
+ * The new folder Search or make a folder offers for `search`: the path itself, when the Mac app makes it and no
+ * folder `listed` is it, ignoring case and Unicode form as the Mac's disk does; else null.
+ */
+export function typedFolder(search: string, listed: ReadonlyArray<string>): string | null {
+	const fold = (value: string) => value.normalize('NFC').toLowerCase();
+	return isFolderPath(search) && !listed.some((folder) => fold(folder) === fold(search)) ? search : null;
+}
+
+/** A new main folder at a path under workspace/ typed in Search or make a folder. */
+export interface TypedFolder {
+	readonly typed: string;
+}
+
 /** The settings Create an Agent asks for besides the crew and the name. */
 export interface AgentSettings {
 	/** This Mac, or a paired device the agent runs on; its config and folders are that device's. */
@@ -308,8 +346,8 @@ export interface AgentSettings {
 	/** null: the Claude config's own model. */
 	readonly model: SoloCrewModel | null;
 	readonly effort: SoloCrewEffort;
-	/** A folder inside workspace/, or null for a new one named after the agent. */
-	readonly mainFolder: string | null;
+	/** A folder inside workspace/, null for a new one named after the agent, or a new one at a typed path. */
+	readonly mainFolder: string | null | TypedFolder;
 	readonly extraFolders: ReadonlyArray<string>;
 	readonly skipPermissions: boolean;
 }
@@ -346,9 +384,26 @@ export function switchSettings(
 	return drafts.get(to) ?? saved ?? NEW_AGENT_SETTINGS;
 }
 
-/** The main folder Create an Agent shows and saves: the chosen one, or the new one named after it. */
+/** The main folder Create an Agent shows and saves: the chosen one, or the new one, typed or named after it. */
 export function agentMainFolder(request: Pick<AgentSetupRequest, 'mainFolder' | 'name'>, workspace: string): string {
-	return request.mainFolder ?? `${workspace}/${request.name}`;
+	const {mainFolder} = request;
+	return typeof mainFolder === 'string' ? mainFolder : `${workspace}/${mainFolder?.typed ?? request.name}`;
+}
+
+/**
+ * The main folder to save: a chosen one as it is, else the new one, typed or named after the agent,
+ * made on `device` now. `asked` is the path it was made with, which removeFolder takes it back by; null
+ * for a chosen one.
+ */
+export async function mainFolderFor(
+	desktop: Pick<SoloCrewDesktopAPI, 'createFolder'>,
+	mainFolder: AgentSettings['mainFolder'],
+	name: string,
+	device: SoloCrewDevice,
+): Promise<{readonly folder: string; readonly asked: string | null}> {
+	if (typeof mainFolder === 'string') return {folder: mainFolder, asked: null};
+	const asked = mainFolder?.typed ?? name;
+	return {folder: await desktop.createFolder(asked, device), asked};
 }
 
 /** A paired device as the Device field offers it: chosen only while this Mac reaches it now. */
@@ -389,7 +444,7 @@ export function canEdit(
  */
 export function agentEdit(
 	agent: SoloCrewAgent,
-	settings: AgentSettings & {readonly mainFolder: string},
+	settings: Omit<AgentSettings, 'mainFolder'> & {readonly mainFolder: string},
 ): SoloCrewAgentUpdate {
 	const {chatMode, model, effort, mainFolder, extraFolders, skipPermissions} = settings;
 	return {
@@ -417,9 +472,9 @@ export function needsRestart(before: SoloCrewAgent, after: SoloCrewAgent): boole
 }
 
 /**
- * Saves an edit; no server call. A main folder left as a new one named after the agent is made
- * first, as the setup makes it, and taken back when the Mac app then refuses the save, if it made it
- * just now and it is still empty.
+ * Saves an edit; no server call. A new main folder, typed or named after the agent, is made first,
+ * as the setup makes it, and taken back when the Mac app then refuses the save, if it made it just
+ * now and it is still empty.
  */
 export async function saveAgentEdit(
 	desktop: Pick<SoloCrewDesktopAPI, 'saveAgent' | 'createFolder' | 'removeFolder'>,
@@ -427,11 +482,11 @@ export async function saveAgentEdit(
 	settings: AgentSettings,
 ): Promise<SoloCrewAgent> {
 	// On the agent's own device: an edit never moves it.
-	const mainFolder = settings.mainFolder ?? (await desktop.createFolder(agent.name, agent.device));
+	const {folder, asked} = await mainFolderFor(desktop, settings.mainFolder, agent.name, agent.device);
 	try {
-		return await desktop.saveAgent(agentEdit(agent, {...settings, mainFolder}));
+		return await desktop.saveAgent(agentEdit(agent, {...settings, mainFolder: folder}));
 	} catch (error) {
-		if (settings.mainFolder === null) await desktop.removeFolder(agent.name, agent.device).catch(() => undefined);
+		if (asked !== null) await desktop.removeFolder(asked, agent.device).catch(() => undefined);
 		throw error;
 	}
 }
@@ -646,13 +701,11 @@ export async function setUpAgent(
 	}
 	// Nothing is made for a name the Mac app would refuse.
 	if (!isAgentName(request.name)) throw new Error('The Mac app doesn’t take that name for an agent.');
-	let mainFolder = request.mainFolder;
-	if (mainFolder === null) {
-		try {
-			mainFolder = await desktop.createFolder(request.name, request.device);
-		} catch (error) {
-			throw new SpriteSaveError(undefined, error, 'make the agent’s folder');
-		}
+	let main: Awaited<ReturnType<typeof mainFolderFor>>;
+	try {
+		main = await mainFolderFor(desktop, request.mainFolder, request.name, request.device);
+	} catch (error) {
+		throw new SpriteSaveError(undefined, error, 'make the agent’s folder');
 	}
 	let agent: SoloCrewAgent;
 	try {
@@ -661,7 +714,8 @@ export async function setUpAgent(
 				...(options.id === undefined ? {} : {id: options.id}),
 				name: request.name,
 				claudeConfig: request.claudeConfig,
-				mainFolder,
+				// The folder the Mac app made or found, as it keeps it.
+				mainFolder: main.folder,
 				extraFolders: request.extraFolders,
 				ownerId: request.ownerId,
 				ownerName: request.ownerName,
@@ -675,9 +729,9 @@ export async function setUpAgent(
 			false,
 		);
 	} catch (error) {
-		// The Mac app takes back the folder made for an agent it then refused, if it just made it
-		// and it is still empty.
-		if (request.mainFolder === null) await desktop.removeFolder(request.name, request.device).catch(() => undefined);
+		// The Mac app takes back the folders made for an agent it then refused, if it just made them
+		// and they are still empty.
+		if (main.asked !== null) await desktop.removeFolder(main.asked, request.device).catch(() => undefined);
 		throw error;
 	}
 	return setUpBot(

@@ -660,11 +660,19 @@ describe.skipIf(!MAC)('reading a device for the form', () => {
 		});
 		await expect(createDeviceFolder(fake.tools, paths, device, 'Writer')).resolves.toEqual({
 			folder: path.join(workspace, 'Writer'),
-			there: false,
+			made: [path.join(workspace, 'Writer')],
 		});
-		await expect(createDeviceFolder(fake.tools, paths, device, 'Writer')).resolves.toMatchObject({there: true});
-		// A link out of the workspace isn’t a folder in it.
+		await expect(createDeviceFolder(fake.tools, paths, device, 'Writer')).resolves.toMatchObject({made: []});
+		// A link out of the workspace isn’t a folder in it, and what mkdir made through it goes again.
 		await expect(createDeviceFolder(fake.tools, paths, device, 'out')).rejects.toThrow('isn’t a folder inside it');
+		await expect(createDeviceFolder(fake.tools, paths, device, 'out/typed/deeper')).rejects.toThrow(
+			'isn’t a folder inside it',
+		);
+		expect(existsSync(path.join(root, 'typed'))).toBe(false);
+		// Too long for the disk: mkdir -p makes the first folders and stops; they go again too.
+		const long = Array.from({length: 8}, () => '寫'.repeat(80)).join('/');
+		await expect(createDeviceFolder(fake.tools, paths, device, long)).rejects.toThrow();
+		expect(readdirSync(workspace)).not.toContain('寫'.repeat(80));
 		await expect(devicePaths(fake.tools, paths, device, path.join(workspace, 'out'), [])).resolves.toMatchObject({
 			main: null,
 		});
@@ -1604,6 +1612,30 @@ describe.skipIf(!MAC)('the settings API for devices', () => {
 		},
 	);
 
+	it('makes a typed path there with its parents, as one value of the fixed script, and takes back what it made', async () => {
+		const device = setDevice();
+		await writeSoloCrewConfig(paths, {workspace: root, claudeConfigs: [], sprite: null, agents: [], devices: [device]});
+		const workspace = path.join(deviceHome(), 'SoloCrew', 'workspace');
+		// A fresh device: its workspace is made too, but only the path's own folders count as made.
+		await expect(createDeviceFolder(fake.tools, paths, device, 'first/inner')).resolves.toEqual({
+			folder: path.join(workspace, 'first', 'inner'),
+			made: [path.join(workspace, 'first', 'inner'), path.join(workspace, 'first')],
+		});
+		mkdirSync(path.join(workspace, 'acme'), {recursive: true});
+		const typed = `acme/${ODD}/notes`;
+		await expect(call(SOLOCREW_CHANNELS.createFolder, typed, device.id)).resolves.toBe(path.join(workspace, typed));
+		// Each a login running only the fixed line: the path, spaces, quotes, $HOME and all, came as it is.
+		expect(sshCalls().map((ssh) => ssh.command)).toEqual([DEVICE_SHELL, DEVICE_SHELL]);
+		await call(SOLOCREW_CHANNELS.removeFolder, typed, device.id);
+		expect(existsSync(path.join(workspace, 'acme', ODD))).toBe(false);
+		expect(existsSync(path.join(workspace, 'acme'))).toBe(true);
+		// A path the Mac app doesn't make never reaches the device.
+		for (const name of ['../x', '/x', 'a//b', 'a/../b']) {
+			await expect(call(SOLOCREW_CHANNELS.createFolder, name, device.id)).rejects.toThrow('Invalid folder name');
+		}
+		expect(sshCalls()).toHaveLength(3);
+	});
+
 	it('refuses a device that isn’t paired and a tool it doesn’t install', async () => {
 		await expect(call(SOLOCREW_CHANNELS.deviceClaudeConfigs, 'studio')).rejects.toThrow('Invalid device');
 		await expect(call(SOLOCREW_CHANNELS.deviceClaudeConfigs, randomUUID())).rejects.toThrow('Unknown device');
@@ -1721,7 +1753,7 @@ describe.skipIf(!MAC || !existsSync(SSHD))('through a real sshd', () => {
 		]);
 		await expect(createDeviceFolder(tools, ownPaths, device, ODD)).resolves.toEqual({
 			folder: path.join(home, 'SoloCrew', 'workspace', ODD),
-			there: false,
+			made: [path.join(home, 'SoloCrew', 'workspace', ODD)],
 		});
 		await expect(listDeviceFolders(tools, ownPaths, device, 'SCOUT')).resolves.toMatchObject({folders: [ODD]});
 	});

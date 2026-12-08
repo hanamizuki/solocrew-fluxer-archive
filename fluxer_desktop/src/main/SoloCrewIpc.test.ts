@@ -994,6 +994,44 @@ describe('agents', () => {
 		await expect(call(SOLOCREW_CHANNELS.removeFolder, '../escape')).rejects.toThrow('Invalid folder name');
 	});
 
+	it('makes a typed path with its parents and takes back only the folders that made, the deepest first', async () => {
+		const made = (await call(SOLOCREW_CHANNELS.createFolder, 'Typed/Notes')) as string;
+		expect(made).toBe(path.join(ROOT, 'Typed', 'Notes'));
+		expect(statSync(made).isDirectory()).toBe(true);
+		await call(SOLOCREW_CHANNELS.removeFolder, 'Typed/Notes');
+		expect(existsSync(path.join(ROOT, 'Typed'))).toBe(false);
+		// With the outer one there, only the inner one is made, and only it goes.
+		mkdirSync(path.join(ROOT, 'Typed'));
+		await call(SOLOCREW_CHANNELS.createFolder, 'Typed/Notes');
+		await call(SOLOCREW_CHANNELS.removeFolder, 'Typed/Notes');
+		expect(existsSync(path.join(ROOT, 'Typed', 'Notes'))).toBe(false);
+		expect(existsSync(path.join(ROOT, 'Typed'))).toBe(true);
+		// One an agent took stays, with those above it.
+		const inner = (await call(SOLOCREW_CHANNELS.createFolder, 'Taken/Inner')) as string;
+		await save({name: 'Taker', claudeConfig: OWN, mainFolder: path.join(ROOT, 'Taken')});
+		await call(SOLOCREW_CHANNELS.removeFolder, 'Taken/Inner');
+		expect(existsSync(inner)).toBe(false);
+		expect(existsSync(path.join(ROOT, 'Taken'))).toBe(true);
+	});
+
+	it('refuses a typed path that isn’t one before anything is made, and one a link leads out of', async () => {
+		const before = [readdirSync(WORKSPACE).sort(), readdirSync(ROOT).sort()];
+		const nine = Array.from({length: 9}, (_, index) => `level${index}`).join('/');
+		for (const name of ['../x', '/x', 'a//b', '.a/b', 'a/.b', 'a/../b', nine, 'a/', ' a/b']) {
+			await expect(call(SOLOCREW_CHANNELS.createFolder, name)).rejects.toThrow('Invalid folder name');
+		}
+		expect([readdirSync(WORKSPACE).sort(), readdirSync(ROOT).sort()]).toEqual(before);
+		await expect(call(SOLOCREW_CHANNELS.createFolder, nine.split('/').slice(1).join('/'))).resolves.toBe(
+			path.join(ROOT, ...nine.split('/').slice(1)),
+		);
+		// mkdir follows a link in workspace/ that leads out; the folders it made there go again.
+		const outside = path.join(home, 'typed-outside');
+		mkdirSync(outside, {recursive: true});
+		symlinkSync(outside, path.join(ROOT, 'typed-link'));
+		await expect(call(SOLOCREW_CHANNELS.createFolder, 'typed-link/a/b')).rejects.toThrow('isn’t a folder inside it');
+		expect(readdirSync(outside)).toEqual([]);
+	});
+
 	it('lists and makes folders under workspace/, and picks an extra folder anywhere', async () => {
 		rmSync(ROOT, {recursive: true, force: true});
 		await expect(call(SOLOCREW_CHANNELS.listFolders)).resolves.toEqual({root: ROOT, folders: [], truncated: false});
@@ -1010,7 +1048,7 @@ describe('agents', () => {
 		for (const filter of [7, {}, 'x'.repeat(1025)]) {
 			await expect(call(SOLOCREW_CHANNELS.listFolders, filter)).rejects.toThrow('Invalid folder filter');
 		}
-		for (const name of ['../escape', 'a/b', '.', '..', '.hidden', '', ' padded', 7]) {
+		for (const name of ['../escape', '.', '..', '.hidden', '', ' padded', 7]) {
 			await expect(call(SOLOCREW_CHANNELS.createFolder, name)).rejects.toThrow('Invalid folder name');
 		}
 		expect(existsSync(path.join(WORKSPACE, 'escape'))).toBe(false);

@@ -401,11 +401,15 @@ export interface SoloCrewDesktopAPI {
 	listFolders(filter?: string, device?: SoloCrewDevice): Promise<SoloCrewFolders>;
 	/** Whether saving takes this as an agent's main folder: a folder inside workspace/ now. */
 	isMainFolder(folder: string, device?: SoloCrewDevice): Promise<boolean>;
-	/** Creates workspace/<name>/, or leaves the one already there untouched, and returns its path. */
+	/**
+	 * Creates workspace/<name>/ with its parents, or leaves the one already there untouched, and returns
+	 * its path. `name` is a folder's name or a path of one to eight of them, joined by '/'.
+	 */
 	createFolder(name: string, device?: SoloCrewDevice): Promise<string>;
 	/**
-	 * Removes workspace/<name>/ if createFolder last found it missing and made it, no agent has it as
-	 * its main folder, and it is still empty; else leaves it. For a setup whose first save failed.
+	 * Removes the folders of workspace/<name>/ that createFolder last made for it, the deepest first, each
+	 * while no agent has it and it is still empty; a folder that was there already stays. For a setup
+	 * whose first save failed.
 	 */
 	removeFolder(name: string, device?: SoloCrewDevice): Promise<void>;
 	/** A folder picker for an extra folder, which may be anywhere; null when cancelled. */

@@ -368,19 +368,35 @@ if [ -d "$root" ]; then
 fi
 finish`;
 
-// workspace/<name>, made unless it is there, and the folder inside the workspace it is once links are
-// resolved; one that isn't (a file, a link out) is an error.
+// workspace/<name> (a path of folder names), made with its parents unless it is there, and the folder
+// inside the workspace it is once links are resolved, then each of the path's folders it made, the
+// deepest first, as a save keeps them; one that isn't inside (a file, a link out) is an error, and the
+// folders made for it go again (rmdir, so only while empty), also when mkdir stopped part way.
 const CREATE_FOLDER = `name=$1; root="$HOME/SoloCrew/workspace"
-there=0; [ -d "$root/$name" ] && there=1
+n=0 p=$name
+while [ -n "$p" ] && [ ! -d "$root/$p" ]; do
+	n=$((n + 1))
+	case $p in */*) p=${'$'}{p%/*} ;; *) p= ;; esac
+done
 mkdir -p "$root/$name" 2>/dev/null
-inside "$root/$name" || { echo "$name in the workspace folder isn’t a folder inside it" >&2; exit 3; }
+if ! inside "$root/$name"; then
+	f="$root/$name"
+	while [ $n -gt 0 ]; do
+		if [ -d "$f" ]; then rmdir "$f" 2>/dev/null || break; fi
+		f=${'$'}{f%/*}; n=$((n - 1))
+	done
+	echo "$name in the workspace folder isn’t a folder inside it" >&2; exit 3
+fi
 section values
-say there $there
 say folder "$kept"
+f=$kept
+while [ $n -gt 0 ]; do say made "$f"; f=${'$'}{f%/*}; n=$((n - 1)); done
 finish`;
 
-// rmdir takes only an empty folder, so whatever was put there since stays.
-const REMOVE_FOLDER = `rmdir "$HOME/SoloCrew/workspace/$1" 2>/dev/null
+// The $2 deepest folders of workspace/<path>, those its CREATE_FOLDER made, the deepest first, each while
+// it is empty: rmdir leaves one with anything put in it since, and those above it.
+const REMOVE_FOLDER = `f="$HOME/SoloCrew/workspace/$1" n=$2
+while [ "$n" -gt 0 ] && rmdir "$f" 2>/dev/null; do f=${'$'}{f%/*}; n=$((n - 1)); done
 finish`;
 
 // The main folder as a save keeps it (inside the workspace once links are resolved), and which of the
@@ -1363,13 +1379,16 @@ export async function listDeviceFolders(
 	};
 }
 
-/** Makes workspace/<name> on the device unless it is there; its path, and whether it was there. */
+/**
+ * Makes workspace/<name> (a path, isFolderPath) on the device with its parents unless it is there; its
+ * path, and the path's folders it made, the deepest first, both as a save keeps them.
+ */
 export async function createDeviceFolder(
 	tools: DeviceTools,
 	paths: SoloCrewPaths,
 	device: SoloCrewDeviceRecord,
 	name: string,
-): Promise<{readonly folder: string; readonly there: boolean}> {
+): Promise<{readonly folder: string; readonly made: ReadonlyArray<string>}> {
 	folderListings.delete(device.id);
 	// Again once it ends: a listing read meanwhile may have kept the folders as they were.
 	const answer = await askDevice(tools, paths, device, CREATE_FOLDER, [name]).finally(() =>
@@ -1377,18 +1396,23 @@ export async function createDeviceFolder(
 	);
 	if (!answer.ok)
 		throw new Error(answer.unreachable ? `Couldn’t reach ${device.name}: ${answer.reason}` : answer.reason);
-	return {folder: first(answer, 'folder'), there: first(answer, 'there') === '1'};
+	// No more than the path's own folders: taking them back counts that many off the path, never above it.
+	const made = (answer.values.get('made') ?? []).slice(0, name.split('/').length);
+	return {folder: first(answer, 'folder'), made};
 }
 
-/** Removes workspace/<name> on the device if it is empty. */
+/** Removes the `count` deepest folders of workspace/<name> on the device, the deepest first, while each is empty. */
 export async function removeDeviceFolder(
 	tools: DeviceTools,
 	paths: SoloCrewPaths,
 	device: SoloCrewDeviceRecord,
 	name: string,
+	count: number,
 ): Promise<void> {
 	folderListings.delete(device.id);
-	await askDevice(tools, paths, device, REMOVE_FOLDER, [name]).finally(() => folderListings.delete(device.id));
+	await askDevice(tools, paths, device, REMOVE_FOLDER, [name, String(count)]).finally(() =>
+		folderListings.delete(device.id),
+	);
 }
 
 /**

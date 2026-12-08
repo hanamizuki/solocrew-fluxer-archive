@@ -15,8 +15,10 @@ import {
 	canAddAgent,
 	canMakeFolder,
 	deviceChoices,
+	folderSearch,
 	isAgentName,
 	isChannelName,
+	isFolderPath,
 	NEW_AGENT_SETTINGS,
 	postWhile,
 	SPRITE_PERMISSIONS,
@@ -24,6 +26,7 @@ import {
 	setUpAgent,
 	strandsBot,
 	switchSettings,
+	typedFolder,
 } from '@app/features/solocrew/SpriteSetup';
 import {AgentSetupState} from '@app/features/solocrew/SpriteSetupState';
 import {Permissions} from '@fluxer/constants/src/ChannelConstants';
@@ -363,6 +366,32 @@ describe('setUpAgent', () => {
 		const refusing = fakeDesktop({failSave: (update) => update.name !== undefined && update.id === undefined});
 		await assert.rejects(setUpAgent(fakeServer().post, refusing, {...request, device}), /disk full/);
 		assert.deepStrictEqual([refusing.created, refusing.removed], [[`${device}:Writer`], [`${device}:Writer`]]);
+	});
+
+	it('makes a folder typed in Search or make a folder and saves the folder that came back, taking it back when refused', async () => {
+		const desktop = fakeDesktop();
+		// What the Mac app gives back, a link there resolved, say, is what is saved.
+		desktop.createFolder = async (name: string) => {
+			desktop.created.push(name);
+			return `${WORKSPACE}/resolved/slides`;
+		};
+		await setUpAgent(fakeServer().post, desktop, {...request, mainFolder: {typed: 'nana/slides'}});
+		assert.deepStrictEqual(desktop.created, ['nana/slides']);
+		assert.strictEqual(desktop.saved[0]?.mainFolder, `${WORKSPACE}/resolved/slides`);
+		const refusing = fakeDesktop({failSave: (update) => update.name !== undefined && update.id === undefined});
+		const device = '9b2f6a5e-3c1d-4e8f-a7b6-5d4c3b2a1f0e';
+		await assert.rejects(
+			setUpAgent(fakeServer().post, refusing, {...request, device, mainFolder: {typed: 'nana/slides'}}),
+			/disk full/,
+		);
+		assert.deepStrictEqual(
+			[refusing.created, refusing.removed],
+			[[`${device}:nana/slides`], [`${device}:nana/slides`]],
+		);
+		assert.strictEqual(
+			agentMainFolder({mainFolder: {typed: 'nana/slides'}, name: 'Writer'}, WORKSPACE),
+			`${WORKSPACE}/nana/slides`,
+		);
 	});
 
 	it('takes back the folder it made when the Mac app refuses the agent, and makes nothing for a bad name', async () => {
@@ -968,6 +997,39 @@ describe('canMakeFolder', () => {
 		assert.strictEqual(canMakeFolder('a/b'), false);
 		assert.strictEqual(canMakeFolder('.hidden'), false);
 		assert.strictEqual(canMakeFolder(''), false);
+	});
+});
+
+describe('Search or make a folder', () => {
+	const ROOT = '/Users/someone/SoloCrew/workspace';
+
+	it('drops a leading workspace/, workspace/’s own path and a trailing /', () => {
+		assert.strictEqual(folderSearch('workspace/nana/slides', ROOT), 'nana/slides');
+		assert.strictEqual(folderSearch(`${ROOT}/nana/slides/`, ROOT), 'nana/slides');
+		assert.strictEqual(folderSearch('nana/slides/', null), 'nana/slides');
+		assert.strictEqual(folderSearch('workspace/', ROOT), '');
+		// Only one of them, and only where it leads: a folder called workspace stays.
+		assert.strictEqual(folderSearch('workspace/workspace/notes', ROOT), 'workspace/notes');
+		assert.strictEqual(folderSearch('notes/workspace/', ROOT), 'notes/workspace');
+		// The full path only once the list says where workspace/ is.
+		assert.strictEqual(folderSearch(`${ROOT}/nana`, null), `${ROOT}/nana`);
+	});
+
+	it('offers a typed path as a new folder only when it is one and no folder listed is exactly it', () => {
+		assert.strictEqual(typedFolder('nana/slides', []), 'nana/slides');
+		assert.strictEqual(typedFolder('nana/slides', ['nana', 'nana/slides-old']), 'nana/slides');
+		assert.strictEqual(typedFolder('nana/slides', ['nana', 'nana/slides']), null);
+		// The Mac's disk ignores case and Unicode form: that folder is there.
+		assert.strictEqual(typedFolder('café', ['cafe\u0301']), null);
+		assert.strictEqual(typedFolder('Nana/Slides', ['nana/slides']), null);
+		const nine = Array.from({length: 9}, (_, index) => `level${index}`).join('/');
+		for (const path of ['', '../x', '/x', 'a//b', '.a/b', 'a/.b', 'a/../b', nine, ' a', 'a\tb', 'x'.repeat(81)]) {
+			assert.strictEqual(isFolderPath(path), false, path);
+			assert.strictEqual(typedFolder(path, []), null, path);
+		}
+		for (const path of ['Writer', 'nana/slides', '寫手 2/v1.2', nine.split('/').slice(1).join('/')]) {
+			assert.strictEqual(isFolderPath(path), true, path);
+		}
 	});
 });
 
