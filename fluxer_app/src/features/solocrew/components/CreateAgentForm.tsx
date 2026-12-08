@@ -835,8 +835,8 @@ const EditAgentForm = observer(({desktop, agent, onSaved, onBack}: EditAgentForm
 		// ponytail: a new main folder made here stays when the move then fails; Try again finds it.
 		const mainFolder = settings.mainFolder ?? (await desktop.createFolder(opened.name));
 		const edit = agentEdit(opened, {...settings, claudeConfig, mainFolder});
-		await withSignedInPost(ownerId, async (post, _apiUrl, patch) => {
-			const moved = await forumConversion.run(post, patch, desktop, opened, edit, channelName);
+		await withSignedInPost(ownerId, async (post, _apiUrl, patch, remove) => {
+			const moved = await forumConversion.run(post, patch, remove, desktop, opened, edit, channelName);
 			if (moved !== null) onSaved(moved);
 		});
 	};

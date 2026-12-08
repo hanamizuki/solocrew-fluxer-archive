@@ -575,13 +575,19 @@ forum takes the old channel's name as the app knows it now, else the agent's. Sa
 with the user's sign-in, bound to the account and server it starts with, as the setup is: it
 stops the agent, makes the forum as Create an Agent makes a Forum agent's (the bot's member
 overwrite, posts archiving after a week), saves it as the agent's channel in one save with
-Forum and the page's other settings, renames the old channel and restarts the agent, which then
-listens in the forum only, since the plugin's access list is written from the record at each
-start. It is restarted, not started: a Start or Restart pressed on the Agents tab while it moved
-may have opened a window on the old channel, which a start would leave running. The old channel's
-new name is cut so it stays within the server's 100 characters; a name that already ends in
-`-old` stays as it is, and a channel the server no longer has, or no longer shows the user, is
-left alone. One move runs at a time, whichever agent's, and the agent is read
+Forum and the page's other settings, renames the old channel, takes the bot's own member
+overwrite off it and restarts the agent, which then listens in the forum only, since the plugin's
+access list is written from the record at each start. It is restarted, not started: a Start or
+Restart pressed on the Agents tab while it moved may have opened a window on the old channel,
+which a start would leave running. The phone finds an agent's channel by its
+name first, preferring among channels of that name one with the bot's own overwrite, and only
+then any channel with that overwrite, and a new forum sorts after the old channel. Without the
+overwrite there, the old channel no longer wins when its rename failed, or when the forum is
+renamed later; it still wins when both happen, as it then keeps the agent's name. The bot still
+sees the old channel if everyone in the crew does. The overwrite goes with the server's call for one overwrite, so the old channel's others stay as they
+are. The old channel's new name is cut so it stays within the server's 100 characters; a name that
+already ends in `-old` stays as it is, and a channel the server no longer has, or no longer shows
+the user, is left alone. One move runs at a time, whichever agent's, and the agent is read
 from the Mac app first, so a second Save, or a form opened before the move, makes no second
 forum; an agent another form moved already is only started if it isn't running. While it runs
 the page shows progress instead of what Save will do, and nothing on it can change. If it stops
@@ -593,10 +599,11 @@ and saved first on the next try, with that try's settings, never made again; tha
 the agent too, so one started in between doesn't stay on the old channel. Quitting the app
 before then makes the next try make another forum, as a setup makes another channel. A forum the
 server made whose answer never arrived (as when the account switches during that request, which
-aborts it) is made again on the next try, as for the setup. A rename that fails doesn't stop the
-move: for its owner, the agent's status says its old channel couldn't be renamed, and why, with
-Rename again, until a rename works. That is kept in the app's memory too, one at a time, so a
-second move whose rename fails replaces it. The forum is made at the
+aborts it) is made again on the next try, as for the setup. A rename or
+an overwrite that fails doesn't stop the move, and each is tried whether the other worked: for its
+owner, the agent's status says what is left on its old channel, and why, with Rename again (Try
+again when only the overwrite is left), which redoes only that, until it works. That is kept in
+the app's memory too, one at a time, so a second move whose old channel fails too replaces it. The forum is made at the
 crew's top level with only the bot's overwrite, so an old channel kept private by its own or its
 category's overwrites gives way to a forum everyone in the crew sees (the page says so under the
 chat mode, before Save, when the old channel has a category or overwrites besides its bot's, or

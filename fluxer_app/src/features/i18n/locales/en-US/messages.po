@@ -790,6 +790,11 @@ msgstr "The forum gets a new agent’s permissions at the top of {crew}, not the
 msgid "{name} moved to its forum, but its old channel couldn’t be renamed {oldName}: {reason}"
 msgstr "{name} moved to its forum, but its old channel couldn’t be renamed {oldName}: {reason}"
 
+#. On the Agents tab, when an agent moved from its text channel to a new forum and its old channel was renamed, but the permissions given to the agent’s bot there couldn’t be removed; the phone app picks an agent’s channel by them. {name} is the agent’s name, {reason} the error, in English.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "{name} moved to its forum, but its old channel still has its bot’s own permissions, so the phone may open that channel for it: {reason}"
+msgstr "{name} moved to its forum, but its old channel still has its bot’s own permissions, so the phone may open that channel for it: {reason}"
+
 #. Button on the Agents tab that tries again to rename an agent’s old channel after its move to a forum.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "Rename again"

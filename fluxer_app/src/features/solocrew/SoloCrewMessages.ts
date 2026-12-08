@@ -520,6 +520,12 @@ export const OLD_CHANNEL_RENAME_FAILED_DESCRIPTOR = msg({
 	comment:
 		'On the Agents tab, when an agent moved from its text channel to a new forum but its old channel couldn’t be renamed. {name} is the agent’s name, {oldName} the name the old channel should get, {reason} the error, in English.',
 });
+export const OLD_CHANNEL_OVERWRITE_FAILED_DESCRIPTOR = msg({
+	message:
+		'{name} moved to its forum, but its old channel still has its bot’s own permissions, so the phone may open that channel for it: {reason}',
+	comment:
+		'On the Agents tab, when an agent moved from its text channel to a new forum and its old channel was renamed, but the permissions given to the agent’s bot there couldn’t be removed; the phone app picks an agent’s channel by them. {name} is the agent’s name, {reason} the error, in English.',
+});
 export const RENAME_AGAIN_DESCRIPTOR = msg({
 	message: 'Rename again',
 	comment: 'Button on the Agents tab that tries again to rename an agent’s old channel after its move to a forum.',

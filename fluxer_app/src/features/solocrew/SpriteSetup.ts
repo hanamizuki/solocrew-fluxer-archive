@@ -150,6 +150,8 @@ export interface AgentSetupRequest extends AgentSettings {
 export type SpritePost = <T>(path: string, body: Record<string, unknown>) => Promise<T>;
 /** A PATCH, sent like a post and behind the same guard. */
 export type SpritePatch = SpritePost;
+/** A DELETE, behind the same guard as a post. */
+export type SpriteRemove = (path: string) => Promise<unknown>;
 
 /** What a setup reads from the Steward's or an agent's record. */
 interface BotRecord {
@@ -196,15 +198,24 @@ export function spriteApiUrl(apiPublicEndpoint: string): string {
 	return `${apiPublicEndpoint.replace(/\/+$/, '')}/v10`;
 }
 
+const SIGNED_OUT = 'The signed-in account or server changed during the setup; switch back to finish it.';
+
 /**
  * A post that refuses to send once `current` says the account or server the setup began with is no
  * longer signed in. Results already received are still saved, under the setup's own owner.
  */
 export function postWhile(post: SpritePost, current: () => boolean): SpritePost {
 	return async <T>(path: string, body: Record<string, unknown>): Promise<T> => {
-		if (!current())
-			throw new Error('The signed-in account or server changed during the setup; switch back to finish it.');
+		if (!current()) throw new Error(SIGNED_OUT);
 		return post<T>(path, body);
+	};
+}
+
+/** A DELETE that refuses to send as `postWhile` does. */
+export function removeWhile(remove: SpriteRemove, current: () => boolean): SpriteRemove {
+	return async (path) => {
+		if (!current()) throw new Error(SIGNED_OUT);
+		return remove(path);
 	};
 }
 

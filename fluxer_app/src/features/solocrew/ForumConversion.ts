@@ -3,8 +3,10 @@
 // fork: an agent made with a text channel moves to a forum from its edit. The server can't turn a
 // text channel into a forum, so the move makes a forum with the old channel's name in the agent's
 // crew, saves it as the agent's channel before anything else, renames the old channel with -old (its
-// messages stay) and restarts the agent. Like the setup, it is bound to the account and server
-// that started it, and a forum made but not saved is saved first on the next try, never made again.
+// messages stay), takes the bot's own overwrite off it, so the phone, which prefers a channel with
+// that overwrite, opens the forum, and restarts the agent. Like the setup, it is bound to the
+// account and server that started it, and a forum made but not saved is saved first on the next try,
+// never made again.
 
 import {Endpoints} from '@app/features/app/constants/Endpoints';
 import {HttpError} from '@app/features/platform/types/EndpointError';
@@ -14,6 +16,7 @@ import {
 	recorder,
 	type SpritePatch,
 	type SpritePost,
+	type SpriteRemove,
 	SpriteSaveError,
 } from '@app/features/solocrew/SpriteSetup';
 import {agentRestarts, describeSetupError} from '@app/features/solocrew/SpriteSetupState';
@@ -55,8 +58,26 @@ export async function renameOldChannel(patch: SpritePatch, channelId: string, na
 	try {
 		await patch(Endpoints.CHANNEL(channelId), {name: oldChannelName(name)});
 	} catch (error) {
-		if (!(error instanceof HttpError && error.status === 404)) throw error;
+		if (!isGone(error)) throw error;
 	}
+}
+
+/**
+ * Takes the bot's own member overwrite off its old channel, with the server's call for one overwrite,
+ * which leaves the others as they are; one already gone is no error, and a channel that isn't there
+ * any more has none.
+ */
+export async function removeBotOverwrite(remove: SpriteRemove, channelId: string, botId: string): Promise<void> {
+	try {
+		await remove(`${Endpoints.CHANNEL(channelId)}/permissions/${botId}`);
+	} catch (error) {
+		if (!isGone(error)) throw error;
+	}
+}
+
+/** Whether the server says the channel isn't there (removed, or no longer one this account sees). */
+function isGone(error: unknown): boolean {
+	return error instanceof HttpError && error.status === 404;
 }
 
 /** Stops the agent for its move; a window still up would stay on the old channel. */
@@ -105,12 +126,16 @@ export async function moveToForum(
 	return saveForum(forum.id);
 }
 
-/** An old channel a move couldn't rename, with why, for its owner to try again. */
+/** An old channel a move couldn't rename, or take its bot's overwrite off, with why, to try again. */
 export interface PendingRename {
 	readonly agentId: string;
 	readonly channelId: string;
 	/** Its name before the move, which the forum took. */
 	readonly name: string;
+	/** Whether it has its -old name already. */
+	readonly renamed: boolean;
+	/** The agent's bot, whose own overwrite is still on it; null once that is gone. */
+	readonly botId: string | null;
 	readonly reason: string;
 }
 
@@ -138,12 +163,14 @@ export class ForumConversionState {
 
 	/**
 	 * Moves `agent`, on its text channel as the form opened it, to a forum with `edit`'s settings,
-	 * then renames its old channel, `channelName`, and restarts the agent; one another form moved
-	 * already is only started. The agent as saved, or null when another move runs or this one failed.
+	 * then renames its old channel, `channelName`, takes the bot's overwrite off it and restarts the
+	 * agent; one another form moved already is only started. The agent as saved, or null when another
+	 * move runs or this one failed.
 	 */
 	async run(
 		post: SpritePost,
 		patch: SpritePatch,
+		remove: SpriteRemove,
 		desktop: Pick<SoloCrewDesktopAPI, 'state' | 'saveAgent' | 'stopAgent' | 'startAgent' | 'restartAgent'>,
 		agent: SoloCrewAgent,
 		edit: SoloCrewAgentUpdate,
@@ -162,7 +189,8 @@ export class ForumConversionState {
 				onReplayed: () => this.unsaved.delete(agent.id),
 			});
 			if (agent.chatMode !== 'forum' && agent.channelId !== null) {
-				await this.rename(patch, {agentId: agent.id, channelId: agent.channelId, name: channelName});
+				const {id: agentId, channelId, botId} = agent;
+				await this.finish(patch, remove, {agentId, channelId, name: channelName, renamed: false, botId});
 			}
 			// A Start pressed while it moved may have opened a window on the old channel, which a start would
 			// leave running: an agent this run moved is restarted; one another form moved already, only started.
@@ -184,13 +212,13 @@ export class ForumConversionState {
 		}
 	}
 
-	/** Tries again, alone, the rename a move couldn't do. */
-	async retryRename(patch: SpritePatch): Promise<void> {
+	/** Tries again, alone, what a move couldn't finish on its old channel. */
+	async retryRename(patch: SpritePatch, remove: SpriteRemove): Promise<void> {
 		const pending = this.pendingRename;
 		if (pending === null || this.renaming) return;
 		this.renaming = true;
 		try {
-			await this.rename(patch, pending);
+			await this.finish(patch, remove, pending);
 		} finally {
 			runInAction(() => {
 				this.renaming = false;
@@ -198,19 +226,34 @@ export class ForumConversionState {
 		}
 	}
 
-	/** Renames an old channel; a failure is kept to try again and doesn't stop the move. */
-	private async rename(patch: SpritePatch, old: Omit<PendingRename, 'reason'>): Promise<void> {
-		try {
-			await renameOldChannel(patch, old.channelId, old.name);
-			runInAction(() => {
-				if (this.pendingRename?.channelId === old.channelId) this.pendingRename = null;
-			});
-		} catch (failure) {
-			const {agentId, channelId, name} = old;
-			runInAction(() => {
-				this.pendingRename = {agentId, channelId, name, reason: describeSetupError(failure)};
-			});
+	/**
+	 * Renames an old channel and takes its bot's overwrite off, each once and either without the
+	 * other; what fails is kept to try again and doesn't stop the move.
+	 */
+	private async finish(patch: SpritePatch, remove: SpriteRemove, old: Omit<PendingRename, 'reason'>): Promise<void> {
+		const {agentId, channelId, name} = old;
+		let {renamed, botId} = old;
+		let reason: string | null = null;
+		if (!renamed) {
+			try {
+				await renameOldChannel(patch, channelId, name);
+				renamed = true;
+			} catch (failure) {
+				reason = describeSetupError(failure);
+			}
 		}
+		if (botId !== null) {
+			try {
+				await removeBotOverwrite(remove, channelId, botId);
+				botId = null;
+			} catch (failure) {
+				reason ??= describeSetupError(failure);
+			}
+		}
+		runInAction(() => {
+			if (reason !== null) this.pendingRename = {agentId, channelId, name, renamed, botId, reason};
+			else if (this.pendingRename?.channelId === channelId) this.pendingRename = null;
+		});
 	}
 }
 

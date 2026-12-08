@@ -7,9 +7,10 @@ import {
 	ForumConversionState,
 	hasOwnAudience,
 	oldChannelName,
+	removeBotOverwrite,
 	renameOldChannel,
 } from '@app/features/solocrew/ForumConversion';
-import {agentChannelBody, agentEdit, postWhile, type SpritePost} from '@app/features/solocrew/SpriteSetup';
+import {agentChannelBody, agentEdit, postWhile, removeWhile, type SpritePost} from '@app/features/solocrew/SpriteSetup';
 import {agentRestarts} from '@app/features/solocrew/SpriteSetupState';
 import type {
 	SoloCrewAgent,
@@ -123,7 +124,7 @@ function fakeServer(log: Array<string>) {
 	const gone = new Set<string>();
 	let forums = 0;
 	const send =
-		(method: 'POST' | 'PATCH'): SpritePost =>
+		(method: 'POST' | 'PATCH' | 'DELETE'): SpritePost =>
 		async <T>(path: string, body: Record<string, unknown>): Promise<T> => {
 			const call = `${method} ${path}`;
 			log.push(call);
@@ -138,6 +139,7 @@ function fakeServer(log: Array<string>) {
 	return {
 		post: send('POST'),
 		patch: send('PATCH'),
+		remove: (path: string) => send('DELETE')(path, {}),
 		sent,
 		refuseOnce,
 		gone,
@@ -153,8 +155,15 @@ describe('ForumConversionState', () => {
 		const server = fakeServer(mac.log);
 		const moving = new ForumConversionState();
 		agentRestarts.need(writer.id); // An earlier edit asked for a restart, which the move makes.
-		const moved = await moving.run(server.post, server.patch, mac, writer, edit, 'writer');
-		assert.deepStrictEqual(mac.log, ['stop', 'POST /guilds/300/channels', 'save', 'PATCH /channels/400', 'restart']);
+		const moved = await moving.run(server.post, server.patch, server.remove, mac, writer, edit, 'writer');
+		assert.deepStrictEqual(mac.log, [
+			'stop',
+			'POST /guilds/300/channels',
+			'save',
+			'PATCH /channels/400',
+			'DELETE /channels/400/permissions/200',
+			'restart',
+		]);
 		assert.deepStrictEqual(server.sent[0]?.body, agentChannelBody('writer', 'forum', '200'));
 		assert.partialDeepStrictEqual(server.sent[0]?.body, {type: 15, default_auto_archive_duration: 10080});
 		assert.deepStrictEqual(server.sent[1]?.body, {name: 'writer-old'});
@@ -177,14 +186,22 @@ describe('ForumConversionState', () => {
 		const mac = fakeMac({failSave: () => failing});
 		const server = fakeServer(mac.log);
 		const moving = new ForumConversionState();
-		assert.strictEqual(await moving.run(server.post, server.patch, mac, writer, edit, 'writer'), null);
+		assert.strictEqual(await moving.run(server.post, server.patch, server.remove, mac, writer, edit, 'writer'), null);
 		assert.strictEqual(moving.error, 'Could not save the agent on this Mac: disk full.');
 		assert.partialDeepStrictEqual(mac.agents.get(writer.id), {channelId: '400', chatMode: 'direct'});
 		failing = false;
 		mac.log.length = 0;
 		// Settings changed before Try again go with the kept forum.
-		const moved = await moving.run(server.post, server.patch, mac, writer, {...edit, effort: 'low'}, 'writer');
-		assert.deepStrictEqual(mac.log, ['save', 'PATCH /channels/400', 'restart']);
+		const moved = await moving.run(
+			server.post,
+			server.patch,
+			server.remove,
+			mac,
+			writer,
+			{...edit, effort: 'low'},
+			'writer',
+		);
+		assert.deepStrictEqual(mac.log, ['save', 'PATCH /channels/400', 'DELETE /channels/400/permissions/200', 'restart']);
 		assert.strictEqual(server.forums, 1);
 		assert.partialDeepStrictEqual(moved, {channelId: '500', chatMode: 'forum', effort: 'low'});
 		assert.strictEqual(moving.error, null);
@@ -195,13 +212,13 @@ describe('ForumConversionState', () => {
 		const server = fakeServer(mac.log);
 		const moving = new ForumConversionState();
 		const [first, second] = await Promise.all([
-			moving.run(server.post, server.patch, mac, writer, edit, 'writer'),
-			moving.run(server.post, server.patch, mac, writer, edit, 'writer'),
+			moving.run(server.post, server.patch, server.remove, mac, writer, edit, 'writer'),
+			moving.run(server.post, server.patch, server.remove, mac, writer, edit, 'writer'),
 		]);
 		assert.partialDeepStrictEqual(first, {channelId: '500'});
 		assert.strictEqual(second, null);
 		// Another form still holds the agent on its text channel, whose name now ends in -old.
-		const later = await moving.run(server.post, server.patch, mac, writer, edit, 'writer-old');
+		const later = await moving.run(server.post, server.patch, server.remove, mac, writer, edit, 'writer-old');
 		assert.partialDeepStrictEqual(later, {channelId: '500', chatMode: 'forum'});
 		// On its forum already, it is only started.
 		assert.strictEqual(mac.log.at(-1), 'start');
@@ -213,7 +230,7 @@ describe('ForumConversionState', () => {
 		const mac = fakeMac({failStop: () => true});
 		const server = fakeServer(mac.log);
 		const moving = new ForumConversionState();
-		assert.strictEqual(await moving.run(server.post, server.patch, mac, writer, edit, 'writer'), null);
+		assert.strictEqual(await moving.run(server.post, server.patch, server.remove, mac, writer, edit, 'writer'), null);
 		assert.strictEqual(moving.error, 'tmux failed');
 		assert.deepStrictEqual(mac.log, ['stop']);
 		assert.deepStrictEqual(mac.saved, []);
@@ -223,7 +240,7 @@ describe('ForumConversionState', () => {
 		const mac = fakeMac({stoppedState: () => 'running'});
 		const server = fakeServer(mac.log);
 		const moving = new ForumConversionState();
-		assert.strictEqual(await moving.run(server.post, server.patch, mac, writer, edit, 'writer'), null);
+		assert.strictEqual(await moving.run(server.post, server.patch, server.remove, mac, writer, edit, 'writer'), null);
 		assert.strictEqual(
 			moving.error,
 			'The agent’s window didn’t close, so it would stay on its old channel; stop it, then try again.',
@@ -241,7 +258,7 @@ describe('ForumConversionState', () => {
 			return answer;
 		};
 		const moving = new ForumConversionState();
-		const moved = await moving.run(post, server.patch, mac, writer, edit, 'writer');
+		const moved = await moving.run(post, server.patch, server.remove, mac, writer, edit, 'writer');
 		assert.partialDeepStrictEqual(moved, {channelId: '500', chatMode: 'forum'});
 		assert.deepStrictEqual(mac.log, [
 			'stop',
@@ -249,6 +266,7 @@ describe('ForumConversionState', () => {
 			'start',
 			'save',
 			'PATCH /channels/400',
+			'DELETE /channels/400/permissions/200',
 			'restart',
 		]);
 	});
@@ -258,13 +276,16 @@ describe('ForumConversionState', () => {
 		const server = fakeServer(mac.log);
 		server.refuseOnce.add('POST /guilds/300/channels');
 		const moving = new ForumConversionState();
-		assert.strictEqual(await moving.run(server.post, server.patch, mac, writer, edit, 'writer'), null);
+		assert.strictEqual(await moving.run(server.post, server.patch, server.remove, mac, writer, edit, 'writer'), null);
 		assert.strictEqual(moving.error, 'Missing Permissions');
 		assert.deepStrictEqual(mac.log, ['stop', 'POST /guilds/300/channels']);
 		assert.deepStrictEqual(mac.saved, []);
-		assert.partialDeepStrictEqual(await moving.run(server.post, server.patch, mac, writer, edit, 'writer'), {
-			channelId: '500',
-		});
+		assert.partialDeepStrictEqual(
+			await moving.run(server.post, server.patch, server.remove, mac, writer, edit, 'writer'),
+			{
+				channelId: '500',
+			},
+		);
 		assert.strictEqual(server.forums, 1);
 	});
 
@@ -273,18 +294,27 @@ describe('ForumConversionState', () => {
 		const server = fakeServer(mac.log);
 		server.refuseOnce.add('PATCH /channels/400');
 		const moving = new ForumConversionState();
-		const moved = await moving.run(server.post, server.patch, mac, writer, edit, 'writer');
+		const moved = await moving.run(server.post, server.patch, server.remove, mac, writer, edit, 'writer');
 		assert.partialDeepStrictEqual(moved, {channelId: '500', chatMode: 'forum'});
-		assert.deepStrictEqual(mac.log, ['stop', 'POST /guilds/300/channels', 'save', 'PATCH /channels/400', 'restart']);
+		assert.deepStrictEqual(mac.log, [
+			'stop',
+			'POST /guilds/300/channels',
+			'save',
+			'PATCH /channels/400',
+			'DELETE /channels/400/permissions/200',
+			'restart',
+		]);
 		assert.strictEqual(moving.error, null);
 		assert.deepStrictEqual(moving.pendingRename, {
 			agentId: writer.id,
 			channelId: '400',
 			name: 'writer',
+			renamed: false,
+			botId: null,
 			reason: 'Missing Permissions',
 		});
 		mac.log.length = 0;
-		await moving.retryRename(server.patch);
+		await moving.retryRename(server.patch, server.remove);
 		assert.deepStrictEqual(mac.log, ['PATCH /channels/400']);
 		assert.deepStrictEqual(server.sent.at(-1)?.body, {name: 'writer-old'});
 		assert.deepStrictEqual([moving.pendingRename, moving.renaming], [null, false]);
@@ -301,11 +331,42 @@ describe('ForumConversionState', () => {
 		};
 		const moving = new ForumConversionState();
 		const current = () => signedIn;
-		const moved = await moving.run(postWhile(post, current), postWhile(server.patch, current), mac, writer, edit, 'w');
+		const moved = await moving.run(
+			postWhile(post, current),
+			postWhile(server.patch, current),
+			removeWhile(server.remove, current),
+			mac,
+			writer,
+			edit,
+			'writer',
+		);
 		assert.partialDeepStrictEqual(moved, {channelId: '500', chatMode: 'forum'});
 		// The rename waits for the account that made the move.
 		assert.deepStrictEqual(mac.log, ['stop', 'POST /guilds/300/channels', 'save', 'restart']);
 		assert.match(moving.pendingRename?.reason ?? '', /account or server changed/);
+	});
+});
+
+describe('the old channel', () => {
+	it('loses the bot’s own overwrite, once, and a retry after a failure only redoes what is left', async () => {
+		const mac = fakeMac();
+		const server = fakeServer(mac.log);
+		server.refuseOnce.add('DELETE /channels/400/permissions/200');
+		const moving = new ForumConversionState();
+		const moved = await moving.run(server.post, server.patch, server.remove, mac, writer, edit, 'writer');
+		assert.partialDeepStrictEqual(moved, {channelId: '500', chatMode: 'forum'});
+		assert.strictEqual(mac.log.at(-1), 'restart');
+		assert.partialDeepStrictEqual(moving.pendingRename, {renamed: true, botId: '200', reason: 'Missing Permissions'});
+		mac.log.length = 0;
+		await moving.retryRename(server.patch, server.remove);
+		assert.deepStrictEqual(mac.log, ['DELETE /channels/400/permissions/200']);
+		assert.strictEqual(moving.pendingRename, null);
+		// Gone with its channel counts as done; anything else is the caller's to keep.
+		server.gone.add('DELETE /channels/400/permissions/200');
+		await removeBotOverwrite(server.remove, '400', '200');
+		server.gone.clear();
+		server.refuseOnce.add('DELETE /channels/400/permissions/200');
+		await assert.rejects(removeBotOverwrite(server.remove, '400', '200'), HttpError);
 	});
 });
 

@@ -29,8 +29,10 @@ import {
 	errorReason,
 	isSetUp,
 	postWhile,
+	removeWhile,
 	type SpritePatch,
 	type SpritePost,
+	type SpriteRemove,
 	setUpSprite,
 	spriteApiUrl,
 } from '@app/features/solocrew/SpriteSetup';
@@ -133,13 +135,13 @@ export function currentApiUrl(): string {
 }
 
 /**
- * Runs `work` with a post and a patch bound to the account and server signed in now: once either
- * changes, or an account switch starts, they send nothing more. Does nothing while an account switch
- * is under way.
+ * Runs `work` with a post, a patch and a delete bound to the account and server signed in now: once
+ * either changes, or an account switch starts, they send nothing more. Does nothing while an account
+ * switch is under way.
  */
 export async function withSignedInPost(
 	ownerId: string,
-	work: (post: SpritePost, apiUrl: string, patch: SpritePatch) => Promise<unknown>,
+	work: (post: SpritePost, apiUrl: string, patch: SpritePatch, remove: SpriteRemove) => Promise<unknown>,
 ): Promise<void> {
 	const apiUrl = currentApiUrl();
 	let ticket: AccountScopedWorkTicket;
@@ -155,8 +157,9 @@ export async function withSignedInPost(
 		(await http.post<T>(path, {body})).body;
 	const patch: SpritePatch = async <T,>(path: string, body: Record<string, unknown>) =>
 		(await http.patch<T>(path, {body})).body;
+	const remove: SpriteRemove = async (path) => (await http.delete(path)).body;
 	try {
-		await work(postWhile(post, signedIn), apiUrl, postWhile(patch, signedIn));
+		await work(postWhile(post, signedIn), apiUrl, postWhile(patch, signedIn), removeWhile(remove, signedIn));
 	} finally {
 		ticket.dispose();
 	}
@@ -699,7 +702,10 @@ export function AgentStatusView({
 	);
 }
 
-/** The old channel the agent's move to a forum couldn't rename, for its owner to try again. */
+/**
+ * The old channel the agent's move to a forum couldn't rename, or take its bot's overwrite off, for
+ * its owner to try again.
+ */
 const OldChannelNotice = observer(({agent}: {agent: SoloCrewAgent}) => {
 	const {i18n} = useLingui();
 	const pending = forumConversion.pendingRename;
@@ -709,20 +715,24 @@ const OldChannelNotice = observer(({agent}: {agent: SoloCrewAgent}) => {
 	return (
 		<div className={styles.row} data-flx="solocrew.solo-crew-settings-modal.old-channel-notice.row">
 			<p className={styles.problem} data-flx="solocrew.solo-crew-settings-modal.old-channel-notice.problem">
-				{i18n._(M.OLD_CHANNEL_RENAME_FAILED_DESCRIPTOR, {
-					name: agent.name,
-					oldName: oldChannelName(pending.name),
-					reason: pending.reason,
-				})}
+				{pending.renamed
+					? i18n._(M.OLD_CHANNEL_OVERWRITE_FAILED_DESCRIPTOR, {name: agent.name, reason: pending.reason})
+					: i18n._(M.OLD_CHANNEL_RENAME_FAILED_DESCRIPTOR, {
+							name: agent.name,
+							oldName: oldChannelName(pending.name),
+							reason: pending.reason,
+						})}
 			</p>
 			<Button
 				variant="secondary"
 				small
 				submitting={forumConversion.renaming}
-				onClick={() => void withSignedInPost(ownerId, (_post, _apiUrl, patch) => forumConversion.retryRename(patch))}
+				onClick={() =>
+					void withSignedInPost(ownerId, (_post, _apiUrl, patch, remove) => forumConversion.retryRename(patch, remove))
+				}
 				data-flx="solocrew.solo-crew-settings-modal.old-channel-notice.button.rename-again"
 			>
-				{i18n._(M.RENAME_AGAIN_DESCRIPTOR)}
+				{i18n._(pending.renamed ? TRY_AGAIN_DESCRIPTOR : M.RENAME_AGAIN_DESCRIPTOR)}
 			</Button>
 		</div>
 	);
