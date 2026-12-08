@@ -467,11 +467,6 @@ msgstr "這台 Mac 缺少 tmux 或 Claude Code。"
 msgid "{name} didn’t take that account name and password."
 msgstr "{name} 不接受這組帳號名稱和密碼。"
 
-#. Shown when Add a Device succeeded, above the Mac’s SSH host key fingerprint, which every later connection requires. {name} is the Mac’s name.
-#: src/features/solocrew/SoloCrewMessages.ts
-msgid "{name} is added. This Mac connects to it only while it shows this host key:"
-msgstr "{name} 已新增。之後只有它出示這把主機金鑰時，這台 Mac 才會連線："
-
 #. Shown when Add a Device was asked for a Mac that is a device already. {name} is the Mac’s name.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "{name} is already added."
@@ -647,11 +642,6 @@ msgstr "無法確定 {name} 有沒有新增成功。請再找一次：已經新�
 msgid "This Mac couldn’t take its key off {name}, so its line may stay in ~/.ssh/authorized_keys there, ending in solocrew@ and this Mac’s host name. The line opens nothing, since this Mac deleted the private key."
 msgstr "這台 Mac 沒能把自己的金鑰從 {name} 拿掉，所以那一行可能還留在它的 ~/.ssh/authorized_keys，結尾是 solocrew@ 加上這台 Mac 的主機名稱。這台 Mac 已經刪掉私鑰，那一行打不開任何東西。"
 
-#. Shown under the host key fingerprint when Add a Device succeeded, above the command that prints the fingerprints of all that Mac’s own host keys. {name} is the Mac’s name; SHA256: is literal text.
-#: src/features/solocrew/SoloCrewMessages.ts
-msgid "To make sure it’s {name}, run this in Terminal on {name}: one of the SHA256: values it prints should be the same. If none is, remove {name} here and change that account’s password on {name}."
-msgstr "要確認真的是 {name}，請在 {name} 的終端機執行這行：它印出的 SHA256: 值裡應該有一個一樣。如果都不一樣，請在這裡移除 {name}，並到 {name} 更改那個帳號的密碼。"
-
 #. Shown after removing a device, or after adding one failed, when the Mac couldn’t be reached to take this Mac’s public key off it. {name} is the Mac’s name; ~/.ssh/authorized_keys is a file path and solocrew@ literal text: keep both as they are.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "{name} couldn’t be reached to take this Mac’s key off it, so its line may stay in ~/.ssh/authorized_keys there, ending in solocrew@ and this Mac’s host name. The line opens nothing, since this Mac deleted the private key."
@@ -810,6 +800,16 @@ msgstr "{name} 已經搬到另一個頻道。"
 msgctxt "channel-settings-tab"
 msgid "Agent"
 msgstr "Agent"
+
+#. Label above a device’s SSH host key fingerprint on the Devices tab of SoloCrew settings: the one recorded when the Mac was added, shown for reference. Use the words for host key that the status saying it changed uses.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Host key"
+msgstr "主機金鑰"
+
+#. Shown alone when Add a Device succeeded, above its Done button. {name} is the Mac’s name; the password is that of the account on {name}, typed in the form.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "{name} is added. From now on, this Mac uses its own key to connect to it, so you won’t need the password again."
+msgstr "{name} 已新增。之後這台 Mac 會用自己的金鑰連到它，不用再輸入密碼。"
 
 #. placeholder {0}: guild.member_count
 #: src/features/discovery/discovery/DiscoveryGuildCard.tsx

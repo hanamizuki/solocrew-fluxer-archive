@@ -47,10 +47,6 @@ import {clsx} from 'clsx';
 import type React from 'react';
 import {useContext, useEffect, useReducer, useRef, useState} from 'react';
 
-// Prints the fingerprint of every host key the Mac has. Pairing recorded the one ssh settled on (ed25519
-// on a stock Mac, but an sshd set up otherwise can offer another), so one of them matches.
-const FINGERPRINT_COMMAND = 'cat /etc/ssh/ssh_host_*_key.pub | ssh-keygen -lf -';
-
 const PAIRING_PROBLEMS: Readonly<Record<SoloCrewDeviceProblem, MessageDescriptor>> = {
 	'remote-login-off': M.PAIR_REMOTE_LOGIN_OFF_DESCRIPTOR,
 	denied: M.PAIR_DENIED_DESCRIPTOR,
@@ -211,19 +207,14 @@ export function AddDeviceForm({desktop, onBack, onDone}: AddDeviceProps) {
 	);
 	let content: React.ReactNode;
 	if (added !== null) {
-		const {name, hostKey} = added.device;
+		const {name} = added.device;
+		// Nothing for the user to check: the login that recorded the Mac's host key went over Tailscale, and
+		// every later connection requires that key (the Devices tab shows it, for reference).
 		content =
 			added.outcome === 'paired' ? (
-				<>
-					<p className={styles.description} role="status" data-flx="solocrew.devices.add-device-form.description">
-						{i18n._(M.DEVICE_ADDED_DESCRIPTOR, {name})}
-					</p>
-					<Command value={hostKey} data-flx="solocrew.devices.add-device-form.command" />
-					<p className={styles.description} data-flx="solocrew.devices.add-device-form.description--2">
-						{i18n._(M.COMPARE_FINGERPRINT_DESCRIPTOR, {name})}
-					</p>
-					<Command value={FINGERPRINT_COMMAND} data-flx="solocrew.devices.add-device-form.command--2" />
-				</>
+				<p className={styles.description} role="status" data-flx="solocrew.devices.add-device-form.description">
+					{i18n._(M.DEVICE_ADDED_DESCRIPTOR, {name})}
+				</p>
 			) : (
 				<p className={styles.description} role="status" data-flx="solocrew.devices.add-device-form.description--3">
 					{i18n._(M.DEVICE_ALREADY_ADDED_DESCRIPTOR, {name})}
@@ -420,7 +411,9 @@ function DeviceRow({
 					{label}
 				</p>
 			)}
-			{/* Kept in view, so it can be compared with the Mac's own any time, not only right after adding it. */}
+			<p className={styles.description} data-flx="solocrew.devices.device-row.host-key-label">
+				{i18n._(M.DEVICE_HOST_KEY_DESCRIPTOR)}
+			</p>
 			<Command value={device.hostKey} data-flx="solocrew.devices.device-row.command" />
 			<div className={styles.actions} data-flx="solocrew.devices.device-row.actions">
 				{reach !== null && reach !== 'reachable' && (

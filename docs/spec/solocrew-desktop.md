@@ -723,8 +723,7 @@ through the settings API, from the Devices tab and Add a Device (see The Devices
   ssh's own refusal for that account and the host it was given, not the same words from
   the account's shell files), `offline` (the Mac isn't reachable, or Tailscale isn't up on this Mac),
   `key-refused`, `host-key-changed` or `failed`, with ssh's or the script's last error line
-  as its reason. A paired outcome carries the device's record, whose host key fingerprint
-  is for the user to confirm. While Tailscale isn't connected on this Mac, a request fails
+  as its reason. A paired outcome carries the device's record. While Tailscale isn't connected on this Mac, a request fails
   as `offline` before anything is made or sent. When the address now belongs to another
   node than the one named (another Mac took that name since discovery), it fails as
   `failed`, also before anything is made or sent; looking for Macs again shows the Mac that
@@ -848,7 +847,8 @@ through the settings API, from the Devices tab and Add a Device (see The Devices
 ### The Devices tab
 
 The Devices tab lists the paired devices, each with its name, `<account>@<address>`, its host key
-fingerprint (copyable, to compare with the Mac's own at any time) and whether this Mac reaches it now: the tab asks the Mac app's status check once for each device it shows, says
+fingerprint under the label Host key (copyable, for reference: nothing asks the user to check it)
+and whether this Mac reaches it now: the tab asks the Mac app's status check once for each device it shows, says
 Checking… until that answers (a check that fails counts as failed), and keeps a device it can't
 reach listed. Reachable and offline are said beside the address; anything else (Remote Login off,
 this Mac's key refused, another host key) on a line of its own with what to do, and a device that
@@ -867,15 +867,16 @@ there only the tab offers it); both open the same form.
   until the user types another (without the spaces a paste can bring; a name the Mac app wouldn't
   take is said before anything is sent), and that account's password, in a password field. Add,
   or Return in either field, sends one pairing request, with the address and node of the latest
-  list, and says that adding can take up to a minute. It then shows the outcome: added, with the
-  Mac's host key fingerprint and the command to run on that Mac to compare it
-  (`cat /etc/ssh/ssh_host_*_key.pub | ssh-keygen -lf -`, which prints every host key the Mac has:
-  pairing recorded the one ssh settled on, ed25519 on a stock Mac),
-  both copyable, and what to do when they differ (remove the device and change that account's
-  password there); already added; or why it failed: Remote Login off, with where to turn it on, a
+  list, and says that adding can take up to a minute. It then shows the outcome: added, saying only
+  that the Mac is added and that from now on this Mac uses its own key to connect to it, without
+  the password, above Done; already added; or why it failed: Remote Login off, with where to turn it on, a
   wrong account or password, the Mac out of reach, the Mac taking the password but not the key,
   another host key showing up, or anything else, with the Mac app's reason under it, announced to
-  screen readers, and the keyboard back in the password field. A call that fails outright says the
+  screen readers, and the keyboard back in the password field. Nothing asks the user to compare the
+  host key: the first login, which records the key the Mac presents, goes over Tailscale to the
+  address Tailscale lists for the chosen node (Security, and the password login under Devices, say
+  when another node or tunnel could still answer it), and every later connection requires that key.
+  A call that fails outright says the
   form couldn't tell whether the Mac was added, with the error, since the Mac app can fail after it
   recorded the device: looking again shows such a Mac as Already added. When a failure has
   `keyLeft`, the form says the new key's line may stay in the Mac's `~/.ssh/authorized_keys`, how
