@@ -443,6 +443,7 @@ const NewAgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktop
 	// The username typed, a kept try's own, or null while it follows the name by the server's rule,
 	// whose transliteration loads as the form opens: null until then.
 	const [typedUsername, setTypedUsername] = useState<string | null>(kept?.username ?? null);
+	const usernameTyped = useRef(false);
 	const [rule, setRule] = useState<{readonly transliterate: Transliterate} | 'failed' | null>(null);
 	useEffect(() => {
 		// A dynamic import, so the package comes in a chunk of its own, out of the app's first load.
@@ -577,7 +578,7 @@ const NewAgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktop
 	const usernameRefused = error !== null && agentSetup.setup.failure instanceof UsernameRefused;
 	const refusalShown = usernameRefused && username.trim() === kept?.username;
 	let usernameProblem: string | null = null;
-	if (refusalShown) usernameProblem = i18n._(M.USERNAME_REFUSED_DESCRIPTOR, {reason: error});
+	if (refusalShown) usernameProblem = i18n._(M.USERNAME_REFUSED_DESCRIPTOR, {username: username.trim(), reason: error});
 	else if (typedUsername !== null && !valid.username) usernameProblem = i18n._(M.USERNAME_INVALID_DESCRIPTOR);
 	else if (typedUsername === null && trimmed !== '' && rule !== null && suggested === null) {
 		usernameProblem = i18n._(M.USERNAME_NEEDED_DESCRIPTOR);
@@ -626,6 +627,11 @@ const NewAgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktop
 				<p className={styles.description} data-flx="solocrew.create-agent-form.description">
 					{i18n._(M.AGENT_CREATED_DESCRIPTOR, {name: created.name})}
 				</p>
+				{agentSetup.nicknameRefused !== null && (
+					<p className={styles.problem} data-flx="solocrew.create-agent-form.nickname-problem">
+						{i18n._(M.NICKNAME_FAILED_DESCRIPTOR, {name: created.name, reason: agentSetup.nicknameRefused})}
+					</p>
+				)}
 				<AgentStatusView desktop={desktop} agent={created} data-flx="solocrew.create-agent-form.agent-status-view" />
 			</section>
 		);
@@ -718,8 +724,10 @@ const NewAgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktop
 				maxLength={80}
 				disabled={fixedName !== null || state === null || creating}
 				onChange={(event: React.ChangeEvent<HTMLInputElement>) => {
-					// A kept try's username that was only this name's suggestion follows the new name.
-					if (typedUsername === suggested) setTypedUsername(null);
+					// A kept try's username that was only this name's suggestion follows the new name; one typed
+					// here stays. ponytail: a kept username's typing isn't kept, so one equal to its suggestion
+					// follows; keep that in the request if it matters.
+					if (!usernameTyped.current && typedUsername === suggested) setTypedUsername(null);
 					setName(event.target.value);
 				}}
 				data-flx="solocrew.create-agent-form.input.set-name"
@@ -744,7 +752,10 @@ const NewAgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktop
 				value={username}
 				maxLength={32}
 				disabled={state === null || creating}
-				onChange={(event: React.ChangeEvent<HTMLInputElement>) => setTypedUsername(event.target.value)}
+				onChange={(event: React.ChangeEvent<HTMLInputElement>) => {
+					usernameTyped.current = true;
+					setTypedUsername(event.target.value);
+				}}
 				spellCheck={false}
 				autoCapitalize="none"
 				autoCorrect="off"
@@ -1316,7 +1327,10 @@ const EditAgentForm = observer((props: EditAgentFormProps) => {
 	let usernameProblem: string | null = null;
 	if (!valid.username) usernameProblem = i18n._(M.USERNAME_INVALID_DESCRIPTOR);
 	else if (nameProblems?.username != null && username.trim() === nameProblems.username.tried) {
-		usernameProblem = i18n._(M.USERNAME_REFUSED_DESCRIPTOR, {reason: nameProblems.username.reason});
+		usernameProblem = i18n._(M.USERNAME_REFUSED_DESCRIPTOR, {
+			username: nameProblems.username.tried,
+			reason: nameProblems.username.reason,
+		});
 	}
 
 	const crew = opened.guildId === null ? undefined : Guilds.getGuild(opened.guildId);
@@ -1343,9 +1357,10 @@ const EditAgentForm = observer((props: EditAgentFormProps) => {
 	// The bot's username, when it changed, and its crew nickname, when it isn't the agent's name. A call
 	// that fails says why under its field, and the save goes ahead either way.
 	const saveBotNames = async (): Promise<BotNameProblems | null> => {
-		setNameProblems(null);
 		const {ownerId} = opened;
-		if (bot === null || ownerId === null) return null;
+		// Unread, the names aren't sent, so what the last save couldn't change on them still stands.
+		if (bot === null || ownerId === null) return nameProblems;
+		setNameProblems(null);
 		let failed: BotNameProblems | null = null;
 		await withSignedInPost(ownerId, async (_post, _apiUrl, patch) => {
 			const {names, problems} = await editBotNames(patch, opened, bot, username.trim());

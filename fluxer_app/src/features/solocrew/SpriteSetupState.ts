@@ -89,6 +89,8 @@ export class AgentSetupState {
 	agentId: string | null = null;
 	/** The agent once it is set up and started, until the form that shows it is left. */
 	created: SoloCrewAgent | null = null;
+	/** Why the server refused the bot's nickname in the crew on the last try, which went on without it. */
+	nicknameRefused: string | null = null;
 	/** Each agent as the last try read or saved it, which tells starting over what a kept result does. */
 	private readonly seen = new Map<string, SoloCrewAgent>();
 
@@ -108,6 +110,7 @@ export class AgentSetupState {
 		if (this.setup.running) return false;
 		this.request = request;
 		this.created = null;
+		this.nicknameRefused = null;
 		return this.setup.run(
 			async (unsaved) => {
 				const {agents} = await desktop.state();
@@ -130,6 +133,10 @@ export class AgentSetupState {
 						runInAction(() => {
 							this.seen.set(agent.id, agent);
 							if (isOf(agent, request)) this.agentId = agent.id;
+						}),
+					onNicknameRefused: (reason) =>
+						runInAction(() => {
+							this.nicknameRefused = reason;
 						}),
 				});
 			},
@@ -205,6 +212,7 @@ export class AgentSetupState {
 		this.request = null;
 		this.agentId = null;
 		this.created = null;
+		this.nicknameRefused = null;
 	}
 }
 

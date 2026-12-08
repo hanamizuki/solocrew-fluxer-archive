@@ -270,9 +270,9 @@ export const USERNAME_NEEDED_DESCRIPTOR = msg({
 		'Under the username field in Create an Agent when the agent’s name has nothing the username can be made from, such as a name of emoji only.',
 });
 export const USERNAME_REFUSED_DESCRIPTOR = msg({
-	message: 'The server didn’t take this username: {reason}',
+	message: 'The server didn’t take the username {username}: {reason}',
 	comment:
-		'Under the username field of an agent’s bot when the server refused it, for example after five changes in three hours. {reason} is the server’s reason.',
+		'Under the username field of an agent’s bot, or where an agent moved from when that field is gone, when the server refused the username, for example after five changes in three hours. {username} is the username refused; {reason} is the server’s reason.',
 });
 export const BOT_NAMES_READ_FAILED_DESCRIPTOR = msg({
 	message: 'Couldn’t read its bot’s username: {reason}',
@@ -282,7 +282,7 @@ export const BOT_NAMES_READ_FAILED_DESCRIPTOR = msg({
 export const NICKNAME_FAILED_DESCRIPTOR = msg({
 	message: 'Its community still shows its bot’s username instead of {name}: {reason}',
 	comment:
-		'Under the agent’s name in its edit, when giving its bot the agent’s name as its nickname in the community failed. {name} is the agent’s name, {reason} the server’s reason.',
+		'Under the agent’s name in its edit, under “{name} is set up.” once Create an Agent has finished, or where an agent moved from, when giving its bot the agent’s name as its nickname in the community failed. {name} is the agent’s name, {reason} the server’s reason.',
 });
 export const AGENT_PLUGIN_WILL_INSTALL_DESCRIPTOR = msg({
 	message:

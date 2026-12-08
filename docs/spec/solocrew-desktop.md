@@ -538,12 +538,16 @@ Then it starts the agent. It gives both names on every try, so a retry after any
 the first try does; the server keeps a username the bot already has as it is, without counting
 it as a change. When the server refuses the username itself (one it blocks or finds taken, say,
 or after five changes in three hours), the try stops there and says why under the Username
-field while it holds that username; the field stays open to change for Try again. A try that
-stops at either call has made the agent's channel but not started it: Try again finishes it,
-and after the app quits it is on the Agents tab, where Start starts it and Edit's Save gives
-its bot the agent's name as its nickname (a username typed in Create isn't kept there; type it
-in Edit). As for the Steward, each result is saved before the next request, so trying again
-continues where it stopped without a second bot or channel; as for the Steward, a request the
+field while it holds that username; the field stays open to change for Try again. When it
+refuses the nickname (one it blocks, or one the user may not give), which no retry could change,
+the agent's name being its bot's for good, the try goes on without it: the crew shows the bot's
+username, the page says why once the agent is set up, and Edit's Save gives the nickname again.
+A try that stops at either call for any other reason has made the agent's channel but not
+started it: Try again finishes it, and after the app quits it is on the Agents tab, where Start
+starts it and Edit's Save gives its bot the agent's name as its nickname (a username typed in
+Create isn't kept there; type it in Edit). As for the Steward, each result is saved before the
+next request, so trying again continues where it stopped without a second bot or channel; as
+for the Steward, a request the
 server carried out whose answer never arrived is made again. A
 channel already made is kept, whatever chat mode a retry asks for; the Mac app refuses a mode
 of the other kind for it, and the page doesn't offer one. Trying again continues the user's
@@ -626,8 +630,9 @@ crew and name as text, since its bot and channel were made with them, then the s
 filled with its settings, and Save at the end. The Username field shows the bot's username as
 the server has it, read with its member in the crew when the form opens (a read that fails says
 why under the field, with Try again, and until it works the field can't change and Save leaves
-the bot's names alone). The form the page opens right after a save the server didn't take a
-username for shows the username tried, with the reason while the field holds it; a reset of the
+the bot's names alone, still saying what the last save couldn't change on them). The form the
+page opens right after a save the server didn't take a username for shows the username tried,
+with the reason while the field holds it; a reset of the
 page's edits, or any later opening, starts from the bot's own. A forum agent's chat mode offers
 Forum alone; a
 text-channel agent's offers Direct, A thread for each message and Forum, which moves it to a
@@ -737,8 +742,9 @@ forum from the tab shows the move's progress in the form, which holds the tab, u
 ends; the old channel's settings then say that the agent moved to another channel, above its
 status, without the form: its button opens the new channel, a rename of the old channel that
 failed is offered again there, and a later step that failed, such as the restart, is said too,
-with the status's own Start or Restart. The tab stays while it is open; once the user leaves it
-the old channel has none, while the forum's settings have it.
+with the status's own Start or Restart, as is what the save couldn't change on the bot's names.
+The tab stays while it is open; once the user leaves it the old channel has none, while the
+forum's settings have it.
 
 SoloCrew settings' Agents tab stays, listing every agent, even one whose channel is gone or that
 the user can't see.

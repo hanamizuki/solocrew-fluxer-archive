@@ -67,6 +67,7 @@ const AGENT_UPDATE_KEYS: Readonly<Record<keyof SoloCrewAgentUpdate, true>> = {
 };
 const API_URL = 'https://chat.example.com/api/v10';
 const USERNAME_REFUSAL = 'You’ve changed your username too many times. Try again in 42 minutes.';
+const NICKNAME_REFUSAL = 'This content was blocked by safety systems.';
 
 const request: AgentSetupRequest = {
 	name: 'Writer',
@@ -216,10 +217,11 @@ function fakeDesktop(
 
 /**
  * Answers like the API and remembers what it made: a bot already in a community can't be added
- * again, and only a bot in it has a nickname there. `failOnce` fails the first request to that path.
+ * again, and only a bot in it has a nickname there. `failOnce` fails the first request to that path;
+ * `refuseNick` blocks every nickname, as the server's blocklist would.
  * PATCHes, the bot's username and its crew nickname, are kept apart from the other requests.
  */
-function fakeServer(options: {failOnce?: string; refuseUsername?: string} = {}) {
+function fakeServer(options: {failOnce?: string; refuseUsername?: string; refuseNick?: boolean} = {}) {
 	const requests: Array<{path: string; body: Record<string, unknown>}> = [];
 	const patches: Array<{path: string; body: Record<string, unknown>}> = [];
 	const members = new Set<string>();
@@ -270,6 +272,14 @@ function fakeServer(options: {failOnce?: string; refuseUsername?: string} = {}) 
 		}
 		if (bot !== null) return {id: bot[1], username: body.username} as T;
 		const member = /^\/guilds\/(\d+)\/members\/(\d+)$/.exec(path);
+		if (member !== null && options.refuseNick) {
+			throw new HttpError({
+				method: 'PATCH',
+				path,
+				status: 403,
+				body: {code: 'CONTENT_BLOCKED', message: NICKNAME_REFUSAL},
+			});
+		}
 		if (member !== null && members.has(`${member[2]}@${member[1]}`)) return {nick: body.nick} as T;
 		if (member !== null) throw new HttpError({method: 'PATCH', path, status: 404, body: {code: 'UNKNOWN_MEMBER'}});
 		throw new Error(`unexpected request ${path}`);
@@ -591,6 +601,21 @@ describe('AgentSetupState', () => {
 		const down = fakeServer({failOnce: '/oauth2/applications/200/bot'});
 		assert.strictEqual(await failing.create(down.post, down.patch, fakeDesktop(), request), false);
 		assert.ok(!(failing.setup.failure instanceof UsernameRefused));
+	});
+
+	it('goes on without a nickname the server refuses, which no retry would change, and says why', async () => {
+		const creation = new AgentSetupState();
+		const server = fakeServer({refuseNick: true});
+		assert.strictEqual(await creation.create(server.post, server.patch, fakeDesktop(), request), true);
+		assert.partialDeepStrictEqual(creation.created, {name: 'Writer'});
+		assert.strictEqual(creation.nicknameRefused, NICKNAME_REFUSAL);
+		assert.deepStrictEqual(
+			server.patches.map(({body}) => body),
+			[{username: 'Writer'}, {nick: 'Writer'}],
+		);
+		// The next try starts without it.
+		assert.strictEqual(await creation.create(...fakeServer().calls, fakeDesktop(), request), true);
+		assert.strictEqual(creation.nicknameRefused, null);
 	});
 
 	it('starts again what a failed start left set up, only adding its bot again', async () => {

@@ -811,6 +811,8 @@ export async function setUpAgent(
 		readonly onReplayed?: () => void;
 		/** After each save, with the agent as saved. */
 		readonly onSaved?: (agent: SoloCrewAgent) => void;
+		/** Why the server refused the bot's nickname in the crew, which the setup went on without. */
+		readonly onNicknameRefused?: (reason: string) => void;
 	} = {},
 ): Promise<SoloCrewAgent> {
 	// The Mac app won't give a running agent another bot, so the save that does stops the agent's
@@ -902,6 +904,14 @@ export async function setUpAgent(
 			error instanceof HttpError && (error.status === 400 || failureCode(error) === APIErrorCodes.CONTENT_BLOCKED);
 		throw refused ? new UsernameRefused(error) : error;
 	}
-	await patch(Endpoints.GUILD_MEMBER(guildId, botId), {nick: agentNickname(request.name)});
+	// A nickname the server refuses (one it blocks, or one the user may not give) would stop every
+	// retry too, the agent's name being its bot's for good: the setup goes on without it, its crew
+	// showing the bot's username, and says why. Edit's Save gives the nickname again.
+	try {
+		await patch(Endpoints.GUILD_MEMBER(guildId, botId), {nick: agentNickname(request.name)});
+	} catch (error) {
+		if (!(error instanceof HttpError && (error.status === 400 || error.status === 403))) throw error;
+		options.onNicknameRefused?.(describeSetupError(error));
+	}
 	return made;
 }

@@ -1051,17 +1051,17 @@ msgstr "Use 1 to 32 letters (A to Z), digits or _, without fluxer, and not every
 msgid "This name gives no username. Type one for its bot."
 msgstr "This name gives no username. Type one for its bot."
 
-#. Under the username field of an agent’s bot when the server refused it, for example after five changes in three hours. {reason} is the server’s reason.
+#. Under the username field of an agent’s bot, or where an agent moved from when that field is gone, when the server refused the username, for example after five changes in three hours. {username} is the username refused; {reason} is the server’s reason.
 #: src/features/solocrew/SoloCrewMessages.ts
-msgid "The server didn’t take this username: {reason}"
-msgstr "The server didn’t take this username: {reason}"
+msgid "The server didn’t take the username {username}: {reason}"
+msgstr "The server didn’t take the username {username}: {reason}"
 
 #. Under the username field in an agent’s edit when the server couldn’t say the bot’s username, next to a Try again button. {reason} is the error.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "Couldn’t read its bot’s username: {reason}"
 msgstr "Couldn’t read its bot’s username: {reason}"
 
-#. Under the agent’s name in its edit, when giving its bot the agent’s name as its nickname in the community failed. {name} is the agent’s name, {reason} the server’s reason.
+#. Under the agent’s name in its edit, under “{name} is set up.” once Create an Agent has finished, or where an agent moved from, when giving its bot the agent’s name as its nickname in the community failed. {name} is the agent’s name, {reason} the server’s reason.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "Its community still shows its bot’s username instead of {name}: {reason}"
 msgstr "Its community still shows its bot’s username instead of {name}: {reason}"
