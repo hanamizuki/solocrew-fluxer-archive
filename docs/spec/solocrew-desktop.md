@@ -708,7 +708,7 @@ the user can't see.
 - Agents on devices: every script there is fixed, and every value reaches it as an argument
   in single quotes (see Agents on devices). A device's config is one it offers or one of its
   agents uses; a new config's name is checked before anything runs there (ASCII letters, digits,
-  `-` and `_`, not starting with `-`, so it stays one folder inside `harness/claude/`); its folders
+  `-` and `_`, not starting with `-`, so it names one folder in `harness/claude/`); its folders
   are checked there; device IDs are ones the Mac app made, and only
   paired devices are reached. The bot token goes only into the agent's `.env` there (0600).
 - The password for installing Homebrew on a device: the window asks for it in a `type=password`
@@ -985,8 +985,8 @@ here, with the same window, values and plugin patch.
   (the SoloCrew folder's own config, offered already), checked as it is typed and again by the macOS
   app before anything runs there. Create closes the dialog at once, and the field says while the
   device makes `~/SoloCrew/harness/claude/<name>`, 0700, with any parent it lacks (0700 too), and
-  reads its configs again in the same script; the form takes that list and chooses the new config,
-  whose check then gives the sign-in command. A folder of that name already there (in any case, on a
+  reads its configs again in the same script; Create an Agent and Save wait meanwhile. The form
+  takes that list and chooses the new config, whose check then gives the sign-in command. A folder of that name already there (in any case, on a
   volume that ignores case, as macOS's does by default) is left as it is and chosen instead, and the
   field says so while it is chosen. A device that can't be reached, and a folder that can't be made
   (with mkdir's error), are said under the field.

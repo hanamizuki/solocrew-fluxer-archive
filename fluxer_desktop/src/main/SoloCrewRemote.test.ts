@@ -708,6 +708,12 @@ describe.skipIf(!MAC)('making a Claude config on a device', () => {
 		const checked = await checkOnDevice(fake.tools, paths, device, config, [], SETTING);
 		expect(checked.loggedIn).toBe(false);
 		expect(terminalWords(terminalWords(checked.loginCommand).at(-1) ?? '')).toContain(`CLAUDE_CONFIG_DIR=${config}`);
+		// The settings API never sends such a name; the script would make it as it is, never reading it as shell.
+		await expect(newDeviceConfig(fake.tools, paths, device, ODD, [])).resolves.toMatchObject({
+			outcome: 'created',
+			config: path.join(harness(), ODD),
+		});
+		expect(statSync(path.join(harness(), ODD)).isDirectory()).toBe(true);
 	});
 
 	it('chooses a folder of that name there already instead of failing, and leaves it as it is', async () => {
@@ -742,7 +748,7 @@ describe.skipIf(!MAC)('making a Claude config on a device', () => {
 		writeFileSync(harness(), '');
 		await expect(newDeviceConfig(fake.tools, paths, device, 'writer', [])).resolves.toEqual({
 			outcome: 'failed',
-			reason: `mkdir: ${harness()}: File exists`,
+			reason: `mkdir: ${harness()}: Not a directory`,
 		});
 	});
 

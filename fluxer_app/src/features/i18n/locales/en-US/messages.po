@@ -955,15 +955,10 @@ msgstr "This Mac makes a folder of this name in ~/SoloCrew/harness/claude on {de
 msgid "Config name"
 msgstr "Config name"
 
-#. Shown under the name typed for a new Claude config on another Mac when the Mac app doesn’t take it.
+#. Shown under the name typed for a new Claude config on another Mac when the Mac app doesn’t take it. Keep steward as it is: it is a folder’s name.
 #: src/features/solocrew/SoloCrewMessages.ts
-msgid "Use 1 to 40 letters (A to Z), digits, - or _, not starting with -."
-msgstr "Use 1 to 40 letters (A to Z), digits, - or _, not starting with -."
-
-#. Shown when the name typed for a new Claude config on another Mac is steward, the config SoloCrew’s own folder has there already; keep steward as it is.
-#: src/features/solocrew/SoloCrewMessages.ts
-msgid "steward is the SoloCrew folder’s own config, already in the list. Choose another name."
-msgstr "steward is the SoloCrew folder’s own config, already in the list. Choose another name."
+msgid "Use 1 to 40 letters (A to Z), digits, - or _, not starting with -, and not steward, the SoloCrew folder’s own config."
+msgstr "Use 1 to 40 letters (A to Z), digits, - or _, not starting with -, and not steward, the SoloCrew folder’s own config."
 
 #. Shown under the Claude config choice of an agent on another Mac while a Claude config folder is made there. {name} is the config’s name, {device} that Mac’s.
 #: src/features/solocrew/SoloCrewMessages.ts

@@ -955,15 +955,10 @@ msgstr "這台 Mac 會在 {device} 的 ~/SoloCrew/harness/claude 裡建立這個
 msgid "Config name"
 msgstr "設定檔名稱"
 
-#. Shown under the name typed for a new Claude config on another Mac when the Mac app doesn’t take it.
+#. Shown under the name typed for a new Claude config on another Mac when the Mac app doesn’t take it. Keep steward as it is: it is a folder’s name.
 #: src/features/solocrew/SoloCrewMessages.ts
-msgid "Use 1 to 40 letters (A to Z), digits, - or _, not starting with -."
-msgstr "請用 1 到 40 個英文字母（A 到 Z）、數字、- 或 _，開頭不能是 -。"
-
-#. Shown when the name typed for a new Claude config on another Mac is steward, the config SoloCrew’s own folder has there already; keep steward as it is.
-#: src/features/solocrew/SoloCrewMessages.ts
-msgid "steward is the SoloCrew folder’s own config, already in the list. Choose another name."
-msgstr "steward 是 SoloCrew 資料夾自己的設定檔，已經在清單裡了。請換一個名稱。"
+msgid "Use 1 to 40 letters (A to Z), digits, - or _, not starting with -, and not steward, the SoloCrew folder’s own config."
+msgstr "請用 1 到 40 個英文字母（A 到 Z）、數字、- 或 _，開頭不能是 -，也不能是 SoloCrew 資料夾自己的設定檔 steward。"
 
 #. Shown under the Claude config choice of an agent on another Mac while a Claude config folder is made there. {name} is the config’s name, {device} that Mac’s.
 #: src/features/solocrew/SoloCrewMessages.ts

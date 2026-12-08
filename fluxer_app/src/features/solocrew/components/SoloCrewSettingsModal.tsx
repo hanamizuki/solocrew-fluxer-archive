@@ -389,7 +389,6 @@ function NewDeviceConfigModal({device, onCreate}: {device: AgentDevice; onCreate
 	// This dialog, not whatever is on top.
 	const popSelf = usePopOwningModal();
 	const name = typed.trim();
-	const steward = name.toLowerCase() === 'steward';
 	const valid = isNewConfigName(name);
 	const create = () => {
 		if (!valid) return;
@@ -417,11 +416,7 @@ function NewDeviceConfigModal({device, onCreate}: {device: AgentDevice; onCreate
 					<Input
 						ref={field}
 						label={i18n._(M.NEW_CONFIG_NAME_DESCRIPTOR)}
-						error={
-							name === '' || valid
-								? null
-								: i18n._(steward ? M.NEW_CONFIG_STEWARD_DESCRIPTOR : M.NEW_CONFIG_NAME_RULE_DESCRIPTOR)
-						}
+						error={name === '' || valid ? null : i18n._(M.NEW_CONFIG_NAME_RULE_DESCRIPTOR)}
 						value={typed}
 						autoComplete="off"
 						spellCheck={false}
@@ -530,6 +525,8 @@ interface ClaudeConfigChoiceProps {
 	readonly onPick: (folder: string) => void;
 	/** Takes a device's configs, read again once a new one is made there. */
 	readonly onConfigs?: (configs: ReadonlyArray<string>) => void;
+	/** Told when a new config starts (1) and ends (-1) being made on the device: saving waits for it. */
+	readonly onMaking?: (step: number) => void;
 	readonly check: ReturnType<typeof useClaudeConfigCheck>;
 	readonly disabled: boolean;
 	/** Where the plugin is turned on. */
@@ -551,6 +548,7 @@ export const ClaudeConfigChoice = observer(function ClaudeConfigChoice({
 	claudeConfig,
 	onPick,
 	onConfigs,
+	onMaking,
 	check: {checked, checkingFolder, runCheck, error},
 	disabled,
 	pluginNote,
@@ -620,36 +618,34 @@ export const ClaudeConfigChoice = observer(function ClaudeConfigChoice({
 		readonly text: string;
 		readonly config?: string;
 	} | null>(null);
-	// Once made, it takes its place in the list read again and is chosen, which checks it there. Nothing
-	// comes of it in a form that has closed, or shows another device now.
+	// Saving waits while it is made. Once made, it takes its place in the list read again and is chosen,
+	// which checks it there; nothing comes of it in a form that has closed, or shows another device now.
+	const makeConfig = async (target: AgentDevice, update: (configs: ReadonlyArray<string>) => void, name: string) => {
+		const values = {name, device: target.name};
+		setAsked({state: 'making', text: i18n._(M.NEW_CONFIG_MAKING_DESCRIPTOR, values)});
+		onMaking?.(1);
+		const made = await desktop
+			.newDeviceConfig(target.id, name)
+			.catch((error: unknown) => ({outcome: 'failed' as const, reason: errorReason(error)}));
+		onMaking?.(-1);
+		if (!open.current) return;
+		if (!('config' in made)) {
+			const failed =
+				made.outcome === 'unreachable' ? M.NEW_CONFIG_UNREACHABLE_DESCRIPTOR : M.NEW_CONFIG_FAILED_DESCRIPTOR;
+			setAsked({state: 'failed', text: i18n._(failed, {...values, reason: made.reason})});
+			return;
+		}
+		update(made.configs);
+		onPick(made.config);
+		const text = i18n._(M.NEW_CONFIG_EXISTS_DESCRIPTOR, values);
+		setAsked(made.outcome === 'exists' ? {state: 'found', text, config: made.config} : null);
+	};
 	const newConfig = (target: AgentDevice, update: (configs: ReadonlyArray<string>) => void) =>
 		ModalCommands.push(
 			ModalCommands.modal(() => (
 				<NewDeviceConfigModal
 					device={target}
-					onCreate={(name) => {
-						const values = {name, device: target.name};
-						const failed = (descriptor: MessageDescriptor, reason: string) =>
-							open.current && setAsked({state: 'failed', text: i18n._(descriptor, {...values, reason})});
-						setAsked({state: 'making', text: i18n._(M.NEW_CONFIG_MAKING_DESCRIPTOR, values)});
-						void desktop.newDeviceConfig(target.id, name).then(
-							(made) => {
-								if (!('config' in made)) {
-									const unreachable = made.outcome === 'unreachable';
-									failed(
-										unreachable ? M.NEW_CONFIG_UNREACHABLE_DESCRIPTOR : M.NEW_CONFIG_FAILED_DESCRIPTOR,
-										made.reason,
-									);
-								} else if (open.current) {
-									update(made.configs);
-									onPick(made.config);
-									const text = i18n._(M.NEW_CONFIG_EXISTS_DESCRIPTOR, values);
-									setAsked(made.outcome === 'exists' ? {state: 'found', text, config: made.config} : null);
-								}
-							},
-							(error: unknown) => failed(M.NEW_CONFIG_FAILED_DESCRIPTOR, errorReason(error)),
-						);
-					}}
+					onCreate={(name) => void makeConfig(target, update, name)}
 					data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.new-device-config-modal"
 				/>
 			)),

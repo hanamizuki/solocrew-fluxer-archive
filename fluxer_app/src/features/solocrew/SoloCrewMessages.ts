@@ -914,13 +914,10 @@ export const NEW_CONFIG_NAME_DESCRIPTOR = msg({
 	comment: 'Label of the name field in the dialog that makes a Claude config on another Mac.',
 });
 export const NEW_CONFIG_NAME_RULE_DESCRIPTOR = msg({
-	message: 'Use 1 to 40 letters (A to Z), digits, - or _, not starting with -.',
-	comment: 'Shown under the name typed for a new Claude config on another Mac when the Mac app doesn’t take it.',
-});
-export const NEW_CONFIG_STEWARD_DESCRIPTOR = msg({
-	message: 'steward is the SoloCrew folder’s own config, already in the list. Choose another name.',
+	message:
+		'Use 1 to 40 letters (A to Z), digits, - or _, not starting with -, and not steward, the SoloCrew folder’s own config.',
 	comment:
-		'Shown when the name typed for a new Claude config on another Mac is steward, the config SoloCrew’s own folder has there already; keep steward as it is.',
+		'Shown under the name typed for a new Claude config on another Mac when the Mac app doesn’t take it. Keep steward as it is: it is a folder’s name.',
 });
 export const NEW_CONFIG_MAKING_DESCRIPTOR = msg({
 	message: 'Making {name} on {device}…',

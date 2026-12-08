@@ -227,14 +227,12 @@ const CONFIGS = `section values
 ${LIST_CONFIGS}
 finish`;
 
-// A new config's folder, harness/claude/<name>, made 0700 (and its parents, under the scripts' umask)
+// A new config's folder, harness/claude/<name>, made with its parents (0700, under the scripts' umask)
 // unless a folder of that name is there; then the configs the device offers, read again. When mkdir
-// fails, its error is the script's last line.
+// fails, its error is the script's last line; two made at once both find the folder there.
 const NEW_CONFIG = `name=$1; h="$HOME/SoloCrew/harness/claude"
-made=0
-if [ ! -d "$h/$name" ]; then mkdir -p "$h" && mkdir -m 700 "$h/$name" || exit 3; made=1; fi
 section values
-say made $made
+[ -d "$h/$name" ] || { mkdir -p "$h/$name" || exit 3; say made 1; }
 say new "$h/$name"
 ${LIST_CONFIGS}
 finish`;
@@ -1209,7 +1207,7 @@ export async function newDeviceConfig(
 	const config =
 		listed.find((each) => each === folder) ?? listed.find((each) => each.toLowerCase() === folder.toLowerCase());
 	if (config === undefined) return {outcome: 'failed', reason: `${folder} isn’t among the Claude configs there`};
-	const outcome = first(answer, 'made') === '1' ? 'created' : 'exists';
+	const outcome = answer.values.has('made') ? 'created' : 'exists';
 	return {outcome, config, configs: offeredConfigs(answer, recorded)};
 }
 
