@@ -1,0 +1,944 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// fork: agents on a paired device. A fake ssh plays the other Mac: it runs what ssh would run there
+// with /bin/sh in a scratch home, with the script on its standard input, so the device scripts run for
+// real; a fake login shell, a fake claude and, for windows, this Mac's own tmux on a socket of the
+// test's own stand in for that Mac's. Nothing reaches a real device, the real home folder or a real
+// keychain: HOME is a scratch folder, and so is each device's.
+
+import {type ChildProcess, execFile, execFileSync, spawn, spawnSync} from 'node:child_process';
+import {createHash, randomUUID} from 'node:crypto';
+import {
+	chmodSync,
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	realpathSync,
+	rmSync,
+	statSync,
+	symlinkSync,
+	writeFileSync,
+} from 'node:fs';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import {deviceKey, makeDeviceKey} from '@electron/main/SoloCrewDevices';
+import {readSoloCrewConfig, soloCrewPaths, writeSoloCrewConfig} from '@electron/main/SoloCrewHome';
+import {FLUXER_ENDPOINT_MARKER} from '@electron/main/SoloCrewPluginPatch';
+import {
+	checkOnDevice,
+	createDeviceFolder,
+	DEVICE_REMOVED,
+	DEVICE_SHELL,
+	type DeviceSetting,
+	deviceAgentStatus,
+	deviceClaudeConfigs,
+	devicePaths,
+	deviceScript,
+	installOnDevice,
+	LAUNCH_AGENT,
+	listDeviceFolders,
+	startOnDevice,
+	stopOnDevice,
+	WINDOWS,
+} from '@electron/main/SoloCrewRemote';
+import {agentWindow, type SpriteStart} from '@electron/main/SoloCrewSprite';
+import {
+	SOLOCREW_CHANNELS,
+	type SoloCrewAgent,
+	type SoloCrewDeviceRecord,
+	type SoloCrewStatus,
+} from '@fluxer/desktop_ipc/src/SoloCrewContract';
+import {afterAll, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
+
+const fake = vi.hoisted(() => ({
+	tools: {ssh: '', sshKeygen: '/usr/bin/false'},
+	handlers: new Map<string, (event: unknown, value?: unknown, other?: unknown) => Promise<unknown>>(),
+}));
+
+vi.mock('electron', () => ({
+	BrowserWindow: {fromWebContents: () => null},
+	dialog: {showOpenDialog: vi.fn()},
+	ipcMain: {
+		handle: (channel: string, handler: (event: unknown, value?: unknown, other?: unknown) => Promise<unknown>) =>
+			fake.handlers.set(channel, handler),
+	},
+}));
+vi.mock('@electron/main/PrivilegedRendererDocuments', () => ({requirePrivilegedRendererDocumentSender: () => {}}));
+vi.mock('@electron/common/Logger', () => ({
+	createChildLogger: () => ({info() {}, warn() {}, error() {}, debug() {}}),
+}));
+// The IPC runs the fake ssh instead of the Mac's own.
+vi.mock('@electron/main/SoloCrewDevices', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@electron/main/SoloCrewDevices')>()),
+	SYSTEM_OPENSSH: fake.tools,
+}));
+
+// The scripts run here as on a device, so they need macOS's own tools (stat -f, base64 -D).
+const MAC = process.platform === 'darwin';
+const TMUX = ['/opt/homebrew/bin/tmux', '/usr/local/bin/tmux', '/usr/bin/tmux'].find((file) => existsSync(file));
+
+const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'solocrew-remote-')));
+const realHome = process.env.HOME;
+process.env.HOME = path.join(root, 'user');
+process.env.SOLOCREW_HOME = path.join(root, 'solocrew');
+// The devices' tmux server: a socket of this test's own, never SoloCrew's.
+const SOCKET = `solocrew-test-${process.pid}`;
+process.env.SOLOCREW_TMUX_SOCKET = SOCKET;
+process.env.SOLOCREW_TMUX_SESSION = 'solocrew-test';
+const paths = soloCrewPaths();
+const world = path.join(root, 'world');
+const STUDIO = 'studio.tailnet.example';
+const USER = 'someone';
+const PLUGIN_SOURCE = readFileSync(path.join(__dirname, '__fixtures__', 'discord-plugin-server.ts.txt'), 'utf8');
+// Names and paths with what a shell would read: spaces, both quotes, $, a backslash, a backquote, ; and *.
+const ODD = `Scout "the" 'one' $HOME \\ \`x\`; *`;
+const TOKEN = 'MTIzNDU2Nzg5MDEyMzQ1Njc4.GabcDE.fake_token-for-tests_only';
+const API_URL = 'https://chat.example.com/api/v10';
+// Homebrew's real folders stay out: the test's device has what the test puts in its bin.
+const SETTING: DeviceSetting = {
+	brewDirs: '',
+	bunDownloads: `file://${path.join(world, 'bun-releases')}`,
+	claudeInstallerUrl: `file://${path.join(world, 'install-claude.sh')}`,
+};
+
+// The other Mac's ssh login: options parsed as ssh's, the key file required, then the command run
+// with /bin/sh in the device's home with the account's environment, standard input passed through.
+const FAKE_SSH = String.raw`
+const fs = require('node:fs');
+const path = require('node:path');
+const {spawnSync} = require('node:child_process');
+const [world, ...args] = process.argv.slice(2);
+const options = {};
+let user = null;
+let index = 0;
+for (; index < args.length; index += 1) {
+	const arg = args[index];
+	if (arg === '--') { index += 1; break; }
+	if (arg === '-o') { const [key, ...rest] = args[++index].split('='); options[key] = rest.join('='); }
+	else if (arg === '-l') user = args[++index];
+	else if (arg === '-F') index += 1;
+	else if (arg === '-t') continue;
+	else break;
+}
+const host = args[index];
+const command = args.slice(index + 1).join(' ');
+fs.appendFileSync(path.join(world, 'ssh.jsonl'), JSON.stringify({host, command}) + '\n');
+const fail = (message) => { process.stderr.write(message + '\n'); process.exit(255); };
+const file = path.join(world, 'devices', host + '.json');
+if (!fs.existsSync(file)) fail('ssh: Could not resolve hostname ' + host + ': nodename nor servname provided, or not known');
+const device = JSON.parse(fs.readFileSync(file, 'utf8'));
+if (device.offline) fail('ssh: connect to host ' + host + ' port 22: Operation timed out');
+if (options.BatchMode !== 'yes' || options.IdentitiesOnly !== 'yes' || !fs.existsSync(options.IdentityFile ?? '')) {
+	fail(user + '@' + host + ': Permission denied (publickey).');
+}
+const home = path.join(world, 'devices', host);
+const env = {HOME: home, SHELL: path.join(world, 'login-shell'), USER: user, LOGNAME: user, PATH: '/usr/bin:/bin:/usr/sbin:/sbin'};
+const ran = spawnSync('/bin/sh', ['-c', command], {cwd: home, env, stdio: 'inherit'});
+process.exit(ran.status ?? 255);
+`;
+
+// The device account's login shell: reads ~/.profile, as a login shell would, then runs the -c script.
+const LOGIN_SHELL = `#!/bin/sh
+[ -f "$HOME/.profile" ] && . "$HOME/.profile"
+while [ $# -gt 1 ]; do shift; done
+[ "$1" = -l ] && exit 0
+exec /bin/sh -c "$1"
+`;
+
+// Claude Code as far as SoloCrew uses it there. Signed in while the config has a .credentials.json, as
+// an SSH session's sign-in leaves it; the plugin's install is recorded per folder, and counted in its
+// state file, as another session's change would be; as an agent, it writes down how it was started and
+// stays up. plugins/test-listed.json adds copies it lists, wherever they are.
+const FAKE_CLAUDE = String.raw`
+const fs = require('node:fs');
+const path = require('node:path');
+const args = process.argv.slice(2);
+const home = process.env.HOME;
+const config = process.env.CLAUDE_CONFIG_DIR ?? path.join(home, '.claude');
+const plugins = path.join(config, 'plugins');
+const installs = path.join(plugins, 'test-installs.json');
+const read = (file, fallback) => (fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : fallback);
+const command = args.join(' ');
+const here = fs.realpathSync(process.cwd()).normalize('NFC');
+if (args.includes('--channels')) {
+	fs.appendFileSync(path.join(home, 'claude-runs.jsonl'), JSON.stringify({
+		args,
+		cwd: here,
+		env: {
+			CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR ?? null,
+			DISCORD_STATE_DIR: process.env.DISCORD_STATE_DIR ?? null,
+			CLAUDE_CODE_EFFORT_LEVEL: process.env.CLAUDE_CODE_EFFORT_LEVEL ?? null,
+			PATH: process.env.PATH,
+		},
+	}) + '\n');
+	setInterval(() => undefined, 1000);
+	return;
+}
+if (command === 'auth status') {
+	const signedIn = fs.existsSync(path.join(config, '.credentials.json'));
+	fs.mkdirSync(config, {recursive: true});
+	process.stdout.write(JSON.stringify(signedIn ? {loggedIn: true, subscriptionType: 'max'} : {loggedIn: false}, null, 2));
+} else if (command === 'plugin marketplace list --json') {
+	const known = fs.existsSync(path.join(plugins, 'test-marketplace'));
+	process.stdout.write(JSON.stringify(known ? [{name: 'claude-plugins-official', source: 'github'}] : [], null, 2));
+} else if (command === 'plugin marketplace add anthropics/claude-plugins-official') {
+	fs.mkdirSync(plugins, {recursive: true});
+	fs.writeFileSync(path.join(plugins, 'test-marketplace'), '');
+} else if (command === 'plugin install discord@claude-plugins-official --scope local') {
+	if (!fs.existsSync(path.join(plugins, 'test-marketplace'))) {
+		process.stderr.write('Plugin not found in any marketplace\n');
+		process.exit(1);
+	}
+	const copy = path.join(plugins, 'cache', 'claude-plugins-official', 'discord', '0.0.6');
+	fs.mkdirSync(copy, {recursive: true});
+	if (!fs.existsSync(path.join(copy, 'server.ts'))) {
+		fs.copyFileSync(process.env.TEST_PLUGIN_SOURCE ?? path.join(home, 'plugin-source.ts'), path.join(copy, 'server.ts'));
+		fs.chmodSync(path.join(copy, 'server.ts'), 0o644);
+	}
+	fs.writeFileSync(installs, JSON.stringify([...read(installs, []), {projectPath: here, enabled: true}]));
+	const state = path.join(process.env.CLAUDE_CONFIG_DIR ? config : home, '.claude.json');
+	const data = read(state, {});
+	fs.writeFileSync(state, JSON.stringify({...data, pluginInstalls: (data.pluginInstalls ?? 0) + 1}));
+} else if (command === 'plugin enable discord@claude-plugins-official --scope local') {
+	fs.writeFileSync(installs, JSON.stringify(read(installs, []).map((entry) => (entry.projectPath === here ? {...entry, enabled: true} : entry))));
+} else if (command === 'plugin list --json') {
+	const copy = path.join(plugins, 'cache', 'claude-plugins-official', 'discord', '0.0.6');
+	const entries = [...read(installs, []), ...read(path.join(plugins, 'test-listed.json'), [])].map((entry) => ({
+		id: 'discord@claude-plugins-official',
+		version: '0.0.6',
+		scope: 'local',
+		installPath: copy,
+		...entry,
+	}));
+	process.stdout.write(JSON.stringify(entries, null, 2));
+} else {
+	process.stderr.write('fake claude: ' + command + '\n');
+	process.exit(2);
+}
+`;
+
+const deviceHome = (address = STUDIO) => path.join(world, 'devices', address);
+const deviceBin = (address = STUDIO) => path.join(deviceHome(address), 'test-bin');
+
+function executable(file: string, contents: string): void {
+	mkdirSync(path.dirname(file), {recursive: true});
+	writeFileSync(file, contents);
+	chmodSync(file, 0o755);
+}
+
+/** A program on the device's login PATH, here a node script. */
+function nodeProgram(file: string, script: string): void {
+	const source = `${file}.cjs`;
+	writeFileSync(source, script);
+	executable(file, `#!/bin/sh\nexec '${process.execPath}' '${source}' "$@"\n`);
+}
+
+interface DeviceWith {
+	readonly claude?: boolean;
+	readonly tmux?: boolean;
+	readonly brew?: boolean;
+	readonly offline?: boolean;
+}
+
+/** A paired Mac with a fresh home folder: its login PATH has what `tools` asks for, nothing else. */
+function setDevice(tools: DeviceWith = {}, address = STUDIO): SoloCrewDeviceRecord {
+	const home = deviceHome(address);
+	rmSync(home, {recursive: true, force: true});
+	mkdirSync(deviceBin(address), {recursive: true});
+	writeFileSync(path.join(world, 'devices', `${address}.json`), JSON.stringify({offline: tools.offline === true}));
+	writeFileSync(
+		path.join(home, '.profile'),
+		`PATH='${deviceBin(address)}':/usr/bin:/bin:/usr/sbin:/sbin; export PATH\n`,
+	);
+	writeFileSync(path.join(home, 'plugin-source.ts'), PLUGIN_SOURCE);
+	if (tools.claude !== false) nodeProgram(path.join(deviceBin(address), 'claude'), FAKE_CLAUDE);
+	if (tools.tmux !== false && TMUX !== undefined) symlinkSync(TMUX, path.join(deviceBin(address), 'tmux'));
+	if (tools.brew === true) {
+		// Homebrew's tmux install: this Mac's own tmux, linked into the login PATH.
+		executable(
+			path.join(deviceBin(address), 'brew'),
+			`#!/bin/sh\n[ "$1 $2" = "install tmux" ] || exit 1\nln -s '${TMUX ?? '/usr/bin/true'}' '${deviceBin(address)}/tmux'\n`,
+		);
+	}
+	const device: SoloCrewDeviceRecord = {
+		id: randomUUID(),
+		name: 'studio',
+		address,
+		user: USER,
+		hostKey: `SHA256:${'A'.repeat(43)}`,
+		pairedAt: new Date().toISOString(),
+	};
+	// The device's key pair, which ssh is pointed at.
+	const key = deviceKey(paths, device.id);
+	mkdirSync(path.dirname(key), {recursive: true});
+	writeFileSync(key, 'fake private key\n', {mode: 0o600});
+	writeFileSync(`${key}.pub`, 'ssh-ed25519 AAAA solocrew@this-mac\n');
+	return device;
+}
+
+/** A Claude config folder on the device, signed in as an SSH session's sign-in leaves one. */
+function signedIn(config: string): string {
+	mkdirSync(config, {recursive: true});
+	writeFileSync(path.join(config, '.credentials.json'), '{"claudeAiOauth":{}}', {mode: 0o600});
+	return config;
+}
+
+function tmux(...args: Array<string>): string {
+	return execFileSync(TMUX as string, ['-u', '-L', SOCKET, ...args], {encoding: 'utf8'});
+}
+
+function sshCalls(): Array<{host: string; command: string}> {
+	const log = path.join(world, 'ssh.jsonl');
+	return existsSync(log)
+		? readFileSync(log, 'utf8')
+				.trim()
+				.split('\n')
+				.map((line) => JSON.parse(line))
+		: [];
+}
+
+/** How the fake claude on the device was started, once it has been. */
+async function claudeRuns(count = 1): Promise<Array<{args: Array<string>; cwd: string; env: Record<string, string>}>> {
+	const log = path.join(deviceHome(), 'claude-runs.jsonl');
+	for (let attempt = 0; attempt < 100; attempt += 1) {
+		const runs = existsSync(log)
+			? readFileSync(log, 'utf8')
+					.trim()
+					.split('\n')
+					.map((line) => JSON.parse(line))
+			: [];
+		if (runs.length >= count) return runs;
+		await new Promise((resolve) => setTimeout(resolve, 100));
+	}
+	throw new Error(`claude ran fewer than ${count} times on the device`);
+}
+
+/** The words a shell reads `command` as: its program first. */
+function terminalWords(command: string): Array<string> {
+	const printed = spawnSync('/bin/zsh', ['-c', `printf '%s\\0' ${command}`], {encoding: 'utf8'});
+	return printed.stdout.split('\0').slice(0, -1);
+}
+
+const after = (args: ReadonlyArray<string>, flag: string) =>
+	args.flatMap((arg, index) => (args[index - 1] === flag ? [arg] : []));
+
+const call = (channel: string, value?: unknown, other?: unknown) => {
+	const handler = fake.handlers.get(channel);
+	if (handler === undefined) throw new Error(`No handler for ${channel}`);
+	return handler({}, value, other);
+};
+
+const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+
+beforeAll(async () => {
+	mkdirSync(path.join(world, 'devices'), {recursive: true});
+	writeFileSync(path.join(world, 'ssh.cjs'), FAKE_SSH);
+	executable(path.join(world, 'ssh'), `#!/bin/sh\nexec '${process.execPath}' '${world}/ssh.cjs' '${world}' "$@"\n`);
+	fake.tools.ssh = path.join(world, 'ssh');
+	executable(path.join(world, 'login-shell'), LOGIN_SHELL);
+	// Anthropic's installer, as far as the test goes: Claude Code in ~/.local/bin, where it puts it.
+	executable(
+		path.join(world, 'install-claude.sh'),
+		`#!/bin/sh\nmkdir -p "$HOME/.local/bin"\necho "Installing Claude Code native build latest..."\nnode='${process.execPath}'\nprintf '#!/bin/sh\\nexec %s %s "$@"\\n' "'$node'" "'${world}/claude-installed.cjs'" > "$HOME/.local/bin/claude"\nchmod 755 "$HOME/.local/bin/claude"\n`,
+	);
+	writeFileSync(path.join(world, 'claude-installed.cjs'), FAKE_CLAUDE);
+	// Bun's release archives, one bun each that runs.
+	for (const build of ['bun-darwin-aarch64', 'bun-darwin-x64']) {
+		const folder = path.join(world, 'bun-build', build);
+		executable(path.join(folder, 'bun'), '#!/bin/sh\necho 1.4.5\n');
+		mkdirSync(path.join(world, 'bun-releases'), {recursive: true});
+		execFileSync('/usr/bin/zip', ['-qr', path.join(world, 'bun-releases', `${build}.zip`), build], {
+			cwd: path.join(world, 'bun-build'),
+		});
+	}
+	Object.defineProperty(process, 'platform', {value: 'darwin'});
+	const {registerSoloCrewHandlers} = await import('@electron/main/SoloCrewIpc');
+	registerSoloCrewHandlers();
+});
+
+afterAll(() => {
+	if (TMUX !== undefined) spawnSync(TMUX, ['-L', SOCKET, 'kill-server']);
+	if (platform) Object.defineProperty(process, 'platform', platform);
+	process.env.HOME = realHome;
+	delete process.env.SOLOCREW_HOME;
+	delete process.env.SOLOCREW_TMUX_SOCKET;
+	delete process.env.SOLOCREW_TMUX_SESSION;
+	rmSync(root, {recursive: true, force: true});
+});
+
+beforeEach(() => {
+	rmSync(path.join(world, 'ssh.jsonl'), {force: true});
+	rmSync(paths.home, {recursive: true, force: true});
+	if (TMUX !== undefined) spawnSync(TMUX, ['-L', SOCKET, 'kill-server']);
+});
+
+describe.skipIf(!MAC)('values reach a device as they are', () => {
+	it('quotes each value for /bin/sh, so nothing in it is read as shell', () => {
+		const values = [
+			ODD,
+			"it's",
+			'',
+			'\'"\\$`!*;|&<>(){}[]~#%',
+			'two\nlines',
+			' leading and trailing ',
+			'-n',
+			'ends with;',
+			'Cafe\u0301 décomposé'.normalize('NFD'),
+		];
+		const printed = spawnSync('/bin/sh', ['-s'], {input: deviceScript('printf "%s\\0" "$@"; finish', values)});
+		expect(printed.stdout.toString().split('\0').slice(0, values.length)).toEqual(values);
+	});
+
+	const shells = ['/bin/sh', '/bin/bash', '/bin/zsh', '/bin/dash', '/bin/ksh', '/bin/csh', '/bin/tcsh'].filter(
+		(shell) => existsSync(shell),
+	);
+	it('keeps the window change in single quotes for the login script', () => {
+		expect(WINDOWS).not.toContain("'");
+	});
+
+	it.each(shells)('%s, as the login shell, only ever reads the fixed line', (shell) => {
+		const home = mkdtempSync(path.join(root, 'shell-'));
+		const ran = spawnSync(shell, ['-c', DEVICE_SHELL], {
+			input: deviceScript('printf "%s\\0" "$HOME" "$1" "$2"; finish', [ODD, '$(touch pwned)']),
+			env: {HOME: home, SHELL: shell, USER: USER, LOGNAME: USER, PATH: '/usr/bin:/bin'},
+		});
+		expect(ran.stdout.toString().split('\0').slice(0, 3)).toEqual([home, ODD, '$(touch pwned)']);
+		expect(existsSync(path.join(home, 'pwned'))).toBe(false);
+	});
+});
+
+describe.skipIf(!MAC)('reading a device for the form', () => {
+	it('offers its SoloCrew folder’s own config before it exists, ~/.claude, the others in harness/claude and its agents’', async () => {
+		const device = setDevice();
+		const home = deviceHome();
+		mkdirSync(path.join(home, '.claude'));
+		mkdirSync(path.join(home, 'SoloCrew', 'harness', 'claude', 'work and play'), {recursive: true});
+		const recorded = path.join(home, 'Configs', ODD);
+		await expect(deviceClaudeConfigs(fake.tools, paths, device, [recorded])).resolves.toEqual([
+			path.join(home, 'SoloCrew', 'harness', 'claude', 'steward'),
+			path.join(home, '.claude'),
+			path.join(home, 'SoloCrew', 'harness', 'claude', 'work and play'),
+			recorded,
+		]);
+	});
+
+	it('checks a config there: tools, sign-in, plan and plugin, with a sign-in command for this Mac’s Terminal', async () => {
+		const device = setDevice();
+		const config = path.join(deviceHome(), 'SoloCrew', 'harness', 'claude', 'steward');
+		const fresh = await checkOnDevice(fake.tools, paths, device, config, [], SETTING);
+		expect(fresh).toMatchObject({missing: TMUX === undefined ? ['tmux'] : [], loggedIn: false, homebrew: false});
+		expect(existsSync(config)).toBe(false);
+		// ssh with the app's own options and a terminal, then claude auth login under that config there,
+		// each word as the device's login shell reads it.
+		const words = terminalWords(fresh.loginCommand);
+		expect(words.slice(0, 4)).toEqual([fake.tools.ssh, '-t', '-F', '/dev/null']);
+		expect(words).toContain('BatchMode=yes');
+		expect(words.slice(-4, -1)).toEqual([USER, '--', STUDIO]);
+		expect(terminalWords(words.at(-1) ?? '')).toEqual([
+			'/usr/bin/env',
+			`CLAUDE_CONFIG_DIR=${config}`,
+			`${deviceBin()}/claude`,
+			'auth',
+			'login',
+		]);
+		signedIn(config);
+		await expect(checkOnDevice(fake.tools, paths, device, config, [], SETTING)).resolves.toMatchObject({
+			loggedIn: true,
+			subscription: 'max',
+			pluginInstalled: false,
+		});
+	});
+
+	it('says what is missing there, and whether Homebrew is', async () => {
+		const config = signedIn(path.join(deviceHome(), '.claude'));
+		let device = setDevice({claude: false, tmux: false});
+		signedIn(config);
+		await expect(checkOnDevice(fake.tools, paths, device, config, [], SETTING)).resolves.toMatchObject({
+			missing: ['tmux', 'claude'],
+			loggedIn: null,
+			homebrew: false,
+		});
+		device = setDevice({tmux: false, brew: true});
+		signedIn(config);
+		await expect(checkOnDevice(fake.tools, paths, device, config, [], SETTING)).resolves.toMatchObject({
+			missing: ['tmux'],
+			homebrew: true,
+		});
+	});
+
+	it('refuses a config the device doesn’t offer, and says when the device can’t be reached', async () => {
+		const device = setDevice();
+		const elsewhere = path.join(deviceHome(), 'Elsewhere');
+		mkdirSync(elsewhere);
+		await expect(checkOnDevice(fake.tools, paths, device, elsewhere, [], SETTING)).rejects.toThrow(
+			'Unknown Claude config',
+		);
+		await expect(checkOnDevice(fake.tools, paths, device, elsewhere, [elsewhere], SETTING)).resolves.toMatchObject({
+			loggedIn: false,
+		});
+		const offline = setDevice({offline: true});
+		await expect(checkOnDevice(fake.tools, paths, offline, elsewhere, [], SETTING)).rejects.toThrow(
+			/^Couldn’t reach studio: ssh: connect to host .* Operation timed out$/,
+		);
+	});
+
+	it('lists the folders under its workspace, hidden ones left out, and makes one there', async () => {
+		const device = setDevice();
+		const workspace = path.join(deviceHome(), 'SoloCrew', 'workspace');
+		for (const folder of ['Ledger', 'notes/Inner', '.hidden/inside', ODD])
+			mkdirSync(path.join(workspace, folder), {recursive: true});
+		symlinkSync(root, path.join(workspace, 'out'));
+		await expect(listDeviceFolders(fake.tools, paths, device, '')).resolves.toEqual({
+			root: workspace,
+			folders: ['Ledger', ODD, 'notes', 'notes/Inner'].sort(),
+			truncated: false,
+		});
+		await expect(listDeviceFolders(fake.tools, paths, device, 'INNER')).resolves.toMatchObject({
+			folders: ['notes/Inner'],
+		});
+		await expect(createDeviceFolder(fake.tools, paths, device, 'Writer')).resolves.toEqual({
+			folder: path.join(workspace, 'Writer'),
+			there: false,
+		});
+		await expect(createDeviceFolder(fake.tools, paths, device, 'Writer')).resolves.toMatchObject({there: true});
+		// A link out of the workspace isn’t a folder in it.
+		await expect(createDeviceFolder(fake.tools, paths, device, 'out')).rejects.toThrow('isn’t a folder inside it');
+		await expect(devicePaths(fake.tools, paths, device, path.join(workspace, 'out'), [])).resolves.toMatchObject({
+			main: null,
+		});
+		// One the account can't list, as macOS keeps Documents from SSH sessions by default.
+		const kept = path.join(deviceHome(), 'Documents');
+		mkdirSync(kept);
+		chmodSync(kept, 0);
+		try {
+			const there = await devicePaths(fake.tools, paths, device, path.join(workspace, ODD), [
+				workspace,
+				path.join(root, 'nowhere'),
+				kept,
+			]);
+			expect(there.main).toBe(path.join(workspace, ODD));
+			expect([...there.folders]).toEqual([workspace]);
+			expect([...there.unreadable]).toEqual([kept]);
+		} finally {
+			chmodSync(kept, 0o755);
+		}
+	});
+});
+
+describe.skipIf(!MAC)('installing on a device', () => {
+	it('runs Anthropic’s installer there once asked, after which the check finds Claude Code', async () => {
+		const device = setDevice({claude: false});
+		const config = signedIn(path.join(deviceHome(), '.claude'));
+		await expect(checkOnDevice(fake.tools, paths, device, config, [], SETTING)).resolves.toMatchObject({
+			missing: expect.arrayContaining(['claude']),
+		});
+		await expect(installOnDevice(fake.tools, paths, device, 'claude', SETTING)).resolves.toEqual({
+			installed: true,
+			reason: null,
+		});
+		await expect(checkOnDevice(fake.tools, paths, device, config, [], SETTING)).resolves.toMatchObject({
+			loggedIn: true,
+		});
+	});
+
+	it('installs tmux with Homebrew, and without Homebrew says so', async () => {
+		let device = setDevice({tmux: false, brew: true});
+		const config = signedIn(path.join(deviceHome(), '.claude'));
+		await expect(installOnDevice(fake.tools, paths, device, 'tmux', SETTING)).resolves.toEqual({
+			installed: true,
+			reason: null,
+		});
+		await expect(checkOnDevice(fake.tools, paths, device, config, [], SETTING)).resolves.toMatchObject({missing: []});
+		device = setDevice({tmux: false});
+		await expect(installOnDevice(fake.tools, paths, device, 'tmux', SETTING)).resolves.toEqual({
+			installed: false,
+			reason: 'Homebrew isn’t on this Mac',
+		});
+	});
+});
+
+function agentOn(device: SoloCrewDeviceRecord, mainFolder: string, config: string): SoloCrewAgent {
+	return {
+		id: randomUUID(),
+		name: ODD,
+		harness: 'claude',
+		claudeConfig: config,
+		mainFolder,
+		extraFolders: [path.join(deviceHome(), 'Notes and "drafts"'), path.join(deviceHome(), `it's $HOME`)],
+		device: device.id,
+		chatMode: 'forum',
+		model: 'sonnet',
+		effort: 'high',
+		applicationId: '7',
+		botId: '7',
+		guildId: '3',
+		channelId: '4',
+		ownerId: '5',
+		ownerName: USER,
+		apiUrl: API_URL,
+		skipPermissions: true,
+		hasToken: true,
+	};
+}
+
+function startOf(agent: SoloCrewAgent): SpriteStart {
+	return {
+		claudeConfig: agent.claudeConfig,
+		workspace: agent.mainFolder,
+		extraFolders: agent.extraFolders,
+		stateDir: path.join(paths.home, 'data', 'agents', agent.id),
+		paths,
+		token: TOKEN,
+		apiUrl: API_URL,
+		ownerId: '5',
+		channelId: '4',
+		skipPermissions: agent.skipPermissions,
+		model: agent.model,
+		effort: agent.effort,
+		instructions: `SoloCrew chat mode: forum, with "quotes", 'apostrophes', $HOME and \\.`,
+	};
+}
+
+describe.skipIf(!MAC || TMUX === undefined)('an agent on a device', () => {
+	async function started() {
+		const device = setDevice();
+		const home = deviceHome();
+		const config = signedIn(path.join(home, 'SoloCrew', 'harness', 'claude', 'steward'));
+		const main = path.join(home, 'SoloCrew', 'workspace', ODD);
+		mkdirSync(main, {recursive: true});
+		const agent = agentOn(device, main, config);
+		for (const folder of agent.extraFolders) mkdirSync(folder, {recursive: true});
+		// A copy claude lists outside its cache, for another folder: patched as well.
+		const listed = path.join(config, 'plugins', 'marketplaces', 'discord-dev');
+		mkdirSync(listed, {recursive: true});
+		writeFileSync(path.join(listed, 'server.ts'), PLUGIN_SOURCE);
+		writeFileSync(
+			path.join(config, 'plugins', 'test-listed.json'),
+			JSON.stringify([{projectPath: '/elsewhere', enabled: true, installPath: listed}]),
+		);
+		const status = await startOnDevice(fake.tools, paths, device, agentWindow(agent), startOf(agent), SETTING);
+		return {device, home, config, main, agent, status};
+	}
+
+	it('starts there as it would here: state files, patched plugin, first-run preparation and the window’s values', async () => {
+		const {home, config, main, agent, status} = await started();
+		expect(status).toMatchObject({state: 'waiting', problem: null});
+		// For this Mac's Terminal: ssh there, then tmux attached to the agent's window by its ID.
+		const attach = terminalWords(terminalWords(status.attachCommand).at(-1) ?? '');
+		expect(attach.slice(0, -1)).toEqual([
+			'/usr/bin/env',
+			'-u',
+			'TMUX_TMPDIR',
+			path.join(deviceBin(), 'tmux'),
+			'-u',
+			'-L',
+			SOCKET,
+			'attach',
+			'-t',
+		]);
+		expect(attach.at(-1)).toMatch(/^=solocrew-test:@\d+$/);
+		const [run] = await claudeRuns();
+		// The folder claude starts in and every folder it may reach, exactly as written.
+		expect(run.cwd).toBe(main);
+		expect(after(run.args, '--add-dir')).toEqual(agent.extraFolders);
+		expect(after(run.args, '--model')).toEqual(['sonnet']);
+		expect(after(run.args, '--append-system-prompt')).toEqual([startOf(agent).instructions]);
+		expect(run.args).toContain('--dangerously-skip-permissions');
+		const stateDir = path.join(home, '.solocrew', 'data', 'agents', agent.id);
+		expect(after(run.args, '--settings')).toEqual([path.join(stateDir, 'claude-settings.json')]);
+		expect(run.env).toMatchObject({
+			CLAUDE_CONFIG_DIR: config,
+			DISCORD_STATE_DIR: stateDir,
+			CLAUDE_CODE_EFFORT_LEVEL: 'high',
+		});
+		// SoloCrew's bun and Claude Code's installer's folder, last on the window's PATH.
+		expect(run.env.PATH.endsWith(`:${home}/.local/bin:${home}/.solocrew/bin`)).toBe(true);
+		// Its state folder for the owner only, with the token and the address, and who may talk to it.
+		expect(statSync(stateDir).mode & 0o777).toBe(0o700);
+		for (const file of ['.env', 'access.json', 'claude-settings.json']) {
+			expect(statSync(path.join(stateDir, file)).mode & 0o777).toBe(0o600);
+		}
+		expect(readFileSync(path.join(stateDir, '.env'), 'utf8')).toBe(
+			`DISCORD_BOT_TOKEN=${TOKEN}\nDISCORD_API_URL=${API_URL}\n`,
+		);
+		expect(JSON.parse(readFileSync(path.join(stateDir, 'access.json'), 'utf8'))).toEqual({
+			dmPolicy: 'allowlist',
+			allowFrom: ['5'],
+			groups: {'4': {requireMention: false, allowFrom: ['5']}},
+		});
+		// bun fetched into ~/.solocrew/bin, the plugin installed for the main folder and patched here.
+		expect(readFileSync(path.join(home, '.solocrew', 'bin', 'bun'), 'utf8')).toContain('1.4.5');
+		const server = path.join(config, 'plugins', 'cache', 'claude-plugins-official', 'discord', '0.0.6', 'server.ts');
+		expect(readFileSync(server, 'utf8')).toContain(FLUXER_ENDPOINT_MARKER);
+		expect(statSync(server).mode & 0o777).toBe(0o644);
+		const listed = path.join(config, 'plugins', 'marketplaces', 'discord-dev', 'server.ts');
+		expect(readFileSync(listed, 'utf8')).toContain(FLUXER_ENDPOINT_MARKER);
+		// Onboarding done and the main folder trusted, by its real path; the plugin's install changed the
+		// file after it was first read, and that change is kept, read again and merged.
+		const state = JSON.parse(readFileSync(path.join(config, '.claude.json'), 'utf8'));
+		expect(state.hasCompletedOnboarding).toBe(true);
+		expect(state.projects[realpathSync(main)]).toEqual({hasTrustDialogAccepted: true});
+		expect(state.pluginInstalls).toBe(1);
+		// The window is the agent's, and the status reads it.
+		expect(tmux('list-panes', '-s', '-t', '=solocrew-test:', '-F', '#{@solocrew_agent}').trim()).toBe(agent.id);
+	});
+
+	it('comes back at login from its entry on the list, and Stop takes it off', async () => {
+		const {home, agent, device} = await started();
+		await claudeRuns(1);
+		const plist = readFileSync(path.join(home, 'Library', 'LaunchAgents', `${LAUNCH_AGENT}.plist`), 'utf8');
+		expect(plist).toContain('<key>RunAtLoad</key>\n\t<true/>');
+		expect(plist).toContain('<key>SessionCreate</key>\n\t<true/>');
+		expect(plist).toContain('exec /bin/sh "$HOME/.solocrew/start-agents.sh"');
+		const entry = path.join(home, '.solocrew', 'autostart', agent.id);
+		// The window's values as /bin/sh arguments, read back exactly.
+		const words = execFileSync('/bin/sh', ['-c', '. "$1"; printf "%s\\0" "$@"', 'sh', entry], {encoding: 'utf8'})
+			.split('\0')
+			.slice(0, -1);
+		expect(words.slice(1, 6)).toEqual([SOCKET, 'solocrew-test', agent.id, ODD, agent.claudeConfig]);
+		expect(words).toContain(`SOLOCREW_INSTRUCTIONS=${startOf(agent).instructions}`);
+		expect(statSync(entry).mode & 0o777).toBe(0o600);
+		const atLogin = () =>
+			new Promise<void>((resolve, reject) =>
+				execFile(
+					'/bin/sh',
+					[path.join(home, '.solocrew', 'start-agents.sh')],
+					{env: {HOME: home, SHELL: path.join(world, 'login-shell'), PATH: '/usr/bin:/bin'}},
+					(error) => (error === null ? resolve() : reject(error)),
+				),
+			);
+		const windows = () => tmux('list-windows', '-t', '=solocrew-test:').trim().split('\n');
+		// Up already: left alone.
+		await atLogin();
+		expect(windows()).toHaveLength(1);
+		// Gone, as after a restart of the Mac: started again with the same values, once even when two
+		// starts (the login script's and another's) come at the same moment.
+		tmux('kill-server');
+		await Promise.all([atLogin(), atLogin()]);
+		const runs = await claudeRuns(2);
+		expect(runs[1]).toEqual(runs[0]);
+		expect(windows()).toHaveLength(1);
+		expect(tmux('list-panes', '-s', '-t', '=solocrew-test:', '-F', '#{@solocrew_agent}').trim()).toBe(agent.id);
+		// A plugin copy without SoloCrew's patch (an update since): not started, and said why.
+		tmux('kill-server');
+		const server = path.join(
+			agent.claudeConfig,
+			'plugins',
+			'cache',
+			'claude-plugins-official',
+			'discord',
+			'0.0.6',
+			'server.ts',
+		);
+		writeFileSync(server, PLUGIN_SOURCE);
+		await atLogin();
+		expect(spawnSync(TMUX as string, ['-L', SOCKET, 'has-session']).status).not.toBe(0);
+		expect(readFileSync(path.join(home, '.solocrew', 'autostart.log'), 'utf8')).toContain("isn't patched for SoloCrew");
+		// Stop closes its window and takes it off the list.
+		await startOnDevice(fake.tools, paths, device, agentWindow(agent), startOf(agent), SETTING);
+		await expect(stopOnDevice(fake.tools, paths, device, agentWindow(agent), SETTING)).resolves.toMatchObject({
+			state: 'stopped',
+		});
+		expect(existsSync(entry)).toBe(false);
+	});
+
+	it('refuses a config whose settings add plugin folders there, where its Discord plugin may be unpatched', async () => {
+		const device = setDevice();
+		const home = deviceHome();
+		const config = signedIn(path.join(home, 'SoloCrew', 'harness', 'claude', 'steward'));
+		const main = path.join(home, 'SoloCrew', 'workspace', 'Writer');
+		mkdirSync(main, {recursive: true});
+		const agent = {...agentOn(device, main, config), extraFolders: []};
+		writeFileSync(path.join(config, 'settings.json'), JSON.stringify({env: {CLAUDE_CODE_PLUGIN_SEED_DIR: '/seed'}}));
+		await expect(startOnDevice(fake.tools, paths, device, agentWindow(agent), startOf(agent), SETTING)).rejects.toThrow(
+			`${path.join(config, 'settings.json')} sets other folders Claude Code loads plugins from`,
+		);
+		expect(existsSync(path.join(home, 'claude-runs.jsonl'))).toBe(false);
+	});
+
+	it('says the device is unreachable for its status, Start and Stop, and when the device was removed', async () => {
+		const offline = setDevice({offline: true});
+		const agent = agentOn(offline, path.join(deviceHome(), 'SoloCrew', 'workspace', 'Writer'), '/nowhere');
+		const owner = agentWindow(agent);
+		const unreachable: Partial<SoloCrewStatus> = {
+			state: 'unreachable',
+			problem: 'device-unreachable',
+			attachCommand: '',
+		};
+		await expect(deviceAgentStatus(fake.tools, paths, offline, owner, SETTING)).resolves.toMatchObject(unreachable);
+		await expect(startOnDevice(fake.tools, paths, offline, owner, startOf(agent), SETTING)).resolves.toMatchObject(
+			unreachable,
+		);
+		await expect(stopOnDevice(fake.tools, paths, offline, owner, SETTING)).resolves.toMatchObject(unreachable);
+		await expect(deviceAgentStatus(fake.tools, paths, null, owner, SETTING)).resolves.toMatchObject({
+			...unreachable,
+			reason: DEVICE_REMOVED,
+		});
+	});
+});
+
+describe.skipIf(!MAC)('the settings API for devices', () => {
+	it('checks a device agent’s config and folders on its device when saving, and keeps it on that device', async () => {
+		const device = setDevice();
+		const home = deviceHome();
+		await writeSoloCrewConfig(paths, {
+			workspace: path.join(root, 'user', 'SoloCrew'),
+			claudeConfigs: [],
+			sprite: null,
+			agents: [],
+			devices: [device],
+		});
+		const config = path.join(home, 'SoloCrew', 'harness', 'claude', 'steward');
+		const main = path.join(home, 'SoloCrew', 'workspace', 'Writer');
+		mkdirSync(main, {recursive: true});
+		const first = {name: 'Writer', claudeConfig: config, mainFolder: main, device: device.id};
+		const saved = (await call(SOLOCREW_CHANNELS.saveAgent, first)) as SoloCrewAgent;
+		expect(saved).toMatchObject({device: device.id, mainFolder: main, claudeConfig: config});
+		// A folder that isn't there on the device, a config it doesn't offer, a device not paired.
+		await expect(
+			call(SOLOCREW_CHANNELS.saveAgent, {id: saved.id, extraFolders: [path.join(home, 'gone')]}),
+		).rejects.toThrow('An extra folder isn’t there');
+		await expect(call(SOLOCREW_CHANNELS.saveAgent, {id: saved.id, claudeConfig: path.join(home, 'x')})).rejects.toThrow(
+			'Invalid agent update',
+		);
+		await expect(call(SOLOCREW_CHANNELS.saveAgent, {...first, name: 'Other', device: randomUUID()})).rejects.toThrow(
+			'Unknown device',
+		);
+		// Once its channel is made, it stays on its device.
+		await call(SOLOCREW_CHANNELS.saveAgent, {id: saved.id, ownerId: '5', apiUrl: API_URL, channelId: '4'});
+		await expect(call(SOLOCREW_CHANNELS.saveAgent, {id: saved.id, device: 'local'})).rejects.toThrow(
+			'An agent stays on its device once its channel is made',
+		);
+		// Its config is the device's: this Mac's own aren't offered it, nor is it offered this Mac's agents.
+		const state = (await call(SOLOCREW_CHANNELS.state)) as {claudeConfigs: Array<string>};
+		expect(state.claudeConfigs).not.toContain(config);
+		// A server on this Mac is one the device can't reach.
+		await call(SOLOCREW_CHANNELS.saveAgent, {id: saved.id, apiUrl: 'http://localhost:8088/api/v1'});
+		await expect(call(SOLOCREW_CHANNELS.startAgent, saved.id)).resolves.toMatchObject({
+			state: 'failed',
+			problem: 'start-error',
+			reason: 'The agent’s server runs on this Mac, which its device can’t reach',
+		});
+		// Its status comes from the device, which says when it can't be reached; then it may be running
+		// there, so it isn't renamed.
+		writeFileSync(path.join(world, 'devices', `${STUDIO}.json`), JSON.stringify({offline: true}));
+		await expect(call(SOLOCREW_CHANNELS.agentStatus, saved.id)).resolves.toMatchObject({state: 'unreachable'});
+		await expect(call(SOLOCREW_CHANNELS.saveAgent, {id: saved.id, name: 'Scribe'})).rejects.toThrow(
+			'This Mac can’t reach the agent’s device to see that it’s stopped',
+		);
+		expect((await readSoloCrewConfig(paths)).agents[0]?.device).toBe(device.id);
+	});
+
+	it('refuses a device that isn’t paired and a tool it doesn’t install', async () => {
+		await expect(call(SOLOCREW_CHANNELS.deviceClaudeConfigs, 'studio')).rejects.toThrow('Invalid device');
+		await expect(call(SOLOCREW_CHANNELS.deviceClaudeConfigs, randomUUID())).rejects.toThrow('Unknown device');
+		const device = setDevice();
+		await writeSoloCrewConfig(paths, {workspace: root, claudeConfigs: [], sprite: null, agents: [], devices: [device]});
+		await expect(call(SOLOCREW_CHANNELS.installOnDevice, device.id, 'bun')).rejects.toThrow('Invalid tool');
+		await expect(call(SOLOCREW_CHANNELS.isDeviceFolder, device.id, 'relative')).resolves.toBe(false);
+		await expect(call(SOLOCREW_CHANNELS.isDeviceFolder, device.id, deviceHome())).resolves.toBe(true);
+		await expect(call(SOLOCREW_CHANNELS.listFolders, '', 'local')).resolves.toMatchObject({truncated: false});
+		expect(sshCalls().every((ssh) => ssh.command === DEVICE_SHELL)).toBe(true);
+	});
+});
+
+const SSHD = '/usr/sbin/sshd';
+
+function freePort(): Promise<number> {
+	return new Promise((resolve, reject) => {
+		const server = net.createServer();
+		server.once('error', reject);
+		server.listen(0, '127.0.0.1', () => {
+			const {port} = server.address() as net.AddressInfo;
+			server.close(() => resolve(port));
+		});
+	});
+}
+
+// The real ssh and the account's own login shell, against an sshd this test starts as the current user
+// on 127.0.0.1 with its own host key, authorized_keys and HOME, as the devices' tests do: never the real
+// ~/.ssh, nor the real home folder.
+describe.skipIf(!MAC || !existsSync(SSHD))('through a real sshd', () => {
+	const scratch = path.join(root, 'sshd');
+	const home = path.join(scratch, 'home');
+	const ownPaths = soloCrewPaths({SOLOCREW_HOME: path.join(scratch, 'solocrew')});
+	let sshd: ChildProcess | null = null;
+	let tools = {ssh: '', sshKeygen: '/usr/bin/ssh-keygen'};
+	let device: SoloCrewDeviceRecord;
+
+	beforeAll(async () => {
+		mkdirSync(home, {recursive: true});
+		const hostKey = path.join(scratch, 'host_key');
+		execFileSync('/usr/bin/ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-C', 'throwaway', '-f', hostKey]);
+		const port = await freePort();
+		const authorized = path.join(scratch, 'authorized_keys');
+		const config = path.join(scratch, 'sshd_config');
+		writeFileSync(
+			config,
+			[
+				`Port ${port}`,
+				'ListenAddress 127.0.0.1',
+				`HostKey ${hostKey}`,
+				`AuthorizedKeysFile ${authorized}`,
+				`SetEnv HOME=${home}`,
+				'PidFile none',
+				'PermitUserRC no',
+				'UsePAM no',
+				'StrictModes no',
+				'PasswordAuthentication no',
+				'KbdInteractiveAuthentication no',
+				'PubkeyAuthentication yes',
+			].join('\n'),
+		);
+		const server = spawn(SSHD, ['-D', '-e', '-f', config], {stdio: ['ignore', 'ignore', 'pipe']});
+		sshd = server;
+		await new Promise<void>((resolve, reject) => {
+			let said = '';
+			const timer = setTimeout(() => reject(new Error(`sshd didn’t start: ${said}`)), 10_000);
+			server.stderr?.on('data', (chunk: Buffer) => {
+				said += chunk.toString();
+				if (said.includes('Server listening on')) {
+					clearTimeout(timer);
+					resolve();
+				}
+			});
+			server.once('exit', (code) => {
+				clearTimeout(timer);
+				reject(new Error(`sshd exited with ${code}: ${said}`));
+			});
+		});
+		const ssh = path.join(scratch, 'ssh');
+		executable(ssh, `#!/bin/sh\nexec /usr/bin/ssh -p ${port} "$@"\n`);
+		tools = {ssh, sshKeygen: '/usr/bin/ssh-keygen'};
+		const id = randomUUID();
+		writeFileSync(authorized, `${await makeDeviceKey(tools, ownPaths, id)}\n`);
+		const hostBlob = readFileSync(`${hostKey}.pub`, 'utf8').split(' ')[1] ?? '';
+		writeFileSync(path.join(ownPaths.home, 'ssh', 'known_hosts'), `127.0.0.1 ssh-ed25519 ${hostBlob}\n`);
+		const hostKeyFingerprint = createHash('sha256').update(Buffer.from(hostBlob, 'base64')).digest('base64');
+		device = {
+			id,
+			name: 'throwaway',
+			address: '127.0.0.1',
+			user: os.userInfo().username,
+			hostKey: `SHA256:${hostKeyFingerprint.replace(/=+$/, '')}`,
+			pairedAt: new Date().toISOString(),
+		};
+	}, 30_000);
+
+	afterAll(() => {
+		sshd?.kill();
+	});
+
+	it('hands the scripts their values as they are, whatever the account’s login shell is', async () => {
+		await expect(deviceClaudeConfigs(tools, ownPaths, device, [])).resolves.toEqual([
+			path.join(home, 'SoloCrew', 'harness', 'claude', 'steward'),
+		]);
+		await expect(createDeviceFolder(tools, ownPaths, device, ODD)).resolves.toEqual({
+			folder: path.join(home, 'SoloCrew', 'workspace', ODD),
+			there: false,
+		});
+		await expect(listDeviceFolders(tools, ownPaths, device, 'SCOUT')).resolves.toMatchObject({folders: [ODD]});
+	});
+});

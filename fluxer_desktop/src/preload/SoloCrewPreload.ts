@@ -9,16 +9,19 @@ import {
 	type SoloCrewAgentUpdate,
 	type SoloCrewCheck,
 	type SoloCrewDesktopAPI,
+	type SoloCrewDevice,
 	type SoloCrewDeviceReach,
 	type SoloCrewDeviceRecord,
 	type SoloCrewDiscovery,
 	type SoloCrewFolders,
+	type SoloCrewInstall,
 	type SoloCrewPairing,
 	type SoloCrewPairRequest,
 	type SoloCrewRemoval,
 	type SoloCrewSpriteUpdate,
 	type SoloCrewState,
 	type SoloCrewStatus,
+	type SoloCrewTool,
 } from '@fluxer/desktop_ipc/src/SoloCrewContract';
 
 interface SoloCrewInvoker {
@@ -39,7 +42,8 @@ export function createSoloCrewPreloadAPI(
 			state: () => state(SOLOCREW_CHANNELS.state),
 			chooseWorkspace: () => state(SOLOCREW_CHANNELS.chooseWorkspace),
 			addClaudeConfig: () => state(SOLOCREW_CHANNELS.addClaudeConfig),
-			check: (claudeConfig: string) => renderer.invoke(SOLOCREW_CHANNELS.check, claudeConfig) as Promise<SoloCrewCheck>,
+			check: (claudeConfig: string, device?: SoloCrewDevice) =>
+				renderer.invoke(SOLOCREW_CHANNELS.check, claudeConfig, device) as Promise<SoloCrewCheck>,
 			saveSprite: (update: SoloCrewSpriteUpdate) => state(SOLOCREW_CHANNELS.saveSprite, update),
 			status: () => status(SOLOCREW_CHANNELS.status),
 			start: () => status(SOLOCREW_CHANNELS.start),
@@ -51,11 +55,14 @@ export function createSoloCrewPreloadAPI(
 			startAgent: (id: string) => status(SOLOCREW_CHANNELS.startAgent, id),
 			stopAgent: (id: string) => status(SOLOCREW_CHANNELS.stopAgent, id),
 			restartAgent: (id: string) => status(SOLOCREW_CHANNELS.restartAgent, id),
-			listFolders: (filter?: string) =>
-				renderer.invoke(SOLOCREW_CHANNELS.listFolders, filter) as Promise<SoloCrewFolders>,
-			isMainFolder: (folder: string) => renderer.invoke(SOLOCREW_CHANNELS.isMainFolder, folder) as Promise<boolean>,
-			createFolder: (name: string) => renderer.invoke(SOLOCREW_CHANNELS.createFolder, name) as Promise<string>,
-			removeFolder: (name: string) => renderer.invoke(SOLOCREW_CHANNELS.removeFolder, name) as Promise<void>,
+			listFolders: (filter?: string, device?: SoloCrewDevice) =>
+				renderer.invoke(SOLOCREW_CHANNELS.listFolders, filter, device) as Promise<SoloCrewFolders>,
+			isMainFolder: (folder: string, device?: SoloCrewDevice) =>
+				renderer.invoke(SOLOCREW_CHANNELS.isMainFolder, folder, device) as Promise<boolean>,
+			createFolder: (name: string, device?: SoloCrewDevice) =>
+				renderer.invoke(SOLOCREW_CHANNELS.createFolder, name, device) as Promise<string>,
+			removeFolder: (name: string, device?: SoloCrewDevice) =>
+				renderer.invoke(SOLOCREW_CHANNELS.removeFolder, name, device) as Promise<void>,
 			chooseExtraFolder: () => renderer.invoke(SOLOCREW_CHANNELS.chooseExtraFolder) as Promise<string | null>,
 			devices: () => renderer.invoke(SOLOCREW_CHANNELS.devices) as Promise<ReadonlyArray<SoloCrewDeviceRecord>>,
 			discoverDevices: () => renderer.invoke(SOLOCREW_CHANNELS.discoverDevices) as Promise<SoloCrewDiscovery>,
@@ -63,6 +70,12 @@ export function createSoloCrewPreloadAPI(
 				renderer.invoke(SOLOCREW_CHANNELS.pairDevice, request) as Promise<SoloCrewPairing>,
 			checkDevice: (id: string) => renderer.invoke(SOLOCREW_CHANNELS.checkDevice, id) as Promise<SoloCrewDeviceReach>,
 			removeDevice: (id: string) => renderer.invoke(SOLOCREW_CHANNELS.removeDevice, id) as Promise<SoloCrewRemoval>,
+			deviceClaudeConfigs: (device: string) =>
+				renderer.invoke(SOLOCREW_CHANNELS.deviceClaudeConfigs, device) as Promise<ReadonlyArray<string>>,
+			isDeviceFolder: (device: string, folder: string) =>
+				renderer.invoke(SOLOCREW_CHANNELS.isDeviceFolder, device, folder) as Promise<boolean>,
+			installOnDevice: (device: string, tool: SoloCrewTool) =>
+				renderer.invoke(SOLOCREW_CHANNELS.installOnDevice, device, tool) as Promise<SoloCrewInstall>,
 		}),
 	});
 }

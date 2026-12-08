@@ -2,9 +2,9 @@
 
 // fork: SoloCrew's own settings, the workspace folder, the default Sprite (a Claude Code
 // session in tmux that talks to the server through Claude's Discord channel plugin) and the
-// agents, more such sessions, each with a bot of its own, and the devices, other Macs this one
-// reaches over SSH. Only the macOS app exposes this API; the web app shows the settings button only
-// when it exists.
+// agents, more such sessions, each with a bot of its own, on this Mac or on a device, and the devices,
+// other Macs this one reaches over SSH. Only the macOS app exposes this API; the web app shows the
+// settings button only when it exists.
 
 export const SOLOCREW_CHANNELS = {
 	state: 'solocrew:state',
@@ -31,6 +31,9 @@ export const SOLOCREW_CHANNELS = {
 	pairDevice: 'solocrew:pair-device',
 	checkDevice: 'solocrew:check-device',
 	removeDevice: 'solocrew:remove-device',
+	deviceClaudeConfigs: 'solocrew:device-claude-configs',
+	isDeviceFolder: 'solocrew:is-device-folder',
+	installOnDevice: 'solocrew:install-on-device',
 } as const;
 
 /** What the user installs; the macOS app fetches bun itself when the Mac has none. */
@@ -62,8 +65,9 @@ export interface SoloCrewSprite extends SoloCrewSpriteRecord {
 /** What runs an agent; Claude Code is the only one so far. */
 export type SoloCrewHarness = 'claude';
 
-/** Where an agent runs; this Mac is the only choice so far. */
-export type SoloCrewDevice = 'local';
+/** Where an agent runs: `local` for this Mac, else the ID of a paired device. */
+export type SoloCrewDevice = string;
+export const THIS_MAC: SoloCrewDevice = 'local';
 
 /** direct: no instructions. thread: a thread for each message in the main channel. forum: the channel is a forum. */
 export type SoloCrewChatMode = 'direct' | 'thread' | 'forum';
@@ -128,6 +132,8 @@ export interface SoloCrewAgentUpdate extends Omit<SoloCrewSpriteUpdate, 'guildCr
 	readonly mainFolder?: string;
 	/** Replaces the whole list. */
 	readonly extraFolders?: ReadonlyArray<string>;
+	/** Only until the agent has its channel, and with its Claude config and main folder there. */
+	readonly device?: SoloCrewDevice;
 	readonly chatMode?: SoloCrewChatMode;
 	/** null clears it. */
 	readonly model?: SoloCrewModel | null;
@@ -151,16 +157,26 @@ export interface SoloCrewCheck {
 	/** `subscriptionType` from `claude auth status` while signed in (max, pro, team…), else null. */
 	readonly subscription: string | null;
 	readonly pluginInstalled: boolean | null;
-	/** What to run in Terminal to sign this config in. */
+	/** What to run in Terminal to sign this config in; for a device, a command that opens it over SSH. */
 	readonly loginCommand: string;
+	/** On a device only: whether it has Homebrew, which tmux is installed with. */
+	readonly homebrew?: boolean;
+}
+
+/** What installing a tool on a device came to. */
+export interface SoloCrewInstall {
+	readonly installed: boolean;
+	/** The installer's or ssh's last error line when it wasn't. */
+	readonly reason: string | null;
 }
 
 /**
  * `waiting`: claude is on its way in its window, or waits there for an answer. `starting`: a start
  * of an agent was asked for and isn't over, waiting its turn included, and it has no window of its
- * own yet; there is nothing to answer.
+ * own yet; there is nothing to answer. `unreachable`: an agent's device doesn't answer, so whether it
+ * runs there isn't known.
  */
-export type SoloCrewSpriteState = 'running' | 'stopped' | 'waiting' | 'starting' | 'failed';
+export type SoloCrewSpriteState = 'running' | 'stopped' | 'waiting' | 'starting' | 'failed' | 'unreachable';
 
 export type SoloCrewProblem =
 	| 'not-set-up'
@@ -174,7 +190,9 @@ export type SoloCrewProblem =
 	/** A window with the Sprite's or agent's name that isn't its own; it is left alone. */
 	| 'window-taken'
 	/** Starting threw before tmux, for example a missing plugin file; `reason` says what. */
-	| 'start-error';
+	| 'start-error'
+	/** The agent's device doesn't answer over SSH, or is no longer paired; `reason` says why. */
+	| 'device-unreachable';
 
 export interface SoloCrewStatus {
 	readonly state: SoloCrewSpriteState;
@@ -286,7 +304,8 @@ export interface SoloCrewDesktopAPI {
 	state(): Promise<SoloCrewState>;
 	chooseWorkspace(): Promise<SoloCrewState>;
 	addClaudeConfig(): Promise<SoloCrewState>;
-	check(claudeConfig: string): Promise<SoloCrewCheck>;
+	/** Checks a Claude config on this Mac, or on a paired device (one `deviceClaudeConfigs` offers). */
+	check(claudeConfig: string, device?: SoloCrewDevice): Promise<SoloCrewCheck>;
 	saveSprite(update: SoloCrewSpriteUpdate): Promise<SoloCrewState>;
 	status(): Promise<SoloCrewStatus>;
 	start(): Promise<SoloCrewStatus>;
@@ -298,17 +317,20 @@ export interface SoloCrewDesktopAPI {
 	startAgent(id: string): Promise<SoloCrewStatus>;
 	stopAgent(id: string): Promise<SoloCrewStatus>;
 	restartAgent(id: string): Promise<SoloCrewStatus>;
-	/** Folders under workspace/ at any depth, those whose relative path contains `filter` (any case). */
-	listFolders(filter?: string): Promise<SoloCrewFolders>;
+	/**
+	 * Folders under workspace/ at any depth, those whose relative path contains `filter` (any case). With
+	 * a device, under ~/SoloCrew/workspace/ there; the same goes for the next three.
+	 */
+	listFolders(filter?: string, device?: SoloCrewDevice): Promise<SoloCrewFolders>;
 	/** Whether saving takes this as an agent's main folder: a folder inside workspace/ now. */
-	isMainFolder(folder: string): Promise<boolean>;
+	isMainFolder(folder: string, device?: SoloCrewDevice): Promise<boolean>;
 	/** Creates workspace/<name>/, or leaves the one already there untouched, and returns its path. */
-	createFolder(name: string): Promise<string>;
+	createFolder(name: string, device?: SoloCrewDevice): Promise<string>;
 	/**
 	 * Removes workspace/<name>/ if createFolder last found it missing and made it, no agent has it as
 	 * its main folder, and it is still empty; else leaves it. For a setup whose first save failed.
 	 */
-	removeFolder(name: string): Promise<void>;
+	removeFolder(name: string, device?: SoloCrewDevice): Promise<void>;
 	/** A folder picker for an extra folder, which may be anywhere; null when cancelled. */
 	chooseExtraFolder(): Promise<string | null>;
 	/** The paired devices. */
@@ -324,4 +346,13 @@ export interface SoloCrewDesktopAPI {
 	 * why when the key line stayed on it.
 	 */
 	removeDevice(id: string): Promise<SoloCrewRemoval>;
+	/**
+	 * The Claude configs a device offers an agent: its SoloCrew folder's own (listed before it exists),
+	 * ~/.claude and the other folders in ~/SoloCrew/harness/claude/ there, and those its agents use.
+	 */
+	deviceClaudeConfigs(device: string): Promise<ReadonlyArray<string>>;
+	/** Whether `folder`, an absolute path, is a folder on the device: an extra folder typed in. */
+	isDeviceFolder(device: string, folder: string): Promise<boolean>;
+	/** Claude Code with Anthropic's native installer, or tmux with Homebrew, on a device over SSH. */
+	installOnDevice(device: string, tool: SoloCrewTool): Promise<SoloCrewInstall>;
 }

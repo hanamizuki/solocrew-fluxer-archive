@@ -333,11 +333,13 @@ export const AGENT_COMMUNITY_FIXED_DESCRIPTOR = msg({
 });
 export const DEVICE_DESCRIPTOR = msg({
 	message: 'Device',
-	comment: 'Label at the top of Create an Agent for the computer the agent runs on.',
+	comment:
+		'The field at the top of Create an Agent for the computer the agent runs on, also shown with an agent being edited and on the Agents tab.',
 });
 export const THIS_MAC_DESCRIPTOR = msg({
 	message: 'This Mac',
-	comment: 'The device an agent runs on, at the top of Create an Agent.',
+	comment:
+		'The device an agent runs on when it runs on the Mac showing this, in Create an Agent and on the Agents tab.',
 });
 export const CHAT_MODE_DESCRIPTOR = msg({
 	message: 'Chat mode',
@@ -747,4 +749,131 @@ export const PAIR_UNKNOWN_DESCRIPTOR = msg({
 		'Couldn’t tell whether {name} was added. Look again to see: a Mac that was added is listed as Already added.',
 	comment:
 		'Shown in Add a Device when the call to the Mac app itself failed, which can happen after it recorded the Mac; the error follows. {name} is the Mac’s name; Already added is the label next to such a Mac in the list.',
+});
+export const DEVICE_FIELD_DESCRIPTION_DESCRIPTOR = msg({
+	message: 'The Mac the agent runs on: this one, or a device this Mac reaches now. It stays there.',
+	comment: 'Under the Device field of Create an Agent, which lists This Mac and the devices added on the Devices tab.',
+});
+export const DEVICE_UNAVAILABLE_DESCRIPTOR = msg({
+	message: 'Unavailable: {reason}',
+	comment:
+		'Under a device in the Device field of Create an Agent when this Mac can’t reach it now, so it can’t be chosen. {reason} is its status, such as Offline.',
+});
+export const AGENT_DEVICE_FIXED_DESCRIPTOR = msg({
+	message: '{name} already has its channel, so it stays on this device.',
+	comment:
+		'Under the Device field of Create an Agent when the agent being finished already has its channel. {name} is the agent’s name.',
+});
+export const DEVICE_GONE_DESCRIPTOR = msg({
+	message: 'A device removed from this Mac',
+	comment:
+		'Shown as the device of an agent whose device was removed on the Devices tab; the agent may still run there.',
+});
+export const MISSING_TOOLS_ON_DEVICE_DESCRIPTOR = msg({
+	message: 'Missing on {device}: {tools}.',
+	comment:
+		'Lists the command line tools an agent needs that another Mac lacks. {device} is that Mac’s name; {tools} is a list such as "tmux, claude".',
+});
+export const INSTALL_CLAUDE_ON_DEVICE_DESCRIPTOR = msg({
+	message: 'Install Claude Code on {device}',
+	comment:
+		'Button that installs Claude Code on another Mac over SSH, after a confirmation. {device} is that Mac’s name.',
+});
+export const INSTALL_TMUX_ON_DEVICE_DESCRIPTOR = msg({
+	message: 'Install tmux on {device}',
+	comment:
+		'Button that installs tmux with Homebrew on another Mac over SSH, after a confirmation. {device} is that Mac’s name.',
+});
+export const INSTALL_CONFIRM_TITLE_DESCRIPTOR = msg({
+	message: 'Install {tool} on {device}?',
+	comment:
+		'Title of the confirmation before installing a tool on another Mac. {tool} is Claude Code or tmux; {device} is that Mac’s name.',
+});
+export const INSTALL_CLAUDE_CONFIRM_DESCRIPTOR = msg({
+	message:
+		'This Mac downloads Anthropic’s installer for Claude Code (https://claude.ai/install.sh) on {device} and runs it there over SSH, as its account there. It can take a few minutes.',
+	comment:
+		'Body of the confirmation before installing Claude Code on another Mac. {device} is that Mac’s name. Keep the address as it is.',
+});
+export const INSTALL_TMUX_CONFIRM_DESCRIPTOR = msg({
+	message: 'This Mac runs brew install tmux on {device} over SSH. It can take a few minutes.',
+	comment:
+		'Body of the confirmation before installing tmux with Homebrew on another Mac. {device} is that Mac’s name. Keep the command as it is.',
+});
+export const INSTALL_DESCRIPTOR = msg({
+	message: 'Install',
+	comment: 'Confirms installing Claude Code or tmux on another Mac.',
+});
+export const INSTALLING_ON_DEVICE_DESCRIPTOR = msg({
+	message: 'Installing {tool} on {device}…',
+	comment:
+		'Shown while a tool is being installed on another Mac. {tool} is Claude Code or tmux; {device} is that Mac’s name.',
+});
+export const INSTALL_FAILED_DESCRIPTOR = msg({
+	message: 'Couldn’t install {tool} on {device}: {reason}',
+	comment:
+		'Shown when installing a tool on another Mac failed. {tool} is Claude Code or tmux; {device} is that Mac’s name; {reason} is the installer’s last line, in English.',
+});
+export const NO_HOMEBREW_DESCRIPTOR = msg({
+	message:
+		'Homebrew isn’t on {device}, so this Mac can’t install tmux there. Install Homebrew, then tmux, in Terminal on {device}, then check again:',
+	comment:
+		'Shown above the commands that install Homebrew and tmux, to run on another Mac that lacks both. {device} is that Mac’s name.',
+});
+export const DEVICE_NOT_SIGNED_IN_DESCRIPTOR = msg({
+	message:
+		'This config isn’t signed in to Claude on {device}. Sign in with this command in this Mac’s Terminal, which opens {device} over SSH: sign in with this Mac’s browser, paste the code back, then check again:',
+	comment: 'Shown above the command that signs a Claude Code config in on another Mac. {device} is that Mac’s name.',
+});
+export const DEVICE_CONFIG_DESCRIPTION_DESCRIPTOR = msg({
+	message:
+		'A config on {device}. Choose one only agents use there: Claude Code run on {device} outside SoloCrew moves a config’s sign-in into that Mac’s keychain, where agents can’t read it.',
+	comment:
+		'Under the Claude config heading for an agent on another Mac. {device} is that Mac’s name; a keychain is where macOS keeps passwords.',
+});
+export const DEVICE_CONFIG_CHECK_FAILED_DESCRIPTOR = msg({
+	message: 'Couldn’t check {device}: {reason}',
+	comment:
+		'Shown when checking a Claude config or a folder on another Mac for an agent failed. {device} is that Mac’s name; {reason} is the error, in English.',
+});
+export const DEVICE_CONFIGS_FAILED_DESCRIPTOR = msg({
+	message: 'Couldn’t read the Claude configs on {device}: {reason}',
+	comment:
+		'Shown in place of the Claude config choice of an agent on another Mac when this Mac couldn’t ask that Mac. {device} is its name; {reason} is the error, in English.',
+});
+export const DEVICE_MAIN_FOLDER_DESCRIPTION_DESCRIPTOR = msg({
+	message:
+		'The agent works in this folder, inside ~/SoloCrew/workspace/ on {device}. An existing folder keeps what’s in it.',
+	comment:
+		'Explains the main folder field for an agent on another Mac; the folder’s full path follows. {device} is that Mac’s name; ~/SoloCrew/workspace/ is a path, keep it as it is.',
+});
+export const DEVICE_EXTRA_FOLDERS_DESCRIPTION_DESCRIPTOR = msg({
+	message: 'Optional: other folders on {device} the agent can work in too, each typed as its full path.',
+	comment: 'Explains the extra folders field for an agent on another Mac. {device} is that Mac’s name.',
+});
+export const DEVICE_FOLDER_LABEL_DESCRIPTOR = msg({
+	message: 'Folder on {device}',
+	comment:
+		'Label of the field where an extra folder on another Mac is typed as its full path, such as /Users/name/Notes. {device} is that Mac’s name.',
+});
+export const DEVICE_FOLDER_NOT_THERE_DESCRIPTOR = msg({
+	message:
+		'{folder} isn’t a folder on {device} that this Mac can read over SSH. One in Desktop, Documents or Downloads needs Remote Login’s “Allow full disk access for remote users” turned on there.',
+	comment:
+		'Shown when an extra folder typed for an agent on another Mac isn’t there, or can’t be read over SSH. {device} is that Mac’s name; Desktop, Documents, Downloads and the quoted option are names macOS shows, use them as macOS does in your language.',
+});
+export const AGENT_UNREACHABLE_DESCRIPTOR = msg({
+	message: 'Device unreachable',
+	comment: 'Status of an agent on another Mac that this Mac can’t reach now, so whether it runs isn’t known.',
+});
+export const PROBLEM_DEVICE_UNREACHABLE_DESCRIPTOR = msg({
+	message: 'This Mac can’t reach the Mac {name} runs on, so it can’t start, stop or check it: {reason}',
+	comment:
+		'On the Agents tab, for an agent on another Mac this Mac can’t reach. {name} is the agent’s name; {reason} says why, in English.',
+});
+export const REMOVE_DEVICE_AGENTS_BODY_DESCRIPTOR = msg({
+	message:
+		'This Mac takes its key off {name} when it can reach it, then forgets it; adding it again takes its password. {agents} keep running on {name}, and their data stays, but this Mac can’t reach them any more.',
+	comment:
+		'Body of the confirmation before removing a device that agents run on. {name} is the Mac’s name; {agents} is a list of agent names.',
 });

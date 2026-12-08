@@ -264,10 +264,10 @@ function throughTailscale(target: DeviceTarget, via: string | undefined, connect
 	return ['-o', `ProxyCommand=/usr/bin/env -u ${PASSWORD_VARIABLE} ${nc}`];
 }
 
-type SshProblem = Exclude<SoloCrewDeviceReach, 'reachable'>;
+export type SshProblem = Exclude<SoloCrewDeviceReach, 'reachable'>;
 
 /** Why ssh failed, from what it, or nc for it, said on its way out; null when the command worked. */
-function sshProblem(result: RunResult, refusal: string): SshProblem | null {
+export function sshProblem(result: RunResult, refusal: string): SshProblem | null {
 	if (result.code === 0) return null;
 	// Killed by the timeout: no answer in time.
 	if (result.code === null) return 'offline';

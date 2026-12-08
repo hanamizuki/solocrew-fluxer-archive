@@ -276,7 +276,7 @@ describe('the window script, in every login shell', () => {
 			'{',
 			'for a; do printf "arg=%s\\n" "$a"; done',
 			'printf "bun=%s\\n" "$(command -v bun)"',
-			'for name in CLAUDE_CONFIG_DIR DISCORD_BOT_TOKEN DISCORD_ACCESS_MODE DISCORD_STATE_DIR CLAUDE_CODE_EFFORT_LEVEL; do',
+			'for name in CLAUDE_CONFIG_DIR DISCORD_BOT_TOKEN DISCORD_ACCESS_MODE DISCORD_STATE_DIR CLAUDE_CODE_EFFORT_LEVEL CLAUDE_CODE_PLUGIN_CACHE_DIR CLAUDE_CODE_PLUGIN_SEED_DIR CLAUDE_CODE_PLUGIN_DIRS; do',
 			// biome-ignore lint/suspicious/noTemplateCurlyInString: a shell script, not a template
 			'  eval "set=\\${$name+x}"; eval "value=\\${$name}"',
 			'  if [ -n "$set" ]; then printf "%s=%s\\n" "$name" "$value"; else printf "%s unset\\n" "$name"; fi',
@@ -295,14 +295,23 @@ describe('the window script, in every login shell', () => {
 		chmodSync(path.join(folder, 'bun'), 0o755);
 	}
 	const shells = ['/bin/sh', '/bin/bash', '/bin/zsh', '/opt/homebrew/bin/fish', '/usr/local/bin/fish', '/usr/bin/fish'];
-	// A tmux server or a startup file left these behind; the Sprite must not run with them. The effort
-	// is the exception: without an effort of its own (the Steward), claude keeps the one it inherits.
+	// A tmux server or a startup file left these behind; the Sprite must not run with them, nor load
+	// plugins from anywhere they name, where no copy is patched. The effort is the exception: without an
+	// effort of its own (the Steward), claude keeps the one it inherits.
 	const inherited = {
 		CLAUDE_CONFIG_DIR: '/somewhere/else',
 		DISCORD_BOT_TOKEN: 'inherited-token',
 		DISCORD_ACCESS_MODE: 'static',
 		CLAUDE_CODE_EFFORT_LEVEL: 'max',
+		CLAUDE_CODE_PLUGIN_CACHE_DIR: '/somewhere/plugins',
+		CLAUDE_CODE_PLUGIN_SEED_DIR: '/somewhere/seed',
+		CLAUDE_CODE_PLUGIN_DIRS: '/somewhere/discord',
 	};
+	const pluginPlacesUnset = [
+		'CLAUDE_CODE_PLUGIN_CACHE_DIR unset',
+		'CLAUDE_CODE_PLUGIN_SEED_DIR unset',
+		'CLAUDE_CODE_PLUGIN_DIRS unset',
+	];
 	const channel = ['--allowedTools', 'mcp__plugin_discord_discord', '--channels', `plugin:${DISCORD_PLUGIN}`];
 	const awkward = '/Users/someone/it\'s "mine" $HOME `x` #1';
 
@@ -340,6 +349,7 @@ describe('the window script, in every login shell', () => {
 					'DISCORD_ACCESS_MODE unset',
 					`DISCORD_STATE_DIR=${awkward}/state`,
 					'CLAUDE_CODE_EFFORT_LEVEL=max',
+					...pluginPlacesUnset,
 					'',
 				].join('\n'),
 			);
@@ -362,6 +372,7 @@ describe('the window script, in every login shell', () => {
 					'DISCORD_ACCESS_MODE unset',
 					'DISCORD_STATE_DIR=/state',
 					'CLAUDE_CODE_EFFORT_LEVEL=max',
+					...pluginPlacesUnset,
 					'',
 				].join('\n'),
 			);
@@ -1048,6 +1059,18 @@ describe('checking and starting the Steward, with every command answered by the 
 			loginCommand: `CLAUDE_CONFIG_DIR='${config()}' claude auth login`,
 		});
 		expect(ran('curl')).toEqual([]);
+	});
+
+	it('refuses a config whose settings add plugin folders, where its Discord plugin may be unpatched', async () => {
+		const {paths} = fakeMac({tools: ['tmux', 'claude', 'bun']});
+		mkdirSync(config(), {recursive: true});
+		const settings = path.join(config(), 'settings.json');
+		writeFileSync(settings, JSON.stringify({env: {CLAUDE_CODE_PLUGIN_DIRS: '/Users/someone/plugins'}}));
+		await expect(start(paths)).rejects.toThrow(`${settings} sets other folders Claude Code loads plugins from`);
+		expect(ran('tmux').some((call) => call.args.includes('new-session'))).toBe(false);
+		// A moved plugin cache is listed, and its copies patched where they are.
+		writeFileSync(settings, JSON.stringify({env: {CLAUDE_CODE_PLUGIN_CACHE_DIR: '/Users/someone/cache'}}));
+		await expect(start(paths)).resolves.toMatchObject({problem: null});
 	});
 
 	it('stops with plugin-install-failed when the plugin still isn’t there', async () => {

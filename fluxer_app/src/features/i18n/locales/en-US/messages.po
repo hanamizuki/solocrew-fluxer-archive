@@ -375,7 +375,7 @@ msgstr "The Steward’s Claude config isn’t signed in. Sign it in from Termina
 msgid "The last lines in its window:"
 msgstr "The last lines in its window:"
 
-#. The device an agent runs on, at the top of Create an Agent.
+#. The device an agent runs on when it runs on the Mac showing this, in Create an Agent and on the Agents tab.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "This Mac"
 msgstr "This Mac"
@@ -804,6 +804,131 @@ msgstr "Rename again"
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "{name} moved to another channel."
 msgstr "{name} moved to another channel."
+
+#. Under the Device field of Create an Agent, which lists This Mac and the devices added on the Devices tab.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "The Mac the agent runs on: this one, or a device this Mac reaches now. It stays there."
+msgstr "The Mac the agent runs on: this one, or a device this Mac reaches now. It stays there."
+
+#. Under a device in the Device field of Create an Agent when this Mac can’t reach it now, so it can’t be chosen. {reason} is its status, such as Offline.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Unavailable: {reason}"
+msgstr "Unavailable: {reason}"
+
+#. Under the Device field of Create an Agent when the agent being finished already has its channel. {name} is the agent’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "{name} already has its channel, so it stays on this device."
+msgstr "{name} already has its channel, so it stays on this device."
+
+#. Shown as the device of an agent whose device was removed on the Devices tab; the agent may still run there.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "A device removed from this Mac"
+msgstr "A device removed from this Mac"
+
+#. Lists the command line tools an agent needs that another Mac lacks. {device} is that Mac’s name; {tools} is a list such as "tmux, claude".
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Missing on {device}: {tools}."
+msgstr "Missing on {device}: {tools}."
+
+#. Button that installs Claude Code on another Mac over SSH, after a confirmation. {device} is that Mac’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Install Claude Code on {device}"
+msgstr "Install Claude Code on {device}"
+
+#. Button that installs tmux with Homebrew on another Mac over SSH, after a confirmation. {device} is that Mac’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Install tmux on {device}"
+msgstr "Install tmux on {device}"
+
+#. Title of the confirmation before installing a tool on another Mac. {tool} is Claude Code or tmux; {device} is that Mac’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Install {tool} on {device}?"
+msgstr "Install {tool} on {device}?"
+
+#. Body of the confirmation before installing Claude Code on another Mac. {device} is that Mac’s name. Keep the address as it is.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "This Mac downloads Anthropic’s installer for Claude Code (https://claude.ai/install.sh) on {device} and runs it there over SSH, as its account there. It can take a few minutes."
+msgstr "This Mac downloads Anthropic’s installer for Claude Code (https://claude.ai/install.sh) on {device} and runs it there over SSH, as its account there. It can take a few minutes."
+
+#. Body of the confirmation before installing tmux with Homebrew on another Mac. {device} is that Mac’s name. Keep the command as it is.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "This Mac runs brew install tmux on {device} over SSH. It can take a few minutes."
+msgstr "This Mac runs brew install tmux on {device} over SSH. It can take a few minutes."
+
+#. Confirms installing Claude Code or tmux on another Mac.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Install"
+msgstr "Install"
+
+#. Shown while a tool is being installed on another Mac. {tool} is Claude Code or tmux; {device} is that Mac’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Installing {tool} on {device}…"
+msgstr "Installing {tool} on {device}…"
+
+#. Shown when installing a tool on another Mac failed. {tool} is Claude Code or tmux; {device} is that Mac’s name; {reason} is the installer’s last line, in English.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Couldn’t install {tool} on {device}: {reason}"
+msgstr "Couldn’t install {tool} on {device}: {reason}"
+
+#. Shown above the commands that install Homebrew and tmux, to run on another Mac that lacks both. {device} is that Mac’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Homebrew isn’t on {device}, so this Mac can’t install tmux there. Install Homebrew, then tmux, in Terminal on {device}, then check again:"
+msgstr "Homebrew isn’t on {device}, so this Mac can’t install tmux there. Install Homebrew, then tmux, in Terminal on {device}, then check again:"
+
+#. Shown above the command that signs a Claude Code config in on another Mac. {device} is that Mac’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "This config isn’t signed in to Claude on {device}. Sign in with this command in this Mac’s Terminal, which opens {device} over SSH: sign in with this Mac’s browser, paste the code back, then check again:"
+msgstr "This config isn’t signed in to Claude on {device}. Sign in with this command in this Mac’s Terminal, which opens {device} over SSH: sign in with this Mac’s browser, paste the code back, then check again:"
+
+#. Under the Claude config heading for an agent on another Mac. {device} is that Mac’s name; a keychain is where macOS keeps passwords.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "A config on {device}. Choose one only agents use there: Claude Code run on {device} outside SoloCrew moves a config’s sign-in into that Mac’s keychain, where agents can’t read it."
+msgstr "A config on {device}. Choose one only agents use there: Claude Code run on {device} outside SoloCrew moves a config’s sign-in into that Mac’s keychain, where agents can’t read it."
+
+#. Shown when checking a Claude config or a folder on another Mac for an agent failed. {device} is that Mac’s name; {reason} is the error, in English.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Couldn’t check {device}: {reason}"
+msgstr "Couldn’t check {device}: {reason}"
+
+#. Shown in place of the Claude config choice of an agent on another Mac when this Mac couldn’t ask that Mac. {device} is its name; {reason} is the error, in English.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Couldn’t read the Claude configs on {device}: {reason}"
+msgstr "Couldn’t read the Claude configs on {device}: {reason}"
+
+#. Explains the main folder field for an agent on another Mac; the folder’s full path follows. {device} is that Mac’s name; ~/SoloCrew/workspace/ is a path, keep it as it is.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "The agent works in this folder, inside ~/SoloCrew/workspace/ on {device}. An existing folder keeps what’s in it."
+msgstr "The agent works in this folder, inside ~/SoloCrew/workspace/ on {device}. An existing folder keeps what’s in it."
+
+#. Explains the extra folders field for an agent on another Mac. {device} is that Mac’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Optional: other folders on {device} the agent can work in too, each typed as its full path."
+msgstr "Optional: other folders on {device} the agent can work in too, each typed as its full path."
+
+#. Label of the field where an extra folder on another Mac is typed as its full path, such as /Users/name/Notes. {device} is that Mac’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Folder on {device}"
+msgstr "Folder on {device}"
+
+#. Shown when an extra folder typed for an agent on another Mac isn’t there, or can’t be read over SSH. {device} is that Mac’s name; Desktop, Documents, Downloads and the quoted option are names macOS shows, use them as macOS does in your language.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "{folder} isn’t a folder on {device} that this Mac can read over SSH. One in Desktop, Documents or Downloads needs Remote Login’s “Allow full disk access for remote users” turned on there."
+msgstr "{folder} isn’t a folder on {device} that this Mac can read over SSH. One in Desktop, Documents or Downloads needs Remote Login’s “Allow full disk access for remote users” turned on there."
+
+#. Status of an agent on another Mac that this Mac can’t reach now, so whether it runs isn’t known.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Device unreachable"
+msgstr "Device unreachable"
+
+#. On the Agents tab, for an agent on another Mac this Mac can’t reach. {name} is the agent’s name; {reason} says why, in English.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "This Mac can’t reach the Mac {name} runs on, so it can’t start, stop or check it: {reason}"
+msgstr "This Mac can’t reach the Mac {name} runs on, so it can’t start, stop or check it: {reason}"
+
+#. Body of the confirmation before removing a device that agents run on. {name} is the Mac’s name; {agents} is a list of agent names.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "This Mac takes its key off {name} when it can reach it, then forgets it; adding it again takes its password. {agents} keep running on {name}, and their data stays, but this Mac can’t reach them any more."
+msgstr "This Mac takes its key off {name} when it can reach it, then forgets it; adding it again takes its password. {agents} keep running on {name}, and their data stays, but this Mac can’t reach them any more."
 
 #. Channel settings tab for the SoloCrew agent that lives in this channel.
 #: src/features/user/components/settings_utils/ChannelSettingsConstants.ts

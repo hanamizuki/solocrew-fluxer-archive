@@ -33,7 +33,8 @@ local half.
   Claude config folder, bot application and user IDs, community, channel, owner and the
   server's API address, and the agents (under `agents`; see Agents): each with the ID the
   Mac app gave it when it was first saved, its name, harness (`claude`), Claude config
-  folder, main folder, extra folders, device (`local`), chat mode, model, effort, bot
+  folder, main folder, extra folders, device (`local` for this Mac, else a paired device's ID;
+  see Agents on devices), chat mode, model, effort, bot
   application and user IDs, crew, channel, owner, the server's API address and whether it
   asks before each action, and the paired devices (under `devices`; see Devices). It never
   holds a bot token or a password.
@@ -268,14 +269,17 @@ through Claude's official Discord channel plugin.
 
 ### Agents
 
-Besides the Steward, the macOS app runs other Claude Code agents on this Mac, each a bot of
-its own in a crew. They are made with Create an Agent and listed on the Agents tab, both
-through the settings API.
+Besides the Steward, the macOS app runs other Claude Code agents, on this Mac or on a paired
+device (see Agents on devices), each a bot of its own in a crew. They are made with Create an
+Agent and listed on the Agents tab, both through the settings API.
 
 - Saving: like the Steward's setup, each save sends what the last step got and is merged
   into the agent's record, so a setup that stopped part way resumes where it stopped. The
   first save, without an ID, needs the agent's name, its Claude config (one of those offered
-  for the Steward) and its main folder, and the Mac app gives the agent an ID. A bot is
+  for the Steward, or for an agent on a device one that device offers) and its main folder,
+  and the Mac app gives the agent an ID. It also names the agent's device, This Mac (`local`)
+  unless it names a paired device; the device's config and folders are checked there, and the
+  agent stays on its device once its channel is made. A bot is
   recorded only with the agent's owner and server, which then can't change, and a bot token
   is saved only with its bot, so it is held to them too; a save that records another bot
   needs that bot's token with it. No two agents, nor an agent and the Steward, have the same
@@ -394,14 +398,20 @@ through the settings API.
 
 ### Creating an agent
 
-The Add a crew dialog's Create an Agent makes an agent on this Mac on one page. An instance
-in single-community mode hides that dialog, so it offers no Create an Agent yet. A line at the
-top says the agent runs on This Mac; the fields follow, top to bottom. Each field says under
+The Add a crew dialog's Create an Agent makes an agent on one page. An instance in
+single-community mode hides that dialog, so it offers no Create an Agent yet. The fields
+follow, top to bottom. Each field says under
 it what keeps Create from going ahead as soon as that applies, Create can be pressed only once
 every field passes, and nothing on the page can change while a try runs. Back returns to the
 dialog's menu.
 
-1. Crew: the crews where the server lets the user add the agent's bot with the Steward's
+1. Device: This Mac, then each paired device, checked when the form opens (Checking… until it
+   answers, and Check again for one that can't be reached). Only a device this Mac reaches now
+   can be chosen; another says why it is unavailable. The agent's Claude config, main folder and
+   extra folders are that device's, so choosing another device starts them afresh (see Agents
+   on devices). Once a try has made the agent's channel, the device can't change, and the field
+   says so.
+2. Crew: the crews where the server lets the user add the agent's bot with the Steward's
    permissions, checked with the server's own rule (Manage Crew or Administrator, and every
    permission the bot gets) on the permissions the app has worked out for the user there.
    Making the bot's channel also takes Manage Channels and Manage Roles, and, since the server
@@ -411,7 +421,7 @@ dialog's menu.
    channel already exists the crew is the channel's: while none or another is picked, the
    field names that crew and says it stays there. Create needs the crew the setup uses to pass
    this check, and the field names it and says when it no longer does.
-2. Name: one the Mac app takes for an agent (trimmed, not empty, at most 80 characters,
+3. Name: one the Mac app takes for an agent (trimmed, not empty, at most 80 characters,
    no control characters and no `#[`, which tmux would read as a style in the window's
    name), checked before anything is made; not the Steward's window name (`steward`) nor
    another agent's, ignoring case and Unicode form since such names share a folder on the
@@ -422,16 +432,17 @@ dialog's menu.
    result the Mac app couldn't save yet, the name can't change, and a try asking for another
    name is refused before any request. If the Mac app can't give its state, the page says so
    where the Claude config waits for it, with Try again.
-3. Chat mode: Direct (it replies right in its channel), A thread for each message (it starts
+4. Chat mode: Direct (it replies right in its channel), A thread for each message (it starts
    a thread on each message in its channel and answers there) or Forum (its channel is a
    forum, one post per piece of work); Forum by default. A channel is a text channel or a
    forum for good, so once a try has made the agent's channel, even one whose result the Mac
    app couldn't save yet, only the modes of that channel's kind are offered, and the others
    say why. Moving a text-channel agent to a forum isn't part of creating it.
-4. Claude config: chosen and checked as for the Steward, with the same list, folder picker,
+5. Claude config: chosen and checked as for the Steward, with the same list, folder picker,
    missing tools and sign-in command; the plugin is turned on for the agent's main folder
-   only.
-5. Model: Default (the Claude config's own model, chosen at first), Opus, Sonnet, Haiku or
+   only. On a device the list is that device's configs, with no folder picker, and the check runs
+   there (see Agents on devices).
+6. Model: Default (the Claude config's own model, chosen at first), Opus, Sonnet, Haiku or
    Fable, Claude Code's aliases for each one's latest version. It comes after the Claude
    config because Fable is offered only when the check of the chosen config says its plan is
    Max or Ultra, which count Fable toward the plan up to half of the weekly limit, and the
@@ -442,9 +453,9 @@ dialog's menu.
    checked, it says nothing about Fable. A Fable that a kept try or an unfinished agent brings
    back, with a config whose plan doesn't include it, is shown as the field's problem, and
    Create waits for another model or config.
-6. Effort: low, medium, high, xhigh or max, max by default; a model that doesn't support a
+7. Effort: low, medium, high, xhigh or max, max by default; a model that doesn't support a
    level uses its highest one.
-7. Main folder: by default a new folder named after the agent, `workspace/<name>/`, made
+8. Main folder: by default a new folder named after the agent, `workspace/<name>/`, made
    when the agent is created and offered when the name has no `/` and doesn't start with
    `.`; for another name the field says to choose a folder. Otherwise a folder under
    `workspace/` from the Mac app's list, narrowed by typing part of its path (a list cut
@@ -453,12 +464,15 @@ dialog's menu.
    the field once the list gives `workspace/`'s; Create waits for that list, and one the Mac
    app couldn't give says so, with Try again. An existing folder, the new one included, keeps
    what is in it. When the Mac app then refuses the agent's first save, the new folder goes
-   again if that try made it, rather than found it, no agent has it and it is still empty.
-8. Extra folders: optional, added with the folder picker and removable until the agent is
-   created.
-9. "Don't ask before each action", off by default.
+   again if that try made it, rather than found it, no agent has it and it is still empty. On
+   a device, `workspace/` is that device's `~/SoloCrew/workspace/`, listed and made there, and
+   there is no folder picker.
+9. Extra folders: optional, added with the folder picker and removable until the agent is
+   created. On a device each is typed as its full path there and added once the device says
+   it is a folder the account can list over SSH.
+10. "Don't ask before each action", off by default.
 
-Create saves the agent before any request, with its name, Claude config, folders, owner,
+Create saves the agent before any request, with its name, device, Claude config, folders, owner,
 server, permission choice, chat mode, model and effort. The app then makes a bot application
 named after it, adds the bot to the crew with the Steward's permissions and makes its channel,
 named after the agent (the server turns the name into a channel name, as for any channel): a
@@ -518,7 +532,9 @@ token; quitting before a retry saves it makes the next try repeat that request.
 
 ### The Agents tab
 
-The Agents tab lists the agents in `config.json`. Each shows its name and status, its crew,
+The Agents tab lists the agents in `config.json`. Each shows its name and status (Device
+unreachable while the Mac it runs on can't be reached), its device (This Mac, a paired device's
+name, or a device removed since), its crew,
 why it didn't start (the Steward's problems, naming the agent; an agent of this account whose
 setup didn't finish, and isn't being created right now, says so, and how to finish it,
 before Start is tried; another account's says whose it is from its first save), why the
@@ -684,13 +700,23 @@ the user can't see.
   through `/usr/bin/env -i HOME="$HOME"`, with nothing from the account's environment but
   `HOME`: not a function bash exports (macOS `/bin/sh` is bash, which takes such functions
   in, so a `grep` adding `-n` would number the lines a removal keeps), nor `GREP_OPTIONS`.
+- Agents on devices: every script there is fixed, and every value reaches it as an argument
+  in single quotes (see Agents on devices). A device's config is one it offers or one of its
+  agents uses; its folders are checked there; device IDs are ones the Mac app made, and only
+  paired devices are reached. The bot token goes only into the agent's `.env` there (0600).
+- A start, here or on a device, refuses a Claude config whose settings (`settings.json` in it,
+  or the Mac's managed settings) set `CLAUDE_CODE_PLUGIN_DIRS` or `CLAUDE_CODE_PLUGIN_SEED_DIR`:
+  claude would load plugins from folders it doesn't list as installed copies, where a Discord
+  plugin isn't patched and would send the bot token to Discord. The window also unsets those
+  variables, and `CLAUDE_CODE_PLUGIN_CACHE_DIR`, from the login shell's startup files.
 
 ### Devices
 
 Only this Mac runs SoloCrew. A device is another Mac it reaches over SSH through Tailscale:
 the device installs nothing, and its user turns on Remote Login once (System Settings →
-General → Sharing → Remote Login). Agents don't run on devices yet. The window reaches devices
-through the settings API, from the Devices tab and Add a Device (see The Devices tab).
+General → Sharing → Remote Login). Agents can run there (see Agents on devices). The window
+reaches devices through the settings API, from the Devices tab and Add a Device (see The Devices
+tab).
 
 - Finding Macs: the app reads this Mac's Tailscale peers with `tailscale status --json`,
   from the `tailscale` on the login shell's PATH, else the one inside
@@ -889,8 +915,8 @@ there only the tab offers it); both open the same form.
   again, so a password typed for one Mac never goes to another, and when Back leaves the form.
   Closing the form drops it. Each Mac gets its own password field, so one shown as text for one Mac
   starts hidden for the next.
-- Removing: Remove asks first, naming the device and saying that any agents on it keep running there
-  and their data stays. Confirming closes the question at once, and the device's Remove shows it
+- Removing: Remove asks first, naming the device and the agents on it, which keep running there
+  with their data but which this Mac can't reach any more. Confirming closes the question at once, and the device's Remove shows it
   working until the Mac app answers; meanwhile the other devices' Remove waits, since the Mac app
   removes one at a time. Opening Add a Device or another tab meanwhile doesn't stop it, and a list
   shown before it ends reads the devices once it has. The tab then shows the devices the Mac app has
@@ -900,9 +926,84 @@ there only the tab offers it); both open the same form.
   the tab reads the devices again and checks each one again, since a removal that failed part way
   can have deleted the key.
 
+### Agents on devices
+
+An agent can run on a paired device instead of this Mac. Only this Mac runs SoloCrew: everything on
+the device happens over its key-only SSH login (see Devices), and the agent runs there as it would
+here, with the same window, values and plugin patch.
+
+- Scripts: each step is a fixed `/bin/sh` script sent on ssh's standard input. The device's login
+  shell only ever runs `/usr/bin/env -i HOME="$HOME" SHELL="$SHELL" USER="$USER" LOGNAME="$LOGNAME"
+  /bin/sh -s`, which holds no value; the script's values come first, as `set -- '<value>' …`, each
+  in single quotes, so no login shell reads any of them, and the script runs as one block that reads
+  nothing from standard input, so no command in it takes the rest. It ends with a line of its own
+  saying it ran to its end. ssh's own failure (exit 255), or no answer in 30 seconds (a minute for
+  a window change, 10 minutes for a start, 15 for an install), means the device can't be reached.
+  Tools are looked for on the login shell's PATH, probed as this Mac probes its own, then in
+  `/opt/homebrew/bin`, `/usr/local/bin`, `~/.local/bin` (Claude Code's installer's) and
+  `~/.solocrew/bin`, which are also last on the agent window's PATH.
+- Claude configs: a device offers its SoloCrew folder's own (`~/SoloCrew/harness/claude/steward`,
+  listed before it exists), `~/.claude` when it exists, the other folders in
+  `~/SoloCrew/harness/claude/`, and those its agents use. The check runs there as here and also
+  says whether Homebrew is there. Over SSH the device's keychain is locked, so `claude auth login`
+  there keeps the sign-in in the config's `.credentials.json` (Anthropic's authentication docs); the
+  check gives a command for this Mac's Terminal that opens an SSH session to the device with this
+  Mac's key for it and runs `claude auth login` with that config. The user signs in with this Mac's
+  browser and pastes the code back. Claude Code run on that Mac outside SoloCrew, where the keychain
+  is open, moves a config's sign-in into the keychain when it next writes it, where SSH can't read
+  it, so the form asks for a config only agents use there. Signing in with a Console API key needs a
+  writable keychain and doesn't work there.
+- Installing: Claude Code with Anthropic's native installer (`https://claude.ai/install.sh`,
+  downloaded first, then run with bash), and tmux with Homebrew (`brew install tmux`), each only after
+  the user confirms, run there as its account with umask 022; the form says when one fails, with the
+  installer's last line. Without Homebrew it shows the commands that install Homebrew, then tmux, to
+  run on the device.
+- Folders: the main folder is a folder inside the device's `~/SoloCrew/workspace/` once links are
+  resolved there; the list walks it as this Mac's list does (hidden folders left out, links not
+  followed, at most 5,000, the shallowest first), and a new main folder is made there and taken back
+  as here. Extra folders are full paths of folders the account can list over SSH: macOS keeps
+  Desktop, Documents, Downloads and iCloud from SSH sessions unless Remote Login's "Allow full disk
+  access for remote users" is on, and from the login script unless the user allows it.
+- Starting: a start checks the window, tools and sign-in there, downloads bun into
+  `~/.solocrew/bin` as this Mac does, installs or turns on the plugin for the main folder, then reads
+  every copy of the plugin in the config's cache, and any other copy claude lists, over SSH, patches
+  each here with the same code and writes it back, each only while it is what was read; before the
+  window opens, every copy has to carry the patch. It then prepares Claude's state file (onboarding
+  done, the main folder trusted) under Claude Code's own lock, writing it only over what it read and
+  reading it again after another session's change, three tries at most; writes the agent's state
+  folder (`~/.solocrew/data/agents/<agent ID>/`, 0700, with `.env`, `access.json` and, while it
+  doesn't ask before each action, `claude-settings.json`, all 0600); and opens the window with the
+  same values as here. An agent whose server is `http://` (one on this Mac) doesn't start there,
+  since the device can't reach it.
+- tmux: agents on a device run in a tmux server of their own, `tmux -L solocrew`, session
+  `solocrew`, which gets umask 022 like this Mac's agents. Every change of its windows (a start, a
+  stop, the login script) holds `~/.solocrew/.windows-lock` (lockf, 15 seconds at most), so no two
+  open a window for one agent. The command that opens the agent's window is an ssh command for this
+  Mac's Terminal.
+- At login: a start also writes the agent's entry, `~/.solocrew/autostart/<agent ID>` (the window's
+  values, 0600), `~/.solocrew/start-agents.sh`, and the LaunchAgent
+  `~/Library/LaunchAgents/tw.hanamizuki.solocrew.agents.plist`, the last only when it changed;
+  launchd loads it at the next login, with SessionCreate, so it sees the keychain locked as SSH does.
+  It starts each listed agent whose window isn't up, unless a copy of its plugin lacks the patch or
+  none is there (an update since), which waits for a start from the app; what it skips goes to
+  `~/.solocrew/autostart.log`. Stop takes the agent off the list. macOS lists the LaunchAgent in
+  Login Items as `sh`, and agents don't come back at login once it is turned off there; it runs only
+  once the device's user is logged in (by hand, or with automatic login, which FileVault doesn't
+  allow).
+- Status, Start, Stop and Restart go over SSH. While the device can't be reached, or after it was
+  removed, the agent's status is Device unreachable, and it can't be renamed or given another bot,
+  since it may be running there; nor can it while a start of it is under way.
+- Waiting: the settings API's calls take turns in one queue, which a device's SSH would hold up for
+  seconds or minutes. So a save asks the device before its turn, and a start reads the agent's record
+  in the queue, after every save asked before it, then runs in that agent's order and its device's,
+  apart from the queue; another device's start, or this Mac's, doesn't wait for it.
+- Removing the device leaves its agents running there, with their state folders and bot tokens; this
+  Mac can't reach them any more.
+
 ### Not yet
 
-The Steward doesn't start at login and can't be removed from these settings. The app
-doesn't create a Claude config or install tmux or Claude Code. Agents run only on this Mac
-and only with Claude Code; they don't start at login and can't be removed from these
-settings, where only their permission choice can be changed.
+The Steward doesn't start at login and can't be removed from these settings. The app doesn't
+create a Claude config, nor install tmux or Claude Code on this Mac. Agents run only with Claude
+Code; those on this Mac don't start at login, and agents can't be removed from these settings,
+where only their permission choice can be changed. An agent stays on the device it was created on:
+one whose device was removed can't be moved or given another bot.

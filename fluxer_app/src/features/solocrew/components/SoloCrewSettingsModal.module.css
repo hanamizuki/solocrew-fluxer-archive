@@ -139,6 +139,7 @@
 	background-color: var(--status-danger);
 }
 
-.stopped {
+.stopped,
+.unreachable {
 	background-color: var(--text-tertiary);
 }

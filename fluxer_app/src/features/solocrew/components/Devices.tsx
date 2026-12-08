@@ -13,6 +13,7 @@ import {
 	ONLINE_DESCRIPTOR,
 	TRY_AGAIN_DESCRIPTOR,
 } from '@app/features/i18n/utils/CommonMessageDescriptors';
+import {formatList} from '@app/features/i18n/utils/IntlCache';
 import {Command} from '@app/features/solocrew/components/Command';
 import styles from '@app/features/solocrew/components/SoloCrewSettingsModal.module.css';
 import {
@@ -34,14 +35,16 @@ import * as ModalCommands from '@app/features/ui/commands/ModalCommands';
 import {Input} from '@app/features/ui/components/form/FormInput';
 import {Spinner} from '@app/features/ui/components/Spinner';
 import {RadioGroup} from '@app/features/ui/radio_group/RadioGroup';
-import type {
-	SoloCrewDesktopAPI,
-	SoloCrewDeviceProblem,
-	SoloCrewDeviceReach,
-	SoloCrewDeviceRecord,
-	SoloCrewKeyLeft,
+import {
+	type SoloCrewDesktopAPI,
+	type SoloCrewDevice,
+	type SoloCrewDeviceProblem,
+	type SoloCrewDeviceReach,
+	type SoloCrewDeviceRecord,
+	type SoloCrewKeyLeft,
+	THIS_MAC,
 } from '@fluxer/desktop_ipc/src/SoloCrewContract';
-import type {MessageDescriptor} from '@lingui/core';
+import type {I18n, MessageDescriptor} from '@lingui/core';
 import {useLingui} from '@lingui/react/macro';
 import {clsx} from 'clsx';
 import type React from 'react';
@@ -60,7 +63,7 @@ const PAIRING_PROBLEMS: Readonly<Record<SoloCrewDeviceProblem, MessageDescriptor
 	failed: M.PAIR_FAILED_DESCRIPTOR,
 };
 
-const REACH_LABELS: Readonly<Record<SoloCrewDeviceReach, MessageDescriptor>> = {
+export const REACH_LABELS: Readonly<Record<SoloCrewDeviceReach, MessageDescriptor>> = {
 	reachable: M.DEVICE_REACHABLE_DESCRIPTOR,
 	offline: OFFLINE_DESCRIPTOR,
 	'remote-login-off': M.DEVICE_REMOTE_LOGIN_OFF_DESCRIPTOR,
@@ -70,10 +73,37 @@ const REACH_LABELS: Readonly<Record<SoloCrewDeviceReach, MessageDescriptor>> = {
 };
 
 /** Green when this Mac can reach the device, yellow while it checks, grey while offline, else red. */
-function reachDot(reach: SoloCrewDeviceReach | null): string | undefined {
+export function reachDot(reach: SoloCrewDeviceReach | null): string | undefined {
 	if (reach === null) return styles.starting;
 	if (reach === 'reachable') return styles.running;
 	return reach === 'offline' ? styles.stopped : styles.failed;
+}
+
+/** The paired devices, read when the view shows: null until then, none when they couldn't be read. */
+export function useDevices(desktop: SoloCrewDesktopAPI): ReadonlyArray<SoloCrewDeviceRecord> | null {
+	const [devices, setDevices] = useState<ReadonlyArray<SoloCrewDeviceRecord> | null>(null);
+	useEffect(() => {
+		let shown = true;
+		desktop.devices().then(
+			(read) => shown && setDevices(read),
+			() => shown && setDevices([]),
+		);
+		return () => {
+			shown = false;
+		};
+	}, [desktop]);
+	return devices;
+}
+
+/** The Mac an agent runs on, as the user knows it: This Mac, a device's name, or a device removed since. */
+export function deviceLabel(
+	i18n: I18n,
+	devices: ReadonlyArray<SoloCrewDeviceRecord> | null,
+	device: SoloCrewDevice,
+): string {
+	if (device === THIS_MAC) return i18n._(M.THIS_MAC_DESCRIPTOR);
+	if (devices === null) return '…';
+	return devices.find((candidate) => candidate.id === device)?.name ?? i18n._(M.DEVICE_GONE_DESCRIPTOR);
 }
 
 /** That this Mac's key line may still be on a device, why that is harmless, and the Mac app's reason. */
@@ -492,12 +522,22 @@ function DeviceList({desktop, onAdd}: {desktop: SoloCrewDesktopAPI; onAdd: () =>
 			setDevices(removal.devices);
 		}
 	};
-	const remove = (device: SoloCrewDeviceRecord) =>
+	const remove = async (device: SoloCrewDeviceRecord) => {
+		// The agents on it, which keep running there; none said when the Mac app couldn't tell.
+		const agents = await desktop.state().then(
+			(state) => state.agents.filter((agent) => agent.device === device.id).map((agent) => agent.name),
+			() => [],
+		);
+		const list = formatList(agents, {locale: i18n.locale, style: 'long', type: 'conjunction'});
 		ModalCommands.push(
 			ModalCommands.modal(() => (
 				<ConfirmModal
 					title={i18n._(M.REMOVE_DEVICE_TITLE_DESCRIPTOR, {name: device.name})}
-					description={i18n._(M.REMOVE_DEVICE_BODY_DESCRIPTOR, {name: device.name})}
+					description={
+						agents.length === 0
+							? i18n._(M.REMOVE_DEVICE_BODY_DESCRIPTOR, {name: device.name})
+							: i18n._(M.REMOVE_DEVICE_AGENTS_BODY_DESCRIPTOR, {name: device.name, agents: list})
+					}
 					primaryText={i18n._(M.REMOVE_DEVICE_DESCRIPTOR)}
 					primaryVariant="danger"
 					// Closes at once and the device's row shows the removal, so the confirmation never offers a
@@ -507,6 +547,7 @@ function DeviceList({desktop, onAdd}: {desktop: SoloCrewDesktopAPI; onAdd: () =>
 				/>
 			)),
 		);
+	};
 	let list: React.ReactNode;
 	if (devices === null && failed) {
 		list = (
@@ -533,7 +574,7 @@ function DeviceList({desktop, onAdd}: {desktop: SoloCrewDesktopAPI; onAdd: () =>
 				key={`${device.id}:${checks}`}
 				desktop={desktop}
 				device={device}
-				onRemove={() => remove(device)}
+				onRemove={() => void remove(device)}
 				removing={removing === device.id}
 				canRemove={removing === null}
 				data-flx="solocrew.devices.device-list.device-row"

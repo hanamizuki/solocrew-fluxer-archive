@@ -36,20 +36,24 @@ export const SPRITE_WINDOW = 'steward';
 const TOOLS: ReadonlyArray<SoloCrewTool> = ['tmux', 'claude'];
 const PROBE_MARK = '__solocrew_path__';
 // Valid in sh, bash, zsh and fish.
-const PROBE_SCRIPT = `printf '\\n${PROBE_MARK}%s\\n' "$PATH"`;
+export const PROBE_SCRIPT = `printf '\\n${PROBE_MARK}%s\\n' "$PATH"`;
 // Every tool of the plugin's MCP server (reply, threads, reactions…): answering in its channel never
 // waits for approval, whatever the config's permission mode. Anything else asks as the config says.
 const CHANNEL_TOOLS = 'mcp__plugin_discord_discord';
 export const CLAUDE_SETTINGS_FILE = 'claude-settings.json';
+/** What claude-settings.json holds: the bypass-permissions warning accepted for this launch alone. */
+export const CLAUDE_SETTINGS_TEXT = `${JSON.stringify({skipDangerousModePermissionPrompt: true}, null, 2)}\n`;
 const CLAUDE = `claude --allowedTools ${CHANNEL_TOOLS} --channels plugin:${DISCORD_PLUGIN}`;
 const CLAUDE_WITHOUT_ASKING = `claude --dangerously-skip-permissions --settings "$SOLOCREW_DISCORD_STATE_DIR/${CLAUDE_SETTINGS_FILE}" --allowedTools ${CHANNEL_TOOLS} --channels plugin:${DISCORD_PLUGIN}`;
 // Runs in /bin/sh once the user's login shell has set PATH, so neither the tmux server's environment
-// nor the user's startup files decide the Sprite's token, config or state folder. The values come
+// nor the user's startup files decide the Sprite's token, config or state folder, nor where claude
+// finds plugins: those variables would let it load a copy of the plugin SoloCrew never patched, which
+// would send the bot token to Discord (code.claude.com/docs/en/env-vars). The values come
 // in SOLOCREW_* variables set by tmux, never in the script; an empty config means the default
 // one, which Claude Code finds with CLAUDE_CONFIG_DIR unset. sh has no aliases or functions to
 // slip flags in, and exec makes claude the login shell's own child.
 const LAUNCH_SCRIPT = [
-	'unset DISCORD_BOT_TOKEN DISCORD_ACCESS_MODE CLAUDE_CONFIG_DIR',
+	'unset DISCORD_BOT_TOKEN DISCORD_ACCESS_MODE CLAUDE_CONFIG_DIR CLAUDE_CODE_PLUGIN_CACHE_DIR CLAUDE_CODE_PLUGIN_SEED_DIR CLAUDE_CODE_PLUGIN_DIRS',
 	'[ -n "$SOLOCREW_CLAUDE_CONFIG_DIR" ] && export CLAUDE_CONFIG_DIR="$SOLOCREW_CLAUDE_CONFIG_DIR"',
 	'export DISCORD_STATE_DIR="$SOLOCREW_DISCORD_STATE_DIR"',
 	// Last on PATH, so the user's own bun wins over the one SoloCrew downloaded.
@@ -79,7 +83,7 @@ const OWNER_OPTION = '@solocrew_steward';
 // The mark the build before the rename set; its windows are still the app's to stop or replace.
 const OLD_OWNER_OPTION = '@solocrew_sprite';
 // Set to the agent's ID on an agent's window.
-const AGENT_OPTION = '@solocrew_agent';
+export const AGENT_OPTION = '@solocrew_agent';
 
 /** Whose window: the Steward's, or one agent's. The app sets `option` to `value` on the ones it opens. */
 export interface WindowOwner {
@@ -127,7 +131,7 @@ export function tmuxTarget(env: NodeJS.ProcessEnv = process.env): TmuxTarget {
 }
 
 /** tmux takes an argument ending in ; as the end of its command, and one ending in \; as a ;. */
-function tmuxArgument(value: string): string {
+export function tmuxArgument(value: string): string {
 	return value.endsWith(';') ? `${value.slice(0, -1)}\\;` : value;
 }
 
@@ -197,6 +201,15 @@ export function spriteWindowArgs(
 	const placement = sessionExists
 		? ['new-window', '-d', '-t', `=${target.session}:`, '-n', window]
 		: ['new-session', '-d', '-s', target.session, '-n', window];
+	return [...placement, ...windowArgs(launch, homedir)];
+}
+
+/**
+ * What follows the placement in spriteWindowArgs, the same whether the window opens a session or
+ * joins one: print its ID, the folder, the values in variables of their own, the login shell and the
+ * window script. An agent on a device gets these too, made with its device's shell and home.
+ */
+export function windowArgs(launch: SpriteLaunch, homedir: string = os.homedir()): Array<string> {
 	const environment = {
 		SOLOCREW_CLAUDE_CONFIG_DIR: claudeEnvironment(launch.claudeConfig, homedir).CLAUDE_CONFIG_DIR ?? '',
 		SOLOCREW_DISCORD_STATE_DIR: launch.stateDir,
@@ -211,7 +224,6 @@ export function spriteWindowArgs(
 		SOLOCREW_INSTRUCTIONS: launch.instructions,
 	};
 	return [
-		...placement,
 		'-P',
 		'-F',
 		'#{window_id}',
@@ -233,25 +245,25 @@ export interface RunResult {
 	readonly stderr: string;
 }
 
+/** Runs `file`; `input` is what it reads on standard input, nothing when absent. */
 export function run(
 	file: string,
 	args: ReadonlyArray<string>,
 	env: NodeJS.ProcessEnv,
 	timeoutMs: number,
 	cwd?: string,
+	input?: string,
+	maxBuffer = 8 * 1024 * 1024,
 ): Promise<RunResult> {
 	return new Promise((resolve) => {
-		const child = execFile(
-			file,
-			args,
-			{env, cwd, timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024},
-			(error, stdout, stderr) => {
-				let code: number | null = 0;
-				if (error != null) code = typeof error.code === 'number' ? error.code : null;
-				resolve({code, stdout: String(stdout), stderr: String(stderr)});
-			},
-		);
-		child.stdin?.end();
+		const child = execFile(file, args, {env, cwd, timeout: timeoutMs, maxBuffer}, (error, stdout, stderr) => {
+			let code: number | null = 0;
+			if (error != null) code = typeof error.code === 'number' ? error.code : null;
+			resolve({code, stdout: String(stdout), stderr: String(stderr)});
+		});
+		// A program that ends before reading it all closes the pipe under the write: its result says why.
+		child.stdin?.on('error', () => undefined);
+		child.stdin?.end(input);
 	});
 }
 
@@ -330,20 +342,24 @@ function toolEnvironment(
 // A plan name as Claude Code writes one (max, pro, team…); anything else isn't passed on.
 const SUBSCRIPTION = /^[a-z0-9_]{1,40}$/;
 
-/** Whether the config is signed in, and while it is, the plan it is on, when the answer names one. */
-async function claudeAuth(
-	claude: string,
-	env: NodeJS.ProcessEnv,
-): Promise<{loggedIn: boolean; subscription: string | null}> {
-	const result = await run(claude, ['auth', 'status'], env, 30_000);
+/** What `claude auth status` printed: signed in or not, and while it is, the plan, when it names one. */
+export function readAuthStatus(stdout: string): {loggedIn: boolean; subscription: string | null} {
 	try {
-		const {loggedIn, subscriptionType} = JSON.parse(result.stdout) as {loggedIn?: unknown; subscriptionType?: unknown};
+		const {loggedIn, subscriptionType} = JSON.parse(stdout) as {loggedIn?: unknown; subscriptionType?: unknown};
 		if (loggedIn !== true) return {loggedIn: false, subscription: null};
 		const named = typeof subscriptionType === 'string' && SUBSCRIPTION.test(subscriptionType);
 		return {loggedIn: true, subscription: named ? subscriptionType : null};
 	} catch {
 		return {loggedIn: false, subscription: null};
 	}
+}
+
+/** Whether the config is signed in, and while it is, the plan it is on, when the answer names one. */
+async function claudeAuth(
+	claude: string,
+	env: NodeJS.ProcessEnv,
+): Promise<{loggedIn: boolean; subscription: string | null}> {
+	return readAuthStatus((await run(claude, ['auth', 'status'], env, 30_000)).stdout);
 }
 
 interface InstalledPlugin {
@@ -402,6 +418,30 @@ const CACHE_LEFTOVERS = new Set([
 	'.claude-directory-proof.json',
 ]);
 
+/** A Discord plugin copy as `claude plugin list --json` lists it. */
+export interface DiscordPluginEntry {
+	readonly installPath: string;
+	readonly enabled?: unknown;
+	/** The folder a local or project install was made for; none for the user's own. */
+	readonly projectPath?: unknown;
+}
+
+/** The Discord plugin's copies in `claude plugin list --json`, in its order; null when it isn't a list. */
+export function discordPluginEntries(stdout: string): Array<DiscordPluginEntry> | null {
+	try {
+		const plugins = JSON.parse(stdout) as Array<{id?: unknown; installPath?: unknown}>;
+		if (!Array.isArray(plugins)) return null;
+		return plugins.filter(
+			(candidate): candidate is DiscordPluginEntry & {id: string} =>
+				candidate?.id === DISCORD_PLUGIN &&
+				typeof candidate.installPath === 'string' &&
+				path.isAbsolute(candidate.installPath),
+		);
+	} catch {
+		return null;
+	}
+}
+
 /**
  * The Discord plugin as `claude plugin list` sees it from `cwd`: the copies to patch so the one
  * claude loads there is. Without `cwd`, any copy, one that is on first.
@@ -413,23 +453,11 @@ async function installedDiscordPlugin(
 ): Promise<InstalledPlugin | null> {
 	const result = await run(claude, ['plugin', 'list', '--json'], env, 30_000, cwd);
 	try {
-		const plugins = JSON.parse(result.stdout) as Array<{
-			id?: unknown;
-			installPath?: unknown;
-			enabled?: unknown;
-			projectPath?: unknown;
-		}>;
-		const entries = plugins.filter(
-			(candidate) =>
-				candidate.id === DISCORD_PLUGIN &&
-				typeof candidate.installPath === 'string' &&
-				path.isAbsolute(candidate.installPath),
-		);
+		const entries = discordPluginEntries(result.stdout);
+		if (entries === null) return null;
 		if (cwd === undefined) {
 			const plugin = entries.find((candidate) => candidate.enabled !== false) ?? entries[0];
-			return plugin === undefined
-				? null
-				: {installPaths: [plugin.installPath as string], enabled: plugin.enabled !== false};
+			return plugin === undefined ? null : {installPaths: [plugin.installPath], enabled: plugin.enabled !== false};
 		}
 		// claude lists every folder's install in the order it keeps them, each under the real path of
 		// the folder it was made in, NFC-normalized, and `enabled` as it is in cwd. In cwd it loads the
@@ -445,7 +473,7 @@ async function installedDiscordPlugin(
 		const installPaths: Array<string> = [];
 		let enabled = true;
 		for (const candidate of entries) {
-			const installPath = candidate.installPath as string;
+			const {installPath} = candidate;
 			const folder = candidate.projectPath;
 			const files = await fs.readdir(installPath).catch(() => []);
 			if (!files.some((name) => !CACHE_LEFTOVERS.has(name))) continue;
@@ -485,7 +513,7 @@ export async function checkSprite(claudeConfig: string, binDir: string): Promise
 	return {...auth, missing, pluginInstalled: plugin !== null, loginCommand: login};
 }
 
-function lastLines(text: string): string {
+export function lastLines(text: string): string {
 	const lines = text.replace(/\s+$/, '').split('\n');
 	return lines.slice(-LAST_LINES).join('\n');
 }
@@ -664,6 +692,26 @@ export async function stopSprite(target: TmuxTarget, owner: WindowOwner): Promis
 	return readStatus(toolchain, target, owner);
 }
 
+/** Claude Code's settings for every session on the Mac, whatever the config (code.claude.com/docs/en/settings). */
+export const MANAGED_SETTINGS = '/Library/Application Support/ClaudeCode/managed-settings.json';
+// Settings whose `env` makes claude load plugins from folders it doesn't list as installed copies
+// (code.claude.com/docs/en/env-vars): a Discord plugin there isn't patched, and would send the bot
+// token to Discord. A moved plugin cache is listed, and patched where it is.
+export const PLUGIN_FOLDERS_SETTING = /CLAUDE_CODE_PLUGIN_(?:SEED_DIR|DIRS)/;
+
+/** Why a config's sessions can't be started with a patched plugin for sure, if they can't. */
+export function pluginFoldersProblem(settingsFile: string): string {
+	return `${settingsFile} sets other folders Claude Code loads plugins from, so SoloCrew can’t make sure the Discord plugin it loads is patched`;
+}
+
+/** The settings file that sets other plugin folders for `claudeConfig`'s sessions; null when none does. */
+async function pluginFoldersSetting(claudeConfig: string): Promise<string | null> {
+	for (const file of [path.join(claudeConfig, 'settings.json'), MANAGED_SETTINGS]) {
+		if (PLUGIN_FOLDERS_SETTING.test(await fs.readFile(file, 'utf8').catch(() => ''))) return file;
+	}
+	return null;
+}
+
 /** A new config doesn't know the marketplace the plugin comes from, so it is added first. */
 async function ensureMarketplace(claude: string, env: NodeJS.ProcessEnv, cwd: string): Promise<void> {
 	const listed = await run(claude, ['plugin', 'marketplace', 'list', '--json'], env, 30_000, cwd);
@@ -720,6 +768,9 @@ async function ensurePatchedPlugin(
 	return null;
 }
 
+/** Where Bun's latest release builds are downloaded from. */
+export const BUN_DOWNLOADS = 'https://github.com/oven-sh/bun/releases/latest/download';
+
 // Bun's macOS release builds, by Node's name for the chip.
 const BUN_BUILDS: Readonly<Partial<Record<NodeJS.Architecture, string>>> = {
 	arm64: 'bun-darwin-aarch64',
@@ -743,7 +794,7 @@ async function ensureBun(toolchain: Toolchain, paths: SoloCrewPaths): Promise<st
 	const scratch = await fs.mkdtemp(path.join(paths.home, 'bun-download-'));
 	try {
 		const archive = path.join(scratch, `${build}.zip`);
-		const url = `https://github.com/oven-sh/bun/releases/latest/download/${build}.zip`;
+		const url = `${BUN_DOWNLOADS}/${build}.zip`;
 		const download = await run(
 			'/usr/bin/curl',
 			['-fsSL', '--max-time', '120', '-o', archive, url],
@@ -971,7 +1022,7 @@ async function withClaudeStateLock(
 	}
 }
 
-function mergeClaudeStateData(
+export function mergeClaudeStateData(
 	data: Record<string, unknown>,
 	realWorkspace: string,
 	trustWorkspace: boolean,
@@ -1060,7 +1111,7 @@ async function syncSpriteClaudeSettings(stateDir: string, skipPermissions: boole
 		return;
 	}
 	await fs.mkdir(stateDir, {recursive: true, mode: 0o700});
-	await writeFileAtomically(file, `${JSON.stringify({skipDangerousModePermissionPrompt: true}, null, 2)}\n`, 0o600);
+	await writeFileAtomically(file, CLAUDE_SETTINGS_TEXT, 0o600);
 }
 
 export interface SpriteStart {
@@ -1105,6 +1156,8 @@ export async function startSprite(target: TmuxTarget, start: SpriteStart, owner:
 	// began, and one made again here would be empty, so it has to still be there.
 	if (owner.option === OWNER_OPTION) await fs.mkdir(start.workspace, {recursive: true});
 	else if (!(await isDirectory(start.workspace))) throw new Error(`The main folder ${start.workspace} isn’t there`);
+	const pluginFolders = await pluginFoldersSetting(start.claudeConfig);
+	if (pluginFolders !== null) throw new Error(pluginFoldersProblem(pluginFolders));
 	const problem = await ensurePatchedPlugin(claude, env, start.workspace);
 	if (problem !== null) return status(target, owner, 'failed', problem);
 	await prepareClaudeStateFile(start.claudeConfig, start.workspace, homedir);
