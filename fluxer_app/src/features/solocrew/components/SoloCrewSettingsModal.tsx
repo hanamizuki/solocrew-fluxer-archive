@@ -1272,6 +1272,9 @@ const AgentsPage = observer(({desktop, state, onAgent}: AgentsPageProps) => {
 						else setEditing((current) => (current === saved.id ? null : current));
 					},
 					problems: handed,
+					// Known before a move, too: one whose restart fails ends without onSaved, while its forum
+					// still opens the form anew.
+					onNames: setHanded,
 					onBack: () => setEditing(null),
 				}}
 				data-flx="solocrew.solo-crew-settings-modal.agents-page.agent-form"
