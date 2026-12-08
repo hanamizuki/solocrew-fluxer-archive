@@ -888,7 +888,8 @@ const EditAgentForm = observer((props: EditAgentFormProps) => {
 		if (unsavedChangesTab === undefined) return;
 		UnsavedChangesCommands.setUnsavedChanges(unsavedChangesTab, unsaved);
 		UnsavedChangesCommands.setTabData(unsavedChangesTab, {
-			onReset: () => setSettings(opened),
+			// Not while a save runs: a refused one keeps the edits it was asked to save, to fix and try again.
+			onReset: busy ? () => undefined : () => setSettings(opened),
 			onSave: () => void latestSave.current(),
 			isSubmitting: busy,
 		});

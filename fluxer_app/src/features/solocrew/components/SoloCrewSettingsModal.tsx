@@ -413,11 +413,23 @@ interface BotStatusProps {
 	readonly onEdit?: () => void;
 	/** Something else to say about it, after its problems. */
 	readonly notice?: React.ReactNode;
+	/** Leaves out the button that opens its channel, for a page that is that channel's own settings. */
+	readonly hideOpenChannel?: boolean;
 }
 
 /** The Steward's or an agent's status, problem, controls, channel, window and permission choice. */
 const BotStatusView = observer((props: BotStatusProps) => {
-	const {record, actions, problems, ownedElsewhere, permissionTexts, onSkipPermissions, onEdit, notice} = props;
+	const {
+		record,
+		actions,
+		problems,
+		ownedElsewhere,
+		permissionTexts,
+		onSkipPermissions,
+		onEdit,
+		notice,
+		hideOpenChannel,
+	} = props;
 	const {i18n} = useLingui();
 	const [status, setStatus] = useState<SoloCrewStatus | null>(null);
 	const [busy, setBusy] = useState(false);
@@ -562,7 +574,7 @@ const BotStatusView = observer((props: BotStatusProps) => {
 						{i18n._(M.RESTART_DESCRIPTOR)}
 					</Button>
 				)}
-				{!elsewhere && guildId !== null && channelId !== null && (
+				{!hideOpenChannel && !elsewhere && guildId !== null && channelId !== null && (
 					<Button
 						variant="secondary"
 						small
@@ -661,11 +673,13 @@ export function AgentStatusView({
 	agent,
 	onSaved,
 	onEdit,
+	hideOpenChannel,
 }: {
 	desktop: SoloCrewDesktopAPI;
 	agent: SoloCrewAgent;
 	onSaved?: (agent: SoloCrewAgent) => void;
 	onEdit?: () => void;
+	hideOpenChannel?: boolean;
 }) {
 	const actions = useMemo<BotActions>(() => {
 		// A window that starts now reads what is saved, and one seen down starts with it next time, so
@@ -696,6 +710,7 @@ export function AgentStatusView({
 				onSaved && (async (skipPermissions) => onSaved(await desktop.saveAgent({id: agent.id, skipPermissions})))
 			}
 			onEdit={onEdit}
+			hideOpenChannel={hideOpenChannel}
 			notice={
 				<OldChannelNotice
 					agent={agent}
