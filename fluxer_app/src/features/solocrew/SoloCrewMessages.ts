@@ -493,6 +493,43 @@ export const SAVE_AGENT_FAILED_DESCRIPTOR = msg({
 	comment:
 		'Above the Save button when editing an agent, when the Mac app refused the save. {name} is the agent’s name, {reason} the error, in English.',
 });
+export const MOVE_TO_FORUM_NOTE_DESCRIPTOR = msg({
+	message:
+		'Saving makes a forum called {channel} in {crew}. {name} moves there and restarts. The old channel and its messages stay, renamed {oldName}.',
+	comment:
+		'Under the chat mode field when editing an agent whose channel is a text channel, once Forum is chosen: what Save will do. {channel} is the new forum’s name, the old channel’s; {crew} the name of the community it is made in; {name} the agent’s name; {oldName} the name the old channel gets.',
+});
+export const MOVING_TO_FORUM_DESCRIPTOR = msg({
+	message: 'Moving {name} to a forum…',
+	comment:
+		'Above the Save button when editing an agent, while it moves from its text channel to a new forum. {name} is the agent’s name.',
+});
+export const MOVE_TO_FORUM_FAILED_DESCRIPTOR = msg({
+	message: 'Couldn’t move {name} to a forum: {reason}',
+	comment:
+		'Above the Try again button when editing an agent, when its move from its text channel to a new forum stopped part way; Try again continues it. {name} is the agent’s name, {reason} the error, in English.',
+});
+export const MOVE_TO_FORUM_AUDIENCE_DESCRIPTOR = msg({
+	message:
+		'The forum gets a new agent’s permissions at the top of {crew}, not the old channel’s own permissions or category, so more people may see it.',
+	comment:
+		'Under the chat mode field when editing an agent whose text channel has permissions or a category of its own, once Forum is chosen: the new forum won’t have them. {crew} is the name of the community it is made in.',
+});
+export const OLD_CHANNEL_RENAME_FAILED_DESCRIPTOR = msg({
+	message: '{name} moved to its forum, but its old channel couldn’t be renamed {oldName}: {reason}',
+	comment:
+		'On the Agents tab, when an agent moved from its text channel to a new forum but its old channel couldn’t be renamed. {name} is the agent’s name, {oldName} the name the old channel should get, {reason} the error, in English.',
+});
+export const OLD_CHANNEL_OVERWRITE_FAILED_DESCRIPTOR = msg({
+	message:
+		'{name} moved to its forum, but its old channel still has its bot’s own permissions, so the phone may open that channel for it: {reason}',
+	comment:
+		'On the Agents tab, when an agent moved from its text channel to a new forum and its old channel was renamed, but the permissions given to the agent’s bot there couldn’t be removed; the phone app picks an agent’s channel by them. {name} is the agent’s name, {reason} the error, in English.',
+});
+export const RENAME_AGAIN_DESCRIPTOR = msg({
+	message: 'Rename again',
+	comment: 'Button on the Agents tab that tries again to rename an agent’s old channel after its move to a forum.',
+});
 export const AGENT_ANSWER_IN_WINDOW_DESCRIPTOR = msg({
 	message: 'No direct message? Answer in {name}’s window instead: the command above opens it.',
 	comment:

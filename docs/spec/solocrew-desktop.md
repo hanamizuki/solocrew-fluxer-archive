@@ -544,9 +544,9 @@ channel saved) also has Edit, which puts its form in the tab's place, with Back;
 account's agent, one on another server and one whose setup didn't finish, which Create an
 Agent finishes, have none. The form is Create an Agent's page for that agent: the device, its
 crew and name as text, since its bot and channel were made with them, then the same fields,
-filled with its settings, and Save at the end. The chat mode offers only its channel's kind,
-Direct and A thread for each message for a text channel and Forum alone for a forum; moving a
-text-channel agent to a forum isn't part of editing yet. The Claude config is checked when
+filled with its settings, and Save at the end. A forum agent's chat mode offers Forum alone; a
+text-channel agent's offers Direct, A thread for each message and Forum, which moves it to a
+forum (below), and never back. The Claude config is checked when
 the form opens and whenever another is chosen, and Fable follows the chosen config's plan, as
 when creating; Save waits for both. The main folder starts as the agent's. When the Mac app
 says it isn't a folder inside `workspace/` any more (it was removed, or the SoloCrew folder
@@ -554,7 +554,8 @@ moved without it), the field says so and Save waits for another; the new folder 
 the agent is made when saving, and taken back if the Mac app then refuses the save, as when
 creating. Save is one save with the agent's ID and every setting on the page (Claude config,
 main folder, extra folders, permission choice, chat mode, model and effort), never its crew,
-name, bot or channel, and makes no request to the server. While it runs, Save shows progress
+name, bot or channel, and makes no request to the server, unless it moves the agent to a forum
+(below). While it runs, Save shows progress
 and nothing on the page can change, Back included, since the save may wait behind another
 agent's start and only the form can say it was refused; a refused save says why above Save
 and keeps the form as it was. A save returns to the list, which shows what was saved, the permission choice
@@ -565,6 +566,49 @@ what the running window was started with), until it is started or restarted from
 stopped or failed. A save during a start may or may not reach that start, so the note shows
 then too, with Restart, which the Mac app runs after that start. The note is kept in the app's memory only: reloading the app forgets it, and a
 restart made outside the app doesn't clear it.
+
+Moving to a forum: the server turns a text channel into an announcement channel at most, never
+into a forum, so a text-channel agent moves to a new one. Choosing Forum for it says under the
+field what Save will do: make a forum named like the old channel in the agent's crew, move the
+agent there and restart it, and keep the old channel and its messages, renamed `<name>-old`. The
+forum takes the old channel's name as the app knows it now, else the agent's. Save then works
+with the user's sign-in, bound to the account and server it starts with, as the setup is: it
+stops the agent, makes the forum as Create an Agent makes a Forum agent's (the bot's member
+overwrite, posts archiving after a week), saves it as the agent's channel in one save with
+Forum and the page's other settings, renames the old channel, takes the bot's own member
+overwrite off it and restarts the agent, which then listens in the forum only, since the plugin's
+access list is written from the record at each start. It is restarted, not started: a Start or
+Restart pressed on the Agents tab while it moved may have opened a window on the old channel,
+which a start would leave running. The phone finds an agent's channel by its
+name first, preferring among channels of that name one with the bot's own overwrite, and only
+then any channel with that overwrite, and a new forum sorts after the old channel. Without the
+overwrite there, the old channel no longer wins when its rename failed, or when the forum is
+renamed later; it still wins when both happen, as it then keeps the agent's name. The bot still
+sees the old channel if everyone in the crew does. The overwrite goes with the server's call for one overwrite, so the old channel's others stay as they
+are. The old channel's new name is cut so it stays within the server's 100 characters; a name that
+already ends in `-old` stays as it is, and a channel the server no longer has, or no longer shows
+the user, is left alone. One move runs at a time, whichever agent's, and the agent is read
+from the Mac app first, so a second Save, or a form opened before the move, makes no second
+forum; an agent another form moved already is only started if it isn't running. While it runs
+the page shows progress instead of what Save will do, and nothing on it can change. If it stops
+part way, the page says why, with Try again, which continues: a stop that failed, or that left
+the agent's window open (the page then says to stop it first), has made nothing; a forum the
+server refused (the crew no longer lets the user manage its channels, say) leaves the agent
+stopped, as its status says; and a forum the Mac app couldn't save is kept in the app's memory
+and saved first on the next try, with that try's settings, never made again; that try restarts
+the agent too, so one started in between doesn't stay on the old channel. Quitting the app
+before then makes the next try make another forum, as a setup makes another channel. A forum the
+server made whose answer never arrived (as when the account switches during that request, which
+aborts it) is made again on the next try, as for the setup. A rename or
+an overwrite that fails doesn't stop the move, and each is tried whether the other worked: for its
+owner, the agent's status says what is left on its old channel, and why, with Rename again (Try
+again when only the overwrite is left), which redoes only that, until it works. That is kept in
+the app's memory too, one at a time, so a second move whose old channel fails too replaces it. The forum is made at the
+crew's top level with only the bot's overwrite, so an old channel kept private by its own or its
+category's overwrites gives way to a forum everyone in the crew sees (the page says so under the
+chat mode, before Save, when the old channel has a category or overwrites besides its bot's, or
+the app doesn't know it); and
+an old channel whose name already ends in `-old` gives the forum that name too.
 
 ### Security
 

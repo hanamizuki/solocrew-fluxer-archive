@@ -109,7 +109,8 @@ export function modelProblem(model: SoloCrewModel | null, subscription: string |
 
 /**
  * The chat modes an agent may take: any while it has no channel. A channel is a text channel or a
- * forum for good, so once one is recorded only the modes of its kind.
+ * forum for good, so once one is recorded only the modes of its kind; an agent's edit may still move
+ * a text-channel agent to a new forum (ForumConversion).
  */
 export function chatModeChoices(
 	agent: Pick<SoloCrewAgent, 'channelId' | 'chatMode'> | undefined,
@@ -147,6 +148,10 @@ export interface AgentSetupRequest extends AgentSettings {
 }
 
 export type SpritePost = <T>(path: string, body: Record<string, unknown>) => Promise<T>;
+/** A PATCH, sent like a post and behind the same guard. */
+export type SpritePatch = SpritePost;
+/** A DELETE, behind the same guard as a post. */
+export type SpriteRemove = (path: string) => Promise<unknown>;
 
 /** What a setup reads from the Steward's or an agent's record. */
 interface BotRecord {
@@ -193,15 +198,24 @@ export function spriteApiUrl(apiPublicEndpoint: string): string {
 	return `${apiPublicEndpoint.replace(/\/+$/, '')}/v10`;
 }
 
+const SIGNED_OUT = 'The signed-in account or server changed during the setup; switch back to finish it.';
+
 /**
  * A post that refuses to send once `current` says the account or server the setup began with is no
  * longer signed in. Results already received are still saved, under the setup's own owner.
  */
 export function postWhile(post: SpritePost, current: () => boolean): SpritePost {
 	return async <T>(path: string, body: Record<string, unknown>): Promise<T> => {
-		if (!current())
-			throw new Error('The signed-in account or server changed during the setup; switch back to finish it.');
+		if (!current()) throw new Error(SIGNED_OUT);
 		return post<T>(path, body);
+	};
+}
+
+/** A DELETE that refuses to send as `postWhile` does. */
+export function removeWhile(remove: SpriteRemove, current: () => boolean): SpriteRemove {
+	return async (path) => {
+		if (!current()) throw new Error(SIGNED_OUT);
+		return remove(path);
 	};
 }
 
@@ -342,8 +356,9 @@ export function canEdit(
 
 /**
  * The save of an edit: the agent's ID and every setting the form can change. Never its crew, name,
- * bot or channel, which the bot and channel already made fix. Field by field, as `settings` may be
- * an agent, whose other fields the Mac app would refuse in an update.
+ * bot or channel, which the bot and channel already made fix; a move to a forum adds the new channel
+ * itself (moveToForum). Field by field, as `settings` may be an agent, whose other fields the Mac app
+ * would refuse in an update.
  */
 export function agentEdit(
 	agent: SoloCrewAgent,
@@ -423,7 +438,7 @@ export function strandsBot(agent: SoloCrewAgent | undefined, update: SoloCrewAge
 }
 
 /** `save`, with a failure as a SpriteSaveError; `keep`: the update holds a server result, to send again. */
-function recorder<U extends SoloCrewSpriteUpdate | SoloCrewAgentUpdate, R>(
+export function recorder<U extends SoloCrewSpriteUpdate | SoloCrewAgentUpdate, R>(
 	save: (update: U) => Promise<R>,
 	action: string,
 ): (update: U, keep: boolean) => Promise<R> {
