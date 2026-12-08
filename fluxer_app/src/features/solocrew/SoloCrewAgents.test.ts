@@ -57,10 +57,10 @@ describe('SoloCrewAgents', () => {
 	it('load replaces the list and keeps it when the read fails; put replaces an agent by its ID', async () => {
 		let answer: (state: SoloCrewState) => void = () => undefined;
 		const read = soloCrewAgents.load({state: () => new Promise((resolve) => (answer = resolve))});
-		assert.equal(soloCrewAgents.reading, true, 'a read under way');
+		assert.equal(soloCrewAgents.read, 'reading');
 		answer(stateWith([writer]));
 		await read;
-		assert.equal(soloCrewAgents.reading, false);
+		assert.equal(soloCrewAgents.read, 'done');
 		const moved = {...writer, channelId: '410', chatMode: 'forum'} as const;
 		soloCrewAgents.put(moved);
 		assert.deepEqual(soloCrewAgents.agents, [moved]);
@@ -70,7 +70,9 @@ describe('SoloCrewAgents', () => {
 			},
 		});
 		assert.deepEqual(soloCrewAgents.agents, [moved]);
+		assert.equal(soloCrewAgents.read, 'failed', 'the list is the one kept from before');
 		await soloCrewAgents.load({state: async () => stateWith([])});
 		assert.deepEqual(soloCrewAgents.agents, []);
+		assert.equal(soloCrewAgents.read, 'done');
 	});
 });

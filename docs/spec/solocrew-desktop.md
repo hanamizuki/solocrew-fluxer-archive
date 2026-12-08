@@ -626,8 +626,9 @@ Steward's channel and every other channel have none either.
 The tab list is decided at once, so the window keeps the agents it last read from the Mac app and
 reads them again whenever channel settings open. The tab follows that read once it answers (the
 first time after the app starts, the tab shows only then), and a read that fails keeps the list
-from before. Opened while that read is under way, the tab waits for it, so its form never starts
-from older settings, which its save would put back.
+from before for the tab list only. Opened while that read is under way, the tab waits for it, and
+after a read that failed it says it couldn't load, with Try again, which reads again: its form
+never starts from older settings, which its save would put back.
 
 The tab holds the agent's status as the Agents tab shows it (its problems, Start, Stop and
 Restart, the command that opens its window, its "Don't ask before each action" choice and the

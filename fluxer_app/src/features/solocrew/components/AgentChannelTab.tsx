@@ -11,7 +11,10 @@ import {agentForChannel, soloCrewAgents} from '@app/features/solocrew/SoloCrewAg
 import {soloCrewDesktop} from '@app/features/solocrew/SoloCrewDesktop';
 import * as M from '@app/features/solocrew/SoloCrewMessages';
 import {canEdit} from '@app/features/solocrew/SpriteSetup';
-import {ChannelSettingsTabPending} from '@app/features/user/components/settings_utils/ChannelSettingsTabStates';
+import {
+	ChannelSettingsTabPending,
+	ChannelSettingsTabUnavailable,
+} from '@app/features/user/components/settings_utils/ChannelSettingsTabStates';
 import {useLingui} from '@lingui/react/macro';
 import {observer} from 'mobx-react-lite';
 import {useEffect, useState} from 'react';
@@ -27,12 +30,23 @@ const AgentChannelTab = observer(({channelId}: {channelId: string}) => {
 		soloCrewAgents.show(channelId);
 		return () => soloCrewAgents.show(null);
 	}, [channelId]);
-	// The list kept from before may be older than what the read the settings started brings: the form
-	// opens on that read, so it doesn't save older settings back.
-	if (soloCrewAgents.reading)
+	if (desktop === null) return null;
+	// The list kept from before may be older than the agent as the Mac app has it now: the form opens
+	// only on a read that answered, so it doesn't save older settings back.
+	if (soloCrewAgents.read === 'reading') {
 		return <ChannelSettingsTabPending data-flx="solocrew.agent-channel-tab.channel-settings-tab-pending" />;
+	}
+	if (soloCrewAgents.read === 'failed') {
+		return (
+			<ChannelSettingsTabUnavailable
+				error={null}
+				retry={() => void soloCrewAgents.load(desktop)}
+				data-flx="solocrew.agent-channel-tab.channel-settings-tab-unavailable"
+			/>
+		);
+	}
 	const agent = soloCrewAgents.agents.find((other) => other.id === agentId);
-	if (desktop === null || agent === undefined || !canEdit(agent, account)) return null;
+	if (agent === undefined || !canEdit(agent, account)) return null;
 	const moved = agent.channelId !== channelId;
 	// The form keeps the agent it opened with, so it opens again whenever what it edits was saved, from
 	// whichever opening of this tab, not when the status saves the permission choice, which the form
@@ -56,7 +70,16 @@ const AgentChannelTab = observer(({channelId}: {channelId: string}) => {
 				<AgentForm
 					key={JSON.stringify(edited)}
 					desktop={desktop}
-					mode={{kind: 'edit', agent, onSaved: soloCrewAgents.put, hidePermissionChoice: true}}
+					// A move's agent is in the list from the moment it was saved (ForumConversion): put again at
+					// the move's end, it could replace a permission choice the status saved meanwhile.
+					mode={{
+						kind: 'edit',
+						agent,
+						onSaved: (saved) => {
+							if (saved.channelId === channelId) soloCrewAgents.put(saved);
+						},
+						hidePermissionChoice: true,
+					}}
 					data-flx="solocrew.agent-channel-tab.agent-form"
 				/>
 			)}

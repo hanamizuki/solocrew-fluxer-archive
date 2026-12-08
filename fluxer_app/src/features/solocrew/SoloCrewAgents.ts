@@ -15,8 +15,11 @@ class SoloCrewAgents {
 	 * agent moved to a forum from it can say where it went.
 	 */
 	shownIn: string | null = null;
-	/** Whether a read is under way, which may bring newer agents than the list kept meanwhile. */
-	reading = false;
+	/**
+	 * The last read from the Mac app: under way, which may bring newer agents than the list kept
+	 * meanwhile, done, or failed, when the list is the one kept from before.
+	 */
+	read: 'reading' | 'done' | 'failed' = 'done';
 
 	constructor() {
 		// Shallow: a deep observable would turn what goes to the Mac app into a proxy, which IPC can't copy.
@@ -25,11 +28,11 @@ class SoloCrewAgents {
 
 	/** Reads the agents from the Mac app; a read that fails keeps the last list. */
 	async load(desktop: Pick<SoloCrewDesktopAPI, 'state'>): Promise<void> {
-		this.reading = true;
+		this.read = 'reading';
 		const state = await desktop.state().catch(() => null);
 		runInAction(() => {
 			if (state !== null) this.agents = state.agents;
-			this.reading = false;
+			this.read = state === null ? 'failed' : 'done';
 		});
 	}
 
