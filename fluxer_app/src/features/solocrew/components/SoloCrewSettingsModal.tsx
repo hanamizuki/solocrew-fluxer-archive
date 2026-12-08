@@ -675,7 +675,8 @@ export const ClaudeConfigChoice = observer(function ClaudeConfigChoice({
 					options={configs.map((folder) => ({value: folder, name: folder}))}
 					value={claudeConfig}
 					onChange={onPick}
-					disabled={disabled}
+					// Held while a config is made on the device, which is then chosen: no choice made meanwhile is lost.
+					disabled={disabled || asked?.state === 'making'}
 					data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.radio-group.pick"
 				/>
 			)}
