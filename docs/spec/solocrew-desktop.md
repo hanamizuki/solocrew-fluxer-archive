@@ -749,8 +749,8 @@ forum from the tab shows the move's progress in the form, which holds the tab, u
 ends; the old channel's settings then say that the agent moved to another channel, above its
 status, without the form: its button opens the new channel, a rename of the old channel that
 failed is offered again there, and a later step that failed, such as the restart, is said too,
-with the status's own Start or Restart, as is what the save couldn't change on the bot's names.
-The tab stays while it is open; once the user leaves it the old channel has none, while the
+with the status's own Start or Restart; a move that finished also says what its save couldn't
+change on the bot's names. The tab stays while it is open; once the user leaves it the old channel has none, while the
 forum's settings have it.
 
 SoloCrew settings' Agents tab stays, listing every agent, even one whose channel is gone or that

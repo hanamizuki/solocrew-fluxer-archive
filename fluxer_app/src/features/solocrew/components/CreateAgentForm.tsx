@@ -41,7 +41,6 @@ import {
 import styles from '@app/features/solocrew/components/SoloCrewSettingsModal.module.css';
 import {deviceInstalls} from '@app/features/solocrew/DeviceInstalls';
 import {forumConversion, hasOwnAudience, oldChannelName} from '@app/features/solocrew/ForumConversion';
-import {soloCrewAgents} from '@app/features/solocrew/SoloCrewAgents';
 import * as M from '@app/features/solocrew/SoloCrewMessages';
 import {
 	AGENT_PERMISSIONS,
@@ -103,6 +102,7 @@ import {
 	type SoloCrewState,
 	THIS_MAC,
 } from '@fluxer/desktop_ipc/src/SoloCrewContract';
+import type {GuildMemberData} from '@fluxer/schema/src/domains/guild/GuildMemberSchemas';
 import {UsernameType} from '@fluxer/schema/src/primitives/UserValidators';
 import type {I18n, MessageDescriptor} from '@lingui/core';
 import {useLingui} from '@lingui/react/macro';
@@ -343,19 +343,21 @@ async function readBotNames(guildId: string, botId: string): Promise<BotNames> {
 }
 
 /**
- * `patch`, also putting the username a bot's rename answers with into the users this window keeps: the
- * server tells other sessions only through the bot's own connection, which a stopped agent hasn't, and
- * the member update the nickname then makes, which a passive session in a large crew doesn't get.
+ * `patch`, also putting what the server answers a bot's rename and nickname with into what this window
+ * keeps: the server tells other sessions of a stopped bot's new username only through the member update
+ * the nickname then makes, which a passive session in a large crew doesn't get, nor the nickname's own.
  */
-function keepingBotUsername(patch: SpritePatch): SpritePatch {
+function keepingBotNames(patch: SpritePatch): SpritePatch {
 	return async <T,>(path: string, body: Record<string, unknown>): Promise<T> => {
 		const answer = await patch<T>(path, body);
-		// Of the setup's and the edit's PATCHes, only the rename sends a username.
+		// Of the setup's and the edit's PATCHes, only the rename sends a username, and the nickname a nick.
 		const bot = answer as {id: string; username: string; discriminator: string};
 		const user = typeof body.username === 'string' ? Users.getUser(bot.id) : undefined;
 		if (user !== undefined) {
 			Users.handleUserUpdate({...user.toJSON(), username: bot.username, discriminator: bot.discriminator});
 		}
+		const crew = typeof body.nick === 'string' ? /^\/guilds\/(\d+)\/members\//.exec(path)?.[1] : undefined;
+		if (crew !== undefined) GuildMembers.handleMemberAdd(crew, answer as GuildMemberData);
 		return answer;
 	};
 }
@@ -575,7 +577,7 @@ const NewAgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktop
 		// app would refuse in an update.
 		const {device, chatMode, model, effort, mainFolder, extraFolders, skipPermissions} = settings;
 		await withSignedInPost(ownerId, (post, apiUrl, patch) =>
-			agentSetup.create(post, keepingBotUsername(patch), desktop, {
+			agentSetup.create(post, keepingBotNames(patch), desktop, {
 				name: trimmed,
 				username: username.trim(),
 				device,
@@ -1373,14 +1375,6 @@ const EditAgentForm = observer((props: EditAgentFormProps) => {
 		await withSignedInPost(ownerId, async (post, _apiUrl, patch, remove) => {
 			const moved = await forumConversion.run(post, patch, remove, desktop, opened, edit, channelName);
 			if (moved !== null) onSaved(moved, problems);
-			else if (problems !== null) {
-				// The forum may be saved though a later step failed, which the move says: the page then has the
-				// agent on its forum, and what the save couldn't change on the bot's names goes there too.
-				const onForum = soloCrewAgents.agents.find(
-					(other) => other.id === opened.id && other.channelId !== opened.channelId,
-				);
-				if (onForum !== undefined) onSaved(onForum, problems);
-			}
 		});
 	};
 
@@ -1395,7 +1389,7 @@ const EditAgentForm = observer((props: EditAgentFormProps) => {
 		// A nickname call that failed goes again, even one that only took a new username to the crew.
 		const current = nameProblems?.nickname != null ? {...bot, nick: null} : bot;
 		await withSignedInPost(ownerId, async (_post, _apiUrl, patch) => {
-			const {names, problems} = await editBotNames(keepingBotUsername(patch), opened, current, username.trim());
+			const {names, problems} = await editBotNames(keepingBotNames(patch), opened, current, username.trim());
 			setBot(names);
 			if (problems.username !== null || problems.nickname !== null) failed = problems;
 		});
