@@ -839,7 +839,7 @@ export const HOMEBREW_PASSWORD_DESCRIPTOR = msg({
 export const HOMEBREW_WRONG_PASSWORD_DESCRIPTOR = msg({
 	message: '{device} didn’t take that password. Try again.',
 	comment:
-		'In the dialog that asks for the password before installing Homebrew and tmux on another Mac, when the password typed last didn’t work there. {device} is that Mac’s name.',
+		'In the dialog that asks for the password before installing Homebrew and tmux on another Mac, when the password typed last didn’t work there, and under the install button until the next try. {device} is that Mac’s name.',
 });
 export const INSTALLING_HOMEBREW_ON_DEVICE_DESCRIPTOR = msg({
 	message: 'Installing Homebrew and tmux on {device}… This can take several minutes.',
