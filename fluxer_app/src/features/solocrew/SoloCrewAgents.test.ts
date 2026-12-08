@@ -75,4 +75,15 @@ describe('SoloCrewAgents', () => {
 		assert.deepEqual(soloCrewAgents.agents, []);
 		assert.equal(soloCrewAgents.read, 'done');
 	});
+
+	it('only the latest read decides, when settings open again before the first answers', async () => {
+		let first: (state: SoloCrewState) => void = () => undefined;
+		const older = soloCrewAgents.load({state: () => new Promise((resolve) => (first = resolve))});
+		const newer = soloCrewAgents.load({state: async () => stateWith([writer])});
+		await newer;
+		first(stateWith([]));
+		await older;
+		assert.deepEqual(soloCrewAgents.agents, [writer]);
+		assert.equal(soloCrewAgents.read, 'done');
+	});
 });

@@ -79,6 +79,7 @@ const AgentChannelTab = observer(({channelId}: {channelId: string}) => {
 							if (saved.channelId === channelId) soloCrewAgents.put(saved);
 						},
 						hidePermissionChoice: true,
+						unsavedChangesTab: 'agent',
 					}}
 					data-flx="solocrew.agent-channel-tab.agent-form"
 				/>

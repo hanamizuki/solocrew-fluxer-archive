@@ -634,9 +634,11 @@ The tab holds the agent's status as the Agents tab shows it (its problems, Start
 Restart, the command that opens its window, its "Don't ask before each action" choice and the
 note to restart it), without Edit, and under it the agent's form, as Edit opens it but without
 Back and without the permission choice, which the status has already, so the page has one control
-for it, and a change there keeps the form's unsaved edits. A save from the form opens the form
-again on what was saved, also when the tab was left and opened again while that save ran. A
-move to a forum made anywhere updates the agents the window keeps. A text-channel agent
+for it, and a change there keeps the form's unsaved edits. Edits not saved yet, or a save under
+way, hold the tab as the other channel settings tabs hold theirs: leaving it or closing the
+settings first shows their unsaved-changes banner, which resets or saves them. A save from the
+form opens the form again on what was saved. A move to a forum made anywhere updates the agents
+the window keeps. A text-channel agent
 moved to a forum from the tab leaves the old channel's settings saying that the agent moved to
 another channel, above its status, without the form: its button opens the new channel, and a
 rename of the old channel that failed is offered again there. The tab stays while it is open; once

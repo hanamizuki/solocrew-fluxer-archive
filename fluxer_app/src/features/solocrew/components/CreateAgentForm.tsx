@@ -53,6 +53,7 @@ import {
 } from '@app/features/solocrew/SpriteSetup';
 import {agentRestarts, agentSetup} from '@app/features/solocrew/SpriteSetupState';
 import {Button} from '@app/features/ui/button/Button';
+import * as UnsavedChangesCommands from '@app/features/ui/commands/UnsavedChangesCommands';
 import {Combobox} from '@app/features/ui/components/form/FormCombobox';
 import {Input} from '@app/features/ui/components/form/FormInput';
 import {Spinner} from '@app/features/ui/components/Spinner';
@@ -133,6 +134,8 @@ export type AgentFormMode =
 			readonly onBack?: () => void;
 			/** Leaves out the permission choice, for a page whose agent status has it already. */
 			readonly hidePermissionChoice?: boolean;
+			/** The settings tab whose unsaved-changes guard holds edits not saved yet, or a save under way. */
+			readonly unsavedChangesTab?: string;
 	  };
 
 export const AgentForm = observer(({desktop, mode}: {desktop: SoloCrewDesktopAPI; mode: AgentFormMode}) =>
@@ -145,6 +148,7 @@ export const AgentForm = observer(({desktop, mode}: {desktop: SoloCrewDesktopAPI
 			onSaved={mode.onSaved}
 			onBack={mode.onBack}
 			hidePermissionChoice={mode.hidePermissionChoice}
+			unsavedChangesTab={mode.unsavedChangesTab}
 			data-flx="solocrew.create-agent-form.agent-form.edit-agent-form"
 		/>
 	),
@@ -783,6 +787,7 @@ interface EditAgentFormProps {
 	readonly onSaved: (agent: SoloCrewAgent) => void;
 	readonly onBack?: () => void;
 	readonly hidePermissionChoice?: boolean;
+	readonly unsavedChangesTab?: string;
 }
 
 /**
@@ -791,7 +796,8 @@ interface EditAgentFormProps {
  * stays a forum, and a text-channel agent keeps its channel unless it moves to a forum, which makes
  * the forum with the user's sign-in (ForumConversion); any other save makes no server call.
  */
-const EditAgentForm = observer(({desktop, agent, onSaved, onBack, hidePermissionChoice}: EditAgentFormProps) => {
+const EditAgentForm = observer((props: EditAgentFormProps) => {
+	const {desktop, agent, onSaved, onBack, hidePermissionChoice, unsavedChangesTab} = props;
 	const {i18n} = useLingui();
 	// The agent as the form opened it: the fields start from it, and a window started before runs with it.
 	const [opened] = useState(agent);
@@ -868,6 +874,29 @@ const EditAgentForm = observer(({desktop, agent, onSaved, onBack, hidePermission
 			setSaving(false);
 		}
 	};
+
+	// Edits not saved yet, or a save under way, which only this form can say was refused: a page with an
+	// unsaved-changes guard (channel settings) keeps them from being left, and its banner resets or saves.
+	const unsaved =
+		busy ||
+		(Object.keys(settings) as Array<keyof AgentSettings>).some(
+			(key) => JSON.stringify(settings[key]) !== JSON.stringify(opened[key]),
+		);
+	const latestSave = useRef(save);
+	latestSave.current = save;
+	useEffect(() => {
+		if (unsavedChangesTab === undefined) return;
+		UnsavedChangesCommands.setUnsavedChanges(unsavedChangesTab, unsaved);
+		UnsavedChangesCommands.setTabData(unsavedChangesTab, {
+			onReset: () => setSettings(opened),
+			onSave: () => void latestSave.current(),
+			isSubmitting: busy,
+		});
+	}, [unsavedChangesTab, unsaved, busy, opened]);
+	useEffect(() => {
+		if (unsavedChangesTab === undefined) return;
+		return () => UnsavedChangesCommands.clearUnsavedChanges(unsavedChangesTab);
+	}, [unsavedChangesTab]);
 
 	return (
 		<section className={styles.section} data-flx="solocrew.create-agent-form.edit-agent-form.section">

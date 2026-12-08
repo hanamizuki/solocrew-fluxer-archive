@@ -20,6 +20,8 @@ class SoloCrewAgents {
 	 * meanwhile, done, or failed, when the list is the one kept from before.
 	 */
 	read: 'reading' | 'done' | 'failed' = 'done';
+	/** Reads started, so only the latest one's answer counts. */
+	private reads = 0;
 
 	constructor() {
 		// Shallow: a deep observable would turn what goes to the Mac app into a proxy, which IPC can't copy.
@@ -28,9 +30,11 @@ class SoloCrewAgents {
 
 	/** Reads the agents from the Mac app; a read that fails keeps the last list. */
 	async load(desktop: Pick<SoloCrewDesktopAPI, 'state'>): Promise<void> {
+		const read = ++this.reads;
 		this.read = 'reading';
 		const state = await desktop.state().catch(() => null);
 		runInAction(() => {
+			if (read !== this.reads) return;
 			if (state !== null) this.agents = state.agents;
 			this.read = state === null ? 'failed' : 'done';
 		});
