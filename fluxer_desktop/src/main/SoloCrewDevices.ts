@@ -295,6 +295,8 @@ interface DeviceRun {
 
 // A script that ended well without saying so never ran: something else answered the login.
 export const NOT_RUN = 'The Mac ran another command instead of SoloCrew’s (a forced command, say)';
+// Why a command failed when its time ran out and ssh was ended.
+export const NO_ANSWER = 'No answer in time';
 
 /** A script for ssh's standard input, and how long and how much it may answer with. */
 export interface DeviceInput {
@@ -375,7 +377,7 @@ export async function runOnDevice(
 	}
 	const problem = sshProblem(result, `${target.user}@${target.tailnet?.ip ?? target.address}: Permission denied (`);
 	// Killed by the timeout, its last line can be nc's word that it connected.
-	const said = result.code === null ? 'No answer in time' : result.stderr.trim().split('\n').at(-1)?.trim();
+	const said = result.code === null ? NO_ANSWER : result.stderr.trim().split('\n').at(-1)?.trim();
 	const reason = problem === null || !said ? null : said.slice(0, MAX_REASON_LENGTH);
 	return {problem, reason, code: result.code, stdout: result.stdout};
 }
@@ -676,18 +678,25 @@ export async function discoverDevices(
 	return {tailscale: 'off', peers: [], user};
 }
 
+/**
+ * A device account's password as the app takes it, for pairing's ssh or sudo there: an askpass helper
+ * hands either one line, and an environment variable can't carry a NUL.
+ */
+export function isDevicePassword(value: unknown): value is string {
+	return (
+		typeof value === 'string' &&
+		value !== '' &&
+		Buffer.byteLength(value) <= MAX_PASSWORD_BYTES &&
+		!/[\0\n\r]/.test(value)
+	);
+}
+
 /** A pairing request with exactly its four fields. The address and node are checked against discovery, not here. */
 export function readPairRequest(value: unknown): SoloCrewPairRequest | null {
 	const request = readExactPlainRecord({value, expectedKeys: ['address', 'node', 'user', 'password']});
 	if (request === null) return null;
 	const {address, node, user, password} = request;
-	// askpass hands ssh one line, and an environment variable can't carry a NUL.
-	const isPassword =
-		typeof password === 'string' &&
-		password !== '' &&
-		Buffer.byteLength(password) <= MAX_PASSWORD_BYTES &&
-		!/[\0\n\r]/.test(password);
-	return typeof address === 'string' && isNodeId(node) && isDeviceUser(user) && isPassword
+	return typeof address === 'string' && isNodeId(node) && isDeviceUser(user) && isDevicePassword(password)
 		? {address, node, user, password}
 		: null;
 }

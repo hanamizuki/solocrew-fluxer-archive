@@ -622,7 +622,7 @@ msgstr "Every other Mac on your tailnet is already added. To add another, instal
 msgid "It doesn’t show the host key recorded when it was added, so this Mac won’t connect. That happens when macOS was reinstalled on it, or when its Tailscale name now belongs to another Mac. Only if you know why, remove it and add it again."
 msgstr "It doesn’t show the host key recorded when it was added, so this Mac won’t connect. That happens when macOS was reinstalled on it, or when its Tailscale name now belongs to another Mac. Only if you know why, remove it and add it again."
 
-#. Label of the password field in Add a Device: the password of that account on the other Mac. {name} is the Mac’s name.
+#. Label of the password field in Add a Device, and in the dialog before installing Homebrew on another Mac: the password of that account on the other Mac. {name} is the Mac’s name.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "Password on {name}"
 msgstr "Password on {name}"
@@ -860,10 +860,60 @@ msgstr "Installing {tool} on {device}…"
 msgid "Couldn’t install {tool} on {device}: {reason}"
 msgstr "Couldn’t install {tool} on {device}: {reason}"
 
-#. Shown above the commands that install Homebrew and tmux, to run on another Mac that lacks both. {device} is that Mac’s name.
+#. Button that installs Homebrew, then tmux, on another Mac over SSH, after asking for the password of the account this Mac uses there. {device} is that Mac’s name.
 #: src/features/solocrew/SoloCrewMessages.ts
-msgid "Homebrew isn’t on {device}, so this Mac can’t install tmux there. Install Homebrew, then tmux, in Terminal on {device}, then check again:"
-msgstr "Homebrew isn’t on {device}, so this Mac can’t install tmux there. Install Homebrew, then tmux, in Terminal on {device}, then check again:"
+msgid "Install Homebrew and tmux on {device}"
+msgstr "Install Homebrew and tmux on {device}"
+
+#. Shown above the button that installs Homebrew and tmux on another Mac that lacks both. {device} is that Mac’s name; Command Line Tools is the name of Apple’s developer tools, keep it as Apple does in your language.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Homebrew, which tmux is installed with, isn’t on {device}. This Mac can install Homebrew there, with Apple’s Command Line Tools if they’re missing, then tmux: it asks once for the password of the account it uses on {device}, for the steps that need an administrator, and can take several minutes."
+msgstr "Homebrew, which tmux is installed with, isn’t on {device}. This Mac can install Homebrew there, with Apple’s Command Line Tools if they’re missing, then tmux: it asks once for the password of the account it uses on {device}, for the steps that need an administrator, and can take several minutes."
+
+#. Title of the dialog that asks for the password before installing Homebrew and tmux on another Mac. {device} is that Mac’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Install Homebrew and tmux on {device}?"
+msgstr "Install Homebrew and tmux on {device}?"
+
+#. Body of the dialog that asks for the password before installing Homebrew and tmux on another Mac; the password field follows. {device} is that Mac’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Enter the password of the account this Mac uses on {device}, for the steps that need an administrator. It’s used for this install only and isn’t kept."
+msgstr "Enter the password of the account this Mac uses on {device}, for the steps that need an administrator. It’s used for this install only and isn’t kept."
+
+#. In the dialog that asks for the password before installing Homebrew and tmux on another Mac, when the password typed last didn’t work there. {device} is that Mac’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "{device} didn’t take that password. Try again."
+msgstr "{device} didn’t take that password. Try again."
+
+#. Shown while Homebrew and tmux are being installed on another Mac. {device} is that Mac’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Installing Homebrew and tmux on {device}… This can take several minutes."
+msgstr "Installing Homebrew and tmux on {device}… This can take several minutes."
+
+#. Shown when installing Homebrew on another Mac stopped, before installing anything, because the account isn’t an administrator there. {device} is that Mac’s name; the path names the macOS settings; use the names macOS shows in your language.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "The account this Mac uses on {device} isn’t an administrator there, so it can’t install Homebrew. Make it one in System Settings → Users & Groups on {device}, then try again."
+msgstr "The account this Mac uses on {device} isn’t an administrator there, so it can’t install Homebrew. Make it one in System Settings → Users & Groups on {device}, then try again."
+
+#. Shown when installing Homebrew on another Mac didn’t start because an earlier install there hasn’t ended yet. {device} is that Mac’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Homebrew is still being installed on {device} from an earlier try. Check again in a few minutes."
+msgstr "Homebrew is still being installed on {device} from an earlier try. Check again in a few minutes."
+
+#. Shown when this Mac stopped waiting for the install of Homebrew and tmux on another Mac. {device} is that Mac’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Installing Homebrew and tmux on {device} didn’t finish within 30 minutes. It may still be running there: check again in a few minutes."
+msgstr "Installing Homebrew and tmux on {device} didn’t finish within 30 minutes. It may still be running there: check again in a few minutes."
+
+#. Shown when Homebrew’s installer, its download or brew failed on another Mac; the last lines of their error output follow, in English. {device} is that Mac’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Couldn’t install Homebrew and tmux on {device}. The last lines it printed:"
+msgstr "Couldn’t install Homebrew and tmux on {device}. The last lines it printed:"
+
+#. Shown when installing Homebrew and tmux on another Mac couldn’t reach it or start. {device} is that Mac’s name; {reason} is the error, in English.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Couldn’t install Homebrew and tmux on {device}: {reason}"
+msgstr "Couldn’t install Homebrew and tmux on {device}: {reason}"
 
 #. Shown above the command that signs a Claude Code config in on another Mac. {device} is that Mac’s name.
 #: src/features/solocrew/SoloCrewMessages.ts

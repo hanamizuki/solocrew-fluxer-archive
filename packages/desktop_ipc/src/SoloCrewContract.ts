@@ -34,6 +34,7 @@ export const SOLOCREW_CHANNELS = {
 	deviceClaudeConfigs: 'solocrew:device-claude-configs',
 	isDeviceFolder: 'solocrew:is-device-folder',
 	installOnDevice: 'solocrew:install-on-device',
+	installHomebrewOnDevice: 'solocrew:install-homebrew-on-device',
 } as const;
 
 /** What the user installs; the macOS app fetches bun itself when the Mac has none. */
@@ -285,6 +286,20 @@ export type SoloCrewPairing =
 /** Whether this Mac can reach the device with its key right now. */
 export type SoloCrewDeviceReach = 'reachable' | Exclude<SoloCrewDeviceProblem, 'key-refused'>;
 
+/** What installing Homebrew, then tmux, on a device came to. */
+export interface SoloCrewHomebrewInstall {
+	/**
+	 * `wrong-password`: sudo didn't take the password there, and nothing was installed. `not-admin`: the
+	 * account isn't an administrator there, and nothing was installed. `busy`: Homebrew's installer is
+	 * still running there from an earlier try. `unreachable`: ssh couldn't reach the device. `timeout`: no
+	 * answer in 30 minutes; the install may still be running there. `failed`: the download, Homebrew's
+	 * installer or brew failed.
+	 */
+	readonly outcome: 'installed' | 'wrong-password' | 'not-admin' | 'busy' | 'unreachable' | 'timeout' | 'failed';
+	/** With `unreachable`, ssh's last error line; with `failed`, the last lines of the error output. */
+	readonly reason: string | null;
+}
+
 /** What removing a device did. */
 export interface SoloCrewRemoval {
 	/** The devices left. */
@@ -351,4 +366,10 @@ export interface SoloCrewDesktopAPI {
 	 * with the installer's or ssh's last error line.
 	 */
 	installOnDevice(device: string, tool: SoloCrewTool): Promise<void>;
+	/**
+	 * Homebrew with its official installer (and Apple's Command Line Tools when missing), then tmux, on a
+	 * device over SSH. `password` is the device account's, for sudo there: used for this one install,
+	 * never kept.
+	 */
+	installHomebrewOnDevice(device: string, password: string): Promise<SoloCrewHomebrewInstall>;
 }

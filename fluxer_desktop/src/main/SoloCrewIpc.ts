@@ -13,6 +13,7 @@ import {requirePrivilegedRendererDocumentSender} from '@electron/main/Privileged
 import {chatModeInstructions} from '@electron/main/SoloCrewChatModes';
 import {
 	discoverDevices,
+	isDevicePassword,
 	pairDevice,
 	reachDevice,
 	readPairRequest,
@@ -54,6 +55,7 @@ import {
 	deviceClaudeConfigs,
 	devicePaths,
 	holdOnDevice,
+	installHomebrewOnDevice,
 	installOnDevice,
 	listDeviceFolders,
 	removeDeviceFolder,
@@ -1199,6 +1201,17 @@ function registerDeviceHandlers(): void {
 			if (tool !== 'claude' && tool !== 'tmux') throw new Error('Invalid tool');
 			// Minutes, and on the device alone: nothing here waits for it.
 			return installOnDevice(SYSTEM_OPENSSH, paths, device, tool satisfies SoloCrewTool);
+		},
+		false,
+	);
+	handle(
+		SOLOCREW_CHANNELS.installHomebrewOnDevice,
+		async (_event, value, password) => {
+			const paths = soloCrewPaths();
+			const device = await findDevice(paths, value);
+			// The error never repeats what was sent.
+			if (!isDevicePassword(password)) throw new Error('Invalid password');
+			return installHomebrewOnDevice(SYSTEM_OPENSSH, paths, device, password);
 		},
 		false,
 	);

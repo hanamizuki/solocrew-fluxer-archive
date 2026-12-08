@@ -709,6 +709,18 @@ the user can't see.
   in single quotes (see Agents on devices). A device's config is one it offers or one of its
   agents uses; its folders are checked there; device IDs are ones the Mac app made, and only
   paired devices are reached. The bot token goes only into the agent's `.env` there (0600).
+- The password for installing Homebrew on a device: the window asks for it in a `type=password`
+  field kept only in that dialog's state, which Install clears as it hands the password over, and
+  the macOS app takes it as pairing's (1,023 bytes at most, without a line break or NUL). It reaches
+  the device only inside the script on ssh's standard input, as one of its single-quoted values, so
+  it is in neither Mac's process arguments; the app doesn't log or keep it, and masks it in what
+  comes back should anything there print it. On the device it stays a variable of the script's shell,
+  put only in the environment of `sudo -A -v` and of Homebrew's installer, and so of what the
+  installer starts (processes of the account whose password it is), whose sudo runs the askpass
+  helper: a script made for that install, mode 0700, in a new `mktemp -d` folder that a trap removes
+  on every exit, which prints the password from its environment and holds none of it. The login
+  shell's PATH probe, `dseditgroup`, the installer's download and `brew install tmux` don't get it,
+  and nothing writes it to a file.
 - A start, here or on a device, refuses a Claude config whose settings (`settings.json` in it,
   the Mac's managed settings, or the main folder's own `.claude/settings.json` and
   `.claude/settings.local.json`) set `CLAUDE_CODE_PLUGIN_DIRS` or `CLAUDE_CODE_PLUGIN_SEED_DIR` in
@@ -946,7 +958,8 @@ here, with the same window, values and plugin patch.
   in single quotes, so no login shell reads any of them, and the script runs as one block that reads
   nothing from standard input, so no command in it takes the rest. It ends with a line of its own
   saying it ran to its end. ssh's own failure (exit 255), or no answer in 30 seconds (a minute for
-  a window change, 10 minutes for a start, 15 for an install), means the device can't be reached.
+  a window change, 10 minutes for a start, 15 for an install, 30 for installing Homebrew), means the
+  device can't be reached.
   Tools are looked for on the login shell's PATH, probed as this Mac probes its own, then in
   `/opt/homebrew/bin`, `/usr/local/bin`, `~/.local/bin` (Claude Code's installer's) and
   `~/.solocrew/bin`, which are also last on the agent window's PATH.
@@ -966,8 +979,22 @@ here, with the same window, values and plugin patch.
   downloaded first, then run with bash), and tmux with Homebrew (`brew install tmux`), each only after
   the user confirms, run there as its account with umask 022; once one ends, the config shown then
   is checked again, and while the tool is still missing the form says why it failed, with the
-  installer's last line. Without Homebrew it shows the commands that install Homebrew, then tmux, to
-  run on the device.
+  installer's last line. Without Homebrew, the form offers to install Homebrew there, then tmux
+  (Apple's Command Line Tools too, which Homebrew's installer installs when they're missing), and
+  asks for the password of the device's account in a dialog (see Security). The device's script
+  stops before installing anything when the account isn't an administrator there
+  (`dseditgroup -o checkmember`), checks the password with `sudo -A -v`, tried once, so a wrong one
+  fails once and the dialog asks again, then downloads Homebrew's official installer
+  (`https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh`) and runs it with bash,
+  `NONINTERACTIVE=1` and `SUDO_ASKPASS`, then `brew install tmux` with the brew it finds, and
+  `sudo -k`. It doesn't change the account's shell files. When Homebrew is there by then, only
+  `brew install tmux` runs. While it runs the form says so; it can take many minutes. It ends
+  installed (and the config is checked again), stopped for a wrong password or an account that isn't
+  an administrator, unable to reach the device, failed (the download, the installer or brew, with
+  the last lines of their error output), or without an answer in 30 minutes, when it may still be
+  running there. The installer runs under `~/.solocrew/.homebrew-lock` there, so while one is still
+  running (from a try this Mac stopped waiting for, or another Mac's), a new one stops and says so.
+  One install runs on a device at a time from this Mac; another asked for meanwhile is refused.
 - Folders: the main folder is a folder inside the device's `~/SoloCrew/workspace/` once links are
   resolved there, whose real path a save would accept; the list offers what this Mac's list would
   (hidden folders left out, links not followed but a linked workspace itself, the folders in those
