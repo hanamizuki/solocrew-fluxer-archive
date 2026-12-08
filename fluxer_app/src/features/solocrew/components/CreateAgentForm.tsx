@@ -482,8 +482,8 @@ export function DeviceField({
 }
 
 /**
- * The crew field: the crews the caller found the user may add a bot to with the Steward's permissions
- * and make its channel in (canAddAgent), or why there is none, naming those permissions.
+ * The crew field: the crews the caller offers, which pass canAddAgent, or why there is none, naming the
+ * permissions canAddAgent asks for.
  */
 export function CrewChoice({
 	crews,

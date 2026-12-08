@@ -1292,10 +1292,11 @@ status is asked for every five seconds, never while a request is pending.
      server didn't finish its setup, or is the one the last try saved, which a try there continues;
      checked as in Create an Agent, so only one this Mac reaches now can be chosen. This Mac isn't
      offered. With none left, the field says so and points to the Devices tab.
-  2. Crew: as in Create an Agent, the crews where the user may add the bot with the Steward's
-     permissions and make its channel, with this Mac's Steward's crew chosen first when it is one of
-     them. A Steward being finished whose channel exists stays in that channel's crew, which the field
-     names instead.
+  2. Crew: the crews that pass Create an Agent's permission check (adding the bot with the Steward's
+     permissions, making its channel, and Manage Nicknames, which only an agent's bot uses), with this
+     Mac's Steward's crew chosen first when it is one of them. The bot gets no nickname, so unlike
+     Create an Agent the user needn't outrank it. A Steward being finished whose channel exists stays
+     in that channel's crew, which the field names instead.
   3. Name: `<device name>-steward`, or the name of the Steward being finished, until the user types
      another: one the Mac app takes (trimmed, at most 80 characters, no control characters and no `#[`)
      and the server accepts for a text channel in the chosen crew, not `steward`, and not the name of an
@@ -1332,6 +1333,7 @@ Code; those on this Mac don't start at login, and agents can't be removed from t
 where only their permission choice can be changed. An agent stays on its device once its channel is
 made: one whose device was removed then can't be moved or given another bot. Stewards on devices
 can't be removed, moved or renamed from these settings, and the resident mark can move but not be
-taken off. A device whose Steward another account began, or set up on another server, stays that
-account's to finish. A Mac removed and paired again is a new device, which may get a Steward of its own
-while the old one still runs there, unreachable from this Mac.
+taken off. Their bots keep the username the server makes from the name, without a nickname, so the
+crew shows that username. A device whose Steward another account began, or set up on another server,
+stays that account's to finish. A Mac removed and paired again is a new device, which may get a Steward
+of its own while the old one still runs there, unreachable from this Mac.

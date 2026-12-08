@@ -79,6 +79,8 @@ export const DeviceStewardForm = observer(({desktop, state, onState, onBack}: De
 	const devices = useDevices(desktop);
 	const ownerId = Authentication.currentUserId;
 	const apiUrl = currentApiUrl();
+	// ponytail: Create an Agent's check, whose Manage Nicknames only an agent's setup uses (a Steward's bot
+	// gets no nickname, so the user needn't outrank it either); a crew lacking just that isn't offered.
 	const crews = Guilds.getGuilds().filter((guild) => canAddAgent(Permission.getGuildPermissions(guild.id) ?? 0n));
 	const [device, setDevice] = useState<string | null>(kept?.device ?? null);
 	// This Mac's Steward's crew first, when the user may add a Steward's bot there.
