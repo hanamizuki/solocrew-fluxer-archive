@@ -255,9 +255,9 @@ export const AGENT_NAME_FIXED_DESCRIPTOR = msg({
 });
 export const USERNAME_DESCRIPTION_DESCRIPTOR = msg({
 	message:
-		'Its bot’s username, which its direct messages, such as its permission requests, show. In its community, the bot shows the agent’s name.',
+		'Its bot’s username, which its direct messages, such as its permission requests, show. In its community, the bot shows the agent’s name, up to its first 32 characters.',
 	comment:
-		'Under the username field of an agent’s bot, in Create an Agent and in an agent’s edit. Direct messages have no community, so they show the username; in the community the bot’s nickname is the agent’s name.',
+		'Under the username field of an agent’s bot, in Create an Agent and in an agent’s edit. Direct messages have no community, so they show the username; in the community the bot’s nickname is the agent’s name, cut to the server’s 32-character limit for nicknames.',
 });
 export const USERNAME_INVALID_DESCRIPTOR = msg({
 	message: 'Use 1 to 32 letters (A to Z), digits or _, without fluxer, and not everyone or here.',
@@ -280,7 +280,7 @@ export const BOT_NAMES_READ_FAILED_DESCRIPTOR = msg({
 		'Under the username field in an agent’s edit when the server couldn’t say the bot’s username, next to a Try again button. {reason} is the error.',
 });
 export const NICKNAME_FAILED_DESCRIPTOR = msg({
-	message: 'Its community still shows its bot’s username instead of {name}: {reason}',
+	message: 'Couldn’t give its bot {name} as its nickname in its community: {reason}',
 	comment:
 		'Under the agent’s name in its edit, under “{name} is set up.” once Create an Agent has finished, or where an agent moved from, when giving its bot the agent’s name as its nickname in the community failed. {name} is the agent’s name, {reason} the server’s reason.',
 });

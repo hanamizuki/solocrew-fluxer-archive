@@ -1364,8 +1364,10 @@ const EditAgentForm = observer((props: EditAgentFormProps) => {
 		if (bot === null || ownerId === null) return nameProblems;
 		setNameProblems(null);
 		let failed: BotNameProblems | null = null;
+		// A nickname call that failed goes again, even one that only took a new username to the crew.
+		const current = nameProblems?.nickname != null ? {...bot, nick: null} : bot;
 		await withSignedInPost(ownerId, async (_post, _apiUrl, patch) => {
-			const {names, problems} = await editBotNames(patch, opened, bot, username.trim());
+			const {names, problems} = await editBotNames(patch, opened, current, username.trim());
 			setBot(names);
 			if (problems.username !== null || problems.nickname !== null) failed = problems;
 		});

@@ -1036,10 +1036,10 @@ msgstr "主機金鑰"
 msgid "{name} is added. From now on, this Mac uses its own key to connect to it, so you won’t need the password again."
 msgstr "{name} 已新增。之後這台 Mac 會用自己的金鑰連到它，不用再輸入密碼。"
 
-#. Under the username field of an agent’s bot, in Create an Agent and in an agent’s edit. Direct messages have no community, so they show the username; in the community the bot’s nickname is the agent’s name.
+#. Under the username field of an agent’s bot, in Create an Agent and in an agent’s edit. Direct messages have no community, so they show the username; in the community the bot’s nickname is the agent’s name, cut to the server’s 32-character limit for nicknames.
 #: src/features/solocrew/SoloCrewMessages.ts
-msgid "Its bot’s username, which its direct messages, such as its permission requests, show. In its community, the bot shows the agent’s name."
-msgstr "它的機器人的使用者名稱，私訊（例如權限請求）會顯示這個名稱；在它的社群裡，機器人則顯示 Agent 的名稱。"
+msgid "Its bot’s username, which its direct messages, such as its permission requests, show. In its community, the bot shows the agent’s name, up to its first 32 characters."
+msgstr "它的機器人的使用者名稱，私訊（例如權限請求）會顯示這個名稱；在它的社群裡，機器人則顯示 Agent 的名稱（最多前 32 個字元）。"
 
 #. Under the username field of an agent’s bot when the server wouldn’t take what was typed. Keep fluxer, everyone and here as they are: the server refuses those words.
 #: src/features/solocrew/SoloCrewMessages.ts
@@ -1063,8 +1063,8 @@ msgstr "無法讀取它的機器人的使用者名稱：{reason}"
 
 #. Under the agent’s name in its edit, under “{name} is set up.” once Create an Agent has finished, or where an agent moved from, when giving its bot the agent’s name as its nickname in the community failed. {name} is the agent’s name, {reason} the server’s reason.
 #: src/features/solocrew/SoloCrewMessages.ts
-msgid "Its community still shows its bot’s username instead of {name}: {reason}"
-msgstr "它的社群裡還是顯示機器人的使用者名稱，而不是 {name}：{reason}"
+msgid "Couldn’t give its bot {name} as its nickname in its community: {reason}"
+msgstr "無法在它的社群裡將機器人的暱稱設為 {name}：{reason}"
 
 #. placeholder {0}: guild.member_count
 #: src/features/discovery/discovery/DiscoveryGuildCard.tsx

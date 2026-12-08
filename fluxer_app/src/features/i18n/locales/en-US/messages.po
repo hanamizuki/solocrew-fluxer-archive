@@ -1036,10 +1036,10 @@ msgstr "Host key"
 msgid "{name} is added. From now on, this Mac uses its own key to connect to it, so you won’t need the password again."
 msgstr "{name} is added. From now on, this Mac uses its own key to connect to it, so you won’t need the password again."
 
-#. Under the username field of an agent’s bot, in Create an Agent and in an agent’s edit. Direct messages have no community, so they show the username; in the community the bot’s nickname is the agent’s name.
+#. Under the username field of an agent’s bot, in Create an Agent and in an agent’s edit. Direct messages have no community, so they show the username; in the community the bot’s nickname is the agent’s name, cut to the server’s 32-character limit for nicknames.
 #: src/features/solocrew/SoloCrewMessages.ts
-msgid "Its bot’s username, which its direct messages, such as its permission requests, show. In its community, the bot shows the agent’s name."
-msgstr "Its bot’s username, which its direct messages, such as its permission requests, show. In its community, the bot shows the agent’s name."
+msgid "Its bot’s username, which its direct messages, such as its permission requests, show. In its community, the bot shows the agent’s name, up to its first 32 characters."
+msgstr "Its bot’s username, which its direct messages, such as its permission requests, show. In its community, the bot shows the agent’s name, up to its first 32 characters."
 
 #. Under the username field of an agent’s bot when the server wouldn’t take what was typed. Keep fluxer, everyone and here as they are: the server refuses those words.
 #: src/features/solocrew/SoloCrewMessages.ts
@@ -1063,8 +1063,8 @@ msgstr "Couldn’t read its bot’s username: {reason}"
 
 #. Under the agent’s name in its edit, under “{name} is set up.” once Create an Agent has finished, or where an agent moved from, when giving its bot the agent’s name as its nickname in the community failed. {name} is the agent’s name, {reason} the server’s reason.
 #: src/features/solocrew/SoloCrewMessages.ts
-msgid "Its community still shows its bot’s username instead of {name}: {reason}"
-msgstr "Its community still shows its bot’s username instead of {name}: {reason}"
+msgid "Couldn’t give its bot {name} as its nickname in its community: {reason}"
+msgstr "Couldn’t give its bot {name} as its nickname in its community: {reason}"
 
 #. placeholder {0}: guild.member_count
 #: src/features/discovery/discovery/DiscoveryGuildCard.tsx

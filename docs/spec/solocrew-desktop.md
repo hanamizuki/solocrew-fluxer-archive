@@ -566,7 +566,9 @@ with its name. Each retry adds the bot to the crew again once the channel exists
 already there counting as added. After a failure the page says why at its top, or under the
 Username field when the server refused the username, and brings that into view, and also
 offers Create a different agent, which starts the form afresh: the agent that failed stays
-unfinished, and asking for its name again finishes it. A server result the
+unfinished, and asking for its name again finishes it, unless the try had made its channel (it
+stopped at the bot's names or the start): that agent is set up, so its name is taken, and the
+Agents tab has it, where Start starts it and Edit gives its bot its names. A server result the
 Mac app couldn't save is kept until it is saved, its agent is gone, or the user starts over,
 which tries it once more and then lets it go, as quitting the app would, so a save the Mac app
 keeps refusing can't hold up another agent; the new form doesn't wait for that try, which the
