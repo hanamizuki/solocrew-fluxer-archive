@@ -659,7 +659,8 @@ describe('editBotNames', () => {
 		}
 	});
 
-	it('returns why a call failed without stopping the other, and the save after still runs', async () => {
+	// It resolves whatever fails, so the form's local save, which comes next, always runs.
+	it('returns why a call failed without stopping the other', async () => {
 		const server = namesServer('/bot');
 		const result = await editBotNames(server.patch, writer, {username: 'Writer', nick: null}, 'Writer_Bot');
 		assert.deepStrictEqual(result, {
@@ -667,18 +668,6 @@ describe('editBotNames', () => {
 			problems: {username: {tried: 'Writer_Bot', reason: 'Too many changes.'}, nickname: null},
 		});
 		assert.strictEqual(server.patches.length, 2, 'the nickname is still sent');
-		// The form saves next, whatever came back.
-		const saved: Array<SoloCrewAgentUpdate> = [];
-		const desktop = {
-			createFolder: async () => writer.mainFolder,
-			removeFolder: async () => undefined,
-			saveAgent: async (update: SoloCrewAgentUpdate) => {
-				saved.push(update);
-				return {...writer, ...update} as SoloCrewAgent;
-			},
-		};
-		await saveAgentEdit(desktop, writer, {...writer, effort: 'high'});
-		assert.partialDeepStrictEqual(saved, [{id: 'agent-1', effort: 'high'}]);
 		const nickname = await editBotNames(namesServer('/members/200').patch, writer, {...named, nick: null}, 'Writer');
 		assert.deepStrictEqual(nickname.problems, {username: null, nickname: 'Too many changes.'});
 	});
@@ -693,7 +682,11 @@ describe('describeSetupError', () => {
 				refused({
 					code: 'INVALID_FORM_BODY',
 					message: 'Input Validation Error',
-					errors: [{message: 'Too long.'}, {message: 'Taken.'}, {message: 'Too long.'}],
+					errors: [
+						{path: 'username', message: 'Too long.'},
+						{path: 'username', message: 'Taken.'},
+						{path: 'username', message: 'Too long.'},
+					],
 				}),
 			),
 			'Too long. Taken.',
@@ -750,5 +743,7 @@ describe('agentNickname', () => {
 		assert.strictEqual(agentNickname('A forty character name for one agent ok'.padEnd(40, '.')).length, 32);
 		assert.strictEqual(agentNickname(`${'a'.repeat(31)}🎨 and more`), 'a'.repeat(31));
 		assert.strictEqual(agentNickname(`${'a'.repeat(31)} more`), 'a'.repeat(31), 'no space left at the end');
+		// The server strips U+202E from a nickname before it counts it.
+		assert.strictEqual(agentNickname(`${'\u202E'.repeat(32)}Agent`), 'Agent');
 	});
 });

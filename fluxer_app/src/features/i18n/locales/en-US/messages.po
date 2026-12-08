@@ -116,8 +116,8 @@ msgstr "Choose a folder…"
 
 #. Explains the community field of Create an Agent.
 #: src/features/solocrew/SoloCrewMessages.ts
-msgid "Choose the community the agent joins. Only communities where you can add its bot and make its channel are listed."
-msgstr "Choose the community the agent joins. Only communities where you can add its bot and make its channel are listed."
+msgid "Choose the community the agent joins. Only communities where you can add its bot, make its channel and give it its nickname are listed."
+msgstr "Choose the community the agent joins. Only communities where you can add its bot, make its channel and give it its nickname are listed."
 
 #. Heading above the list of Claude Code config folders the Steward can use.
 #: src/features/solocrew/SoloCrewMessages.ts

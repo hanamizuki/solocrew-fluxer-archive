@@ -43,7 +43,7 @@ import {
 	setUpSprite,
 	spriteApiUrl,
 } from '@app/features/solocrew/SpriteSetup';
-import spriteSetup, {agentRestarts, agentSetup, botNameEdits} from '@app/features/solocrew/SpriteSetupState';
+import spriteSetup, {agentRestarts, agentSetup, botNameProblems} from '@app/features/solocrew/SpriteSetupState';
 import {type PermissionNote, permissionNotes, pollSequentially} from '@app/features/solocrew/SpriteStatus';
 import {Button} from '@app/features/ui/button/Button';
 import {Checkbox} from '@app/features/ui/checkbox/Checkbox';
@@ -1264,7 +1264,7 @@ const AgentsPage = observer(({desktop, state, onAgent}: AgentsPageProps) => {
 					// names, the form opens again on what was saved, saying why under their fields.
 					onSaved: (saved) => {
 						onAgent(saved);
-						if (botNameEdits.problems.has(saved.id)) setOpening((current) => current + 1);
+						if (botNameProblems.has(saved.id)) setOpening((current) => current + 1);
 						else setEditing((current) => (current === saved.id ? null : current));
 					},
 					onBack: () => setEditing(null),

@@ -15,7 +15,6 @@ import {
 	SpriteSaveError,
 	setUpAgent,
 	strandsBot,
-	UsernameRefused,
 } from '@app/features/solocrew/SpriteSetup';
 import type {
 	SoloCrewAgent,
@@ -28,15 +27,19 @@ import {makeAutoObservable, runInAction} from 'mobx';
 /** One setup's progress: whether it runs, why it last stopped, and what the Mac app has yet to save. */
 export class SetupState<U extends SoloCrewSpriteUpdate | SoloCrewAgentUpdate> {
 	running = false;
-	error: string | null = null;
-	/** Whether the server refused the bot's username, which the form then says under that field. */
-	usernameRefused = false;
+	/** Why the last try stopped, as thrown, or null; a form may say some failures under their field. */
+	failure: unknown = null;
 	/** What the last try got from the server but the Mac app couldn't save; the next try saves it first. */
 	unsaved: U | undefined = undefined;
 
 	constructor() {
 		// Shallow: a deep observable would turn what goes to the Mac app into a proxy, which IPC can't copy.
 		makeAutoObservable(this, {}, {autoBind: true, deep: false});
+	}
+
+	/** Why the last try stopped, as the user reads it, or null. */
+	get error(): string | null {
+		return this.failure === null ? null : describeSetupError(this.failure);
 	}
 
 	/** Runs `setUp`, then `start` with its result. False when another setup is running or this one failed. */
@@ -46,8 +49,7 @@ export class SetupState<U extends SoloCrewSpriteUpdate | SoloCrewAgentUpdate> {
 	): Promise<boolean> {
 		if (this.running) return false;
 		this.running = true;
-		this.error = null;
-		this.usernameRefused = false;
+		this.failure = null;
 		try {
 			const result = await setUp(this.unsaved);
 			runInAction(() => {
@@ -58,8 +60,7 @@ export class SetupState<U extends SoloCrewSpriteUpdate | SoloCrewAgentUpdate> {
 		} catch (failure) {
 			runInAction(() => {
 				if (failure instanceof SpriteSaveError) this.unsaved = failure.update as U | undefined;
-				this.error = describeSetupError(failure);
-				this.usernameRefused = failure instanceof UsernameRefused;
+				this.failure = failure;
 			});
 			return false;
 		} finally {
@@ -234,25 +235,10 @@ class AgentRestarts {
 export const agentRestarts = new AgentRestarts();
 
 /**
- * Why each agent's last edit couldn't change its bot's username or its crew nickname, until its next
- * save; the save itself went ahead. Kept outside the form, which its page may open again with the
- * agent as saved (an agent channel's settings do); the Agents tab stays on the form while an agent
- * has any, so they are seen.
+ * What an agent's saved edit couldn't change on the server, handed from the form that saved it to
+ * the one its page opens next on the agent as saved, which takes it: both pages open the form anew
+ * after a save, and the Agents tab stays on it for these.
  */
-class BotNameEdits {
-	readonly problems = new Map<string, BotNameProblems>();
-
-	constructor() {
-		makeAutoObservable(this, {}, {autoBind: true});
-	}
-
-	/** Keeps an edit's problems for its agent; none, or null, forgets them. */
-	put(id: string, problems: BotNameProblems | null): void {
-		if (problems === null || (problems.username === null && problems.nickname === null)) this.problems.delete(id);
-		else this.problems.set(id, problems);
-	}
-}
-
-export const botNameEdits = new BotNameEdits();
+export const botNameProblems = new Map<string, BotNameProblems>();
 
 export default new SetupState<SoloCrewSpriteUpdate>();

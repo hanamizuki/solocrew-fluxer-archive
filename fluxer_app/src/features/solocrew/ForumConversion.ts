@@ -13,6 +13,7 @@ import {HttpError} from '@app/features/platform/types/EndpointError';
 import {soloCrewAgents} from '@app/features/solocrew/SoloCrewAgents';
 import {
 	agentChannelBody,
+	cutUtf16,
 	describeSetupError,
 	isSetUp,
 	recorder,
@@ -35,7 +36,7 @@ const CHANNEL_NAME_MAX = 100;
  */
 export function oldChannelName(name: string): string {
 	if (name.endsWith(OLD_SUFFIX)) return name;
-	const kept = name.slice(0, CHANNEL_NAME_MAX - OLD_SUFFIX.length).replace(/[\uD800-\uDBFF]$/, '');
+	const kept = cutUtf16(name, CHANNEL_NAME_MAX - OLD_SUFFIX.length);
 	return `${kept}${OLD_SUFFIX}`;
 }
 

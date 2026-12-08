@@ -9,6 +9,7 @@
 
 import {Endpoints} from '@app/features/app/constants/Endpoints';
 import {HttpError} from '@app/features/platform/types/EndpointError';
+import {failureCode, failureMessage, failureValidationErrors} from '@app/features/platform/utils/ResponseInspection';
 import {APIErrorCodes} from '@fluxer/constants/src/ApiErrorCodes';
 import {canAuthorizeBotInvite} from '@fluxer/constants/src/BotPermissionUtils';
 import {ChannelOverwriteTypes, ChannelTypes, Permissions} from '@fluxer/constants/src/ChannelConstants';
@@ -36,6 +37,7 @@ import {
 	THIS_MAC,
 } from '@fluxer/desktop_ipc/src/SoloCrewContract';
 import {ChannelNameType, GeneralChannelNameType} from '@fluxer/schema/src/primitives/ChannelValidators';
+import {normalizeString} from '@fluxer/schema/src/primitives/SchemaPrimitives';
 import {UsernameType} from '@fluxer/schema/src/primitives/UserValidators';
 
 export const SPRITE_CHANNEL_NAME = 'steward';
@@ -200,14 +202,9 @@ export function errorReason(cause: unknown): string {
  * the fields it refused, its body's message being a generic one then, else that message.
  */
 export function describeSetupError(error: unknown): string {
-	if (error instanceof HttpError) {
-		const body = error.body as {message?: unknown; errors?: unknown} | null;
-		const fields: Array<{message?: unknown} | null> = Array.isArray(body?.errors) ? body.errors : [];
-		const reasons = fields.flatMap((field) => (typeof field?.message === 'string' ? [field.message] : []));
-		if (reasons.length > 0) return [...new Set(reasons)].join(' ');
-		return typeof body?.message === 'string' ? body.message : error.message;
-	}
-	return errorReason(error);
+	const reasons = failureValidationErrors(error)?.map((fault) => fault.message);
+	if (reasons !== undefined) return [...new Set(reasons)].join(' ');
+	return failureMessage(error) ?? errorReason(error);
 }
 
 /** The server refused the username asked for an agent's bot: Create an Agent says why under that field. */
@@ -405,28 +402,26 @@ export type Transliterate = (text: string) => string;
  */
 export function botUsername(name: string, transliterate: Transliterate): string | null {
 	const tidy = (value: string) => value.replace(/_+/g, '_').replace(/^_+|_+$/g, '');
-	const trimmed = name.normalize('NFKC').trim();
-	const latin =
-		trimmed === ''
-			? ''
-			: transliterate(trimmed)
-					.replace(/[\s\-.]+/g, '_')
-					.replace(/[^a-zA-Z0-9_]/g, '');
+	// ponytail: the server's empty-string guards are left out: transliterate('') is '', and UsernameType refuses ''.
+	const latin = transliterate(name.normalize('NFKC').trim())
+		.replace(/[\s\-.]+/g, '_')
+		.replace(/[^a-zA-Z0-9_]/g, '');
 	const candidate = tidy(tidy(latin.slice(0, USERNAME_MAX)).replace(/fluxer|system_?message/giu, '_'));
-	return candidate !== '' && UsernameType.safeParse(candidate).success ? candidate : null;
+	return UsernameType.safeParse(candidate).success ? candidate : null;
+}
+
+/** `text` cut to `max` UTF-16 units, as the server counts them, without splitting a character. */
+export function cutUtf16(text: string, max: number): string {
+	return text.slice(0, max).replace(/[\uD800-\uDBFF]$/, '');
 }
 
 /**
  * The nickname an agent's bot gets in its crew, where the client shows it in place of the username:
- * the agent's name, cut to the server's limit, counted as the server counts it, in UTF-16 units,
- * without splitting a character, and without a space the cut leaves at its end, which the server
- * would trim.
+ * the agent's name as the server reads a nickname (normalizeString strips some invisible characters
+ * and trims), cut to its limit, and without a space the cut leaves at its end, which it would trim.
  */
 export function agentNickname(name: string): string {
-	return name
-		.slice(0, NICKNAME_MAX)
-		.replace(/[\uD800-\uDBFF]$/, '')
-		.trimEnd();
+	return cutUtf16(normalizeString(name), NICKNAME_MAX).trimEnd();
 }
 
 /** The settings Create an Agent asks for besides the crew and the name. */
@@ -592,26 +587,25 @@ export async function editBotNames(
 ): Promise<{names: BotNames; problems: BotNameProblems}> {
 	const {applicationId, botId, guildId} = agent;
 	const nick = agentNickname(agent.name);
-	let names = current;
-	let usernameProblem: BotNameProblems['username'] = null;
-	let nicknameProblem: string | null = null;
-	if (applicationId !== null && username !== current.username) {
-		try {
-			const bot = await patch<{username: string}>(Endpoints.OAUTH_APPLICATION_BOT_PROFILE(applicationId), {username});
-			names = {...names, username: bot.username};
-		} catch (error) {
-			usernameProblem = {tried: username, reason: describeSetupError(error)};
-		}
-	}
-	if (botId !== null && guildId !== null && current.nick !== nick) {
-		try {
-			await patch(Endpoints.GUILD_MEMBER(guildId, botId), {nick});
-			names = {...names, nick};
-		} catch (error) {
-			nicknameProblem = describeSetupError(error);
-		}
-	}
-	return {names, problems: {username: usernameProblem, nickname: nicknameProblem}};
+	// Neither waits for the other, and neither's failure stops the other.
+	const [renamed, nicknamed] = await Promise.allSettled([
+		applicationId !== null && username !== current.username
+			? patch<{username: string}>(Endpoints.OAUTH_APPLICATION_BOT_PROFILE(applicationId), {username})
+			: null,
+		botId !== null && guildId !== null && current.nick !== nick
+			? patch(Endpoints.GUILD_MEMBER(guildId, botId), {nick}).then(() => nick)
+			: null,
+	]);
+	return {
+		names: {
+			username: renamed.status === 'fulfilled' && renamed.value !== null ? renamed.value.username : current.username,
+			nick: nicknamed.status === 'fulfilled' && nicknamed.value !== null ? nicknamed.value : current.nick,
+		},
+		problems: {
+			username: renamed.status === 'rejected' ? {tried: username, reason: describeSetupError(renamed.reason)} : null,
+			nickname: nicknamed.status === 'rejected' ? describeSetupError(nicknamed.reason) : null,
+		},
+	};
 }
 
 /**
@@ -902,8 +896,11 @@ export async function setUpAgent(
 	try {
 		await patch(Endpoints.OAUTH_APPLICATION_BOT_PROFILE(applicationId), {username: request.username});
 	} catch (error) {
-		// A refusal (reserved, blocked, too many changes) is the field's; anything else, the setup's.
-		throw error instanceof HttpError && error.status >= 400 && error.status < 500 ? new UsernameRefused(error) : error;
+		// The server refusing the name itself (taken, too many changes, blocked) is the field's to say;
+		// anything else, such as a signed-out session, the setup's.
+		const refused =
+			error instanceof HttpError && (error.status === 400 || failureCode(error) === APIErrorCodes.CONTENT_BLOCKED);
+		throw refused ? new UsernameRefused(error) : error;
 	}
 	await patch(Endpoints.GUILD_MEMBER(guildId, botId), {nick: agentNickname(request.name)});
 	return made;

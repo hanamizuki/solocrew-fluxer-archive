@@ -221,7 +221,7 @@ export const CREATE_AGENT_DESCRIPTOR = msg({
 });
 export const AGENT_COMMUNITY_DESCRIPTION_DESCRIPTOR = msg({
 	message:
-		'Choose the community the agent joins. Only communities where you can add its bot and make its channel are listed.',
+		'Choose the community the agent joins. Only communities where you can add its bot, make its channel and give it its nickname are listed.',
 	comment: 'Explains the community field of Create an Agent.',
 });
 export const NO_AGENT_COMMUNITIES_DESCRIPTOR = msg({

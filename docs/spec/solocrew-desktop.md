@@ -434,7 +434,9 @@ dialog's menu.
    Making the bot's channel also takes Manage Channels and Manage Roles, and, since the server
    refuses an overwrite allowing what its maker lacks, Create Public Threads and Send Messages
    in Threads, and giving the bot its nickname there takes Manage Nicknames (Administrator
-   implies them all), so a crew without them isn't offered either.
+   implies them all), so a crew without them isn't offered either. The server also lets only
+   someone who outranks the bot set its nickname, and it makes the bot's role the lowest, so
+   a crew where the user is neither the owner nor has a role of their own isn't offered.
    With no such crew, the field says so and names those permissions. For an agent whose
    channel already exists the crew is the channel's: while none or another is picked, the
    field names that crew and says it stays there. Create needs the crew the setup uses to pass
@@ -530,17 +532,19 @@ it the bot also gets a member overwrite allowing those permissions plus Create P
 and Send Messages in Threads, whatever the chat mode, so clients can tell the channel is the
 bot's, and the agent can start threads and reply in threads and posts in any mode it may later
 switch to. It then gives the bot the username from the field, and in the crew a nickname, the
-agent's name, cut to the server's 32 characters as the server counts them (UTF-16 units, without
-splitting a character). It does both on every try, so a retry after any failure ends as the
-first try does; the server keeps a username the bot already has as it is, without counting it as
-a change. When the server refuses the username (one it reserves or blocks, say, or after five
-changes in three hours), the try stops there and says why under the Username field, which stays
-open to change for Try again. A try that stops at either call has made the agent's channel but
-not started it: Try again finishes it, and after the app quits it is on the Agents tab, where
-Start starts it and Edit's Save gives its bot the names. Then it starts the agent. As for the Steward, each result is
-saved before the next request, so trying again continues where it stopped without a second bot
-or channel; as for
-the Steward, a request the server carried out whose answer never arrived is made again. A
+agent's name as the server reads a nickname (without the invisible characters it strips), cut to
+the server's 32 characters as it counts them (UTF-16 units, without splitting a character).
+Then it starts the agent. It gives both names on every try, so a retry after any failure ends as
+the first try does; the server keeps a username the bot already has as it is, without counting
+it as a change. When the server refuses the username itself (one it blocks or finds taken, say,
+or after five changes in three hours), the try stops there and says why under the Username
+field while it holds that username; the field stays open to change for Try again. A try that
+stops at either call has made the agent's channel but not started it: Try again finishes it,
+and after the app quits it is on the Agents tab, where Start starts it and Edit's Save gives
+its bot the agent's name as its nickname (a username typed in Create isn't kept there; type it
+in Edit). As for the Steward, each result is saved before the next request, so trying again
+continues where it stopped without a second bot or channel; as for the Steward, a request the
+server carried out whose answer never arrived is made again. A
 channel already made is kept, whatever chat mode a retry asks for; the Mac app refuses a mode
 of the other kind for it, and the page doesn't offer one. Trying again continues the user's
 own agent on this server whose setup didn't finish under the name asked for, else the one the
@@ -622,8 +626,10 @@ crew and name as text, since its bot and channel were made with them, then the s
 filled with its settings, and Save at the end. The Username field shows the bot's username as
 the server has it, read with its member in the crew when the form opens (a read that fails says
 why under the field, with Try again, and until it works the field can't change and Save leaves
-the bot's names alone). After a save the server didn't take a username for, the field shows the
-username tried, with the reason. A forum agent's chat mode offers Forum alone; a
+the bot's names alone). The form the page opens right after a save the server didn't take a
+username for shows the username tried, with the reason while the field holds it; a reset of the
+page's edits, or any later opening, starts from the bot's own. A forum agent's chat mode offers
+Forum alone; a
 text-channel agent's offers Direct, A thread for each message and Forum, which moves it to a
 forum (below), and never back. The Claude config is checked when
 the form opens and whenever another is chosen, and Fable follows the chosen config's plan, as
@@ -638,9 +644,10 @@ so one the agent's status is saving meanwhile isn't put back), never its crew,
 name, bot or channel. Before it, with the user's sign-in, Save changes the bot's username when
 the field differs from the bot's, and sets the bot's nickname in the crew to the agent's name
 when the member's isn't that already (an agent set up before the setup gave one). Neither call
-stops the other or the save; each that fails says why under its field (the nickname's under the
-name), for example the server's limit of five username changes in three hours, and the Agents
-tab then opens the form again on what was saved. Otherwise Save makes no request to the server,
+stops the other or the save, and neither waits for the other; each that fails says why under its
+field (the nickname's under the name), for example the server's limit of five username changes in
+three hours, and the Agents tab then opens the form again on what was saved. Otherwise Save makes
+no request to the server,
 unless it moves the agent to a forum (below). While it runs, Save shows progress
 and nothing on the page can change, Back included, since the save may wait behind another
 agent's start and only the form can say it was refused; a refused save says why above Save

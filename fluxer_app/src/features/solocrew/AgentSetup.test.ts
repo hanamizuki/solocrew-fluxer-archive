@@ -28,6 +28,7 @@ import {
 	switchSettings,
 	typedFolder,
 	typedFolderOptions,
+	UsernameRefused,
 } from '@app/features/solocrew/SpriteSetup';
 import {AgentSetupState} from '@app/features/solocrew/SpriteSetupState';
 import {Permissions} from '@fluxer/constants/src/ChannelConstants';
@@ -65,6 +66,7 @@ const AGENT_UPDATE_KEYS: Readonly<Record<keyof SoloCrewAgentUpdate, true>> = {
 	device: true,
 };
 const API_URL = 'https://chat.example.com/api/v10';
+const USERNAME_REFUSAL = 'You’ve changed your username too many times. Try again in 42 minutes.';
 
 const request: AgentSetupRequest = {
 	name: 'Writer',
@@ -217,7 +219,7 @@ function fakeDesktop(
  * again, and only a bot in it has a nickname there. `failOnce` fails the first request to that path.
  * PATCHes, the bot's username and its crew nickname, are kept apart from the other requests.
  */
-function fakeServer(options: {failOnce?: string} = {}) {
+function fakeServer(options: {failOnce?: string; refuseUsername?: string} = {}) {
 	const requests: Array<{path: string; body: Record<string, unknown>}> = [];
 	const patches: Array<{path: string; body: Record<string, unknown>}> = [];
 	const members = new Set<string>();
@@ -254,6 +256,18 @@ function fakeServer(options: {failOnce?: string} = {}) {
 			throw new HttpError({method: 'PATCH', path, status: 500});
 		}
 		const bot = /^\/oauth2\/applications\/(\d+)\/bot$/.exec(path);
+		if (bot !== null && body.username === options.refuseUsername) {
+			throw new HttpError({
+				method: 'PATCH',
+				path,
+				status: 400,
+				body: {
+					code: 'INVALID_FORM_BODY',
+					message: 'Input Validation Error',
+					errors: [{path: 'username', code: 'USERNAME_CHANGED_TOO_MANY_TIMES', message: USERNAME_REFUSAL}],
+				},
+			});
+		}
 		if (bot !== null) return {id: bot[1], username: body.username} as T;
 		const member = /^\/guilds\/(\d+)\/members\/(\d+)$/.exec(path);
 		if (member !== null && members.has(`${member[2]}@${member[1]}`)) return {nick: body.nick} as T;
@@ -545,7 +559,7 @@ describe('AgentSetupState', () => {
 		const server = fakeServer({failOnce: '/guilds/300/members/200'});
 		assert.strictEqual(await creation.create(server.post, server.patch, desktop, request), false);
 		assert.deepStrictEqual(server.patches, names);
-		assert.strictEqual(creation.setup.usernameRefused, false);
+		assert.ok(!(creation.setup.failure instanceof UsernameRefused));
 		assert.strictEqual(await creation.create(server.post, server.patch, desktop, request), false);
 		assert.deepStrictEqual(server.patches, [...names, ...names]);
 		failing = false;
@@ -558,36 +572,25 @@ describe('AgentSetupState', () => {
 	it('stops on a username the server refuses, says why for its field, and takes another on retry', async () => {
 		const creation = new AgentSetupState();
 		const desktop = fakeDesktop();
-		const server = fakeServer();
-		const refusing: SpritePatch = async <T>(path: string, body: Record<string, unknown>): Promise<T> => {
-			if (path.endsWith('/bot') && body.username === 'Writer') {
-				server.patches.push({path, body});
-				const reason = 'You’ve changed your username too many times. Try again in 42 minutes.';
-				throw new HttpError({
-					method: 'PATCH',
-					path,
-					status: 400,
-					body: {
-						code: 'INVALID_FORM_BODY',
-						message: 'Input Validation Error',
-						errors: [{path: 'username', code: 'USERNAME_CHANGED_TOO_MANY_TIMES', message: reason}],
-					},
-				});
-			}
-			return server.patch<T>(path, body);
-		};
-		assert.strictEqual(await creation.create(server.post, refusing, desktop, request), false);
-		assert.strictEqual(creation.setup.usernameRefused, true);
-		assert.strictEqual(creation.setup.error, 'You’ve changed your username too many times. Try again in 42 minutes.');
+		const server = fakeServer({refuseUsername: 'Writer'});
+		assert.strictEqual(await creation.create(server.post, server.patch, desktop, request), false);
+		assert.ok(creation.setup.failure instanceof UsernameRefused);
+		assert.strictEqual(creation.setup.error, USERNAME_REFUSAL);
 		assert.strictEqual(creation.created, null);
-		assert.strictEqual(await creation.create(server.post, refusing, desktop, {...request, username: 'Writer2'}), true);
-		assert.strictEqual(creation.setup.usernameRefused, false);
+		const asked = {...request, username: 'Writer2'};
+		assert.strictEqual(await creation.create(server.post, server.patch, desktop, asked), true);
+		assert.strictEqual(creation.setup.failure, null);
 		assert.deepStrictEqual(
 			server.patches.map(({body}) => body),
 			[{username: 'Writer'}, {username: 'Writer2'}, {nick: 'Writer'}],
 		);
 		assert.strictEqual(server.bots, 1);
 		assert.strictEqual(server.channels, 1);
+		// A failure that isn't the server refusing the name is the setup's, said at the page's top.
+		const failing = new AgentSetupState();
+		const down = fakeServer({failOnce: '/oauth2/applications/200/bot'});
+		assert.strictEqual(await failing.create(down.post, down.patch, fakeDesktop(), request), false);
+		assert.ok(!(failing.setup.failure instanceof UsernameRefused));
 	});
 
 	it('starts again what a failed start left set up, only adding its bot again', async () => {

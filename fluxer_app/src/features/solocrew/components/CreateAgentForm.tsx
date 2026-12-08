@@ -21,6 +21,7 @@ import {
 	USERNAME_DESCRIPTOR,
 } from '@app/features/i18n/utils/CommonMessageDescriptors';
 import {formatList} from '@app/features/i18n/utils/IntlCache';
+import GuildMembers from '@app/features/member/state/GuildMembers';
 import Permission from '@app/features/permissions/state/Permission';
 import {getPermissionTitleDescriptor} from '@app/features/permissions/utils/PermissionLabelDescriptors';
 import {useDebouncedAsyncResource} from '@app/features/platform/hooks/useDebouncedAsyncResource';
@@ -46,6 +47,7 @@ import {
 	type AgentSettings,
 	agentEdit,
 	agentMainFolder,
+	type BotNameProblems,
 	type BotNames,
 	botUsername,
 	canAddAgent,
@@ -72,8 +74,9 @@ import {
 	type TypedFolder,
 	typedFolder,
 	typedFolderOptions,
+	UsernameRefused,
 } from '@app/features/solocrew/SpriteSetup';
-import {agentRestarts, agentSetup, botNameEdits} from '@app/features/solocrew/SpriteSetupState';
+import {agentRestarts, agentSetup, botNameProblems} from '@app/features/solocrew/SpriteSetupState';
 import {Button} from '@app/features/ui/button/Button';
 import * as UnsavedChangesCommands from '@app/features/ui/commands/UnsavedChangesCommands';
 import {Combobox} from '@app/features/ui/components/form/FormCombobox';
@@ -103,7 +106,7 @@ import type {I18n, MessageDescriptor} from '@lingui/core';
 import {useLingui} from '@lingui/react/macro';
 import {observer} from 'mobx-react-lite';
 import type React from 'react';
-import {useContext, useEffect, useMemo, useRef, useState} from 'react';
+import {useContext, useEffect, useId, useMemo, useRef, useState} from 'react';
 
 /**
  * The main folder option for a new folder named after the agent; a real choice is an absolute path, and a
@@ -471,7 +474,13 @@ const NewAgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktop
 	const ownerId = Authentication.currentUserId;
 	const account = ownerId === null ? null : {ownerId, apiUrl: currentApiUrl()};
 	const agents = state?.agents ?? [];
-	const crews = Guilds.getGuilds().filter((guild) => canAddAgent(Permission.getGuildPermissions(guild.id) ?? 0n));
+	// Setting the bot's nickname also takes outranking it, and the server makes the bot's role the
+	// lowest: the owner always does, anyone else with a role of their own.
+	const crews = Guilds.getGuilds().filter(
+		(guild) =>
+			canAddAgent(Permission.getGuildPermissions(guild.id) ?? 0n) &&
+			(guild.ownerId === ownerId || (GuildMembers.getMember(guild.id, ownerId)?.roles.size ?? 0) > 0),
+	);
 	const claudeConfigs = useClaudeConfigs(desktop, state, settings.device);
 	const claudeConfig = claudeConfigOn(settings.device, settings.claudeConfig, state, claudeConfigs.configs);
 	// An install's end on the device, whichever form started it, checks it again.
@@ -564,9 +573,11 @@ const NewAgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktop
 	// into view, as the page is long and the footer's Try again may be pressed far down it. A username
 	// the server refused is said under its field instead, which stays open to change for Try again.
 	const failure = useRef<HTMLParagraphElement>(null);
-	const usernameRefused = error !== null && agentSetup.setup.usernameRefused;
+	const usernameProblemId = useId();
+	const usernameRefused = error !== null && agentSetup.setup.failure instanceof UsernameRefused;
+	const refusalShown = usernameRefused && username.trim() === kept?.username;
 	let usernameProblem: string | null = null;
-	if (usernameRefused) usernameProblem = i18n._(M.USERNAME_REFUSED_DESCRIPTOR, {reason: error});
+	if (refusalShown) usernameProblem = i18n._(M.USERNAME_REFUSED_DESCRIPTOR, {reason: error});
 	else if (typedUsername !== null && !valid.username) usernameProblem = i18n._(M.USERNAME_INVALID_DESCRIPTOR);
 	else if (typedUsername === null && trimmed !== '' && rule !== null && suggested === null) {
 		usernameProblem = i18n._(M.USERNAME_NEEDED_DESCRIPTOR);
@@ -706,7 +717,11 @@ const NewAgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktop
 				value={fixedName ?? name}
 				maxLength={80}
 				disabled={fixedName !== null || state === null || creating}
-				onChange={(event: React.ChangeEvent<HTMLInputElement>) => setName(event.target.value)}
+				onChange={(event: React.ChangeEvent<HTMLInputElement>) => {
+					// A kept try's username that was only this name's suggestion follows the new name.
+					if (typedUsername === suggested) setTypedUsername(null);
+					setName(event.target.value);
+				}}
 				data-flx="solocrew.create-agent-form.input.set-name"
 			/>
 			<p className={styles.description} data-flx="solocrew.create-agent-form.description--5">
@@ -730,6 +745,12 @@ const NewAgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktop
 				maxLength={32}
 				disabled={state === null || creating}
 				onChange={(event: React.ChangeEvent<HTMLInputElement>) => setTypedUsername(event.target.value)}
+				spellCheck={false}
+				autoCapitalize="none"
+				autoCorrect="off"
+				autoComplete="off"
+				aria-invalid={usernameProblem !== null}
+				aria-describedby={usernameProblem === null ? undefined : usernameProblemId}
 				data-flx="solocrew.create-agent-form.input.set-username"
 			/>
 			<p className={styles.description} data-flx="solocrew.create-agent-form.username-description">
@@ -737,7 +758,8 @@ const NewAgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktop
 			</p>
 			{usernameProblem !== null && (
 				<p
-					ref={usernameRefused ? failure : undefined}
+					id={usernameProblemId}
+					ref={refusalShown ? failure : undefined}
 					className={styles.problem}
 					data-flx="solocrew.create-agent-form.username-problem"
 				>
@@ -1253,20 +1275,17 @@ const EditAgentForm = observer((props: EditAgentFormProps) => {
 	useEffect(() => {
 		const {guildId, botId} = opened;
 		if (guildId === null || botId === null) return;
-		let shown = true;
 		setBotFailed(null);
-		readBotNames(guildId, botId).then(
-			(read) => shown && setBot(read),
-			(error: unknown) => shown && setBotFailed(describeSetupError(error)),
-		);
-		return () => {
-			shown = false;
-		};
+		readBotNames(guildId, botId).then(setBot, (error: unknown) => setBotFailed(describeSetupError(error)));
 	}, [opened, botReads]);
-	// What the last save couldn't change on the server, said under each field. A username it tried is
-	// shown again, as the page opens the form anew on the agent as saved.
-	const nameProblems = botNameEdits.problems.get(opened.id);
+	// What the last save couldn't change on the server, said under each field: the form the page opens
+	// anew after that save takes it, with the username tried, so a later opening starts clean.
+	const [nameProblems, setNameProblems] = useState(() => botNameProblems.get(opened.id) ?? null);
+	useEffect(() => {
+		botNameProblems.delete(opened.id);
+	}, [opened.id]);
 	const [typedUsername, setTypedUsername] = useState<string | null>(nameProblems?.username?.tried ?? null);
+	const usernameProblemId = useId();
 	const username = typedUsername ?? bot?.username ?? '';
 	const [saving, setSaving] = useState(false);
 	// Why the Mac app refused the last save; the form keeps what it was asked to save.
@@ -1293,6 +1312,12 @@ const EditAgentForm = observer((props: EditAgentFormProps) => {
 	let folderProblem: string | null = null;
 	if (folderGone) folderProblem = i18n._(M.MAIN_FOLDER_GONE_DESCRIPTOR, {folder: opened.mainFolder});
 	else if (!valid.folder) folderProblem = i18n._(M.NEW_FOLDER_UNUSABLE_DESCRIPTOR);
+	// The server's refusal stands under the field while it still holds the username refused.
+	let usernameProblem: string | null = null;
+	if (!valid.username) usernameProblem = i18n._(M.USERNAME_INVALID_DESCRIPTOR);
+	else if (nameProblems?.username != null && username.trim() === nameProblems.username.tried) {
+		usernameProblem = i18n._(M.USERNAME_REFUSED_DESCRIPTOR, {reason: nameProblems.username.reason});
+	}
 
 	const crew = opened.guildId === null ? undefined : Guilds.getGuild(opened.guildId);
 	// The old channel, read only with Forum chosen: its record is replaced with every message posted there.
@@ -1302,7 +1327,7 @@ const EditAgentForm = observer((props: EditAgentFormProps) => {
 
 	// The move, which stops the agent, makes its forum, saves it, renames the old channel and restarts
 	// it; the agent as saved goes to `onSaved` once it has moved.
-	const move = async (claudeConfig: string) => {
+	const move = async (claudeConfig: string, problems: BotNameProblems | null) => {
 		const {ownerId} = opened;
 		if (ownerId === null) return;
 		// ponytail: new folders made here (a typed path's parents too) stay when the move then fails; Try again
@@ -1311,22 +1336,31 @@ const EditAgentForm = observer((props: EditAgentFormProps) => {
 		const edit = agentEdit(opened, {...settings, claudeConfig, mainFolder: folder});
 		await withSignedInPost(ownerId, async (post, _apiUrl, patch, remove) => {
 			const moved = await forumConversion.run(post, patch, remove, desktop, opened, edit, channelName);
-			if (moved !== null) onSaved(moved);
+			if (moved !== null) finish(moved, problems);
 		});
 	};
 
 	// The bot's username, when it changed, and its crew nickname, when it isn't the agent's name. A call
-	// that fails says why under its field, kept outside the form, which its page may open again with the
-	// agent as saved; the save goes ahead either way.
-	const saveBotNames = async () => {
+	// that fails says why under its field, and the save goes ahead either way.
+	const saveBotNames = async (): Promise<BotNameProblems | null> => {
+		setNameProblems(null);
 		const {ownerId} = opened;
-		botNameEdits.put(opened.id, null);
-		if (bot === null || ownerId === null) return;
+		if (bot === null || ownerId === null) return null;
+		let failed: BotNameProblems | null = null;
 		await withSignedInPost(ownerId, async (_post, _apiUrl, patch) => {
 			const {names, problems} = await editBotNames(patch, opened, bot, username.trim());
 			setBot(names);
-			botNameEdits.put(opened.id, problems);
+			if (problems.username !== null || problems.nickname !== null) failed = problems;
 		});
+		setNameProblems(failed);
+		return failed;
+	};
+
+	// The agent as saved goes to the page, which opens the form anew on it; what the save couldn't change
+	// on the server goes to that form.
+	const finish = (agent: SoloCrewAgent, problems: BotNameProblems | null) => {
+		if (problems !== null) botNameProblems.set(agent.id, problems);
+		onSaved(agent);
 	};
 
 	const save = async () => {
@@ -1336,15 +1370,15 @@ const EditAgentForm = observer((props: EditAgentFormProps) => {
 		setSaving(true);
 		setRefused(null);
 		try {
-			await saveBotNames();
+			const problems = await saveBotNames();
 			if (moving) {
-				await move(claudeConfig);
+				await move(claudeConfig, problems);
 				return;
 			}
 			const saved = await saveAgentEdit(desktop, opened, {...settings, claudeConfig});
 			// A window that started before the save keeps what it started with until it starts again.
 			if (needsRestart(opened, saved)) agentRestarts.need(saved.id);
-			onSaved(saved);
+			finish(saved, problems);
 		} catch (error) {
 			setRefused(errorReason(error));
 		} finally {
@@ -1371,7 +1405,9 @@ const EditAgentForm = observer((props: EditAgentFormProps) => {
 				? () => undefined
 				: () => {
 						setSettings(opened);
+						// The username tried goes with it, and its refusal; why the nickname failed still holds.
 						setTypedUsername(null);
+						setNameProblems((current) => current && {...current, username: null});
 					},
 			onSave: () => void latestSave.current(),
 			isSubmitting: busy,
@@ -1433,6 +1469,12 @@ const EditAgentForm = observer((props: EditAgentFormProps) => {
 				maxLength={32}
 				disabled={bot === null || busy}
 				onChange={(event: React.ChangeEvent<HTMLInputElement>) => setTypedUsername(event.target.value)}
+				spellCheck={false}
+				autoCapitalize="none"
+				autoCorrect="off"
+				autoComplete="off"
+				aria-invalid={usernameProblem !== null}
+				aria-describedby={usernameProblem === null ? undefined : usernameProblemId}
 				data-flx="solocrew.create-agent-form.edit-agent-form.input.set-username"
 			/>
 			<p className={styles.description} data-flx="solocrew.create-agent-form.edit-agent-form.username-description">
@@ -1453,14 +1495,13 @@ const EditAgentForm = observer((props: EditAgentFormProps) => {
 					</Button>
 				</div>
 			)}
-			{!valid.username && (
-				<p className={styles.problem} data-flx="solocrew.create-agent-form.edit-agent-form.username-invalid">
-					{i18n._(M.USERNAME_INVALID_DESCRIPTOR)}
-				</p>
-			)}
-			{nameProblems?.username != null && (
-				<p className={styles.problem} data-flx="solocrew.create-agent-form.edit-agent-form.username-refused">
-					{i18n._(M.USERNAME_REFUSED_DESCRIPTOR, {reason: nameProblems.username.reason})}
+			{usernameProblem !== null && (
+				<p
+					id={usernameProblemId}
+					className={styles.problem}
+					data-flx="solocrew.create-agent-form.edit-agent-form.username-problem"
+				>
+					{usernameProblem}
 				</p>
 			)}
 			<AgentSettingsFields
