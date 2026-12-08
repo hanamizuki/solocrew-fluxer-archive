@@ -164,6 +164,15 @@ inside() {
 	case $f in "$r"/?*) kept="$root/${'$'}{f#"$r"/}"; return 0 ;; esac
 	return 1
 }
+# Removes the $2 deepest folders of $1, the deepest first, each while it is empty (rmdir), skipping one
+# already gone: only ever the folders a CREATE_FOLDER made.
+take_back() {
+	tb=$1 k=$2
+	while [ "$k" -gt 0 ]; do
+		if [ -d "$tb" ]; then rmdir "$tb" 2>/dev/null || return 0; fi
+		tb=${'$'}{tb%/*}; k=$((k - 1))
+	done
+}
 status_sections() {
 	l=$("$tmux" -u -L "$socket" list-panes -s -t "=$session:" -F "$format" 2>/dev/null)
 	section panes; [ -n "$l" ] && printf '%s\n' "$l"
@@ -368,19 +377,34 @@ if [ -d "$root" ]; then
 fi
 finish`;
 
-// workspace/<name>, made unless it is there, and the folder inside the workspace it is once links are
-// resolved; one that isn't (a file, a link out) is an error.
+// workspace/<name> (a path of folder names), made with its parents unless it is there, and the folder
+// inside the workspace it is once links are resolved, then each of the path's folders it made, the
+// deepest first, as a save keeps them: those missing before mkdir, counted from the path's end up to
+// the workspace. One that isn't inside (a file, a link out) is an error, and the folders made for it go
+// again (take_back), also when mkdir stopped part way.
 const CREATE_FOLDER = `name=$1; root="$HOME/SoloCrew/workspace"
-there=0; [ -d "$root/$name" ] && there=1
+n=0 f="$root/$name"
+while [ "$f" != "$root" ] && [ ! -d "$f" ]; do n=$((n + 1)); f=${'$'}{f%/*}; done
 mkdir -p "$root/$name" 2>/dev/null
-inside "$root/$name" || { echo "$name in the workspace folder isn’t a folder inside it" >&2; exit 3; }
+if ! inside "$root/$name"; then
+	take_back "$root/$name" $n
+	printf '%s in the workspace folder isn’t a folder inside it\\n' "$name" >&2; exit 3
+fi
 section values
-say there $there
 say folder "$kept"
+f=$kept
+while [ $n -gt 0 ]; do say made "$f"; f=${'$'}{f%/*}; n=$((n - 1)); done
 finish`;
 
-// rmdir takes only an empty folder, so whatever was put there since stays.
-const REMOVE_FOLDER = `rmdir "$HOME/SoloCrew/workspace/$1" 2>/dev/null
+// Takes back the folders its CREATE_FOLDER made, given deepest first as it reported them; each only while
+// it is still that folder inside the workspace (a link changed since would lead elsewhere) and empty
+// (rmdir leaves one with anything put in it since, and those after it); one already gone is skipped.
+const REMOVE_FOLDER = `root="$HOME/SoloCrew/workspace"
+for d in "$@"; do
+	[ -d "$d" ] || continue
+	inside "$d" && [ "$kept" = "$d" ] || break
+	rmdir "$d" 2>/dev/null || break
+done
 finish`;
 
 // The main folder as a save keeps it (inside the workspace once links are resolved), and which of the
@@ -1363,13 +1387,16 @@ export async function listDeviceFolders(
 	};
 }
 
-/** Makes workspace/<name> on the device unless it is there; its path, and whether it was there. */
+/**
+ * Makes workspace/<name> (a path, isFolderPath) on the device with its parents unless it is there; its
+ * path, and the path's folders it made, the deepest first, both as a save keeps them.
+ */
 export async function createDeviceFolder(
 	tools: DeviceTools,
 	paths: SoloCrewPaths,
 	device: SoloCrewDeviceRecord,
 	name: string,
-): Promise<{readonly folder: string; readonly there: boolean}> {
+): Promise<{readonly folder: string; readonly made: ReadonlyArray<string>}> {
 	folderListings.delete(device.id);
 	// Again once it ends: a listing read meanwhile may have kept the folders as they were.
 	const answer = await askDevice(tools, paths, device, CREATE_FOLDER, [name]).finally(() =>
@@ -1377,18 +1404,23 @@ export async function createDeviceFolder(
 	);
 	if (!answer.ok)
 		throw new Error(answer.unreachable ? `Couldn’t reach ${device.name}: ${answer.reason}` : answer.reason);
-	return {folder: first(answer, 'folder'), there: first(answer, 'there') === '1'};
+	// No more than the path's own folders, the most it can have made: only these are ever taken back.
+	const made = (answer.values.get('made') ?? []).slice(0, name.split('/').length);
+	return {folder: first(answer, 'folder'), made};
 }
 
-/** Removes workspace/<name> on the device if it is empty. */
+/**
+ * Takes back `folders` on the device, those createDeviceFolder made, given the deepest first as it gave
+ * them: each while it is still that folder inside the workspace and empty (REMOVE_FOLDER).
+ */
 export async function removeDeviceFolder(
 	tools: DeviceTools,
 	paths: SoloCrewPaths,
 	device: SoloCrewDeviceRecord,
-	name: string,
+	folders: ReadonlyArray<string>,
 ): Promise<void> {
 	folderListings.delete(device.id);
-	await askDevice(tools, paths, device, REMOVE_FOLDER, [name]).finally(() => folderListings.delete(device.id));
+	await askDevice(tools, paths, device, REMOVE_FOLDER, folders).finally(() => folderListings.delete(device.id));
 }
 
 /**

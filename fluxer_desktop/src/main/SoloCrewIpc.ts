@@ -33,7 +33,6 @@ import {
 	isApiUrl,
 	isDirectory,
 	isExtraFolders,
-	isFolderName,
 	listWorkspaceFolders,
 	mergeAgent,
 	mergeDeviceSteward,
@@ -44,6 +43,7 @@ import {
 	readSpriteToken,
 	readSpriteUpdate,
 	relativeInside,
+	removeEmptyFolders,
 	type SoloCrewConfig,
 	type SoloCrewPaths,
 	soloCrewPaths,
@@ -80,6 +80,7 @@ import {
 	type WindowOwner,
 } from '@electron/main/SoloCrewSprite';
 import {
+	isFolderPath,
 	isNewConfigName,
 	SOLOCREW_CHANNELS,
 	type SoloCrewAgent,
@@ -968,10 +969,15 @@ async function saveRecord<R extends Member>(
 }
 
 let registered = false;
-// The folders createFolder made, rather than found, since the app started: removeFolder takes back
-// only these, for a setup whose first save failed. A device's are kept by its ID and the name asked for.
-const madeFolders = new Set<string>();
-const madeDeviceFolders = new Map<string, string>();
+// The folders createFolder made, rather than found, since the app started, the deepest first, under the
+// path it was asked for: removeFolder takes back only these, for a setup whose first save failed. This
+// Mac's are kept by the path's place in workspace/, a device's by its ID and the path.
+// ponytail: records are kept per path as typed, so a folder one call made that another call (another
+// spelling or a parent path) then found and saved stays taken back by the first call's removeFolder only
+// while no agent has it; claiming found folders across records would close that, if two forms at once
+// ever matter.
+const madeFolders = new Map<string, ReadonlyArray<string>>();
+const madeDeviceFolders = new Map<string, ReadonlyArray<string>>();
 // A device's folders removeFolder takes back over SSH, outside the shared queue, by device ID and path:
 // a save meanwhile refuses one as a main folder.
 const removingDeviceFolders = new Set<string>();
@@ -1240,22 +1246,21 @@ export function registerSoloCrewHandlers(): void {
 	handle(
 		SOLOCREW_CHANNELS.createFolder,
 		async (_event, value, asked) => {
-			if (!isFolderName(value)) throw new Error('Invalid folder name');
+			// A folder's name, or a path of them, which reaches a device only as one value of a fixed script.
+			if (!isFolderPath(value)) throw new Error('Invalid folder name');
 			const paths = soloCrewPaths();
 			const device = deviceNamed(await readSoloCrewConfig(paths), asked);
+			// Folders that were there already are never taken back, whoever made them: an empty list means
+			// nothing to take back, as no entry does.
 			if (device !== null) {
-				const {folder, there} = await createDeviceFolder(SYSTEM_OPENSSH, paths, device, value);
-				if (there) madeDeviceFolders.delete(`${device.id}:${value}`);
-				else madeDeviceFolders.set(`${device.id}:${value}`, folder);
+				const {folder, made} = await createDeviceFolder(SYSTEM_OPENSSH, paths, device, value);
+				madeDeviceFolders.set(`${device.id}:${value}`, made);
 				return folder;
 			}
 			return serialized(async () => {
 				const root = agentsWorkspace((await readSoloCrewConfig(paths)).workspace);
-				const there = await isDirectory(path.join(root, value));
-				const folder = await createWorkspaceFolder(root, value);
-				// One that was there already is never taken back, whoever made it.
-				if (there) madeFolders.delete(folder);
-				else madeFolders.add(folder);
+				const {folder, made} = await createWorkspaceFolder(root, value);
+				madeFolders.set(path.join(root, value), made);
 				return folder;
 			});
 		},
@@ -1264,38 +1269,55 @@ export function registerSoloCrewHandlers(): void {
 	handle(
 		SOLOCREW_CHANNELS.removeFolder,
 		async (_event, value, asked) => {
-			if (!isFolderName(value)) throw new Error('Invalid folder name');
+			if (!isFolderPath(value)) throw new Error('Invalid folder name');
 			const paths = soloCrewPaths();
 			const device = deviceNamed(await readSoloCrewConfig(paths), asked);
-			// Whether an agent took the folder is read in the queue, after every save asked before it.
-			const taken = (config: SoloCrewConfig, folder: string) =>
-				config.agents.some(
-					(agent) =>
-						agent.device === (device?.id ?? THIS_MAC) &&
-						(agent.mainFolder === folder || agent.extraFolders.includes(folder)),
+			// The folders the path's createFolder made, the deepest first, up to one an agent has, which
+			// stays with those above it. Whether an agent took one is read in the queue, after every save
+			// asked before it.
+			// Compared as the Mac's disk compares names, case, Unicode form and a trailing / ignored: an agent
+			// may name workspace/Projects while a later call made it again as projects, and a device agent's
+			// extra folders are kept as typed, workspace/Projects/ too.
+			// ponytail: on a case-sensitive disk this keeps an empty folder that differs only in case;
+			// comparing the folders themselves (inode) would need another SSH round trip for a device.
+			const fold = (value: string) => value.replace(/\/+$/, '').normalize('NFC').toLowerCase();
+			const same = (one: string, other: string) => fold(one) === fold(other);
+			const free = (config: SoloCrewConfig, made: ReadonlyArray<string> = []) => {
+				const taken = made.findIndex((folder) =>
+					config.agents.some(
+						(agent) =>
+							agent.device === (device?.id ?? THIS_MAC) &&
+							(same(agent.mainFolder, folder) || agent.extraFolders.some((extra) => same(extra, folder))),
+					),
 				);
+				return taken === -1 ? made : made.slice(0, taken);
+			};
 			if (device === null) {
 				return serialized(async () => {
 					const config = await readSoloCrewConfig(paths);
-					const folder = path.join(agentsWorkspace(config.workspace), value);
-					if (!madeFolders.delete(folder) || taken(config, folder)) return;
-					// rmdir takes only an empty folder, so whatever was put there since stays.
-					await fs.rmdir(folder).catch(() => undefined);
+					const root = agentsWorkspace(config.workspace);
+					const key = path.join(root, value);
+					const made = madeFolders.get(key);
+					madeFolders.delete(key);
+					// rmdir takes only an empty folder, so whatever was put there since stays; and each goes
+					// only while it is still that folder inside workspace/.
+					await removeEmptyFolders(free(config, made), root);
 				});
 			}
 			const key = `${device.id}:${value}`;
 			const removing = await serialized(async () => {
-				const folder = madeDeviceFolders.get(key);
+				const made = madeDeviceFolders.get(key) ?? [];
 				madeDeviceFolders.delete(key);
-				if (folder === undefined || taken(await readSoloCrewConfig(paths), folder)) return null;
-				removingDeviceFolders.add(`${device.id}\n${folder}`);
-				return `${device.id}\n${folder}`;
+				if (made.length === 0) return made;
+				const folders = free(await readSoloCrewConfig(paths), made);
+				for (const folder of folders) removingDeviceFolders.add(`${device.id}\n${folder}`);
+				return folders;
 			});
-			// Removed outside the queue, as SSH takes seconds; a save meanwhile refuses the folder.
-			if (removing !== null) {
-				await removeDeviceFolder(SYSTEM_OPENSSH, paths, device, value).finally(() =>
-					removingDeviceFolders.delete(removing),
-				);
+			// Removed outside the queue, as SSH takes seconds; a save meanwhile refuses each as a main folder.
+			if (removing.length > 0) {
+				await removeDeviceFolder(SYSTEM_OPENSSH, paths, device, removing).finally(() => {
+					for (const folder of removing) removingDeviceFolders.delete(`${device.id}\n${folder}`);
+				});
 			}
 		},
 		false,

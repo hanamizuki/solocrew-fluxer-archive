@@ -139,11 +139,6 @@ export function isDeviceAddress(value: unknown): value is string {
 	return typeof value === 'string' && (net.isIP(value) !== 0 || DNS_NAME.test(value));
 }
 
-/** A folder name for workspace/: like a name, without '/', and not hidden ('.', '..' and '.x' alike). */
-export function isFolderName(value: unknown): value is string {
-	return isSpriteName(value) && !value.includes('/') && !value.startsWith('.');
-}
-
 function isBoolean(value: unknown): value is boolean {
 	return typeof value === 'boolean';
 }
@@ -563,19 +558,62 @@ export async function folderInside(root: string, folder: string): Promise<string
 }
 
 /**
- * Makes workspace/<name>/, and workspace/ too, unless it is there; one that is stays untouched.
- * Returns its path under workspace/, for a link there the folder it leads to.
+ * Removes each folder in turn while it is empty: rmdir leaves one with anything in it, and those after
+ * it; one already gone is skipped. With `root`, each only while it is still that folder inside `root`
+ * once links are resolved (folderInside): a link changed since would lead elsewhere, even out of it.
+ * Without, it goes where the path leads, as for folders mkdir has just made through a link.
  */
-export async function createWorkspaceFolder(root: string, name: string): Promise<string> {
+export async function removeEmptyFolders(folders: ReadonlyArray<string>, root?: string): Promise<void> {
+	for (const folder of folders) {
+		if (root !== undefined && (await isDirectory(folder)) && (await folderInside(root, folder)) !== folder) return;
+		try {
+			await fs.rmdir(folder);
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code !== 'ENOENT') return;
+		}
+	}
+}
+
+/**
+ * Makes workspace/<name>/ (a path, isFolderPath) with its parents, workspace/ too, unless it is there;
+ * one that is stays untouched. Returns its path under workspace/, for a link there the folder it leads
+ * to, and the folders of the path it made, the deepest first, as a save keeps them. One that isn't a
+ * folder inside workspace/ once links are resolved is refused, and the folders made for it go again.
+ */
+export async function createWorkspaceFolder(
+	root: string,
+	name: string,
+): Promise<{readonly folder: string; readonly made: ReadonlyArray<string>}> {
 	const folder = path.join(root, name);
-	// Recursive also leaves a folder already there alone; EEXIST means a file is in the way.
-	await fs.mkdir(folder, {recursive: true}).catch((error: NodeJS.ErrnoException) => {
-		if (error.code !== 'EEXIST') throw error;
+	// Recursive also leaves a folder already there alone, and gives the first folder it made, if any;
+	// EEXIST or ENOTDIR means a file is in the way, and nothing was made.
+	// ponytail: a recursive mkdir that fails part way (disk full) leaves the parents it made untracked;
+	// count the missing ones first, as CREATE_FOLDER does, if that matters.
+	const first = await fs.mkdir(folder, {recursive: true}).catch((error: NodeJS.ErrnoException) => {
+		if (error.code !== 'EEXIST' && error.code !== 'ENOTDIR') throw error;
+		return undefined;
 	});
-	// What was there already may be a file, or a link out of workspace/.
+	const names = name.split('/');
+	const asked = names.map((_, index) => path.join(root, ...names.slice(0, index + 1)));
+	// mkdir gives the first folder it made; the path's own folders from it down are new (all of them when
+	// workspace/ or above was made first), and one it can't place counts as none made, as only those are
+	// taken back.
+	const made = (
+		first === undefined ? [] : asked.filter((each) => each === first || relativeInside(first, each) !== null)
+	).reverse();
+	// What was there already may be a file, or a link out of workspace/, which mkdir made folders through.
+	// ponytail: made, then checked and taken back, so a link out briefly gets empty folders; checking the
+	// deepest folder there first would spare that, if a link to a synced folder makes it matter.
 	const inside = await folderInside(root, folder);
-	if (inside === null) throw new Error(`${name} in the workspace folder isn’t a folder inside it`);
-	return inside;
+	if (inside === null) {
+		// Without a root: these are the paths mkdir just made, through a link out of workspace/ too.
+		await removeEmptyFolders(made);
+		throw new Error(`${name} in the workspace folder isn’t a folder inside it`);
+	}
+	// Folders it made aren't links, so they are the folder inside workspace/ and those above it.
+	const kept: Array<string> = [];
+	for (let each = inside; kept.length < made.length; each = path.dirname(each)) kept.push(each);
+	return {folder: inside, made: kept};
 }
 
 export const FOLDER_LIMITS = {folders: 200, visits: 5_000};

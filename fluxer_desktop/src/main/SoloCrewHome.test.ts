@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import {mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile} from 'node:fs/promises';
+import {mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {
@@ -8,7 +8,6 @@ import {
 	changesSpriteOwner,
 	createWorkspaceFolder,
 	folderInside,
-	isFolderName,
 	listWorkspaceFolders,
 	mergeAgent,
 	mergeDeviceSteward,
@@ -641,9 +640,10 @@ describe('workspace folders', () => {
 
 	it('makes workspace/<name>/, workspace/ too, and leaves one that is there untouched', async () => {
 		const fresh = path.join(root, 'New', 'workspace');
-		expect(await createWorkspaceFolder(fresh, 'Scout Bot')).toBe(path.join(fresh, 'Scout Bot'));
+		const made = path.join(fresh, 'Scout Bot');
+		expect(await createWorkspaceFolder(fresh, 'Scout Bot')).toEqual({folder: made, made: [made]});
 		expect((await stat(path.join(fresh, 'Scout Bot'))).isDirectory()).toBe(true);
-		expect(await createWorkspaceFolder(workspace, 'scout')).toBe(path.join(workspace, 'scout'));
+		expect(await createWorkspaceFolder(workspace, 'scout')).toEqual({folder: path.join(workspace, 'scout'), made: []});
 		expect(await readFile(path.join(workspace, 'scout', 'README.md'), 'utf8')).toBe('hi');
 	});
 
@@ -651,19 +651,24 @@ describe('workspace folders', () => {
 		await writeFile(path.join(workspace, 'notes.txt'), 'mine');
 		await expect(createWorkspaceFolder(workspace, 'notes.txt')).rejects.toThrow(/isn’t a folder inside it/);
 		await expect(createWorkspaceFolder(workspace, 'link-out')).rejects.toThrow(/isn’t a folder inside it/);
+		// A file part way down the path, and a path too long for the disk: nothing is made, nor left.
+		await expect(createWorkspaceFolder(workspace, 'notes.txt/inner')).rejects.toThrow(/isn’t a folder inside it/);
+		// Too long only on macOS, whose paths stop at 1,023 bytes; Linux takes this one.
+		if (process.platform === 'darwin') {
+			const long = Array.from({length: 8}, () => '寫'.repeat(80)).join('/');
+			await expect(createWorkspaceFolder(workspace, long)).rejects.toThrow();
+			expect(await readdir(workspace)).not.toContain('寫'.repeat(80));
+		}
 		expect(await readFile(path.join(workspace, 'notes.txt'), 'utf8')).toBe('mine');
-		expect(await createWorkspaceFolder(workspace, 'link-in')).toBe(path.join(workspace, 'scout'));
-	});
-
-	it.each(['', ' scout', 'scout ', 'a/b', '../escape', '.', '..', '.hidden', 'tab\there', 'x'.repeat(81), 7])(
-		'refuses the folder name %j',
-		(name) => {
-			expect(isFolderName(name)).toBe(false);
-		},
-	);
-
-	it('takes an ordinary folder name, spaces and all', () => {
-		for (const name of ['scout', 'Scout Bot', '小助手', 'v1.2', 'a:b']) expect(isFolderName(name)).toBe(true);
+		expect(await createWorkspaceFolder(workspace, 'link-in')).toEqual({
+			folder: path.join(workspace, 'scout'),
+			made: [],
+		});
+		// A folder made through a link in workspace/ is kept as the folder the link leads to.
+		expect(await createWorkspaceFolder(workspace, 'link-in/notes')).toEqual({
+			folder: path.join(workspace, 'scout', 'notes'),
+			made: [path.join(workspace, 'scout', 'notes')],
+		});
 	});
 
 	it('gives a folder inside workspace/ as its path there once links are resolved, never workspace/ itself', async () => {

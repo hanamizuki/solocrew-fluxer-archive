@@ -582,6 +582,16 @@ describe('saveAgentEdit', () => {
 		assert.deepStrictEqual(chosen.calls, ['save']);
 	});
 
+	it('makes a typed folder before the save and takes it back when the Mac app refuses it', async () => {
+		const desktop = editDesktop();
+		await saveAgentEdit(desktop, writer, {...writer, mainFolder: {typed: 'nana/slides'}});
+		assert.deepStrictEqual(desktop.calls, ['create nana/slides', 'save']);
+		assert.strictEqual(desktop.saved[0]?.mainFolder, '/Users/someone/SoloCrew/workspace/nana/slides');
+		const refusing = editDesktop(true);
+		await assert.rejects(saveAgentEdit(refusing, writer, {...writer, mainFolder: {typed: 'nana/slides'}}));
+		assert.deepStrictEqual(refusing.calls, ['create nana/slides', 'save', 'remove nana/slides']);
+	});
+
 	it('takes the new folder back when the Mac app refuses the save, and keeps the refusal', async () => {
 		const desktop = editDesktop(true);
 		await assert.rejects(saveAgentEdit(desktop, writer, {...writer, mainFolder: null}), /An extra folder isn’t there/);
