@@ -1275,12 +1275,18 @@ export function registerSoloCrewHandlers(): void {
 			// The folders the path's createFolder made, the deepest first, up to one an agent has, which
 			// stays with those above it. Whether an agent took one is read in the queue, after every save
 			// asked before it.
+			// Compared as the Mac's disk compares names, case and Unicode form ignored: an agent may name
+			// workspace/Projects while a later call made it again as projects.
+			// ponytail: on a case-sensitive disk this keeps an empty folder that differs only in case;
+			// comparing the folders themselves (inode) would need another SSH round trip for a device.
+			const same = (one: string, other: string) =>
+				one.normalize('NFC').toLowerCase() === other.normalize('NFC').toLowerCase();
 			const free = (config: SoloCrewConfig, made: ReadonlyArray<string> = []) => {
 				const taken = made.findIndex((folder) =>
 					config.agents.some(
 						(agent) =>
 							agent.device === (device?.id ?? THIS_MAC) &&
-							(agent.mainFolder === folder || agent.extraFolders.includes(folder)),
+							(same(agent.mainFolder, folder) || agent.extraFolders.some((extra) => same(extra, folder))),
 					),
 				);
 				return taken === -1 ? made : made.slice(0, taken);
@@ -1288,11 +1294,13 @@ export function registerSoloCrewHandlers(): void {
 			if (device === null) {
 				return serialized(async () => {
 					const config = await readSoloCrewConfig(paths);
-					const key = path.join(agentsWorkspace(config.workspace), value);
+					const root = agentsWorkspace(config.workspace);
+					const key = path.join(root, value);
 					const made = madeFolders.get(key);
 					madeFolders.delete(key);
-					// rmdir takes only an empty folder, so whatever was put there since stays.
-					await removeEmptyFolders(free(config, made));
+					// rmdir takes only an empty folder, so whatever was put there since stays; and each goes
+					// only while it is still that folder inside workspace/.
+					await removeEmptyFolders(free(config, made), root);
 				});
 			}
 			const key = `${device.id}:${value}`;
@@ -1306,7 +1314,7 @@ export function registerSoloCrewHandlers(): void {
 			});
 			// Removed outside the queue, as SSH takes seconds; a save meanwhile refuses each as a main folder.
 			if (removing.length > 0) {
-				await removeDeviceFolder(SYSTEM_OPENSSH, paths, device, value, removing.length).finally(() => {
+				await removeDeviceFolder(SYSTEM_OPENSSH, paths, device, removing).finally(() => {
 					for (const folder of removing) removingDeviceFolders.delete(`${device.id}\n${folder}`);
 				});
 			}

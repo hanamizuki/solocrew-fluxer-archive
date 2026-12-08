@@ -51,6 +51,7 @@ import {
 	errorReason,
 	fableIncluded,
 	folderSearch,
+	foldName,
 	isAgentName,
 	isChannelName,
 	mainFolderFor,
@@ -841,6 +842,9 @@ function AgentSettingsFields({
 	// A folder chosen before stays on offer while the filter hides it.
 	const offered = typeof mainFolder === 'string' && !listed.includes(mainFolder) ? [mainFolder, ...listed] : listed;
 	const typedPaths = typedFolderOptions(folderList.typed, mainFolder, name);
+	// The folder named after the agent is offered once: as the typed folder when one on offer is it (chosen
+	// before the name changed to it, or typed for a name that can't have one, whose option is disabled).
+	const named = !typedPaths.some((path) => foldName(path) === foldName(name));
 	return (
 		<>
 			<h3 className={styles.heading} data-flx="solocrew.create-agent-form.heading--2">
@@ -992,11 +996,15 @@ function AgentSettingsFields({
 			<RadioGroup<string | TypedFolder>
 				aria-label={i18n._(M.MAIN_FOLDER_DESCRIPTOR)}
 				options={[
-					{
-						value: NEW_FOLDER,
-						name: i18n._(M.NEW_FOLDER_DESCRIPTOR, {folder: `workspace/${name || '…'}/`}),
-						disabled: !canMakeFolder(name),
-					},
+					...(named
+						? [
+								{
+									value: NEW_FOLDER,
+									name: i18n._(M.NEW_FOLDER_DESCRIPTOR, {folder: `workspace/${name || '…'}/`}),
+									disabled: !canMakeFolder(name),
+								},
+							]
+						: []),
 					...typedPaths.map((path) => ({
 						value: {typed: path},
 						name: i18n._(M.NEW_FOLDER_DESCRIPTOR, {folder: `workspace/${path}/`}),

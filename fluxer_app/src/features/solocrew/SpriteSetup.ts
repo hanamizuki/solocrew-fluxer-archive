@@ -319,11 +319,12 @@ export function folderSearch(filter: string, roots: ReadonlyArray<string>): stri
 
 /**
  * The new folder Search or make a folder offers for `search`: the path itself, when the Mac app makes it and no
- * folder `listed` is it, ignoring case and Unicode form as the Mac's disk does; else null. Never a path from
- * ~: it names the home folder, never a folder called ~ inside workspace/.
+ * folder `listed` is it, ignoring case and Unicode form as the Mac's disk does; else null. Never a path
+ * starting with ~ (once folderSearch dropped workspace/'s own): ~ and ~user name home folders, never a
+ * folder inside workspace/.
  */
 export function typedFolder(search: string, listed: ReadonlyArray<string>): string | null {
-	if (search.split('/')[0] === '~') return null;
+	if (search.startsWith('~')) return null;
 	return isFolderPath(search) && !listed.some((folder) => foldName(folder) === foldName(search)) ? search : null;
 }
 

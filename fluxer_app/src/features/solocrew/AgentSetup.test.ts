@@ -1026,8 +1026,9 @@ describe('Search or make a folder', () => {
 		// The Mac's disk ignores case and Unicode form: that folder is there.
 		assert.strictEqual(typedFolder('café', ['cafe\u0301']), null);
 		assert.strictEqual(typedFolder('Nana/Slides', ['nana/slides']), null);
-		// A path from ~ names the home folder, never a folder called ~ inside workspace/.
+		// A path from ~ or ~user names a home folder, never a folder inside workspace/.
 		assert.strictEqual(typedFolder('~/x', []), null);
+		assert.strictEqual(typedFolder('~writer/notes', []), null);
 		const nine = Array.from({length: 9}, (_, index) => `level${index}`).join('/');
 		const refused = [
 			'',

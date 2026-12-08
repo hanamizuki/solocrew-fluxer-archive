@@ -1645,6 +1645,18 @@ describe.skipIf(!MAC)('the settings API for devices', () => {
 		await call(SOLOCREW_CHANNELS.removeFolder, 'held/inner', device.id);
 		expect(existsSync(path.join(workspace, 'held', 'inner'))).toBe(false);
 		expect(existsSync(path.join(workspace, 'held'))).toBe(true);
+		// A link changed since leads elsewhere: the folder made goes, never an empty one the link leads to now.
+		mkdirSync(path.join(workspace, 'real1'));
+		mkdirSync(path.join(workspace, 'real2', 'inner'), {recursive: true});
+		symlinkSync(path.join(workspace, 'real1'), path.join(workspace, 'swap'));
+		await expect(call(SOLOCREW_CHANNELS.createFolder, 'swap/inner', device.id)).resolves.toBe(
+			path.join(workspace, 'real1', 'inner'),
+		);
+		rmSync(path.join(workspace, 'swap'));
+		symlinkSync(path.join(workspace, 'real2'), path.join(workspace, 'swap'));
+		await call(SOLOCREW_CHANNELS.removeFolder, 'swap/inner', device.id);
+		expect(existsSync(path.join(workspace, 'real1', 'inner'))).toBe(false);
+		expect(existsSync(path.join(workspace, 'real2', 'inner'))).toBe(true);
 	});
 
 	it('refuses a device that isn’t paired and a tool it doesn’t install', async () => {

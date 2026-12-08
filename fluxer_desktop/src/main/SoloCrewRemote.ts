@@ -396,9 +396,15 @@ f=$kept
 while [ $n -gt 0 ]; do say made "$f"; f=${'$'}{f%/*}; n=$((n - 1)); done
 finish`;
 
-// Takes back the $2 deepest folders of workspace/<path>, those its CREATE_FOLDER made, the deepest
-// first, each while it is empty: rmdir leaves one with anything put in it since, and those above it.
-const REMOVE_FOLDER = `take_back "$HOME/SoloCrew/workspace/$1" "$2"
+// Takes back the folders its CREATE_FOLDER made, given deepest first as it reported them; each only while
+// it is still that folder inside the workspace (a link changed since would lead elsewhere) and empty
+// (rmdir leaves one with anything put in it since, and those after it); one already gone is skipped.
+const REMOVE_FOLDER = `root="$HOME/SoloCrew/workspace"
+for d in "$@"; do
+	[ -d "$d" ] || continue
+	inside "$d" && [ "$kept" = "$d" ] || break
+	rmdir "$d" 2>/dev/null || break
+done
 finish`;
 
 // The main folder as a save keeps it (inside the workspace once links are resolved), and which of the
@@ -1398,23 +1404,23 @@ export async function createDeviceFolder(
 	);
 	if (!answer.ok)
 		throw new Error(answer.unreachable ? `Couldn’t reach ${device.name}: ${answer.reason}` : answer.reason);
-	// No more than the path's own folders: taking them back counts that many off the path, never above it.
+	// No more than the path's own folders, the most it can have made: only these are ever taken back.
 	const made = (answer.values.get('made') ?? []).slice(0, name.split('/').length);
 	return {folder: first(answer, 'folder'), made};
 }
 
-/** Removes the `count` deepest folders of workspace/<name> on the device, the deepest first, while each is empty. */
+/**
+ * Takes back `folders` on the device, those createDeviceFolder made, given the deepest first as it gave
+ * them: each while it is still that folder inside the workspace and empty (REMOVE_FOLDER).
+ */
 export async function removeDeviceFolder(
 	tools: DeviceTools,
 	paths: SoloCrewPaths,
 	device: SoloCrewDeviceRecord,
-	name: string,
-	count: number,
+	folders: ReadonlyArray<string>,
 ): Promise<void> {
 	folderListings.delete(device.id);
-	await askDevice(tools, paths, device, REMOVE_FOLDER, [name, String(count)]).finally(() =>
-		folderListings.delete(device.id),
-	);
+	await askDevice(tools, paths, device, REMOVE_FOLDER, folders).finally(() => folderListings.delete(device.id));
 }
 
 /**

@@ -8,6 +8,7 @@ import {
 	mkdtempSync,
 	readdirSync,
 	readFileSync,
+	rmdirSync,
 	rmSync,
 	statSync,
 	symlinkSync,
@@ -1018,6 +1019,32 @@ describe('agents', () => {
 		await call(SOLOCREW_CHANNELS.removeFolder, 'Busy/Inner');
 		expect(readFileSync(path.join(ROOT, 'Busy', 'Inner', 'note.md'), 'utf8')).toBe('mine');
 		expect(existsSync(path.join(ROOT, 'Busy'))).toBe(true);
+	});
+
+	it('takes back the folders made themselves, past one already gone, and keeps one an agent names in any case', async () => {
+		// A link changed since leads elsewhere: the folder made goes, never an empty one the link leads to now.
+		mkdirSync(path.join(ROOT, 'real1'));
+		mkdirSync(path.join(ROOT, 'real2', 'inner'), {recursive: true});
+		symlinkSync(path.join(ROOT, 'real1'), path.join(ROOT, 'swap'));
+		await expect(call(SOLOCREW_CHANNELS.createFolder, 'swap/inner')).resolves.toBe(path.join(ROOT, 'real1', 'inner'));
+		rmSync(path.join(ROOT, 'swap'));
+		symlinkSync(path.join(ROOT, 'real2'), path.join(ROOT, 'swap'));
+		await call(SOLOCREW_CHANNELS.removeFolder, 'swap/inner');
+		expect(existsSync(path.join(ROOT, 'real1', 'inner'))).toBe(false);
+		expect(existsSync(path.join(ROOT, 'real2', 'inner'))).toBe(true);
+		// An agent's main folder, made again in another case, is the same folder on the Mac's disk: it stays.
+		mkdirSync(path.join(ROOT, 'Projects'));
+		await save({name: 'Planner', claudeConfig: OWN, mainFolder: path.join(ROOT, 'Projects')});
+		rmdirSync(path.join(ROOT, 'Projects'));
+		await call(SOLOCREW_CHANNELS.createFolder, 'projects/Notes');
+		await call(SOLOCREW_CHANNELS.removeFolder, 'projects/Notes');
+		expect(existsSync(path.join(ROOT, 'projects', 'Notes'))).toBe(false);
+		expect(existsSync(path.join(ROOT, 'projects'))).toBe(true);
+		// One removed by hand since is skipped, and those above it still go.
+		await call(SOLOCREW_CHANNELS.createFolder, 'Gone/Leaf');
+		rmdirSync(path.join(ROOT, 'Gone', 'Leaf'));
+		await call(SOLOCREW_CHANNELS.removeFolder, 'Gone/Leaf');
+		expect(existsSync(path.join(ROOT, 'Gone'))).toBe(false);
 	});
 
 	it('refuses a typed path that isn’t one before anything is made, and one a link leads out of', async () => {

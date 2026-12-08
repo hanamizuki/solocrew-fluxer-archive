@@ -557,13 +557,19 @@ export async function folderInside(root: string, folder: string): Promise<string
 	}
 }
 
-/** Removes each folder in turn while it is empty: rmdir leaves one with anything in it, and those after it. */
-export async function removeEmptyFolders(folders: ReadonlyArray<string>): Promise<void> {
+/**
+ * Removes each folder in turn while it is empty: rmdir leaves one with anything in it, and those after
+ * it; one already gone is skipped. With `root`, each only while it is still that folder inside `root`
+ * once links are resolved (folderInside): a link changed since would lead elsewhere, even out of it.
+ * Without, it goes where the path leads, as for folders mkdir has just made through a link.
+ */
+export async function removeEmptyFolders(folders: ReadonlyArray<string>, root?: string): Promise<void> {
 	for (const folder of folders) {
+		if (root !== undefined && (await isDirectory(folder)) && (await folderInside(root, folder)) !== folder) return;
 		try {
 			await fs.rmdir(folder);
-		} catch {
-			return;
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code !== 'ENOENT') return;
 		}
 	}
 }
@@ -600,6 +606,7 @@ export async function createWorkspaceFolder(
 	// deepest folder there first would spare that, if a link to a synced folder makes it matter.
 	const inside = await folderInside(root, folder);
 	if (inside === null) {
+		// Without a root: these are the paths mkdir just made, through a link out of workspace/ too.
 		await removeEmptyFolders(made);
 		throw new Error(`${name} in the workspace folder isn’t a folder inside it`);
 	}
