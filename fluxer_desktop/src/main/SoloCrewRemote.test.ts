@@ -122,7 +122,7 @@ const SETTING: DeviceSetting = {
 const FAKE_SSH = String.raw`
 const fs = require('node:fs');
 const path = require('node:path');
-const {spawnSync} = require('node:child_process');
+const {spawn} = require('node:child_process');
 const crypto = require('node:crypto');
 const [world, ...args] = process.argv.slice(2);
 const options = {};
@@ -154,8 +154,10 @@ if (options.BatchMode !== 'yes' || options.IdentitiesOnly !== 'yes' || !fs.exist
 }
 const home = path.join(world, 'devices', host);
 const env = {HOME: home, SHELL: path.join(world, 'login-shell'), USER: user, LOGNAME: user, PATH: '/usr/bin:/bin:/usr/sbin:/sbin'};
-const ran = spawnSync('/bin/sh', ['-c', command], {cwd: home, env, stdio: 'inherit'});
-process.exit(ran.status ?? 255);
+const ran = spawn('/bin/sh', ['-c', command], {cwd: home, env, stdio: 'inherit'});
+ran.on('exit', (code) => process.exit(code ?? 255));
+// As OpenSSH's client does once its session runs: SIGTERM ends it with 255, and the command goes on there.
+process.on('SIGTERM', () => process.exit(255));
 `;
 
 // The device account's login shell: reads ~/.profile, as a login shell would, then runs the -c script.
