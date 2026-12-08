@@ -36,6 +36,9 @@ const AgentChannelTab = observer(({channelId}: {channelId: string}) => {
 	// What the form's last save couldn't change on the bot's names: the form opened anew says it, or,
 	// once that save moved the agent, the notice that takes the form's place.
 	const [handed, setHanded] = useState<BotNameProblems | null>(null);
+	// The form opened anew has taken them: a later save that moves the agent without finishing, and so
+	// without onSaved, doesn't leave older ones in the notice.
+	useEffect(() => setHanded(null), [round]);
 	if (desktop === null) return null;
 	// The list kept from before may be older than the agent as the Mac app has it now: the form opens
 	// only on a read that answered, so it doesn't save older settings back.

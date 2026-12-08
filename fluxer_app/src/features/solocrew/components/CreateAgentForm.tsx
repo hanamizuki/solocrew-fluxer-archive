@@ -356,8 +356,13 @@ function keepingBotNames(patch: SpritePatch): SpritePatch {
 		if (user !== undefined) {
 			Users.handleUserUpdate({...user.toJSON(), username: bot.username, discriminator: bot.discriminator});
 		}
+		// As the member update the gateway would bring: the member, and its user as the server has it now.
 		const crew = typeof body.nick === 'string' ? /^\/guilds\/(\d+)\/members\//.exec(path)?.[1] : undefined;
-		if (crew !== undefined) GuildMembers.handleMemberAdd(crew, answer as GuildMemberData);
+		if (crew !== undefined) {
+			const member = answer as GuildMemberData;
+			Users.handleUserUpdate(member.user);
+			GuildMembers.handleMemberAdd(crew, member);
+		}
 		return answer;
 	};
 }
@@ -466,10 +471,9 @@ const NewAgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktop
 	const created = isMine(agentSetup.created) ? agentSetup.created : null;
 	const [guildId, setGuildId] = useState<string | null>(kept?.guildId ?? null);
 	const [name, setName] = useState(kept?.name ?? '');
-	// The username typed, a kept try's own, or null while it follows the name by the server's rule,
-	// whose transliteration loads as the form opens: null until then.
-	const [typedUsername, setTypedUsername] = useState<string | null>(kept?.username ?? null);
-	const usernameTyped = useRef(false);
+	// The username typed, a kept try's own when typed there, or null while it follows the name by the
+	// server's rule, whose transliteration loads as the form opens.
+	const [typedUsername, setTypedUsername] = useState<string | null>(kept?.usernameTyped ? kept.username : null);
 	const [rule, setRule] = useState<{readonly transliterate: Transliterate} | 'failed' | null>(null);
 	useEffect(() => {
 		// A dynamic import, so the package comes in a chunk of its own, out of the app's first load.
@@ -580,6 +584,7 @@ const NewAgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktop
 			agentSetup.create(post, keepingBotNames(patch), desktop, {
 				name: trimmed,
 				username: username.trim(),
+				usernameTyped: typedUsername !== null,
 				device,
 				claudeConfig,
 				chatMode,
@@ -749,13 +754,7 @@ const NewAgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktop
 				value={fixedName ?? name}
 				maxLength={80}
 				disabled={fixedName !== null || state === null || creating}
-				onChange={(event: React.ChangeEvent<HTMLInputElement>) => {
-					// A kept try's username that was only this name's suggestion follows the new name; one typed
-					// here stays. ponytail: a kept username's typing isn't kept, so one equal to its suggestion
-					// follows; keep that in the request if it matters.
-					if (!usernameTyped.current && typedUsername === suggested) setTypedUsername(null);
-					setName(event.target.value);
-				}}
+				onChange={(event: React.ChangeEvent<HTMLInputElement>) => setName(event.target.value)}
 				data-flx="solocrew.create-agent-form.input.set-name"
 			/>
 			<p className={styles.description} data-flx="solocrew.create-agent-form.description--5">
@@ -778,10 +777,7 @@ const NewAgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktop
 				value={username}
 				maxLength={32}
 				disabled={state === null || creating}
-				onChange={(event: React.ChangeEvent<HTMLInputElement>) => {
-					usernameTyped.current = true;
-					setTypedUsername(event.target.value);
-				}}
+				onChange={(event: React.ChangeEvent<HTMLInputElement>) => setTypedUsername(event.target.value)}
 				spellCheck={false}
 				autoCapitalize="none"
 				autoCorrect="off"
@@ -1386,8 +1382,10 @@ const EditAgentForm = observer((props: EditAgentFormProps) => {
 		if (bot === null || ownerId === null) return nameProblems;
 		setNameProblems(null);
 		let failed: BotNameProblems | null = null;
-		// A nickname call that failed goes again, even one that only took a new username to the crew.
-		const current = nameProblems?.nickname != null ? {...bot, nick: null} : bot;
+		// After a call failed, the nickname goes again, even when the crew shows it: it may have been taking
+		// a new username to the crew, or a rename whose answer was lost may have landed.
+		const failedBefore = nameProblems?.username != null || nameProblems?.nickname != null;
+		const current = failedBefore ? {...bot, nick: null} : bot;
 		await withSignedInPost(ownerId, async (_post, _apiUrl, patch) => {
 			const {names, problems} = await editBotNames(keepingBotNames(patch), opened, current, username.trim());
 			setBot(names);

@@ -159,6 +159,8 @@ export interface AgentSetupRequest extends AgentSettings {
 	readonly name: string;
 	/** The username its bot gets, which its direct messages show; in its crew it shows the name. */
 	readonly username: string;
+	/** Whether the user typed the username: one they didn't follows the name when a retry changes it. */
+	readonly usernameTyped?: boolean;
 	readonly claudeConfig: string;
 	readonly guildId: string;
 	readonly ownerId: string;

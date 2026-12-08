@@ -462,7 +462,8 @@ dialog's menu.
    empty, with a note asking for one. What it shows is checked with the server's username rule
    (1 to 32 letters, digits or `_`, not `everyone` or `here`, nothing with `fluxer`), which the
    field says under it until it passes. Unlike the name, it can still change after a try has
-   made the bot. In the crew the bot shows the agent's name, its nickname there; direct
+   made the bot. A failed try keeps whether the username was typed: reopened, a typed one stays
+   when the name changes, and one that followed the name follows it again. In the crew the bot shows the agent's name, its nickname there; direct
    messages have no crew, so the bot's direct messages (its permission requests, for one) show
    this username.
 5. Chat mode: Direct (it replies right in its channel), A thread for each message (it starts
@@ -654,11 +655,12 @@ when the member's isn't that already (an agent set up before the setup gave one)
 changed: the server publishes a bot's new username only through the bot's own connection, which
 a stopped agent hasn't, while the member update a nickname makes carries the bot's user, which the
 crew's clients, its owner's included, take as its latest (a passive session in a crew of over 250
-members doesn't get it, so the window that saved also takes the new username from the rename's
-answer, as Create an Agent's does). Neither call stops the other or the save; each that fails
+members doesn't get it, so the window that saved also takes the new username and nickname from
+the server's answers, as Create an Agent's does). Neither call stops the other or the save; each that fails
 says why under its field (the nickname's under the name), for example the server's limit of five
 username changes in three hours, and the Agents tab then opens the form again on what was saved.
-A nickname call that failed goes again on the next Save. Otherwise Save makes
+After a save whose call failed, the next Save sends the nickname again: it may have been taking a
+new username to the crew, or a rename whose answer was lost may have landed. Otherwise Save makes
 no request to the server,
 unless it moves the agent to a forum (below). While it runs, Save shows progress
 and nothing on the page can change, Back included, since the save may wait behind another
