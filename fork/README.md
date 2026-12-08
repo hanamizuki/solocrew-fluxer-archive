@@ -27,7 +27,7 @@ upstream merges stay clean. Today they are:
 
 - `.github/workflows/fork-server-dist.yaml`: builds the server release tarball on GitHub.
 - `fork/`: these notes, `deploy-server.sh`, `ios-ota.sh`, `desktop-mac.sh`,
-  `apply-branding.sh` and `branding/` (the SoloCrew images).
+  `apply-branding.sh`, `server-push.sh` and `branding/` (the SoloCrew images).
 - SoloCrew branding ([specification](../docs/spec/solocrew-branding.md)): SoloCrew is
   the default product name of the server, the web app, the admin panel and the desktop
   title bar; the web app's build names SoloCrew where upstream's messages say Fluxer
@@ -74,9 +74,15 @@ upstream merges stay clean. Today they are:
 - In `flutter_client/`:
   - iOS identity (`fork: sign the iOS app with our own Apple team`): bundle IDs
     `tw.hanamizuki.fluxer…`, team `Q9DF4CGJX3`, app group
-    `group.tw.hanamizuki.fluxer`, and no entitlements our team can't use (push,
-    associated domains, declared age range, App Attest, communication
-    notifications).
+    `group.tw.hanamizuki.fluxer`, and no entitlements our team can't use
+    (associated domains, declared age range, App Attest, communication
+    notifications). That commit also removed push (`aps-environment`), which
+    the next item put back: keep it when you redo the commit's edits.
+  - Push notifications through our own server ([below](#push-notifications)):
+    `aps-environment` in `Runner.entitlements`, and builds with
+    `SOLOCREW_PUSH_RELAY_ORIGIN` register message pushes with that server
+    (`lib/core/push/web_push/web_push_relay.dart`), ask for no relay consent,
+    show Fluxer's relay as not used and register no call pushes.
   - `fork: Discord-style sidebar on large touch screens`.
   - `fork: light up a held message before its menu opens`.
   - `fork: Discord-width bottom sheets on large touch screens`.
@@ -270,10 +276,58 @@ It needs a Mac with Xcode signed in to team `Q9DF4CGJX3` (the development
 profile must list the phone), flutter, cocoapods, rustup (the 1.98.1
 toolchain with its iOS targets) and cmake. Run it in a desktop session, or a
 tmux whose login keychain is unlocked: over a plain SSH session codesign fails
-with `errSecInternalComponent`.
+with `errSecInternalComponent`. It stops when the app isn't signed for push.
 
-This build can't receive push notifications: upstream's push relay sends with
-the Fluxer team's APNs key, which can't reach an app signed by another team.
+## Push notifications
+
+Fluxer's push relay sends with the Fluxer team's APNs key, which can't reach an
+app signed by another team. So builds from `fork/ios-ota.sh` name our server as
+their relay (`SOLOCREW_PUSH_RELAY_ORIGIN`, set to `FLUXER_PUBLIC_URL`): the app
+registers `<origin>/relay/v1/apns/stable/development/<device token>`, and the
+server, which lists its own host in `FLUXER_PUSH_SERVICE_OWN_RELAY_HOSTS`, takes
+the token out of that address and sends the notification to Apple itself, with
+our APNs key (upstream's own-relay shortcut, `fluxer_push/src/providers/own_relay.rs`).
+Nothing serves that address; no relay runs anywhere. These builds show
+Fluxer's relay as not used in Notifications settings, with no switch for it,
+and don't register for call pushes, which only Fluxer's relay carries, so a
+call rings only while the app is open. Apple sees the title and text of every
+notification.
+
+The app is signed for development, so its pushes go through Apple's sandbox.
+Turning push on takes three steps, once:
+
+1. Push Notifications on the App ID `tw.hanamizuki.fluxer`: the next
+   `fork/ios-ota.sh` adds it, through Xcode's automatic signing, when the Apple
+   account signed in to Xcode may change identifiers; then the development
+   profile carries `aps-environment` too.
+2. An APNs key: in Apple Developer, Certificates, Identifiers & Profiles → Keys
+   → +, tick Apple Push Notifications service (APNs) and configure it for the
+   Sandbox environment, Topic Specific, `tw.hanamizuki.fluxer`. Download
+   `AuthKey_<key ID>.p8`; Apple offers it once.
+3. `fork/server-push.sh <path to AuthKey_<key ID>.p8>`. It copies the key to the
+   server (`secrets/apns-key.p8` next to `compose.yaml`), writes these settings
+   to `compose.override.yaml` there, restarts Fluxer and checks that the
+   container can read the key. `compose.yaml` and `fluxer.env` don't change;
+   deleting `compose.override.yaml` and running `docker compose up -d` turns
+   push off again.
+
+| Setting | Value |
+|---|---|
+| `FLUXER_PUSH_APNS_ENABLED` | `true` |
+| `FLUXER_PUSH_APNS_TEAM_ID` | `Q9DF4CGJX3` |
+| `FLUXER_PUSH_APNS_KEY_ID` | the key ID, from the file name |
+| `FLUXER_PUSH_APNS_PRIVATE_KEY_PATH` | `/run/secrets/apns-key` (a Compose secret) |
+| `FLUXER_PUSH_APNS_APPS` | `[{"app_id":"stable","topic":"tw.hanamizuki.fluxer","environment":"development"}]` |
+| `FLUXER_PUSH_SERVICE_OWN_RELAY_HOSTS` | the host of `FLUXER_PUBLIC_URL` |
+
+Apple checks the key only when the first notification goes out. Send the phone
+a message from another account while it's locked, then run
+`fork/server-push.sh --check`: it prints the settings the container has and the
+counters. `fluxer_push_sends_total{provider="apns",result="accepted"}` going up
+means Apple took the notification; `permanent` or `token_invalid` going up means
+it refused, and the reason is in the `push delivery failed` log lines printed
+below the counters. A device whose token Apple refuses is dropped, and the app
+registers it again the next time it starts.
 
 # Desktop app
 
