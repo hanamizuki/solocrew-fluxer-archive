@@ -199,7 +199,7 @@ function useSoloCrewState(desktop: SoloCrewDesktopAPI, trigger: unknown) {
 }
 
 /** How many typed extra folders are being checked on a device, and what counts their checks. */
-function useFolderChecks(): [number, (step: 1 | -1) => void] {
+function useFolderChecks(): [number, (step: number) => void] {
 	const [checking, setChecking] = useState(0);
 	return [checking, (step) => setChecking((count) => count + step)];
 }
@@ -696,7 +696,7 @@ interface AgentSettingsFieldsProps {
 	/** What keeps the main folder from being used, said under it. */
 	readonly folderProblem: string | null;
 	/** Told when a typed extra folder's check on the device starts (1) and ends (-1): saving waits for it. */
-	readonly onFolderCheck: (step: 1 | -1) => void;
+	readonly onFolderCheck: (step: number) => void;
 	readonly disabled: boolean;
 	readonly hidePermissionChoice?: boolean;
 }
@@ -734,17 +734,22 @@ function AgentSettingsFields({
 	const [typedProblem, setTypedProblem] = useState<string | null>(null);
 	const [checkingTyped, setCheckingTyped] = useState(false);
 	// A check that answers once these fields are gone (another device or unfinished agent) adds nothing.
+	// Nor does it hold up Create and Save once they are, for the fields that took their place.
 	const shown = useRef(true);
+	const checking = useRef(0);
 	useEffect(() => {
 		shown.current = true;
 		return () => {
 			shown.current = false;
+			onFolderCheck(-checking.current);
+			checking.current = 0;
 		};
 	}, []);
 	const addDeviceFolder = async (target: AgentDevice) => {
 		const folder = typed.trim();
 		if (folder === '') return;
 		setCheckingTyped(true);
+		checking.current += 1;
 		onFolderCheck(1);
 		setTypedProblem(null);
 		try {
@@ -765,7 +770,10 @@ function AgentSettingsFields({
 			);
 		} finally {
 			setCheckingTyped(false);
-			onFolderCheck(-1);
+			if (shown.current) {
+				checking.current -= 1;
+				onFolderCheck(-1);
+			}
 		}
 	};
 	const subscription = check.checked?.subscription ?? null;

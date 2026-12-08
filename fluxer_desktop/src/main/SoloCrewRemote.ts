@@ -270,7 +270,9 @@ if [ -d "$root" ]; then
 	while :; do
 		n=$(find -H "$root" -mindepth 1 -maxdepth $d -name '.*' -prune -o -type d -print 2>/dev/null | head -n ${FOLDER_LIMITS.visits + 1} | wc -l | tr -d ' ')
 		if [ "$n" -gt ${FOLDER_LIMITS.visits} ]; then say truncated 1; break; fi
-		if [ "$n" -eq "$last" ] || [ $d -ge 64 ]; then break; fi
+		[ "$n" -eq "$last" ] && break
+		# Still deeper at 64 levels: what is below them isn't listed.
+		if [ $d -ge 64 ]; then say truncated 1; break; fi
 		last=$n; d=$((d + 1))
 	done
 	section folders
@@ -1185,7 +1187,10 @@ export async function createDeviceFolder(
 	name: string,
 ): Promise<{readonly folder: string; readonly there: boolean}> {
 	folderListings.delete(device.id);
-	const answer = await askDevice(tools, paths, device, CREATE_FOLDER, [name]);
+	// Again once it ends: a listing read meanwhile may have kept the folders as they were.
+	const answer = await askDevice(tools, paths, device, CREATE_FOLDER, [name]).finally(() =>
+		folderListings.delete(device.id),
+	);
 	if (!answer.ok)
 		throw new Error(answer.unreachable ? `Couldn’t reach ${device.name}: ${answer.reason}` : answer.reason);
 	return {folder: first(answer, 'folder'), there: first(answer, 'there') === '1'};
@@ -1199,7 +1204,7 @@ export async function removeDeviceFolder(
 	name: string,
 ): Promise<void> {
 	folderListings.delete(device.id);
-	await askDevice(tools, paths, device, REMOVE_FOLDER, [name]);
+	await askDevice(tools, paths, device, REMOVE_FOLDER, [name]).finally(() => folderListings.delete(device.id));
 }
 
 /**

@@ -1021,7 +1021,11 @@ export function registerSoloCrewHandlers(): void {
 			const device = deviceNamed(await readSoloCrewConfig(paths), asked);
 			// Whether an agent took the folder is read in the queue, after every save asked before it.
 			const taken = (config: SoloCrewConfig, folder: string) =>
-				config.agents.some((agent) => agent.device === (device?.id ?? THIS_MAC) && agent.mainFolder === folder);
+				config.agents.some(
+					(agent) =>
+						agent.device === (device?.id ?? THIS_MAC) &&
+						(agent.mainFolder === folder || agent.extraFolders.includes(folder)),
+				);
 			if (device === null) {
 				return serialized(async () => {
 					const config = await readSoloCrewConfig(paths);
