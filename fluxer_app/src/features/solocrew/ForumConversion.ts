@@ -13,6 +13,7 @@ import {HttpError} from '@app/features/platform/types/EndpointError';
 import {soloCrewAgents} from '@app/features/solocrew/SoloCrewAgents';
 import {
 	agentChannelBody,
+	describeSetupError,
 	isSetUp,
 	recorder,
 	type SpritePatch,
@@ -20,7 +21,7 @@ import {
 	type SpriteRemove,
 	SpriteSaveError,
 } from '@app/features/solocrew/SpriteSetup';
-import {agentRestarts, describeSetupError} from '@app/features/solocrew/SpriteSetupState';
+import {agentRestarts} from '@app/features/solocrew/SpriteSetupState';
 import type {SoloCrewAgent, SoloCrewAgentUpdate, SoloCrewDesktopAPI} from '@fluxer/desktop_ipc/src/SoloCrewContract';
 import {makeAutoObservable, runInAction} from 'mobx';
 

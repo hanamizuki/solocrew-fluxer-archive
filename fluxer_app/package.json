@@ -233,6 +233,7 @@
 		"three": "catalog:",
 		"thumbhash": "catalog:",
 		"tiny-invariant": "catalog:",
+		"transliteration": "catalog:",
 		"unique-names-generator": "catalog:",
 		"upng-js": "^2.1.0",
 		"urlpattern-polyfill": "catalog:",

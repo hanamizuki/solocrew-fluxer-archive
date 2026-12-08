@@ -43,7 +43,7 @@ import {
 	setUpSprite,
 	spriteApiUrl,
 } from '@app/features/solocrew/SpriteSetup';
-import spriteSetup, {agentRestarts, agentSetup} from '@app/features/solocrew/SpriteSetupState';
+import spriteSetup, {agentRestarts, agentSetup, botNameEdits} from '@app/features/solocrew/SpriteSetupState';
 import {type PermissionNote, permissionNotes, pollSequentially} from '@app/features/solocrew/SpriteStatus';
 import {Button} from '@app/features/ui/button/Button';
 import {Checkbox} from '@app/features/ui/checkbox/Checkbox';
@@ -1244,24 +1244,28 @@ interface AgentsPageProps extends Omit<PageProps, 'onState'> {
 
 const AgentsPage = observer(({desktop, state, onAgent}: AgentsPageProps) => {
 	const {i18n} = useLingui();
-	// The agent whose edit takes the tab's place, while it may still be edited.
+	// The agent whose edit takes the tab's place, while it may still be edited, and its form's opening:
+	// a save the server didn't take the bot's names for opens it anew on what was saved.
 	const [editing, setEditing] = useState<string | null>(null);
+	const [opening, setOpening] = useState(0);
 	const account = currentAccount();
 	const edited = state.agents.find((agent) => agent.id === editing);
 	if (edited !== undefined && canEdit(edited, account)) {
 		return (
 			<AgentForm
 				// A new form once its move to a forum gives it a new channel, which a form opened before can't show.
-				key={`${edited.id}:${edited.channelId}`}
+				key={`${edited.id}:${edited.channelId}:${opening}`}
 				desktop={desktop}
 				mode={{
 					kind: 'edit',
 					agent: edited,
 					// Into the window's state, so the list shows what was saved, then back to it, unless
-					// the window left this edit while the save ran.
+					// the window left this edit while the save ran. When the server didn't take the bot's
+					// names, the form opens again on what was saved, saying why under their fields.
 					onSaved: (saved) => {
 						onAgent(saved);
-						setEditing((current) => (current === saved.id ? null : current));
+						if (botNameEdits.problems.has(saved.id)) setOpening((current) => current + 1);
+						else setEditing((current) => (current === saved.id ? null : current));
 					},
 					onBack: () => setEditing(null),
 				}}

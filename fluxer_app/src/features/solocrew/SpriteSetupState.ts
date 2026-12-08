@@ -5,15 +5,17 @@
 // so switching tabs or closing the window while it runs, or after it failed, can't lead to a second
 // bot, community or channel.
 
-import {HttpError} from '@app/features/platform/types/EndpointError';
 import {
 	type AgentSetupRequest,
-	errorReason,
+	type BotNameProblems,
+	describeSetupError,
 	isSetUp,
+	type SpritePatch,
 	type SpritePost,
 	SpriteSaveError,
 	setUpAgent,
 	strandsBot,
+	UsernameRefused,
 } from '@app/features/solocrew/SpriteSetup';
 import type {
 	SoloCrewAgent,
@@ -23,18 +25,12 @@ import type {
 } from '@fluxer/desktop_ipc/src/SoloCrewContract';
 import {makeAutoObservable, runInAction} from 'mobx';
 
-export function describeSetupError(error: unknown): string {
-	if (error instanceof HttpError) {
-		const message = (error.body as {message?: unknown} | null)?.message;
-		return typeof message === 'string' ? message : error.message;
-	}
-	return errorReason(error);
-}
-
 /** One setup's progress: whether it runs, why it last stopped, and what the Mac app has yet to save. */
 export class SetupState<U extends SoloCrewSpriteUpdate | SoloCrewAgentUpdate> {
 	running = false;
 	error: string | null = null;
+	/** Whether the server refused the bot's username, which the form then says under that field. */
+	usernameRefused = false;
 	/** What the last try got from the server but the Mac app couldn't save; the next try saves it first. */
 	unsaved: U | undefined = undefined;
 
@@ -51,6 +47,7 @@ export class SetupState<U extends SoloCrewSpriteUpdate | SoloCrewAgentUpdate> {
 		if (this.running) return false;
 		this.running = true;
 		this.error = null;
+		this.usernameRefused = false;
 		try {
 			const result = await setUp(this.unsaved);
 			runInAction(() => {
@@ -62,6 +59,7 @@ export class SetupState<U extends SoloCrewSpriteUpdate | SoloCrewAgentUpdate> {
 			runInAction(() => {
 				if (failure instanceof SpriteSaveError) this.unsaved = failure.update as U | undefined;
 				this.error = describeSetupError(failure);
+				this.usernameRefused = failure instanceof UsernameRefused;
 			});
 			return false;
 		} finally {
@@ -99,6 +97,7 @@ export class AgentSetupState {
 
 	async create(
 		post: SpritePost,
+		patch: SpritePatch,
 		desktop: Pick<
 			SoloCrewDesktopAPI,
 			'state' | 'saveAgent' | 'createFolder' | 'removeFolder' | 'startAgent' | 'stopAgent'
@@ -120,7 +119,7 @@ export class AgentSetupState {
 				if (saved?.applicationId != null && saved.name !== request.name) {
 					throw new Error(`The agent’s bot was already made as ${saved.name}, so the agent keeps that name.`);
 				}
-				return setUpAgent(post, desktop, request, {
+				return setUpAgent(post, patch, desktop, request, {
 					id: this.continued(agents, request)?.id,
 					unsaved: kept,
 					agents,
@@ -233,5 +232,27 @@ class AgentRestarts {
 }
 
 export const agentRestarts = new AgentRestarts();
+
+/**
+ * Why each agent's last edit couldn't change its bot's username or its crew nickname, until its next
+ * save; the save itself went ahead. Kept outside the form, which its page may open again with the
+ * agent as saved (an agent channel's settings do); the Agents tab stays on the form while an agent
+ * has any, so they are seen.
+ */
+class BotNameEdits {
+	readonly problems = new Map<string, BotNameProblems>();
+
+	constructor() {
+		makeAutoObservable(this, {}, {autoBind: true});
+	}
+
+	/** Keeps an edit's problems for its agent; none, or null, forgets them. */
+	put(id: string, problems: BotNameProblems | null): void {
+		if (problems === null || (problems.username === null && problems.nickname === null)) this.problems.delete(id);
+		else this.problems.set(id, problems);
+	}
+}
+
+export const botNameEdits = new BotNameEdits();
 
 export default new SetupState<SoloCrewSpriteUpdate>();
