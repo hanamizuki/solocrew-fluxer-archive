@@ -432,9 +432,9 @@ dialog's menu.
    this check, and the field names it and says when it no longer does.
 3. Name: one the Mac app takes for an agent (trimmed, not empty, at most 80 characters,
    no control characters and no `#[`, which tmux would read as a style in the window's
-   name), checked before anything is made; not the Steward's window name (`steward`) nor
-   another agent's, ignoring case and Unicode form since such names share a folder on the
-   Mac's disk; and one the server accepts for a text channel in the chosen crew, by the
+   name), checked before anything is made; not the Steward's window name (`steward`), another
+   agent's nor a Steward on a device's, ignoring case and Unicode form since such names share a
+   folder on the Mac's disk; and one the server accepts for a text channel in the chosen crew, by the
    server's own rules (without the crew's flexible channel names it lowercases the name,
    which can make it too long; a forum's name follows the same rules). The bot, its channel
    and its window are named after the agent, so once a try has made the bot, even one whose
@@ -1107,8 +1107,8 @@ here, with the same window, values and plugin patch.
 Besides this Mac's Steward, each paired device can have a Steward of its own: Claude Code in that
 device's SoloCrew folder, with a bot and a channel of its own, which keeps running while this Mac is
 closed and looks after that device's agents. It runs there as an agent on a device does (see Agents
-on devices); the main process and the settings API do it, and the Steward tab's list and form for it
-come later.
+on devices); the main process and the settings API run it, and the Steward tab lists the Stewards on
+devices and adds one (see The Steward tab).
 
 - Records: `config.json` keeps them under `stewards`, apart from the agents: each with the ID the Mac
   app gave it at its first save, its device (a paired device's ID, never `local`), name, Claude config,
@@ -1172,6 +1172,68 @@ come later.
 - Removing the device leaves its Steward running there, as its agents are; this Mac can't reach it any
   more.
 
+### The Steward tab
+
+The Steward tab shows this Mac's Steward as before: its setup until it is set up (see Setting up the
+Steward), then its status (see Running the Steward), which also names its device, This Mac. Below it,
+each Steward on a device (see Stewards on devices) has its status as an agent has on the Agents tab: its
+name and status (Running, Waiting for you, Starting…, Stopped, Failed to start or Device unreachable),
+its crew, its device (a paired device's name, or a device removed since), why it didn't start (an
+agent's problems, naming it; one of this account whose setup didn't finish, and isn't being added right
+now, says so, and that adding a Steward on its device again finishes it), why the Mac app refused a
+Start, Stop, Restart or permission change, the sign-in command when its config isn't signed in, Start,
+Stop and Restart as an agent's, the window's last lines when it isn't running, the command that opens
+its window from this Mac's Terminal, the button that opens its channel and, once it is set up, its
+"Don't ask before each action" choice, saved as soon as it changes, as an agent's is. Another account's
+Steward, or one on another server, shows whose it is instead of its crew and channel. Each Steward's
+status is asked for every five seconds, never while a request is pending.
+
+- Resident: every Steward that is set up (its bot token, crew and channel saved), this Mac's included,
+  has Make resident, except the resident one, which says Resident instead; a line under the list says
+  that the resident Steward runs the work only one Steward should do, such as keeping project forums in
+  step with the task files, so it should be on a Mac that stays on. Make resident moves the mark with
+  one call (`setResident`), and the tab then shows the state the Mac app answers with; while it runs,
+  every Make resident waits, and a refusal is said under the list. Nothing is resident until the owner
+  picks one. A Steward no longer set up, or whose device was removed, keeps the mark it has.
+- Add a Steward on another device, under the list, puts a form in the tab's place, on one page as
+  Create an Agent is, with Back above it (held while a try runs); while this account's try runs,
+  opening the tab shows the form. Each field says under it what keeps Create from going ahead:
+  1. Device: the paired devices that have no Steward, and one whose Steward of this account on this
+     server didn't finish its setup, or is the one the last try saved, which a try there continues;
+     checked as in Create an Agent, so only one this Mac reaches now can be chosen. This Mac isn't
+     offered. With none left, the field says so and points to the Devices tab.
+  2. Crew: as in Create an Agent, the crews where the user may add the bot with the Steward's
+     permissions and make its channel, with this Mac's Steward's crew chosen first when it is one of
+     them. A Steward being finished whose channel exists stays in that channel's crew, which the field
+     names instead.
+  3. Name: `<device name>-steward`, or the name of the Steward being finished, until the user types
+     another: one the Mac app takes (trimmed, at most 80 characters, no control characters and no `#[`)
+     and the server accepts for a text channel in the chosen crew, not `steward`, and not the name of an
+     agent, another Steward on a device or this Mac's Steward, ignoring case and Unicode form. Once a try
+     has made its bot, which is named after it, the name stays.
+  4. Claude config: the device's configs, read and checked there as for an agent on that device (tools,
+     sign-in, the Homebrew and tmux installs), with New config on <device>…; first the config of a
+     Steward being finished, else the device's SoloCrew folder's own. Create waits for a check of the
+     chosen config that passes, and for a config being made there.
+  5. "Don't ask before each action", off by default.
+
+  Create saves the Steward (its device, name, Claude config, owner, owner name, server and permission
+  choice), makes a bot application named after it, adds the bot to the crew with the Steward's
+  permissions, makes a text channel named after it with the bot's member overwrite, as an agent's text
+  channel gets, and starts it. As for an agent, each result is saved before the next request, so Try
+  again continues where it stopped without a second bot or channel, and a request the server carried out
+  whose answer never arrived is made again. A try continues this account's Steward on the chosen device,
+  since a device has one: one whose setup didn't finish, or the one the last try saved, so Try again
+  after its start failed starts it again. When a Steward being finished lost its bot token, the setup
+  makes it a new bot and stops its window on the old one right before saving it, as for an agent. A
+  server result the Mac app couldn't save stays in the window's memory and is saved first by the next
+  try for that Steward; one kept for another Steward is tried once and let go, as starting Create an
+  Agent over does, unless saving it would make that Steward look set up with a bot outside its crew. The
+  setup is bound to the account and server it started with and keeps running when the dialog closes; the
+  Mac app's refusals (a device with a Steward already, a name or a bot another has, a server on this
+  Mac) are said above Create, which then reads Try again. Once made, the form shows its status, without
+  its permission choice, with the button that opens its channel.
+
 ### Not yet
 
 The Steward doesn't start at login and can't be removed from these settings. On this Mac, the app
@@ -1179,6 +1241,7 @@ doesn't create a Claude config, nor install tmux or Claude Code. Agents run only
 Code; those on this Mac don't start at login, and agents can't be removed from these settings,
 where only their permission choice can be changed. An agent stays on its device once its channel is
 made: one whose device was removed then can't be moved or given another bot. Stewards on devices
-can't be removed or moved, and nothing shows them in the window yet. A Mac removed and paired again
-is a new device, which may get a Steward of its own while the old one still runs there, unreachable
-from this Mac.
+can't be removed, moved or renamed from these settings, and the resident mark can move but not be
+taken off. A device whose Steward another account began, or set up on another server, stays that
+account's to finish. A Mac removed and paired again is a new device, which may get a Steward of its own
+while the old one still runs there, unreachable from this Mac.

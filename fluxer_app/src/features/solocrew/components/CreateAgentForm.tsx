@@ -11,6 +11,7 @@
 import Authentication from '@app/features/auth/state/Authentication';
 import Channels from '@app/features/channel/state/Channels';
 import {ModalFooterContext} from '@app/features/guild/components/modals/add_guild_modal/shared';
+import type {Guild} from '@app/features/guild/models/Guild';
 import Guilds from '@app/features/guild/state/Guilds';
 import {
 	BACK_DESCRIPTOR,
@@ -35,6 +36,7 @@ import {
 } from '@app/features/solocrew/components/SoloCrewSettingsModal';
 import styles from '@app/features/solocrew/components/SoloCrewSettingsModal.module.css';
 import {deviceInstalls} from '@app/features/solocrew/DeviceInstalls';
+import {isNameTaken} from '@app/features/solocrew/DeviceStewardSetup';
 import {forumConversion, hasOwnAudience, oldChannelName} from '@app/features/solocrew/ForumConversion';
 import * as M from '@app/features/solocrew/SoloCrewMessages';
 import {
@@ -125,7 +127,7 @@ function fableNote(checked: SoloCrewCheck | null): MessageDescriptor | null {
 }
 
 /** Whether the account and server signed in now are those `record` was made by. */
-function isMine(record: {ownerId: string | null; apiUrl: string | null} | null): boolean {
+export function isMine(record: {ownerId: string | null; apiUrl: string | null} | null): boolean {
 	const ownerId = Authentication.currentUserId;
 	return record !== null && ownerId !== null && record.ownerId === ownerId && record.apiUrl === currentApiUrl();
 }
@@ -235,7 +237,7 @@ function useFolderList(desktop: SoloCrewDesktopAPI, device: SoloCrewDevice) {
  * The Claude configs on offer where the agent runs: this Mac's come with the state, a device's are
  * asked for there, again on `retry` after it couldn't say.
  */
-function useClaudeConfigs(desktop: SoloCrewDesktopAPI, state: SoloCrewState | null, device: SoloCrewDevice) {
+export function useClaudeConfigs(desktop: SoloCrewDesktopAPI, state: SoloCrewState | null, device: SoloCrewDevice) {
 	const [read, setRead] = useState<{
 		device: SoloCrewDevice;
 		configs: ReadonlyArray<string> | null;
@@ -263,7 +265,7 @@ function useClaudeConfigs(desktop: SoloCrewDesktopAPI, state: SoloCrewState | nu
 }
 
 /** The config chosen where the agent runs: on this Mac as the Steward's setup chooses, on a device among its own. */
-function claudeConfigOn(
+export function claudeConfigOn(
 	device: SoloCrewDevice,
 	picked: string | null,
 	state: SoloCrewState | null,
@@ -274,7 +276,7 @@ function claudeConfigOn(
 }
 
 /** The device the fields read from, or null for this Mac. */
-function agentDevice(
+export function agentDevice(
 	i18n: I18n,
 	devices: ReadonlyArray<SoloCrewDeviceRecord> | null,
 	device: SoloCrewDevice,
@@ -285,26 +287,36 @@ function agentDevice(
 /**
  * The Device field: This Mac, then each paired device, checked when the form opens and on Check again.
  * One this Mac can't reach now can't be chosen, and says why; none can once the agent's channel is made.
+ * Adding a Steward on another device lists only the devices it may go on, without This Mac.
  */
-function DeviceField({
+export function DeviceField({
 	desktop,
 	devices,
 	value,
 	onChange,
 	fixedFor,
 	disabled,
+	withThisMac = true,
+	description = M.DEVICE_FIELD_DESCRIPTION_DESCRIPTOR,
 }: {
 	desktop: SoloCrewDesktopAPI;
 	devices: ReadonlyArray<SoloCrewDeviceRecord> | null;
-	value: SoloCrewDevice;
+	/** null while none is chosen. */
+	value: SoloCrewDevice | null;
 	onChange: (device: SoloCrewDevice) => void;
 	/** The agent's name once its channel is made, after which it stays on its device. */
 	fixedFor: string | null;
 	disabled: boolean;
+	/** This Mac first, as an agent may run here. */
+	withThisMac?: boolean;
+	/** What the field says under its heading. */
+	description?: MessageDescriptor;
 }) {
 	const {i18n} = useLingui();
 	const [reach, setReach] = useState<ReadonlyMap<string, SoloCrewDeviceReach>>(new Map());
 	const [checks, setChecks] = useState(0);
+	// Checked again when the devices listed change, not when a caller hands the same ones in a new list.
+	const listed = devices?.map((device) => device.id).join('\n') ?? null;
 	useEffect(() => {
 		if (devices === null) return;
 		let shown = true;
@@ -317,7 +329,7 @@ function DeviceField({
 		return () => {
 			shown = false;
 		};
-	}, [desktop, devices, checks]);
+	}, [desktop, listed, checks]);
 	const choices = deviceChoices(devices ?? [], reach);
 	const describe = ({device, reach: found, available}: DeviceChoice) => {
 		if (found === null) return i18n._(M.DEVICE_CHECKING_DESCRIPTOR);
@@ -331,7 +343,7 @@ function DeviceField({
 				{i18n._(M.DEVICE_DESCRIPTOR)}
 			</h3>
 			<p className={styles.description} data-flx="solocrew.create-agent-form.device-field.description">
-				{i18n._(M.DEVICE_FIELD_DESCRIPTION_DESCRIPTOR)}
+				{i18n._(description)}
 			</p>
 			{devices === null ? (
 				<Spinner data-flx="solocrew.create-agent-form.device-field.spinner" />
@@ -339,7 +351,7 @@ function DeviceField({
 				<RadioGroup
 					aria-label={i18n._(M.DEVICE_DESCRIPTOR)}
 					options={[
-						{value: THIS_MAC, name: i18n._(M.THIS_MAC_DESCRIPTOR)},
+						...(withThisMac ? [{value: THIS_MAC, name: i18n._(M.THIS_MAC_DESCRIPTOR)}] : []),
 						// The one chosen stays chosen when a check finds it out of reach: its config's check then
 						// holds Create back, and says why.
 						...choices.map((choice) => ({
@@ -372,6 +384,54 @@ function DeviceField({
 						{i18n._(M.CHECK_AGAIN_DESCRIPTOR)}
 					</Button>
 				</div>
+			)}
+		</>
+	);
+}
+
+/**
+ * The crew field: the crews the caller found the user may add a bot to with the Steward's permissions
+ * and make its channel in (canAddAgent), or why there is none, naming those permissions.
+ */
+export function CrewChoice({
+	crews,
+	value,
+	onChange,
+	disabled,
+	description,
+	none,
+}: {
+	crews: ReadonlyArray<Guild>;
+	value: string | null;
+	onChange: (guildId: string) => void;
+	disabled: boolean;
+	/** What the field says under its heading. */
+	description: MessageDescriptor;
+	/** What it says when no crew lets the user, with {permissions}. */
+	none: MessageDescriptor;
+}) {
+	const {i18n} = useLingui();
+	return (
+		<>
+			<h3 className={styles.heading} data-flx="solocrew.create-agent-form.crew-choice.heading">
+				{i18n._(M.COMMUNITY_DESCRIPTOR)}
+			</h3>
+			<p className={styles.description} data-flx="solocrew.create-agent-form.crew-choice.description">
+				{i18n._(description)}
+			</p>
+			{crews.length === 0 ? (
+				<p className={styles.problem} data-flx="solocrew.create-agent-form.crew-choice.problem">
+					{i18n._(none, {permissions: permissionNames(i18n)})}
+				</p>
+			) : (
+				<RadioGroup
+					aria-label={i18n._(M.COMMUNITY_DESCRIPTOR)}
+					options={crews.map((guild) => ({value: guild.id, name: guild.name}))}
+					value={value}
+					onChange={onChange}
+					disabled={disabled}
+					data-flx="solocrew.create-agent-form.crew-choice.radio-group.change"
+				/>
 			)}
 		</>
 	);
@@ -434,11 +494,13 @@ const NewAgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktop
 		isAgentName(trimmed) &&
 		(continued?.channelId != null ||
 			isChannelName(trimmed, crew?.features.has(GuildFeatures.TEXT_CHANNEL_FLEXIBLE_NAMES) ?? false));
-	// The Mac app refuses the Steward's window name and another agent's name, and two names that
-	// differ only in case or Unicode form share a folder on the Mac's disk.
-	const fold = (value: string) => value.normalize('NFC').toLowerCase();
-	const nameTaken =
-		trimmed === 'steward' || agents.some((agent) => agent.id !== continued?.id && fold(agent.name) === fold(trimmed));
+	// The Mac app refuses the Steward's window name, another agent's name and a device Steward's, and two
+	// names that differ only in case or Unicode form share a folder on the Mac's disk.
+	const others = [...agents.filter((agent) => agent.id !== continued?.id), ...(state?.stewards ?? [])];
+	const nameTaken = isNameTaken(
+		trimmed,
+		others.map((other) => other.name),
+	);
 	const offeredModes = chatModeChoices(continued);
 	// Each field says what keeps Create from going ahead under it; Create waits for all of them.
 	const valid = {
@@ -585,26 +647,15 @@ const NewAgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktop
 				data-flx="solocrew.create-agent-form.new-agent-form.device-field"
 			/>
 
-			<h3 className={styles.heading} data-flx="solocrew.create-agent-form.heading">
-				{i18n._(M.COMMUNITY_DESCRIPTOR)}
-			</h3>
-			<p className={styles.description} data-flx="solocrew.create-agent-form.description--3">
-				{i18n._(M.AGENT_COMMUNITY_DESCRIPTION_DESCRIPTOR)}
-			</p>
-			{crews.length === 0 ? (
-				<p className={styles.problem} data-flx="solocrew.create-agent-form.problem">
-					{i18n._(M.NO_AGENT_COMMUNITIES_DESCRIPTOR, {permissions: permissionNames(i18n)})}
-				</p>
-			) : (
-				<RadioGroup
-					aria-label={i18n._(M.COMMUNITY_DESCRIPTOR)}
-					options={crews.map((guild) => ({value: guild.id, name: guild.name}))}
-					value={guildId}
-					onChange={setGuildId}
-					disabled={creating}
-					data-flx="solocrew.create-agent-form.radio-group.set-guild-id"
-				/>
-			)}
+			<CrewChoice
+				crews={crews}
+				value={guildId}
+				onChange={setGuildId}
+				disabled={creating}
+				description={M.AGENT_COMMUNITY_DESCRIPTION_DESCRIPTOR}
+				none={M.NO_AGENT_COMMUNITIES_DESCRIPTOR}
+				data-flx="solocrew.create-agent-form.new-agent-form.crew-choice"
+			/>
 			{/* The crew the setup uses, when it isn't the one picked above or no longer lets the user add the bot. */}
 			{crewId !== null && (crewId !== guildId || !crewAllowed) && (
 				<>
