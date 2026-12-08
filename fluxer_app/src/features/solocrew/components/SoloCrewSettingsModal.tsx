@@ -191,8 +191,10 @@ export async function withSignedInPost(
 	const signedIn = () => !ticket.isStale && Authentication.currentUserId === ownerId && currentApiUrl() === apiUrl;
 	const post: SpritePost = async <T,>(path: string, body: Record<string, unknown>) =>
 		(await http.post<T>(path, {body})).body;
+	// A refusal of blocked content is said on the page, as each setup and edit says why it stopped: the
+	// generic modal would also say a setup failed that went on without a refused nickname.
 	const patch: SpritePatch = async <T,>(path: string, body: Record<string, unknown>) =>
-		(await http.patch<T>(path, {body})).body;
+		(await http.patch<T>(path, {body, suppressContentBlockedModal: true})).body;
 	const remove: SpriteRemove = async (path) => (await http.delete(path)).body;
 	try {
 		await work(postWhile(post, signedIn), apiUrl, postWhile(patch, signedIn), removeWhile(remove, signedIn));
