@@ -867,7 +867,8 @@ function AgentSettingsFields({
 				<DeviceInstallStatus
 					device={device}
 					checked={null}
-					checking={false}
+					// A check of the device is on its way unless its configs couldn't be read.
+					pending={claudeConfigs.error === null}
 					data-flx="solocrew.create-agent-form.agent-settings-fields.device-install-status"
 				/>
 			)}

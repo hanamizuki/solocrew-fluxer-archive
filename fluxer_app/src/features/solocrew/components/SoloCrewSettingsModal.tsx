@@ -384,13 +384,13 @@ function HomebrewPasswordModal({
 export const DeviceInstallStatus = observer(function DeviceInstallStatus({
 	device,
 	checked,
-	checking,
+	pending,
 }: {
 	device: AgentDevice;
 	/** The latest finished check of the device, if any. */
 	checked: SoloCrewCheck | null;
-	/** A check of it is under way: the failure waits for its result, as the check's own results do. */
-	checking: boolean;
+	/** Its check is under way, or yet to run: the failure waits for the result, as the check's own results do. */
+	pending: boolean;
 }) {
 	const {i18n} = useLingui();
 	const {running, failure} = deviceInstalls(device.id);
@@ -410,7 +410,7 @@ export const DeviceInstallStatus = observer(function DeviceInstallStatus({
 				</p>
 			)}
 			{/* While the tool is still missing, or no check says otherwise (it failed, or the configs can't be read). */}
-			{failure !== null && tool !== null && !checking && (checked === null || checked.missing.includes(tool)) && (
+			{failure !== null && tool !== null && !pending && (checked === null || checked.missing.includes(tool)) && (
 				<>
 					<p
 						className={styles.problem}
@@ -652,7 +652,7 @@ export const ClaudeConfigChoice = observer(function ClaudeConfigChoice({
 				<DeviceInstallStatus
 					device={device}
 					checked={checked}
-					checking={checkingFolder !== null}
+					pending={claudeConfig !== null && checked === null && error === null}
 					data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.device-install-status"
 				/>
 			)}

@@ -1011,10 +1011,10 @@ here, with the same window, values and plugin patch.
   no password is asked. When one ends, every form showing that device checks the config shown then
   again (one that shows it later checks it as it opens), and while the tool is still missing, or no
   check says otherwise (one failed, or the configs can't be read), every form showing it says why it
-  failed, until the next install there starts; while a check runs, it waits for its result, as the
-  check's own results do. A reload of the window while the macOS app
-  still installs forgets the install, so its button can be pressed again, and the install it asks
-  for is refused as another under way there.
+  failed, until the next install there starts; while a check is under way or yet to run (the configs
+  still being read), it waits for the result, as the check's own results do. A reload of the window
+  while the macOS app still installs forgets the install, so its button can be pressed again, and
+  the install it asks for is refused as another under way there.
 - Folders: the main folder is a folder inside the device's `~/SoloCrew/workspace/` once links are
   resolved there, whose real path a save would accept; the list offers what this Mac's list would
   (hidden folders left out, links not followed but a linked workspace itself, the folders in those
