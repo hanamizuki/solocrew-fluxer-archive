@@ -41,6 +41,7 @@ import {
 import styles from '@app/features/solocrew/components/SoloCrewSettingsModal.module.css';
 import {deviceInstalls} from '@app/features/solocrew/DeviceInstalls';
 import {forumConversion, hasOwnAudience, oldChannelName} from '@app/features/solocrew/ForumConversion';
+import {soloCrewAgents} from '@app/features/solocrew/SoloCrewAgents';
 import * as M from '@app/features/solocrew/SoloCrewMessages';
 import {
 	AGENT_PERMISSIONS,
@@ -68,6 +69,7 @@ import {
 	modelProblem,
 	NEW_AGENT_SETTINGS,
 	needsRestart,
+	type SpritePatch,
 	saveAgentEdit,
 	switchSettings,
 	type Transliterate,
@@ -341,6 +343,24 @@ async function readBotNames(guildId: string, botId: string): Promise<BotNames> {
 }
 
 /**
+ * `patch`, also putting the username a bot's rename answers with into the users this window keeps: the
+ * server tells other sessions only through the bot's own connection, which a stopped agent hasn't, and
+ * the member update the nickname then makes, which a passive session in a large crew doesn't get.
+ */
+function keepingBotUsername(patch: SpritePatch): SpritePatch {
+	return async <T,>(path: string, body: Record<string, unknown>): Promise<T> => {
+		const answer = await patch<T>(path, body);
+		// Of the setup's and the edit's PATCHes, only the rename sends a username.
+		const bot = answer as {id: string; username: string; discriminator: string};
+		const user = typeof body.username === 'string' ? Users.getUser(bot.id) : undefined;
+		if (user !== undefined) {
+			Users.handleUserUpdate({...user.toJSON(), username: bot.username, discriminator: bot.discriminator});
+		}
+		return answer;
+	};
+}
+
+/**
  * The Device field: This Mac, then each paired device, checked when the form opens and on Check again.
  * One this Mac can't reach now can't be chosen, and says why; none can once the agent's channel is made.
  */
@@ -555,7 +575,7 @@ const NewAgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktop
 		// app would refuse in an update.
 		const {device, chatMode, model, effort, mainFolder, extraFolders, skipPermissions} = settings;
 		await withSignedInPost(ownerId, (post, apiUrl, patch) =>
-			agentSetup.create(post, patch, desktop, {
+			agentSetup.create(post, keepingBotUsername(patch), desktop, {
 				name: trimmed,
 				username: username.trim(),
 				device,
@@ -1353,6 +1373,14 @@ const EditAgentForm = observer((props: EditAgentFormProps) => {
 		await withSignedInPost(ownerId, async (post, _apiUrl, patch, remove) => {
 			const moved = await forumConversion.run(post, patch, remove, desktop, opened, edit, channelName);
 			if (moved !== null) onSaved(moved, problems);
+			else if (problems !== null) {
+				// The forum may be saved though a later step failed, which the move says: the page then has the
+				// agent on its forum, and what the save couldn't change on the bot's names goes there too.
+				const onForum = soloCrewAgents.agents.find(
+					(other) => other.id === opened.id && other.channelId !== opened.channelId,
+				);
+				if (onForum !== undefined) onSaved(onForum, problems);
+			}
 		});
 	};
 
@@ -1367,7 +1395,7 @@ const EditAgentForm = observer((props: EditAgentFormProps) => {
 		// A nickname call that failed goes again, even one that only took a new username to the crew.
 		const current = nameProblems?.nickname != null ? {...bot, nick: null} : bot;
 		await withSignedInPost(ownerId, async (_post, _apiUrl, patch) => {
-			const {names, problems} = await editBotNames(patch, opened, current, username.trim());
+			const {names, problems} = await editBotNames(keepingBotUsername(patch), opened, current, username.trim());
 			setBot(names);
 			if (problems.username !== null || problems.nickname !== null) failed = problems;
 		});

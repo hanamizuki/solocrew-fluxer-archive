@@ -653,9 +653,12 @@ the field differs from the bot's, then sets the bot's nickname in the crew to th
 when the member's isn't that already (an agent set up before the setup gave one) or the username
 changed: the server publishes a bot's new username only through the bot's own connection, which
 a stopped agent hasn't, while the member update a nickname makes carries the bot's user, which the
-crew's clients, its owner's included, take as its latest. Neither call stops the other or the save; each that fails says why
-under its field (the nickname's under the name), for example the server's limit of five username changes in
-three hours, and the Agents tab then opens the form again on what was saved. Otherwise Save makes
+crew's clients, its owner's included, take as its latest (a passive session in a crew of over 250
+members doesn't get it, so the window that saved also takes the new username from the rename's
+answer, as Create an Agent's does). Neither call stops the other or the save; each that fails
+says why under its field (the nickname's under the name), for example the server's limit of five
+username changes in three hours, and the Agents tab then opens the form again on what was saved.
+A nickname call that failed goes again on the next Save. Otherwise Save makes
 no request to the server,
 unless it moves the agent to a forum (below). While it runs, Save shows progress
 and nothing on the page can change, Back included, since the save may wait behind another
