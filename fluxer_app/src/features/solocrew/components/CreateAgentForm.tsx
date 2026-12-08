@@ -255,9 +255,11 @@ function useClaudeConfigs(desktop: SoloCrewDesktopAPI, state: SoloCrewState | nu
 		};
 	}, [desktop, device, attempt]);
 	const retry = () => setAttempt((current) => current + 1);
-	if (device === THIS_MAC) return {configs: state?.claudeConfigs ?? null, error: null, retry};
+	// A device's configs read again once a new one is made there take the place of the last read.
+	const update = (configs: ReadonlyArray<string>) => setRead({device, configs, error: null});
+	if (device === THIS_MAC) return {configs: state?.claudeConfigs ?? null, error: null, retry, update};
 	const current = read?.device === device ? read : null;
-	return {configs: current?.configs ?? null, error: current?.error ?? null, retry};
+	return {configs: current?.configs ?? null, error: current?.error ?? null, retry, update};
 }
 
 /** The config chosen where the agent runs: on this Mac as the Steward's setup chooses, on a device among its own. */
@@ -698,7 +700,10 @@ interface AgentSettingsFieldsProps {
 	readonly valid: {readonly chatMode: boolean; readonly model: boolean; readonly folder: boolean};
 	/** What keeps the main folder from being used, said under it. */
 	readonly folderProblem: string | null;
-	/** Told when a typed extra folder's check on the device starts (1) and ends (-1): saving waits for it. */
+	/**
+	 * Told when a typed extra folder's check on the device, or a new config made there, starts (1) and ends
+	 * (-1): saving waits for it.
+	 */
 	readonly onFolderCheck: (step: number) => void;
 	readonly disabled: boolean;
 	readonly hidePermissionChoice?: boolean;
@@ -748,12 +753,16 @@ function AgentSettingsFields({
 			checking.current = 0;
 		};
 	}, []);
+	const hold = (step: number) => {
+		if (!shown.current) return;
+		checking.current += step;
+		onFolderCheck(step);
+	};
 	const addDeviceFolder = async (target: AgentDevice) => {
 		const folder = typed.trim();
 		if (folder === '') return;
 		setCheckingTyped(true);
-		checking.current += 1;
-		onFolderCheck(1);
+		hold(1);
 		setTypedProblem(null);
 		try {
 			const there = await desktop.isDeviceFolder(target.id, folder);
@@ -773,10 +782,7 @@ function AgentSettingsFields({
 			);
 		} finally {
 			setCheckingTyped(false);
-			if (shown.current) {
-				checking.current -= 1;
-				onFolderCheck(-1);
-			}
+			hold(-1);
 		}
 	};
 	const subscription = check.checked?.subscription ?? null;
@@ -881,6 +887,8 @@ function AgentSettingsFields({
 					device={device}
 					claudeConfig={claudeConfig}
 					onPick={(picked) => change({claudeConfig: picked})}
+					onConfigs={claudeConfigs.update}
+					onMaking={hold}
 					check={check}
 					disabled={disabled}
 					pluginNote={M.AGENT_PLUGIN_WILL_INSTALL_DESCRIPTOR}

@@ -55,6 +55,7 @@ import {SegmentedTabs} from '@app/features/ui/segmented_tabs/SegmentedTabs';
 import {usePopOwningModal} from '@app/features/ui/utils/ModalUtils';
 import Users from '@app/features/user/state/Users';
 import {
+	isNewConfigName,
 	type SoloCrewAgent,
 	type SoloCrewCheck,
 	type SoloCrewDesktopAPI,
@@ -377,6 +378,78 @@ function HomebrewPasswordModal({
 }
 
 /**
+ * Asks for the name of a Claude config to make on a device, harness/claude/<name> in its SoloCrew folder;
+ * a name the Mac app doesn't take is said as it is typed. Create hands it over and closes the dialog at
+ * once, so it never offers a Cancel that wouldn't stop it: the field says what comes of it.
+ */
+function NewDeviceConfigModal({device, onCreate}: {device: AgentDevice; onCreate: (name: string) => void}) {
+	const {i18n} = useLingui();
+	const [typed, setTyped] = useState('');
+	const field = useRef<HTMLInputElement>(null);
+	// This dialog, not whatever is on top.
+	const popSelf = usePopOwningModal();
+	const name = typed.trim();
+	const valid = isNewConfigName(name);
+	const create = () => {
+		if (!valid) return;
+		// Cleared first: a second Return while the dialog slides out finds no name.
+		setTyped('');
+		popSelf();
+		onCreate(name);
+	};
+	return (
+		<Modal.Root
+			size="small"
+			centered
+			initialFocusRef={field}
+			data-flx="solocrew.solo-crew-settings-modal.new-device-config-modal.modal-root"
+		>
+			<Modal.Header
+				title={i18n._(M.NEW_DEVICE_CONFIG_TITLE_DESCRIPTOR, {device: device.name})}
+				data-flx="solocrew.solo-crew-settings-modal.new-device-config-modal.modal-header"
+			/>
+			<Modal.Content data-flx="solocrew.solo-crew-settings-modal.new-device-config-modal.modal-content">
+				<Modal.ContentLayout data-flx="solocrew.solo-crew-settings-modal.new-device-config-modal.modal-content-layout">
+					<Modal.Description data-flx="solocrew.solo-crew-settings-modal.new-device-config-modal.description">
+						{i18n._(M.NEW_DEVICE_CONFIG_DESCRIPTION_DESCRIPTOR, {device: device.name})}
+					</Modal.Description>
+					<Input
+						ref={field}
+						label={i18n._(M.NEW_CONFIG_NAME_DESCRIPTOR)}
+						error={name === '' || valid ? null : i18n._(M.NEW_CONFIG_NAME_RULE_DESCRIPTOR)}
+						value={typed}
+						autoComplete="off"
+						spellCheck={false}
+						onChange={(event: React.ChangeEvent<HTMLInputElement>) => setTyped(event.target.value)}
+						// Return creates it, unless it only ends an input method's composition.
+						onKeyDown={(event: React.KeyboardEvent<HTMLInputElement>) => {
+							if (event.key === 'Enter' && !isIMEComposing(event)) create();
+						}}
+						data-flx="solocrew.solo-crew-settings-modal.new-device-config-modal.input.name"
+					/>
+				</Modal.ContentLayout>
+			</Modal.Content>
+			<Modal.Footer data-flx="solocrew.solo-crew-settings-modal.new-device-config-modal.footer">
+				<Button
+					variant="secondary"
+					onClick={popSelf}
+					data-flx="solocrew.solo-crew-settings-modal.new-device-config-modal.button.cancel"
+				>
+					{i18n._(CANCEL_DESCRIPTOR)}
+				</Button>
+				<Button
+					disabled={!valid}
+					onClick={create}
+					data-flx="solocrew.solo-crew-settings-modal.new-device-config-modal.button.create"
+				>
+					{i18n._(CREATE_DESCRIPTOR)}
+				</Button>
+			</Modal.Footer>
+		</Modal.Root>
+	);
+}
+
+/**
  * What a device's installs say in the form: the one running there, and why the last one failed while
  * its tool is still missing, or no check says otherwise. Shown with the config's check, and on its own
  * while the device's configs can't be read, so a form opened during an install says so either way.
@@ -450,6 +523,10 @@ interface ClaudeConfigChoiceProps {
 	readonly device?: AgentDevice | null;
 	readonly claudeConfig: string | null;
 	readonly onPick: (folder: string) => void;
+	/** Takes a device's configs, read again once a new one is made there. */
+	readonly onConfigs?: (configs: ReadonlyArray<string>) => void;
+	/** Told when a new config starts (1) and ends (-1) being made on the device: saving waits for it. */
+	readonly onMaking?: (step: number) => void;
 	readonly check: ReturnType<typeof useClaudeConfigCheck>;
 	readonly disabled: boolean;
 	/** Where the plugin is turned on. */
@@ -458,9 +535,9 @@ interface ClaudeConfigChoiceProps {
 
 /**
  * The Claude configs on offer, a way to add one, and what checking the chosen one found. On a device:
- * that Mac's configs, the tools it lacks installed there once the user confirms, and the command that
- * signs a config in there from this Mac's Terminal. Its installs there are kept outside the form
- * (DeviceInstalls), which can close, or show another device, while one runs.
+ * that Mac's configs, a new one made there, the tools it lacks installed there once the user confirms,
+ * and the command that signs a config in there from this Mac's Terminal. Its installs there are kept
+ * outside the form (DeviceInstalls), which can close, or show another device, while one runs.
  */
 export const ClaudeConfigChoice = observer(function ClaudeConfigChoice({
 	desktop,
@@ -470,6 +547,8 @@ export const ClaudeConfigChoice = observer(function ClaudeConfigChoice({
 	device = null,
 	claudeConfig,
 	onPick,
+	onConfigs,
+	onMaking,
 	check: {checked, checkingFolder, runCheck, error},
 	disabled,
 	pluginNote,
@@ -477,7 +556,8 @@ export const ClaudeConfigChoice = observer(function ClaudeConfigChoice({
 	const {i18n} = useLingui();
 	// The install running on the device, whichever form started it; this Mac's, for the Steward, has none.
 	const installing = deviceInstalls(device?.id ?? THIS_MAC).running;
-	// Whether this form is still open, for asking a password again after a wrong one.
+	// Whether this form is still open, for asking a password again after a wrong one, and for choosing a
+	// config made on the device.
 	const open = useRef(false);
 	useEffect(() => {
 		open.current = true;
@@ -531,6 +611,47 @@ export const ClaudeConfigChoice = observer(function ClaudeConfigChoice({
 		const added = next.claudeConfigs.find((folder) => !state.claudeConfigs.includes(folder));
 		if (added !== undefined) onPick(added);
 	};
+	// The config last asked for on the device, said under the field: while it is made there, when one of
+	// that name was there already (while it is the one chosen), or why it couldn't be made.
+	const [asked, setAsked] = useState<{
+		readonly state: 'making' | 'found' | 'failed';
+		readonly text: string;
+		readonly config?: string;
+	} | null>(null);
+	// Saving waits while it is made. Once made, it takes its place in the list read again and is chosen,
+	// which checks it there; nothing comes of it in a form that has closed, or shows another device now.
+	const makeConfig = async (target: AgentDevice, update: (configs: ReadonlyArray<string>) => void, name: string) => {
+		const values = {name, device: target.name};
+		setAsked({state: 'making', text: i18n._(M.NEW_CONFIG_MAKING_DESCRIPTOR, values)});
+		onMaking?.(1);
+		const made = await desktop
+			.newDeviceConfig(target.id, name)
+			.catch((error: unknown) => ({outcome: 'failed' as const, reason: errorReason(error)}));
+		onMaking?.(-1);
+		if (!open.current) return;
+		if (!('config' in made)) {
+			const failed =
+				made.outcome === 'unreachable' ? M.NEW_CONFIG_UNREACHABLE_DESCRIPTOR : M.NEW_CONFIG_FAILED_DESCRIPTOR;
+			setAsked({state: 'failed', text: i18n._(failed, {...values, reason: made.reason})});
+			return;
+		}
+		update(made.configs);
+		onPick(made.config);
+		// Chosen already, its check wouldn't run again, yet the folder there may be a new one.
+		if (made.config === claudeConfig) void runCheck(made.config);
+		const text = i18n._(M.NEW_CONFIG_EXISTS_DESCRIPTOR, values);
+		setAsked(made.outcome === 'exists' ? {state: 'found', text, config: made.config} : null);
+	};
+	const newConfig = (target: AgentDevice, update: (configs: ReadonlyArray<string>) => void) =>
+		ModalCommands.push(
+			ModalCommands.modal(() => (
+				<NewDeviceConfigModal
+					device={target}
+					onCreate={(name) => void makeConfig(target, update, name)}
+					data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.new-device-config-modal"
+				/>
+			)),
+		);
 	return (
 		<>
 			<h3 className={styles.heading} data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.heading">
@@ -554,7 +675,8 @@ export const ClaudeConfigChoice = observer(function ClaudeConfigChoice({
 					options={configs.map((folder) => ({value: folder, name: folder}))}
 					value={claudeConfig}
 					onChange={onPick}
-					disabled={disabled}
+					// Held while a config is made on the device, which is then chosen: no choice made meanwhile is lost.
+					disabled={disabled || asked?.state === 'making'}
 					data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.radio-group.pick"
 				/>
 			)}
@@ -571,6 +693,19 @@ export const ClaudeConfigChoice = observer(function ClaudeConfigChoice({
 						{i18n._(M.ADD_CLAUDE_CONFIG_DESCRIPTOR)}
 					</Button>
 				)}
+				{/* On a device, a folder of its own made there, which only its agents use. */}
+				{device !== null && onConfigs !== undefined && (
+					<Button
+						variant="secondary"
+						small
+						submitting={asked?.state === 'making'}
+						disabled={disabled}
+						onClick={() => newConfig(device, onConfigs)}
+						data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.button.new-device-config"
+					>
+						{i18n._(M.NEW_DEVICE_CONFIG_DESCRIPTOR, {device: device.name})}
+					</Button>
+				)}
 				{claudeConfig !== null && (
 					<Button
 						variant="secondary"
@@ -584,6 +719,15 @@ export const ClaudeConfigChoice = observer(function ClaudeConfigChoice({
 					</Button>
 				)}
 			</div>
+			{asked !== null && (asked.state !== 'found' || asked.config === claudeConfig) && (
+				<p
+					className={asked.state === 'failed' ? styles.problem : styles.description}
+					role={asked.state === 'failed' ? 'alert' : 'status'}
+					data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.new-device-config"
+				>
+					{asked.text}
+				</p>
+			)}
 			{checked === null && claudeConfig !== null && checkingFolder !== null && (
 				<p
 					className={styles.description}

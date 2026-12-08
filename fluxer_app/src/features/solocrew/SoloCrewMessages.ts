@@ -894,6 +894,51 @@ export const DEVICE_CONFIGS_FAILED_DESCRIPTOR = msg({
 	comment:
 		'Shown in place of the Claude config choice of an agent on another Mac when this Mac couldn’t ask that Mac. {device} is its name; {reason} is the error, in English.',
 });
+export const NEW_DEVICE_CONFIG_DESCRIPTOR = msg({
+	message: 'New config on {device}…',
+	comment:
+		'Button under the Claude config choice of an agent on another Mac: it asks for a name, then makes a Claude config folder of that name on that Mac. {device} is that Mac’s name.',
+});
+export const NEW_DEVICE_CONFIG_TITLE_DESCRIPTOR = msg({
+	message: 'New Claude config on {device}',
+	comment: 'Title of the dialog that makes a Claude config on another Mac. {device} is that Mac’s name.',
+});
+export const NEW_DEVICE_CONFIG_DESCRIPTION_DESCRIPTOR = msg({
+	message:
+		'This Mac makes a folder of this name in ~/SoloCrew/harness/claude on {device}, a Claude config only agents there use, and chooses it. Then sign it in with the command shown.',
+	comment:
+		'In the dialog that makes a Claude config on another Mac, above the name field. {device} is that Mac’s name; ~/SoloCrew/harness/claude is a path, keep it as it is.',
+});
+export const NEW_CONFIG_NAME_DESCRIPTOR = msg({
+	message: 'Config name',
+	comment: 'Label of the name field in the dialog that makes a Claude config on another Mac.',
+});
+export const NEW_CONFIG_NAME_RULE_DESCRIPTOR = msg({
+	message:
+		'Use 1 to 40 letters (A to Z), digits, - or _, not starting with -, and not steward, the SoloCrew folder’s own config.',
+	comment:
+		'Shown under the name typed for a new Claude config on another Mac when the Mac app doesn’t take it. Keep steward as it is: it is a folder’s name.',
+});
+export const NEW_CONFIG_MAKING_DESCRIPTOR = msg({
+	message: 'Making {name} on {device}…',
+	comment:
+		'Shown under the Claude config choice of an agent on another Mac while a Claude config folder is made there. {name} is the config’s name, {device} that Mac’s.',
+});
+export const NEW_CONFIG_UNREACHABLE_DESCRIPTOR = msg({
+	message: 'Couldn’t reach {device} to make {name}: {reason}',
+	comment:
+		'Shown under the Claude config choice of an agent on another Mac when this Mac couldn’t reach it to make a Claude config there. {name} is the config’s name, {device} that Mac’s; {reason} is the error, in English.',
+});
+export const NEW_CONFIG_FAILED_DESCRIPTOR = msg({
+	message: 'Couldn’t make {name} on {device}: {reason}',
+	comment:
+		'Shown under the Claude config choice of an agent on another Mac when a Claude config folder couldn’t be made there. {name} is the config’s name, {device} that Mac’s; {reason} is the error, in English.',
+});
+export const NEW_CONFIG_EXISTS_DESCRIPTOR = msg({
+	message: '{name} was already on {device}, so it’s chosen.',
+	comment:
+		'Shown under the Claude config choice of an agent on another Mac when the config the user asked to make was there already, and is now the one chosen. {name} is the config’s name, {device} that Mac’s.',
+});
 export const DEVICE_MAIN_FOLDER_DESCRIPTION_DESCRIPTOR = msg({
 	message:
 		'The agent works in this folder, inside ~/SoloCrew/workspace/ on {device}. An existing folder keeps what’s in it.',

@@ -35,6 +35,7 @@ export const SOLOCREW_CHANNELS = {
 	isDeviceFolder: 'solocrew:is-device-folder',
 	installOnDevice: 'solocrew:install-on-device',
 	installHomebrewOnDevice: 'solocrew:install-homebrew-on-device',
+	newDeviceConfig: 'solocrew:new-device-config',
 } as const;
 
 /** What the user installs; the macOS app fetches bun itself when the Mac has none. */
@@ -300,6 +301,37 @@ export interface SoloCrewHomebrewInstall {
 	readonly reason: string | null;
 }
 
+// 1 to 40 ASCII letters, digits, - and _, not starting with -: a folder name every shell and file system
+// there takes as it is.
+const NEW_CONFIG_NAME = /^[A-Za-z0-9_][A-Za-z0-9_-]{0,39}$/;
+
+/**
+ * Whether the Mac app makes ~/SoloCrew/harness/claude/<name> on a device for a new Claude config, as
+ * the form and the main process both check it. Not steward, in any case (macOS's file system ignores
+ * case by default): that is the SoloCrew folder's own config, which the device offers already.
+ */
+export function isNewConfigName(value: unknown): value is string {
+	return typeof value === 'string' && NEW_CONFIG_NAME.test(value) && value.toLowerCase() !== 'steward';
+}
+
+/**
+ * What making a Claude config on a device came to. `created`: the folder was made there. `exists`: a
+ * folder of that name is there already, and is the one to choose. Either way `configs` is what the
+ * device offers now, `config` among them. `unreachable`: ssh couldn't reach the device. `failed`: the
+ * folder couldn't be made there.
+ */
+export type SoloCrewNewConfig =
+	| {
+			readonly outcome: 'created' | 'exists';
+			readonly config: string;
+			readonly configs: ReadonlyArray<string>;
+	  }
+	| {
+			readonly outcome: 'unreachable' | 'failed';
+			/** ssh's or mkdir's last error line. */
+			readonly reason: string;
+	  };
+
 /** What removing a device did. */
 export interface SoloCrewRemoval {
 	/** The devices left. */
@@ -372,4 +404,10 @@ export interface SoloCrewDesktopAPI {
 	 * never kept.
 	 */
 	installHomebrewOnDevice(device: string, password: string): Promise<SoloCrewHomebrewInstall>;
+	/**
+	 * Makes ~/SoloCrew/harness/claude/<name> on a device (0700) for a Claude config of its own, unless a
+	 * folder of that name is there, and reads its configs again. Fails for a name isNewConfigName doesn't
+	 * take, before anything runs there.
+	 */
+	newDeviceConfig(device: string, name: string): Promise<SoloCrewNewConfig>;
 }
