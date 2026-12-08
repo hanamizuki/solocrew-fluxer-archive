@@ -22,6 +22,7 @@ import {
 } from '@app/features/i18n/utils/CommonMessageDescriptors';
 import {formatList} from '@app/features/i18n/utils/IntlCache';
 import GuildMembers from '@app/features/member/state/GuildMembers';
+import Messages from '@app/features/messaging/state/MessagingMessages';
 import Permission from '@app/features/permissions/state/Permission';
 import {getPermissionTitleDescriptor} from '@app/features/permissions/utils/PermissionLabelDescriptors';
 import {useDebouncedAsyncResource} from '@app/features/platform/hooks/useDebouncedAsyncResource';
@@ -168,6 +169,8 @@ export type AgentFormMode =
 			readonly onSaved: (agent: SoloCrewAgent, problems: BotNameProblems | null) => void;
 			/** What the save before couldn't change on the bot's names, for the form a page opens anew after it. */
 			readonly problems?: BotNameProblems | null;
+			/** What a save couldn't change on the bot's names, as soon as it is known: before a move, which may end without onSaved. */
+			readonly onNames?: (problems: BotNameProblems | null) => void;
 			/** Back at the form's top, for a page the form takes the place of. It waits for a save. */
 			readonly onBack?: () => void;
 			/** Leaves out the permission choice, for a page whose agent status has it already. */
@@ -185,6 +188,7 @@ export const AgentForm = observer(({desktop, mode}: {desktop: SoloCrewDesktopAPI
 			agent={mode.agent}
 			onSaved={mode.onSaved}
 			problems={mode.problems ?? null}
+			onNames={mode.onNames}
 			onBack={mode.onBack}
 			hidePermissionChoice={mode.hidePermissionChoice}
 			unsavedChangesTab={mode.unsavedChangesTab}
@@ -355,12 +359,15 @@ function keepingBotNames(patch: SpritePatch): SpritePatch {
 		const user = typeof body.username === 'string' ? Users.getUser(bot.id) : undefined;
 		if (user !== undefined) {
 			Users.handleUserUpdate({...user.toJSON(), username: bot.username, discriminator: bot.discriminator});
+			// As USER_UPDATE does, for the messages already shown, its direct messages' among them.
+			Messages.handleUserUpdate({user: {id: bot.id}});
 		}
 		// As the member update the gateway would bring: the member, and its user as the server has it now.
 		const crew = typeof body.nick === 'string' ? /^\/guilds\/(\d+)\/members\//.exec(path)?.[1] : undefined;
 		if (crew !== undefined) {
 			const member = answer as GuildMemberData;
 			Users.handleUserUpdate(member.user);
+			Messages.handleUserUpdate({user: {id: member.user.id}});
 			GuildMembers.handleMemberAdd(crew, member);
 		}
 		return answer;
@@ -1270,6 +1277,7 @@ interface EditAgentFormProps {
 	readonly agent: SoloCrewAgent;
 	readonly onSaved: (agent: SoloCrewAgent, problems: BotNameProblems | null) => void;
 	readonly problems: BotNameProblems | null;
+	readonly onNames?: (problems: BotNameProblems | null) => void;
 	readonly onBack?: () => void;
 	readonly hidePermissionChoice?: boolean;
 	readonly unsavedChangesTab?: string;
@@ -1282,7 +1290,7 @@ interface EditAgentFormProps {
  * the forum with the user's sign-in (ForumConversion); any other save makes no server call.
  */
 const EditAgentForm = observer((props: EditAgentFormProps) => {
-	const {desktop, agent, onSaved, problems: handed, onBack, hidePermissionChoice, unsavedChangesTab} = props;
+	const {desktop, agent, onSaved, problems: handed, onNames, onBack, hidePermissionChoice, unsavedChangesTab} = props;
 	const {i18n} = useLingui();
 	// The agent as the form opened it: the fields start from it, and a window started before runs with it.
 	const [opened] = useState(agent);
@@ -1403,6 +1411,7 @@ const EditAgentForm = observer((props: EditAgentFormProps) => {
 		setRefused(null);
 		try {
 			const problems = await saveBotNames();
+			onNames?.(problems);
 			if (moving) {
 				await move(claudeConfig, problems);
 				return;
