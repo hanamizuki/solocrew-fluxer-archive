@@ -922,15 +922,20 @@ export const NEW_CONFIG_STEWARD_DESCRIPTOR = msg({
 	comment:
 		'Shown when the name typed for a new Claude config on another Mac is steward, the config SoloCrew’s own folder has there already; keep steward as it is.',
 });
-export const NEW_CONFIG_UNREACHABLE_DESCRIPTOR = msg({
-	message: 'Couldn’t reach {device}: {reason}',
+export const NEW_CONFIG_MAKING_DESCRIPTOR = msg({
+	message: 'Making {name} on {device}…',
 	comment:
-		'Shown in the dialog that makes a Claude config on another Mac when this Mac couldn’t reach it. {device} is that Mac’s name; {reason} is the error, in English.',
+		'Shown under the Claude config choice of an agent on another Mac while a Claude config folder is made there. {name} is the config’s name, {device} that Mac’s.',
+});
+export const NEW_CONFIG_UNREACHABLE_DESCRIPTOR = msg({
+	message: 'Couldn’t reach {device} to make {name}: {reason}',
+	comment:
+		'Shown under the Claude config choice of an agent on another Mac when this Mac couldn’t reach it to make a Claude config there. {name} is the config’s name, {device} that Mac’s; {reason} is the error, in English.',
 });
 export const NEW_CONFIG_FAILED_DESCRIPTOR = msg({
 	message: 'Couldn’t make {name} on {device}: {reason}',
 	comment:
-		'Shown in the dialog that makes a Claude config on another Mac when its folder couldn’t be made there. {name} is the config’s name, {device} that Mac’s; {reason} is the error, in English.',
+		'Shown under the Claude config choice of an agent on another Mac when a Claude config folder couldn’t be made there. {name} is the config’s name, {device} that Mac’s; {reason} is the error, in English.',
 });
 export const NEW_CONFIG_EXISTS_DESCRIPTOR = msg({
 	message: '{name} was already on {device}, so it’s chosen.',

@@ -78,6 +78,7 @@ import {
 	type WindowOwner,
 } from '@electron/main/SoloCrewSprite';
 import {
+	isNewConfigName,
 	SOLOCREW_CHANNELS,
 	type SoloCrewAgent,
 	type SoloCrewAgentRecord,
@@ -1219,11 +1220,13 @@ function registerDeviceHandlers(): void {
 	handle(
 		SOLOCREW_CHANNELS.newDeviceConfig,
 		async (_event, value, name) => {
+			// Checked before anything runs there: it stays one folder inside harness/claude.
+			if (!isNewConfigName(name)) throw new Error('Invalid config name');
 			const paths = soloCrewPaths();
 			const config = await readSoloCrewConfig(paths);
 			const device = deviceNamed(config, value);
 			if (device === null) throw new Error('Invalid device');
-			// Over SSH, outside the shared queue, as reading the device's configs is; the name is checked there.
+			// Over SSH, outside the shared queue, as reading the device's configs is.
 			return newDeviceConfig(SYSTEM_OPENSSH, paths, device, name, configsOn(config, device.id));
 		},
 		false,

@@ -980,15 +980,16 @@ here, with the same window, values and plugin patch.
   is open, moves a config's sign-in into the keychain when it next writes it, where SSH can't read
   it, so the form asks for a config only agents use there. Signing in with a Console API key needs a
   writable keychain and doesn't work there.
-- New config on <device>… asks for a name in a dialog: 1 to 40 ASCII letters, digits, `-` and `_`,
-  not starting with `-`, and not `steward` in any case (the SoloCrew folder's own config, offered
-  already), checked as it is typed and again by the macOS app before anything runs there. The device
-  makes `~/SoloCrew/harness/claude/<name>`, 0700, with any parent it lacks (0700 too), and reads its
-  configs again in the same script; the form takes that list and chooses the new config, whose check
-  then gives the sign-in command. A folder of that name already there (in any case, on a volume that
-  ignores case, as macOS's does by default) is left as it is and chosen instead, and the form says so.
-  A device that can't be reached, and a folder that can't be made (with mkdir's error), are said in
-  the dialog, which stays open.
+- New config on <device>…, in Create an Agent and an agent's edit alike, asks for a name in a dialog:
+  1 to 40 ASCII letters, digits, `-` and `_`, not starting with `-`, and not `steward` in any case
+  (the SoloCrew folder's own config, offered already), checked as it is typed and again by the macOS
+  app before anything runs there. Create closes the dialog at once, and the field says while the
+  device makes `~/SoloCrew/harness/claude/<name>`, 0700, with any parent it lacks (0700 too), and
+  reads its configs again in the same script; the form takes that list and chooses the new config,
+  whose check then gives the sign-in command. A folder of that name already there (in any case, on a
+  volume that ignores case, as macOS's does by default) is left as it is and chosen instead, and the
+  field says so while it is chosen. A device that can't be reached, and a folder that can't be made
+  (with mkdir's error), are said under the field.
 - Installing: Claude Code with Anthropic's native installer (`https://claude.ai/install.sh`,
   downloaded first, then run with bash), and tmux with Homebrew (`brew install tmux`), each only after
   the user confirms, run there as its account with umask 022; when one fails, the form says why, with

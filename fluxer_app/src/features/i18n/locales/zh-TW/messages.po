@@ -965,12 +965,17 @@ msgstr "請用 1 到 40 個英文字母（A 到 Z）、數字、- 或 _，開頭
 msgid "steward is the SoloCrew folder’s own config, already in the list. Choose another name."
 msgstr "steward 是 SoloCrew 資料夾自己的設定檔，已經在清單裡了。請換一個名稱。"
 
-#. Shown in the dialog that makes a Claude config on another Mac when this Mac couldn’t reach it. {device} is that Mac’s name; {reason} is the error, in English.
+#. Shown under the Claude config choice of an agent on another Mac while a Claude config folder is made there. {name} is the config’s name, {device} that Mac’s.
 #: src/features/solocrew/SoloCrewMessages.ts
-msgid "Couldn’t reach {device}: {reason}"
-msgstr "無法連到 {device}：{reason}"
+msgid "Making {name} on {device}…"
+msgstr "正在 {device} 建立 {name}…"
 
-#. Shown in the dialog that makes a Claude config on another Mac when its folder couldn’t be made there. {name} is the config’s name, {device} that Mac’s; {reason} is the error, in English.
+#. Shown under the Claude config choice of an agent on another Mac when this Mac couldn’t reach it to make a Claude config there. {name} is the config’s name, {device} that Mac’s; {reason} is the error, in English.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Couldn’t reach {device} to make {name}: {reason}"
+msgstr "無法連到 {device} 建立 {name}：{reason}"
+
+#. Shown under the Claude config choice of an agent on another Mac when a Claude config folder couldn’t be made there. {name} is the config’s name, {device} that Mac’s; {reason} is the error, in English.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "Couldn’t make {name} on {device}: {reason}"
 msgstr "無法在 {device} 建立 {name}：{reason}"

@@ -56,16 +56,15 @@ import {
 	type WindowOwner,
 	windowArgs,
 } from '@electron/main/SoloCrewSprite';
-import {
-	isNewConfigName,
-	type SoloCrewCheck,
-	type SoloCrewDeviceRecord,
-	type SoloCrewFolders,
-	type SoloCrewHomebrewInstall,
-	type SoloCrewNewConfig,
-	type SoloCrewProblem,
-	type SoloCrewStatus,
-	type SoloCrewTool,
+import type {
+	SoloCrewCheck,
+	SoloCrewDeviceRecord,
+	SoloCrewFolders,
+	SoloCrewHomebrewInstall,
+	SoloCrewNewConfig,
+	SoloCrewProblem,
+	SoloCrewStatus,
+	SoloCrewTool,
 } from '@fluxer/desktop_ipc/src/SoloCrewContract';
 
 const logger = createChildLogger('SoloCrewRemote');
@@ -220,8 +219,7 @@ state_body() { if [ -f "$s" ] && [ ! -L "$s" ]; then section state; /usr/bin/bas
 
 // The Claude configs a device offers: its SoloCrew folder's own, listed before it exists as this Mac
 // lists its own (signing in makes it), ~/.claude, and the other folders in harness/claude/.
-const LIST_CONFIGS = `say home "$HOME"
-h="$HOME/SoloCrew/harness/claude"
+const LIST_CONFIGS = `h="$HOME/SoloCrew/harness/claude"
 say config "$h/steward"
 [ -d "$HOME/.claude" ] && say config "$HOME/.claude"
 for d in "$h"/*/; do d=${'$'}{d%/}; [ -d "$d" ] && [ "$d" != "$h/steward" ] && say config "$d"; done`;
@@ -231,13 +229,10 @@ finish`;
 
 // A new config's folder, harness/claude/<name>, made 0700 (and its parents, under the scripts' umask)
 // unless a folder of that name is there; then the configs the device offers, read again. When mkdir
-// fails, its error is the last line.
+// fails, its error is the script's last line.
 const NEW_CONFIG = `name=$1; h="$HOME/SoloCrew/harness/claude"
 made=0
-if [ ! -d "$h/$name" ]; then
-	e=$(mkdir -p "$h" 2>&1 && mkdir -m 700 "$h/$name" 2>&1) || { printf '%s\\n' "$e" >&2; exit 3; }
-	made=1
-fi
+if [ ! -d "$h/$name" ]; then mkdir -p "$h" && mkdir -m 700 "$h/$name" || exit 3; made=1; fi
 section values
 say made $made
 say new "$h/$name"
@@ -1197,27 +1192,25 @@ export async function deviceClaudeConfigs(
 /**
  * Makes harness/claude/<name> in the device's SoloCrew folder for a Claude config of its own, unless a
  * folder of that name is there, which is then the one to choose; with the configs the device offers,
- * read again. A name the form shouldn't have sent never reaches the device; a good one goes there only
- * as one of the script's values.
+ * read again. `name` is one isNewConfigName takes, and goes there only as one of the script's values.
  */
 export async function newDeviceConfig(
 	tools: DeviceTools,
 	paths: SoloCrewPaths,
 	device: SoloCrewDeviceRecord,
-	name: unknown,
+	name: string,
 	recorded: ReadonlyArray<string>,
 ): Promise<SoloCrewNewConfig> {
-	if (!isNewConfigName(name)) return {outcome: 'invalid', reason: null};
 	const answer = await askDevice(tools, paths, device, NEW_CONFIG, [name]);
 	if (!answer.ok) return {outcome: answer.unreachable ? 'unreachable' : 'failed', reason: answer.reason};
-	const configs = offeredConfigs(answer, recorded);
+	const listed = answer.values.get('config') ?? [];
 	const folder = first(answer, 'new');
 	// On a volume that ignores case (macOS's default), Writer there is the folder asked for as writer.
 	const config =
-		configs.find((listed) => listed === folder) ??
-		configs.find((listed) => listed.toLowerCase() === folder.toLowerCase());
+		listed.find((each) => each === folder) ?? listed.find((each) => each.toLowerCase() === folder.toLowerCase());
 	if (config === undefined) return {outcome: 'failed', reason: `${folder} isn’t among the Claude configs there`};
-	return {outcome: first(answer, 'made') === '1' ? 'created' : 'exists', config, configs};
+	const outcome = first(answer, 'made') === '1' ? 'created' : 'exists';
+	return {outcome, config, configs: offeredConfigs(answer, recorded)};
 }
 
 /** A Claude config's check on the device, as checkSprite checks one here, with Homebrew besides. */

@@ -731,22 +731,6 @@ describe.skipIf(!MAC)('making a Claude config on a device', () => {
 		}
 	});
 
-	it('refuses a name it doesn’t take before anything runs there', async () => {
-		const device = setDevice();
-		const shell = ['two words', "it's", '"quoted"', '$(touch pwned)', '`touch pwned`', 'a;b', 'a/b', '..'];
-		for (const name of [...shell, '', '-n', '.hidden', 'Café', 'x'.repeat(41), 'steward', 'Steward', 7, null]) {
-			await expect(newDeviceConfig(fake.tools, paths, device, name, [])).resolves.toEqual({
-				outcome: 'invalid',
-				reason: null,
-			});
-		}
-		expect(sshCalls()).toEqual([]);
-		expect(existsSync(path.join(deviceHome(), 'SoloCrew'))).toBe(false);
-		await expect(newDeviceConfig(fake.tools, paths, device, 'x'.repeat(40), [])).resolves.toMatchObject({
-			outcome: 'created',
-		});
-	});
-
 	it('says when the device can’t be reached, or mkdir’s error when the folder can’t be made there', async () => {
 		const offline = setDevice({offline: true});
 		await expect(newDeviceConfig(fake.tools, paths, offline, 'writer', [])).resolves.toEqual({
@@ -762,19 +746,20 @@ describe.skipIf(!MAC)('making a Claude config on a device', () => {
 		});
 	});
 
-	it('takes the settings window’s call for a paired device only, and a name only as it checks one', async () => {
+	it('refuses, before anything runs there, a name it doesn’t take and a device that isn’t paired', async () => {
 		const device = setDevice();
 		await writeSoloCrewConfig(paths, {workspace: root, claudeConfigs: [], sprite: null, agents: [], devices: [device]});
+		const shell = ['two words', "it's", '"quoted"', '$(touch pwned)', '`touch pwned`', 'a;b', 'a/b', '..'];
+		for (const name of [...shell, '', '-n', '.hidden', 'Café', 'x'.repeat(41), 'steward', 'Steward', 7, null]) {
+			await expect(call(SOLOCREW_CHANNELS.newDeviceConfig, device.id, name)).rejects.toThrow('Invalid config name');
+		}
 		await expect(call(SOLOCREW_CHANNELS.newDeviceConfig, 'local', 'writer')).rejects.toThrow('Invalid device');
 		await expect(call(SOLOCREW_CHANNELS.newDeviceConfig, randomUUID(), 'writer')).rejects.toThrow('Unknown device');
-		await expect(call(SOLOCREW_CHANNELS.newDeviceConfig, device.id, '$(touch pwned)')).resolves.toEqual({
-			outcome: 'invalid',
-			reason: null,
-		});
 		expect(sshCalls()).toEqual([]);
-		await expect(call(SOLOCREW_CHANNELS.newDeviceConfig, device.id, 'writer')).resolves.toMatchObject({
+		expect(existsSync(path.join(deviceHome(), 'SoloCrew'))).toBe(false);
+		await expect(call(SOLOCREW_CHANNELS.newDeviceConfig, device.id, 'x'.repeat(40))).resolves.toMatchObject({
 			outcome: 'created',
-			config: path.join(harness(), 'writer'),
+			config: path.join(harness(), 'x'.repeat(40)),
 		});
 	});
 });

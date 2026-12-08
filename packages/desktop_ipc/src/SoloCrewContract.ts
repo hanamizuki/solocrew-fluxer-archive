@@ -317,8 +317,8 @@ export function isNewConfigName(value: unknown): value is string {
 /**
  * What making a Claude config on a device came to. `created`: the folder was made there. `exists`: a
  * folder of that name is there already, and is the one to choose. Either way `configs` is what the
- * device offers now, `config` among them. `invalid`: not a name isNewConfigName takes, so nothing ran
- * there. `unreachable`: ssh couldn't reach the device. `failed`: the folder couldn't be made there.
+ * device offers now, `config` among them. `unreachable`: ssh couldn't reach the device. `failed`: the
+ * folder couldn't be made there.
  */
 export type SoloCrewNewConfig =
 	| {
@@ -327,9 +327,9 @@ export type SoloCrewNewConfig =
 			readonly configs: ReadonlyArray<string>;
 	  }
 	| {
-			readonly outcome: 'invalid' | 'unreachable' | 'failed';
-			/** ssh's or the device's last error line; null with `invalid`. */
-			readonly reason: string | null;
+			readonly outcome: 'unreachable' | 'failed';
+			/** ssh's or mkdir's last error line. */
+			readonly reason: string;
 	  };
 
 /** What removing a device did. */
@@ -406,7 +406,8 @@ export interface SoloCrewDesktopAPI {
 	installHomebrewOnDevice(device: string, password: string): Promise<SoloCrewHomebrewInstall>;
 	/**
 	 * Makes ~/SoloCrew/harness/claude/<name> on a device (0700) for a Claude config of its own, unless a
-	 * folder of that name is there, and reads its configs again.
+	 * folder of that name is there, and reads its configs again. Fails for a name isNewConfigName doesn't
+	 * take, before anything runs there.
 	 */
 	newDeviceConfig(device: string, name: string): Promise<SoloCrewNewConfig>;
 }
