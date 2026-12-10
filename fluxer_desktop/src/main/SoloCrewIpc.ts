@@ -12,6 +12,23 @@ import {createChildLogger} from '@electron/common/Logger';
 import {requirePrivilegedRendererDocumentSender} from '@electron/main/PrivilegedRendererDocuments';
 import {chatModeInstructions, stewardInstructions} from '@electron/main/SoloCrewChatModes';
 import {
+	applyBeforeStart,
+	applyHere,
+	applyOnDevice,
+	type ConfigPick,
+	configNames,
+	configsHere,
+	configsOnDevice,
+	everyConfig,
+	harnessFolders,
+	logApplied,
+	named,
+	newConfigHere,
+	readInstructions,
+	readInstructionsSave,
+	saveInstructions,
+} from '@electron/main/SoloCrewConfigs';
+import {
 	discoverDevices,
 	isDevicePassword,
 	pairDevice,
@@ -82,11 +99,13 @@ import {
 	type WindowOwner,
 } from '@electron/main/SoloCrewSprite';
 import {
+	isConfigName,
 	isFolderPath,
 	isNewConfigName,
 	SOLOCREW_CHANNELS,
 	type SoloCrewAgent,
 	type SoloCrewAgentRecord,
+	type SoloCrewConfigApplied,
 	type SoloCrewDeviceRecord,
 	type SoloCrewDeviceSteward,
 	type SoloCrewDeviceStewardRecord,
@@ -108,9 +127,10 @@ const logger = createChildLogger('SoloCrewIpc');
 
 /**
  * The SoloCrew folder's own config first, chosen by default and listed before it exists (signing
- * in creates it), then ~/.claude when it exists, then the configs the recorded Steward and this Mac's
- * agents use, which stay on offer after the SoloCrew folder moves away from them, then the configs the
- * user added. The disk is never searched; an agent on a device uses one of that device's.
+ * in creates it), then ~/.claude when it exists, then the other folders in the SoloCrew folder's
+ * harness/claude/ (configs made there, as a device lists its own), then the configs the recorded Steward
+ * and this Mac's agents use, which stay on offer after the SoloCrew folder moves away from them, then the
+ * configs the user added. No other folder is searched; an agent on a device uses one of that device's.
  */
 export async function claudeConfigCandidates(
 	config: SoloCrewConfig,
@@ -122,7 +142,8 @@ export async function claudeConfigCandidates(
 	const recorded = [config.sprite, ...config.agents.filter((agent) => agent.device === THIS_MAC)].flatMap((record) =>
 		record === null ? [] : [record.claudeConfig],
 	);
-	return [...new Set([ownConfig, ...found, ...recorded, ...config.claudeConfigs])];
+	const made = await harnessFolders(config.workspace);
+	return [...new Set([ownConfig, ...found, ...made, ...recorded, ...config.claudeConfigs])];
 }
 
 /**
@@ -268,13 +289,21 @@ async function windowsOf(
 	if (agent.device === THIS_MAC) return {owner, remote: null, device: null};
 	// A device removed since is gone from the records; the agent can't be reached there any more.
 	const device = (await readSoloCrewConfig(paths)).devices?.find((candidate) => candidate.id === agent.device) ?? null;
+	// Its config's instructions and skills, written there right before the start prepares Claude's state file.
+	const applyConfig = (claudeConfig: string) => async () => {
+		if (device !== null) await applyBeforeStart(SYSTEM_OPENSSH, paths, device, claudeConfig);
+	};
 	return {
 		owner,
 		device,
 		remote: {
 			read: () => deviceAgentStatus(SYSTEM_OPENSSH, paths, device, owner),
 			halt: () => stopOnDevice(SYSTEM_OPENSSH, paths, device, owner),
-			launch: (spriteStart) => startOnDevice(SYSTEM_OPENSSH, paths, device, owner, spriteStart),
+			launch: (spriteStart) =>
+				startOnDevice(SYSTEM_OPENSSH, paths, device, owner, {
+					...spriteStart,
+					applyConfig: applyConfig(spriteStart.claudeConfig),
+				}),
 			hold: () => holdOnDevice(SYSTEM_OPENSSH, paths, device, owner),
 			restore: () => restoreOnDevice(SYSTEM_OPENSSH, paths, device, owner),
 		},
@@ -308,7 +337,13 @@ async function start(
 		} else {
 			const {claudeConfig, apiUrl, ownerId, channelId, skipPermissions} = record;
 			const spriteStart = {...place, claudeConfig, paths, token, apiUrl, ownerId, channelId, skipPermissions};
-			result = remote === null ? await startSprite(tmuxTarget(), spriteStart, owner) : await remote.launch(spriteStart);
+			// This Mac's config gets its instructions and skills right before the start prepares Claude's state
+			// file; a device's start does the same there (windowsOf).
+			const applyConfig = () => applyBeforeStart(SYSTEM_OPENSSH, paths, null, claudeConfig);
+			result =
+				remote === null
+					? await startSprite(tmuxTarget(), {...spriteStart, applyConfig}, owner)
+					: await remote.launch(spriteStart);
 		}
 	} catch (error) {
 		// Before tmux, for example the plugin's server.ts gone or the state folder not writable.
@@ -1347,6 +1382,87 @@ export function registerSoloCrewHandlers(): void {
 	// once the user says it is done.
 	handle(SOLOCREW_CHANNELS.installGit, () => installGit(), false);
 	registerDeviceHandlers();
+	registerConfigHandlers();
+}
+
+/** Applies the configs `pick` takes on this Mac and on every paired device, each device on its own. */
+async function applyEverywhere(
+	paths: SoloCrewPaths,
+	config: SoloCrewConfig,
+	pick: ConfigPick,
+	replaceEdited: boolean,
+): Promise<Array<SoloCrewConfigApplied>> {
+	return Promise.all([
+		applyHere(config, pick, replaceEdited),
+		...(config.devices ?? []).map((device) =>
+			applyOnDevice(SYSTEM_OPENSSH, paths, device, config, pick, replaceEdited),
+		),
+	]);
+}
+
+/**
+ * The configs on every Mac and the instructions and skills shared by name (SoloCrewConfigs). None writes
+ * config.json, and a device's take seconds over SSH: all of them are outside the shared queue, and the
+ * writes to this Mac's configs take turns of their own.
+ */
+function registerConfigHandlers(): void {
+	handle(
+		SOLOCREW_CHANNELS.configs,
+		async (_event, value) => {
+			const paths = soloCrewPaths();
+			const config = await readSoloCrewConfig(paths);
+			const device = deviceNamed(config, value);
+			if (device === null) return configsHere(config, await claudeConfigCandidates(config));
+			return configsOnDevice(SYSTEM_OPENSSH, paths, device, config, configsOn(config, device.id));
+		},
+		false,
+	);
+	handle(
+		SOLOCREW_CHANNELS.configNames,
+		async () => {
+			const config = await readSoloCrewConfig(soloCrewPaths());
+			return configNames(config, await claudeConfigCandidates(config));
+		},
+		false,
+	);
+	handle(
+		SOLOCREW_CHANNELS.configInstructions,
+		async (_event, value) => {
+			if (value !== null && !isConfigName(value)) throw new Error('Invalid config name');
+			return readInstructions((await readSoloCrewConfig(soloCrewPaths())).workspace, value);
+		},
+		false,
+	);
+	handle(
+		SOLOCREW_CHANNELS.saveConfigInstructions,
+		async (_event, value) => {
+			const save = readInstructionsSave(value);
+			const paths = soloCrewPaths();
+			const config = await readSoloCrewConfig(paths);
+			const saved = await saveInstructions(config.workspace, save);
+			if (saved.outcome === 'changed') return saved;
+			// The shared part goes into every managed config, a name's own part into the configs of that name.
+			const pick = save.name === null ? everyConfig : named(save.name);
+			return {...saved, applied: await applyEverywhere(paths, config, pick, false)};
+		},
+		false,
+	);
+	handle(
+		SOLOCREW_CHANNELS.applyConfig,
+		async (_event, value, options) => {
+			if (!isConfigName(value)) throw new Error('Invalid config name');
+			if (options !== undefined && !isRecord(options)) throw new Error('Invalid apply options');
+			const {device, replaceEdited = false} = options ?? {};
+			if (typeof replaceEdited !== 'boolean') throw new Error('Invalid apply options');
+			const paths = soloCrewPaths();
+			const config = await readSoloCrewConfig(paths);
+			if (device === undefined) return applyEverywhere(paths, config, named(value), replaceEdited);
+			const one = deviceNamed(config, device);
+			if (one === null) return [await applyHere(config, named(value), replaceEdited)];
+			return [await applyOnDevice(SYSTEM_OPENSSH, paths, one, config, named(value), replaceEdited)];
+		},
+		false,
+	);
 }
 
 // Pairings and removals go one at a time, in an order of their own, since their SSH logins take
@@ -1524,9 +1640,20 @@ function registerDeviceHandlers(): void {
 			const paths = soloCrewPaths();
 			const config = await readSoloCrewConfig(paths);
 			const device = deviceNamed(config, value);
-			if (device === null) throw new Error('Invalid device');
+			// Either way the new config gets its name's instructions and skills; what that leaves undone is
+			// only logged, and the Configs tab shows it.
+			if (device === null) {
+				const made = await newConfigHere(config.workspace, name);
+				if (made.outcome === 'failed') return made;
+				logApplied(await applyHere(config, named(name)));
+				return {...made, configs: await claudeConfigCandidates(await readSoloCrewConfig(paths))};
+			}
 			// Over SSH, outside the shared queue, as reading the device's configs is.
-			return newDeviceConfig(SYSTEM_OPENSSH, paths, device, name, configsOn(config, device.id));
+			const made = await newDeviceConfig(SYSTEM_OPENSSH, paths, device, name, configsOn(config, device.id));
+			if (made.outcome === 'created' || made.outcome === 'exists') {
+				logApplied(await applyOnDevice(SYSTEM_OPENSSH, paths, device, config, named(name)));
+			}
+			return made;
 		},
 		false,
 	);

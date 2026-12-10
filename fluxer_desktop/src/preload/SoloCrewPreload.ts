@@ -7,7 +7,11 @@ import {
 	SOLOCREW_CHANNELS,
 	type SoloCrewAgent,
 	type SoloCrewAgentUpdate,
+	type SoloCrewApplyOptions,
 	type SoloCrewCheck,
+	type SoloCrewConfigApplied,
+	type SoloCrewConfigName,
+	type SoloCrewConfigs,
 	type SoloCrewDesktopAPI,
 	type SoloCrewDevice,
 	type SoloCrewDeviceReach,
@@ -19,6 +23,9 @@ import {
 	type SoloCrewFolders,
 	type SoloCrewGit,
 	type SoloCrewHomebrewInstall,
+	type SoloCrewInstructions,
+	type SoloCrewInstructionsSave,
+	type SoloCrewInstructionsSaved,
 	type SoloCrewNewConfig,
 	type SoloCrewPairing,
 	type SoloCrewPairRequest,
@@ -86,7 +93,7 @@ export function createSoloCrewPreloadAPI(
 					device,
 					password,
 				) as Promise<SoloCrewHomebrewInstall>,
-			newDeviceConfig: (device: string, name: string) =>
+			newDeviceConfig: (device: SoloCrewDevice, name: string) =>
 				renderer.invoke(SOLOCREW_CHANNELS.newDeviceConfig, device, name) as Promise<SoloCrewNewConfig>,
 			saveDeviceSteward: (update: SoloCrewDeviceStewardUpdate) =>
 				renderer.invoke(SOLOCREW_CHANNELS.saveDeviceSteward, update) as Promise<SoloCrewDeviceSteward>,
@@ -97,6 +104,15 @@ export function createSoloCrewPreloadAPI(
 			setResident: (resident: string | null) => state(SOLOCREW_CHANNELS.setResident, resident),
 			installGit: () => renderer.invoke(SOLOCREW_CHANNELS.installGit) as Promise<void>,
 			deviceGit: (device: string) => renderer.invoke(SOLOCREW_CHANNELS.deviceGit, device) as Promise<SoloCrewGit>,
+			configs: (device: SoloCrewDevice) =>
+				renderer.invoke(SOLOCREW_CHANNELS.configs, device) as Promise<SoloCrewConfigs>,
+			configNames: () => renderer.invoke(SOLOCREW_CHANNELS.configNames) as Promise<ReadonlyArray<SoloCrewConfigName>>,
+			configInstructions: (name: string | null) =>
+				renderer.invoke(SOLOCREW_CHANNELS.configInstructions, name) as Promise<SoloCrewInstructions>,
+			saveConfigInstructions: (save: SoloCrewInstructionsSave) =>
+				renderer.invoke(SOLOCREW_CHANNELS.saveConfigInstructions, save) as Promise<SoloCrewInstructionsSaved>,
+			applyConfig: (name: string, options?: SoloCrewApplyOptions) =>
+				renderer.invoke(SOLOCREW_CHANNELS.applyConfig, name, options) as Promise<ReadonlyArray<SoloCrewConfigApplied>>,
 		}),
 	});
 }

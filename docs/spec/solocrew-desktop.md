@@ -254,9 +254,10 @@ through Claude's official Discord channel plugin.
 
 - Claude configs: first the SoloCrew folder's own, `<SoloCrew folder>/harness/claude/steward`,
   chosen by default and listed even before it exists; then `~/.claude` when it exists; then
-  the configs the recorded Steward and agents use, which stay on offer after the SoloCrew
-  folder moves away from them; then folders the user adds with a folder picker. The disk
-  isn't searched. A choice the list no longer offers (the old folder's own config, after the
+  the other folders in `<SoloCrew folder>/harness/claude/` (hidden ones left out), as a device
+  lists its own; then the configs the recorded Steward and agents use, which stay on offer after
+  the SoloCrew folder moves away from them; then folders the user adds with a folder picker. No
+  other folder is searched. A choice the list no longer offers (the old folder's own config, after the
   SoloCrew folder changed) moves to the recorded Steward's config, or to the first one when
   there is none; any other choice stays.
 - The chosen config is checked: `tmux` and `claude` must be on the PATH of the user's login
@@ -404,7 +405,8 @@ through Claude's official Discord channel plugin.
     the marker, as another patch making the same edit leaves it, isn't given the fields again.
     When the message block has moved, it is skipped with a warning in the log, since a Forum
     agent then can't see a post's title, and the rest still applies.
-- Before opening the tmux window, the app marks onboarding complete and trusts the SoloCrew
+- Before opening the tmux window, the app writes the config's instructions and skills into it
+  when it manages the config (see Configs), then marks onboarding complete and trusts the SoloCrew
   folder (by its NFC-normalized real path, unless the folder resolves to the user's home
   directory itself) in the chosen config's active state file (an
   in-use legacy `.config.json` in the config folder when present, else `.claude.json`, or
@@ -949,7 +951,9 @@ the user can't see.
   `https`, or `http` to this Mac, and ends in `/v<n>`, the token has only token characters,
   folders are absolute paths without control characters, names have none either, the
   permission and created-community choices are booleans, an agent's chat mode, model and
-  effort come from fixed lists, and the Claude config is one it offered. Agent IDs are ones
+  effort come from fixed lists, and the Claude config is one it offered. A config name is 1 to 40
+  ASCII letters, digits, `-` and `_`, not starting with `-`; a part of the instructions is UTF-8,
+  256 KB at most, without NUL, and its revision a SHA-256 in hex (see Configs). Agent IDs are ones
   the Mac app made. An agent's main folder is a folder inside
   `workspace/` once symbolic links are resolved, never `workspace/` itself; its extra
   folders are existing folders, together short enough for one tmux command (4 KB); a new
@@ -1272,7 +1276,8 @@ here, with the same window, values and plugin patch.
   sign-in command (checked again when it was the one chosen already). A folder of that name already there (in any case, on a
   volume that ignores case, as macOS's does by default) is left as it is and chosen instead, and the
   field says so while it is chosen. A device that can't be reached, and a folder that can't be made
-  (with mkdir's error), are said under the field.
+  (with mkdir's error), are said under the field. The new config, or the one there already, then gets
+  its name's instructions and skills (see Configs).
 - Installing: Claude Code with Anthropic's native installer (`https://claude.ai/install.sh`,
   downloaded first, then run with bash), and tmux and git with Homebrew (`brew install tmux`,
   `brew install git`), each only after
@@ -1537,10 +1542,97 @@ status is asked for every five seconds, never while a request is pending.
   Mac) are said above Create, which then reads Try again. Once made, the form shows its status, without
   its permission choice, with the button that opens its channel.
 
+### Configs
+
+Configs with the same name are one config, on any Mac: they share one set of instructions and one set of
+skills, while each config folder keeps its own sign-in, conversation history and caches. The settings API
+lists every Mac's Claude configs and writes the instructions and skills into each config the app manages.
+
+- Sources, in the SoloCrew folder, which its git sync brings to every Mac: `configs/INSTRUCTIONS.md`, the
+  shared part, for every config name; `configs/<name>/INSTRUCTIONS.md`, that name's own part; and
+  `configs/<name>/skills/<skill>/`, each a skill (a folder with a `SKILL.md`). They are named
+  `INSTRUCTIONS.md`, not `CLAUDE.md` or `AGENTS.md`, which harnesses load from folders they read. Names
+  compare ignoring case, as macOS's default volume does: `configs/Builder/` serves `builder`. A skill named
+  `synced` (in any case) or starting with `anthropic-skills`, names Claude Code keeps for itself in a
+  config's `skills/`, or a hidden one, is never linked.
+- Managed configs: a Claude config whose folder is `<SoloCrew folder>/harness/claude/<name>` on this Mac,
+  or `~/SoloCrew/harness/claude/<name>` on a paired device, with a name of 1 to 40 ASCII letters, digits,
+  `-` and `_`, not starting with `-` (`steward`, the SoloCrew folder's own, among them), and that folder is
+  one of its own: a link there leads to someone's own files (`~/.claude`, say). The app writes into a
+  managed config that is there `CLAUDE.md`, Claude Code's user memory for that config, and a link in
+  `skills/` for each skill; it doesn't make a config to write into one. Every other config (`~/.claude`, a
+  folder the user picked elsewhere) is listed with its path and who uses it, and the app never writes into
+  it.
+- `CLAUDE.md`: a header line, then the shared part, a blank line and the own part, each without trailing
+  whitespace and a blank one left out; with both blank there is no file. The header is an HTML comment,
+  which Claude Code leaves out of what it reads, saying SoloCrew wrote the file from those two files in the
+  SoloCrew folder, that changes belong there (or on the config's page in SoloCrew settings), and the
+  SHA-256 of everything after it. The app never writes over what someone else wrote. A missing or blank
+  file, or one with the header whose hash is that of the rest, is written (or, with nothing to write, a
+  file the app wrote is removed and a blank one left). One without the header, while the name has no own
+  part on this Mac yet, is adopted: its whole text becomes the own part, written on this Mac, and the file
+  is written from it. Any other (no header while there is an own part, a text changed since the app wrote
+  it, or a link or folder named `CLAUDE.md`) is left as it is and listed as `edited`, until the user asks
+  for SoloCrew's (`replaceEdited`): it is then renamed `CLAUDE.md.edited-<YYYYMMDD-HHMMSS>` (this Mac's
+  time) beside it, and the file is written. Each write goes to a temporary file beside the file and is
+  moved over it, keeps the file's mode (0644 for a new one), never goes through a link at `CLAUDE.md`, and
+  happens only while the file is what was read. Claude Code reads the file when a session starts, so a
+  running agent gets a change at its next start, and a line in the instructions that imports another file
+  (`@path`) names it from the config folder, where the file is written.
+- Skills: each skill whose source is on that Mac gets `skills/<skill>`, a relative link to
+  `../../../../configs/<name>/skills/<skill>`, right on every Mac and in git: made when nothing is at that
+  name (a name in another case counting, as the volume compares them), and left as it is when it is that
+  link. Anything else there (a folder, a file, another link) is left and listed as `conflict`. The app
+  removes only its own links, with exactly that target, whose source is gone on that Mac; nothing else in
+  `skills/` is touched, `skills/synced/` (the skills Claude Code syncs from a claude.ai account) and skills
+  an agent wrote there included. It makes no link while `skills/` is itself a link (to a folder other
+  configs share, say), or while the config folder, links resolved, isn't `harness/claude/<name>` of the
+  SoloCrew folder, where a relative link would lead elsewhere; its skills are listed as `conflict` then. On
+  a device the links lead to its own `~/SoloCrew/configs/`, which comes with the SoloCrew folder's git sync:
+  a skill whose source isn't there yet isn't linked and is listed as `not-here`. Nothing is copied over SSH.
+- When the app applies: after the shared part is saved, to every managed config on this Mac and on every
+  paired device that answers; after an own part is saved, to the configs of that name; to a config New
+  config makes or finds, on this Mac or a device; before every start of this Mac's Steward, an agent or a
+  Steward on a device whose config is managed, right before Claude's state file is prepared, where what it
+  leaves undone (`edited`, a skill in the way, a write that failed) is only logged and the start goes on
+  with what the config has; and when the window asks (`applyConfig`). On this Mac the app reads and writes
+  the files itself, one apply or save at a time. On a device the same code decides here: one fixed script
+  reads what is there (each `CLAUDE.md` with its `cksum`, taken before its text, each entry in `skills/`
+  with its link target, and the skills in `~/SoloCrew/configs/`), and a second fixed script makes the
+  changes, each only while what it changes is what was read (a file by its `cksum`, a link by its target),
+  with paths and texts only as its values (texts in base64), then reads them again for the answer; a change
+  skipped because something else wrote first is decided again from that answer, three times at most. Each
+  device answers on its own; one that doesn't is `unreachable` and the others still apply.
+- Settings API:
+  - `configs(device)`, for `local` or a paired device's ID: `listed`, with each Claude config that Mac
+    offers (`path`, `platform` `claude`, `name` while the app manages it, `exists`, `instructions`:
+    `current`, `stale` (the app would write something else now), `edited` or `none` (no file and nothing
+    to write), `skills`, each `linked`, `missing`, `not-here` or `conflict`, and `usedBy`: this Mac's
+    Steward, the agents and the Stewards on devices recorded with that device and config, each with its
+    kind, ID and name), or `unreachable` or `failed`, with ssh's or the script's last line. Sign-in isn't
+    in it: the window asks `check` per config, as the forms do.
+  - `configNames()`: every name the app knows (the managed configs on this Mac, the folders in `configs/`
+    and the names recorded for the Steward, agents and Stewards on devices), once each ignoring case, each
+    `shared` when `configs/<name>/` has an own part or a skill.
+  - `configInstructions(name)`, or with null the shared part: its text and `revision`, the SHA-256 of the
+    bytes read (null while the file is missing). `saveConfigInstructions({name, text, revision})` is
+    refused (`changed`, with the text and revision there now) when the file isn't at that revision any
+    more (an agent, or another Mac's sync, changed it); else the text is written as `CLAUDE.md` is, with
+    `configs/` and `configs/<name>/` made 0755 as needed, an empty text removing the file, and then applied
+    as above; it answers with the new revision and what each Mac's apply came to. A name is checked before
+    any file is touched.
+  - `applyConfig(name, {device, replaceEdited})`: that name's managed configs on that Mac, or on every Mac
+    without a device, each Mac's outcome with its configs as listed afterwards.
+  - `newDeviceConfig('local', name)` makes `<SoloCrew folder>/harness/claude/<name>` (0700, with any parent
+    it lacks) unless a folder of that name is there in any case, as a device's New config does (see Agents
+    on devices), and applies it; its `configs` are the ones this Mac offers.
+- Records: nothing new in `config.json`. The sources are files in the SoloCrew folder, and which configs
+  there are is read from the disk on this Mac and over SSH on a device.
+
 ### Not yet
 
 The Steward doesn't start at login and can't be removed from these settings. On this Mac, the app
-doesn't create a Claude config, nor install tmux or Claude Code. Agents run only with Claude
+doesn't install tmux or Claude Code. Agents run only with Claude
 Code; those on this Mac don't start at login, and agents can't be removed from these settings,
 where only their permission choice can be changed. An agent stays on its device once its channel is
 made: one whose device was removed then can't be moved or given another bot. Stewards on devices

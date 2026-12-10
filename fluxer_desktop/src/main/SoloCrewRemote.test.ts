@@ -15,6 +15,7 @@ import {
 	mkdtempSync,
 	readdirSync,
 	readFileSync,
+	readlinkSync,
 	realpathSync,
 	renameSync,
 	rmSync,
@@ -26,9 +27,17 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import {stewardInstructions} from '@electron/main/SoloCrewChatModes';
+import {
+	applyOnDevice,
+	changeOnDevice,
+	composeInstructions,
+	configsOnDevice,
+	everyConfig,
+	named,
+} from '@electron/main/SoloCrewConfigs';
 import {deviceKey, makeDeviceKey} from '@electron/main/SoloCrewDevices';
 import {fsmonitorDaemon, GIT_RULES, gitEnvironment} from '@electron/main/SoloCrewGit';
-import {readSoloCrewConfig, soloCrewPaths, writeSoloCrewConfig} from '@electron/main/SoloCrewHome';
+import {readSoloCrewConfig, type SoloCrewConfig, soloCrewPaths, writeSoloCrewConfig} from '@electron/main/SoloCrewHome';
 import {FLUXER_ENDPOINT_MARKER} from '@electron/main/SoloCrewPluginPatch';
 import {
 	checkOnDevice,
@@ -829,8 +838,12 @@ describe.skipIf(!MAC)('making a Claude config on a device', () => {
 		for (const name of [...shell, '', '-n', '.hidden', 'Café', 'x'.repeat(41), 'steward', 'Steward', 7, null]) {
 			await expect(call(SOLOCREW_CHANNELS.newDeviceConfig, device.id, name)).rejects.toThrow('Invalid config name');
 		}
-		await expect(call(SOLOCREW_CHANNELS.newDeviceConfig, 'local', 'writer')).rejects.toThrow('Invalid device');
 		await expect(call(SOLOCREW_CHANNELS.newDeviceConfig, randomUUID(), 'writer')).rejects.toThrow('Unknown device');
+		// This Mac's own is made here, in its SoloCrew folder, with nothing sent anywhere.
+		await expect(call(SOLOCREW_CHANNELS.newDeviceConfig, 'local', 'writer')).resolves.toMatchObject({
+			outcome: 'created',
+			config: path.join(root, 'harness', 'claude', 'writer'),
+		});
 		expect(sshCalls()).toEqual([]);
 		expect(existsSync(path.join(deviceHome(), 'SoloCrew'))).toBe(false);
 		await expect(call(SOLOCREW_CHANNELS.newDeviceConfig, device.id, 'x'.repeat(40))).resolves.toMatchObject({
@@ -1356,7 +1369,7 @@ function startOf(agent: SoloCrewAgent): SpriteStart {
 }
 
 describe.skipIf(!MAC || TMUX === undefined)('an agent on a device', () => {
-	async function started(prepare?: (config: string) => void) {
+	async function started(prepare?: (config: string) => void, overrides: Partial<SpriteStart> = {}) {
 		const device = setDevice();
 		const home = deviceHome();
 		const config = signedIn(path.join(home, 'SoloCrew', 'harness', 'claude', 'steward'));
@@ -1373,9 +1386,30 @@ describe.skipIf(!MAC || TMUX === undefined)('an agent on a device', () => {
 			path.join(config, 'plugins', 'test-listed.json'),
 			JSON.stringify([{projectPath: '/elsewhere', enabled: true, installPath: listed}]),
 		);
-		const status = await startOnDevice(fake.tools, paths, device, agentWindow(agent), startOf(agent), SETTING);
+		const start = {...startOf(agent), ...overrides};
+		const status = await startOnDevice(fake.tools, paths, device, agentWindow(agent), start, SETTING);
 		return {device, home, config, main, agent, status};
 	}
+
+	it('writes its config’s instructions and skills before Claude’s state file there, and starts when that fails', async () => {
+		const onboarded: Array<unknown> = [];
+		const state = () => path.join(deviceHome(), 'SoloCrew', 'harness', 'claude', 'steward', '.claude.json');
+		const applyConfig = async () => {
+			// The plugin's install has written the state file by then, but not the first-run preparation.
+			onboarded.push(JSON.parse(readFileSync(state(), 'utf8')).hasCompletedOnboarding ?? null);
+		};
+		const {device, agent, status} = await started(undefined, {applyConfig});
+		expect(status).toMatchObject({state: 'waiting', problem: null});
+		expect(onboarded).toEqual([null]);
+		expect(JSON.parse(readFileSync(state(), 'utf8')).hasCompletedOnboarding).toBe(true);
+		await stopOnDevice(fake.tools, paths, device, agentWindow(agent), SETTING);
+		rmSync(state());
+		const failing = {...startOf(agent), applyConfig: () => Promise.reject(new Error('No space left on device'))};
+		await expect(startOnDevice(fake.tools, paths, device, agentWindow(agent), failing, SETTING)).resolves.toMatchObject(
+			{state: 'waiting', problem: null},
+		);
+		expect(JSON.parse(readFileSync(state(), 'utf8')).hasCompletedOnboarding).toBe(true);
+	});
 
 	it('starts there as it would here: state files, patched plugin, first-run preparation and the window’s values', async () => {
 		const {device, home, config, main, agent, status} = await started();
@@ -1946,6 +1980,145 @@ describe.skipIf(!MAC || TMUX === undefined)('a Steward on a device', () => {
 	});
 });
 
+describe.skipIf(!MAC)('configs on a device', () => {
+	const harness = (name: string) => path.join(deviceHome(), 'SoloCrew', 'harness', 'claude', name);
+	// This Mac's SoloCrew folder, with the sources.
+	const here = () => path.join(root, 'user', 'SoloCrew');
+
+	function source(file: string, text: string): void {
+		const full = path.join(here(), 'configs', file);
+		mkdirSync(path.dirname(full), {recursive: true});
+		writeFileSync(full, text);
+	}
+
+	/** A skill's source here, and with `there`, on the device too, as the SoloCrew folder's sync brings it. */
+	function skill(name: string, skillName: string, there = true): void {
+		source(path.join(name, 'skills', skillName, 'SKILL.md'), `---\nname: ${skillName}\n---\n`);
+		if (!there) return;
+		const folder = path.join(deviceHome(), 'SoloCrew', 'configs', name, 'skills', skillName);
+		mkdirSync(folder, {recursive: true});
+		writeFileSync(path.join(folder, 'SKILL.md'), `---\nname: ${skillName}\n---\n`);
+	}
+
+	async function paired(device: SoloCrewDeviceRecord): Promise<SoloCrewConfig> {
+		rmSync(here(), {recursive: true, force: true});
+		const config: SoloCrewConfig = {workspace: here(), claudeConfigs: [], sprite: null, agents: [], devices: [device]};
+		await writeSoloCrewConfig(paths, config);
+		return config;
+	}
+
+	it('lists its configs with what the app makes of each there, and who uses them', async () => {
+		const device = setDevice();
+		const config = await paired(device);
+		mkdirSync(harness('builder'), {recursive: true});
+		mkdirSync(path.join(deviceHome(), '.claude'));
+		// A folder that is a link leads to someone's own files: listed, never managed.
+		symlinkSync(path.join(deviceHome(), '.claude'), harness('linked'));
+		source('INSTRUCTIONS.md', 'Shared.\n');
+		skill('builder', 'review');
+		skill('builder', 'later', false);
+		const agent = agentOn(device, path.join(deviceHome(), 'SoloCrew', 'workspace', 'Writer'), harness('builder'));
+		await expect(configsOnDevice(fake.tools, paths, device, {...config, agents: [agent]}, [])).resolves.toEqual({
+			outcome: 'listed',
+			configs: [
+				expect.objectContaining({path: harness('steward'), name: 'steward', exists: false, instructions: 'stale'}),
+				expect.objectContaining({path: path.join(deviceHome(), '.claude'), name: null, exists: true, skills: null}),
+				{
+					path: harness('builder'),
+					platform: 'claude',
+					name: 'builder',
+					exists: true,
+					instructions: 'stale',
+					skills: [
+						{skill: 'later', state: 'not-here'},
+						{skill: 'review', state: 'missing'},
+					],
+					usedBy: [{kind: 'agent', id: agent.id, name: agent.name}],
+				},
+				expect.objectContaining({path: harness('linked'), name: null, exists: true, instructions: null}),
+			],
+		});
+		expect(sshCalls().map((ssh) => ssh.command)).toEqual([DEVICE_SHELL]);
+		await expect(configsOnDevice(fake.tools, paths, setDevice({offline: true}), config, [])).resolves.toEqual({
+			outcome: 'unreachable',
+			reason: expect.stringContaining('Operation timed out'),
+		});
+	});
+
+	it('writes CLAUDE.md there exactly, links its skills there, and adopts a file someone else wrote', async () => {
+		const device = setDevice();
+		const config = await paired(device);
+		mkdirSync(harness('builder'), {recursive: true});
+		const theirs = `Written there: ${ODD}, 中文 and a\ttab.\n`;
+		writeFileSync(path.join(harness('builder'), 'CLAUDE.md'), theirs);
+		const shared = `Shared, with "quotes", 'apostrophes' and $HOME.\n`;
+		source('INSTRUCTIONS.md', shared);
+		skill('builder', 'review');
+		const skills = path.join(harness('builder'), 'skills');
+		mkdirSync(path.join(skills, 'synced', 'from-claude-ai'), {recursive: true});
+		symlinkSync('../../../../configs/builder/skills/gone', path.join(skills, 'gone'));
+		const applied = await applyOnDevice(fake.tools, paths, device, config, everyConfig);
+		expect(applied).toMatchObject({device: device.id, outcome: 'applied', reason: null});
+		expect(applied.configs).toEqual([
+			expect.objectContaining({name: 'builder', instructions: 'current', skills: [{skill: 'review', state: 'linked'}]}),
+		]);
+		// The text it had is the name's own part on this Mac now, and the file there is made from it.
+		expect(readFileSync(path.join(here(), 'configs', 'builder', 'INSTRUCTIONS.md'), 'utf8')).toBe(theirs);
+		const written = path.join(harness('builder'), 'CLAUDE.md');
+		expect(readFileSync(written, 'utf8')).toBe(composeInstructions('builder', shared, theirs));
+		expect(statSync(written).mode & 0o777).toBe(0o644);
+		expect(readlinkSync(path.join(skills, 'review'))).toBe('../../../../configs/builder/skills/review');
+		expect(readFileSync(path.join(skills, 'review', 'SKILL.md'), 'utf8')).toContain('review');
+		expect(readdirSync(skills).sort()).toEqual(['review', 'synced']);
+		// Only the fixed line ran there; the texts went in the scripts.
+		expect(sshCalls().every((ssh) => ssh.command === DEVICE_SHELL)).toBe(true);
+		expect(JSON.stringify(sshCalls())).not.toContain('Shared');
+		// Applied again, nothing is left to change: one read, no write.
+		rmSync(path.join(world, 'ssh.jsonl'));
+		await expect(applyOnDevice(fake.tools, paths, device, config, named('builder'))).resolves.toMatchObject({
+			outcome: 'applied',
+			configs: [{instructions: 'current'}],
+		});
+		expect(sshCalls()).toHaveLength(1);
+	});
+
+	it('changes a file or link there only while it is as it was read', async () => {
+		const device = setDevice();
+		await paired(device);
+		mkdirSync(path.join(harness('builder'), 'skills'), {recursive: true});
+		const file = path.join(harness('builder'), 'CLAUDE.md');
+		writeFileSync(file, 'As read.\n');
+		const sum = execFileSync('/usr/bin/cksum', {input: readFileSync(file)})
+			.toString()
+			.trim();
+		writeFileSync(file, 'Changed since.\n');
+		const link = path.join(harness('builder'), 'skills', 'review');
+		mkdirSync(link);
+		const gone = path.join(harness('builder'), 'skills', 'gone');
+		symlinkSync('../somewhere-else', gone);
+		const answer = await changeOnDevice(fake.tools, paths, device, [
+			{kind: 'put', file, sum, mode: 0o644, text: 'SoloCrew’s.\n'},
+			{kind: 'remove', file, sum},
+			{kind: 'aside', file, sum, to: `${file}.edited-20261210-120000`},
+			{kind: 'link', file: link, target: '../../../../configs/builder/skills/review'},
+			{kind: 'unlink', file: gone, target: '../../../../configs/builder/skills/gone'},
+		]);
+		expect(answer.ok).toBe(true);
+		expect(readFileSync(file, 'utf8')).toBe('Changed since.\n');
+		expect(existsSync(`${file}.edited-20261210-120000`)).toBe(false);
+		expect(statSync(link).isDirectory()).toBe(true);
+		expect(readlinkSync(gone)).toBe('../somewhere-else');
+		// As it was read, it is written, in its mode, exactly.
+		const now = execFileSync('/usr/bin/cksum', {input: readFileSync(file)})
+			.toString()
+			.trim();
+		const text = `SoloCrew’s, with ${ODD}.\n`;
+		await changeOnDevice(fake.tools, paths, device, [{kind: 'put', file, sum: now, mode: 0o600, text}]);
+		expect(readFileSync(file, 'utf8')).toBe(text);
+		expect(statSync(file).mode & 0o777).toBe(0o600);
+	});
+});
+
 describe.skipIf(!MAC)('the settings API for devices', () => {
 	it('checks a device agent’s config and folders on its device when saving, and keeps it on that device', async () => {
 		const device = setDevice();
@@ -2060,10 +2233,18 @@ describe.skipIf(!MAC)('the settings API for devices', () => {
 			).rejects.toThrow('Invalid Steward update');
 			const bot = {id: saved.id, applicationId: '7', botId: '7', token: TOKEN, guildId: '3', channelId: '4'};
 			await call(SOLOCREW_CHANNELS.saveDeviceSteward, bot);
+			// The shared instructions on this Mac go into its config there as it starts.
+			const shared = path.join(root, 'user', 'SoloCrew', 'configs', 'INSTRUCTIONS.md');
+			mkdirSync(path.dirname(shared), {recursive: true});
+			writeFileSync(shared, 'Every config reads this.\n');
 			await expect(call(SOLOCREW_CHANNELS.startDeviceSteward, saved.id)).resolves.toMatchObject({
 				state: 'waiting',
 				problem: null,
 			});
+			expect(readFileSync(path.join(config, 'CLAUDE.md'), 'utf8')).toBe(
+				composeInstructions('steward', 'Every config reads this.\n', ''),
+			);
+			rmSync(path.dirname(shared), {recursive: true});
 			const [run] = await claudeRuns();
 			expect(run.cwd).toBe(path.join(home, 'SoloCrew'));
 			expect(after(run.args, '--append-system-prompt')).toEqual([stewardInstructions('studio')]);

@@ -953,7 +953,7 @@ async function readStateObjectFile(file: string): Promise<StateObjectFile | null
 }
 
 /** Explicit chmod after open keeps an existing file's mode intact even under a restrictive umask. */
-async function writeModePreservingAtomically(
+export async function writeModePreservingAtomically(
 	target: string,
 	contents: string,
 	mode: number,
@@ -1201,6 +1201,20 @@ export interface SpriteStart {
 	readonly effort: SoloCrewEffort | null;
 	readonly instructions: string;
 	readonly homedir?: string;
+	/**
+	 * fork: writes the config's instructions and skills into it (SoloCrewConfigs) when the app manages it,
+	 * right before Claude's state file is prepared, here or on the device.
+	 */
+	readonly applyConfig?: () => Promise<void>;
+}
+
+/** Runs a start's applyConfig; one that fails is only logged, as the agent starts with what its config has. */
+export async function applyConfigFirst(start: Pick<SpriteStart, 'applyConfig'>): Promise<void> {
+	await start.applyConfig?.().catch((error: unknown) =>
+		logger.warn('Could not write the config’s instructions and skills before a start', {
+			error: error instanceof Error ? error.message : String(error),
+		}),
+	);
 }
 
 export async function startSprite(target: TmuxTarget, start: SpriteStart, owner: WindowOwner): Promise<SoloCrewStatus> {
@@ -1228,6 +1242,7 @@ export async function startSprite(target: TmuxTarget, start: SpriteStart, owner:
 	if (pluginFolders !== null) throw new Error(pluginFoldersProblem(pluginFolders));
 	const problem = await ensurePatchedPlugin(claude, env, start.workspace);
 	if (problem !== null) return status(target, owner, 'failed', problem);
+	await applyConfigFirst(start);
 	await prepareClaudeStateFile(start.claudeConfig, start.workspace, homedir);
 	await writeSpriteEnv(start.stateDir, start.token, start.apiUrl);
 	await writeSpriteAccess(start.stateDir, start.ownerId, start.channelId);

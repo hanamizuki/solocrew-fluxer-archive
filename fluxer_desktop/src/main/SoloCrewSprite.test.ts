@@ -1094,6 +1094,23 @@ describe('checking and starting the Steward, with every command answered by the 
 		expect(existsSync(path.join(config(), '.claude.json'))).toBe(false);
 	});
 
+	it('writes the config’s instructions and skills right before Claude’s state file, and starts when that fails', async () => {
+		const {paths} = fakeMac({tools: ['tmux', 'claude', 'bun']});
+		const stateFile = path.join(config(), '.claude.json');
+		const prepared: Array<boolean> = [];
+		const applyConfig = async () => {
+			prepared.push(existsSync(stateFile));
+		};
+		await expect(start(paths, {applyConfig})).resolves.toMatchObject({problem: null});
+		expect(prepared).toEqual([false]);
+		expect(JSON.parse(readFileSync(stateFile, 'utf8'))).toMatchObject({hasCompletedOnboarding: true});
+		rmSync(stateFile);
+		const failing = () => Promise.reject(new Error('No space left on device'));
+		await expect(start(paths, {applyConfig: failing})).resolves.toMatchObject({problem: null});
+		expect(JSON.parse(readFileSync(stateFile, 'utf8'))).toMatchObject({hasCompletedOnboarding: true});
+		expect(fake.warnings).toContain('Could not write the config’s instructions and skills before a start');
+	});
+
 	it('marks onboarding complete and trusts the resolved SoloCrew folder in a custom config’s .claude.json', async () => {
 		const {paths} = fakeMac({tools: ['tmux', 'claude', 'bun']});
 		const workspace = path.join(root, 'SoloCrew');
