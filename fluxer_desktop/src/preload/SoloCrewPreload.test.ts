@@ -56,6 +56,10 @@ describe('createSoloCrewPreloadAPI', () => {
 		await api?.installGit();
 		await api?.lmStudioModels('local');
 		await api?.lmStudioModels(id);
+		await api?.github();
+		await api?.workspaceSync();
+		await api?.connectWorkspace('solocrew-workspace');
+		await api?.connectWorkspace();
 		expect(calls).toEqual([
 			[SOLOCREW_CHANNELS.saveAgent, {name: 'Scout'}],
 			[SOLOCREW_CHANNELS.agentStatus, id],
@@ -92,6 +96,11 @@ describe('createSoloCrewPreloadAPI', () => {
 			[SOLOCREW_CHANNELS.installGit],
 			[SOLOCREW_CHANNELS.lmStudioModels, 'local'],
 			[SOLOCREW_CHANNELS.lmStudioModels, id],
+			[SOLOCREW_CHANNELS.github],
+			[SOLOCREW_CHANNELS.workspaceSync],
+			[SOLOCREW_CHANNELS.connectWorkspace, 'solocrew-workspace'],
+			// None: go on with the one being connected.
+			[SOLOCREW_CHANNELS.connectWorkspace, undefined],
 		]);
 	});
 

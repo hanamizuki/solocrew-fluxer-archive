@@ -15,6 +15,7 @@ import {
 	type SoloCrewConfigCheck,
 	type SoloCrewConfigName,
 	type SoloCrewConfigs,
+	type SoloCrewConnect,
 	type SoloCrewCrewJoin,
 	type SoloCrewDesktopAPI,
 	type SoloCrewDevice,
@@ -27,6 +28,7 @@ import {
 	type SoloCrewDiscovery,
 	type SoloCrewFolders,
 	type SoloCrewGit,
+	type SoloCrewGitHub,
 	type SoloCrewHomebrewInstall,
 	type SoloCrewInstructions,
 	type SoloCrewInstructionsSave,
@@ -44,6 +46,7 @@ import {
 	type SoloCrewSpriteUpdate,
 	type SoloCrewState,
 	type SoloCrewStatus,
+	type SoloCrewWorkspaceSync,
 } from '@fluxer/desktop_ipc/src/SoloCrewContract';
 
 interface SoloCrewInvoker {
@@ -147,6 +150,10 @@ export function createSoloCrewPreloadAPI(
 				renderer.invoke(SOLOCREW_CHANNELS.checkConfig, platform, path, device) as Promise<SoloCrewConfigCheck>,
 			lmStudioModels: (device: SoloCrewDevice) =>
 				renderer.invoke(SOLOCREW_CHANNELS.lmStudioModels, device) as Promise<SoloCrewLmStudioModels>,
+			github: () => renderer.invoke(SOLOCREW_CHANNELS.github) as Promise<SoloCrewGitHub>,
+			workspaceSync: () => renderer.invoke(SOLOCREW_CHANNELS.workspaceSync) as Promise<SoloCrewWorkspaceSync>,
+			connectWorkspace: (repository?: string) =>
+				renderer.invoke(SOLOCREW_CHANNELS.connectWorkspace, repository) as Promise<SoloCrewConnect>,
 		}),
 	});
 }

@@ -281,8 +281,29 @@ describe.skipIf(GIT === undefined)('keeping the SoloCrew folder’s history outs
 		executable(failing, `#!/bin/sh\ncase " $* " in *" commit "*) exit 1 ;; esac\nexec '${gitPath}' "$@"\n`);
 		await expect(ensureRepository(second, failing, home)).resolves.toMatchObject({state: 'failed'});
 		expect([readdirSync(home), history(home, first, 'rev-parse', 'HEAD')]).toEqual([[HISTORY], head]);
+		// Nor while something holds its lock (the folder's sync at work in it): that waits, then fails.
+		const lock = path.join(home, HISTORY, 'solocrew.lock');
+		mkdirSync(lock);
+		await expect(ensureRepository(second, gitPath, home, os.homedir(), 300)).resolves.toEqual({
+			state: 'failed',
+			reason: 'The SoloCrew folder’s history is in use (its sync, say); try again in a moment',
+		});
+		expect(history(home, first, 'rev-parse', 'HEAD')).toBe(head);
+		// One left behind (its process gone on this Mac) is taken over, as the sync does.
+		const gone = spawnSync('/bin/sh', ['-c', 'exit 0']).pid;
+		writeFileSync(
+			path.join(lock, 'owner'),
+			JSON.stringify({pid: gone, host: os.hostname(), started: new Date().toISOString(), id: 'x'}),
+		);
 		await expect(ensureRepository(second, gitPath, home)).resolves.toEqual({state: 'repository'});
 		const aside = readdirSync(home).filter((name) => name !== HISTORY);
+		// Set aside under the lock this took, with its owner.
+		expect(
+			JSON.parse(readFileSync(path.join(home, aside[0] as string, 'solocrew.lock', 'owner'), 'utf8')),
+		).toMatchObject({
+			pid: process.pid,
+			by: 'solocrew',
+		});
 		expect(aside).toEqual([expect.stringMatching(/^workspace-\d{8}-\d{6}\.git$/)]);
 		// The first folder's, whole, under its new name; the new one names the new folder.
 		const kept = (...args: Array<string>) => git(first, `--git-dir=${path.join(home, aside[0] as string)}`, ...args);

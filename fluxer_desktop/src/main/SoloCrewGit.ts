@@ -10,6 +10,7 @@
 // it opens Apple's installer instead of running. A device keeps the same rules in its history's local
 // exclude (SoloCrewRemote).
 
+import {randomBytes} from 'node:crypto';
 import {constants as fsConstants} from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -18,6 +19,7 @@ import {errorMessage} from '@electron/common/ErrorMessage';
 import {createChildLogger} from '@electron/common/Logger';
 import {findOnPath, recentPath, run} from '@electron/main/SoloCrewSprite';
 import type {SoloCrewGit} from '@fluxer/desktop_ipc/src/SoloCrewContract';
+import {isRecord} from '@fluxer/record_utils/src/RecordGuards';
 
 const logger = createChildLogger('SoloCrewGit');
 
@@ -112,7 +114,7 @@ export function gitEnvironment(): NodeJS.ProcessEnv {
 // The same for a git too old to know GIT_CONFIG_GLOBAL: no signature, no hooks, SHA-1 and plain refs,
 // as any git reads them. And the fsmonitor daemon, which the repository may turn on for later
 // commands, isn't started by these.
-const ONE_OFF = [
+export const ONE_OFF = [
 	'-c',
 	'commit.gpgsign=false',
 	'-c',
@@ -127,7 +129,7 @@ const ONE_OFF = [
 
 const lastLine = (text: string) => text.trim().split('\n').at(-1) ?? '';
 /** Whether two paths lead to the same folder, by identity: macOS reaches one by more than one path. */
-async function sameFolder(one: string, other: string): Promise<boolean> {
+export async function sameFolder(one: string, other: string): Promise<boolean> {
 	const [a, b] = await Promise.all([fs.stat(one), fs.stat(other)]);
 	return a.dev === b.dev && a.ino === b.ino;
 }
@@ -189,6 +191,89 @@ function withRules(kept: Buffer | null): Buffer {
  * -3… after it when that name is taken (two changes in one second, or a clock set back), so no history
  * set aside earlier is ever replaced.
  */
+const running = (pid: number): boolean => {
+	try {
+		process.kill(pid, 0);
+		return true;
+	} catch (error) {
+		return (error as NodeJS.ErrnoException).code === 'EPERM';
+	}
+};
+
+/**
+ * fork: whether the history's lock was left behind, as the sync tells: its process is gone on this Mac, or
+ * it is over 10 minutes old (by its start, else by the folder's own time), except a run of the sync still
+ * at work on this Mac, which only the task tool takes over.
+ */
+async function staleLock(lock: string): Promise<boolean> {
+	const text = await fs.readFile(path.join(lock, 'owner'), 'utf8').catch(() => null);
+	let owner: unknown = null;
+	try {
+		owner = text === null ? null : JSON.parse(text);
+	} catch {}
+	const record = isRecord(owner) ? owner : {};
+	const here = record.host === os.hostname() && typeof record.pid === 'number';
+	const alive = here && running(record.pid as number);
+	if (here && !alive) return true;
+	if (alive && record.by === 'workspace-sync') return false;
+	const started = typeof record.started === 'string' ? Date.parse(record.started) : Number.NaN;
+	const since = Number.isNaN(started) ? ((await fs.stat(lock).catch(() => null))?.mtimeMs ?? null) : started;
+	return since !== null && Date.now() - since > 600_000;
+}
+
+/**
+ * fork: takes the history's lock (`solocrew.lock`, as the folder's sync and the task tool take it: made with
+ * mkdir, holding an owner with this process) so nothing is at work in a history while it is set aside: a
+ * run at work in it would go on in the new one. One left behind is taken over as the sync does (whoever
+ * makes `solocrew.lock.takeover` beside it removes it; one over 30 seconds old was left by a taker that
+ * died). Waits `wait` ms at most for one held; false if it stays held. The lock goes aside with the history.
+ */
+async function holdHistory(history: string, wait: number): Promise<boolean> {
+	const lock = path.join(history, 'solocrew.lock');
+	const owner = JSON.stringify({
+		pid: process.pid,
+		host: os.hostname(),
+		started: new Date().toISOString(),
+		id: randomBytes(8).toString('hex'),
+		by: 'solocrew',
+	});
+	for (const end = Date.now() + wait; ; ) {
+		const made = await fs.mkdir(lock).then(
+			() => true,
+			(error: NodeJS.ErrnoException) => {
+				if (error.code === 'EEXIST') return false;
+				throw error;
+			},
+		);
+		if (made) {
+			await fs.writeFile(path.join(lock, 'owner'), owner).catch(async (error: unknown) => {
+				await fs.rm(lock, {recursive: true, force: true});
+				throw error;
+			});
+			return true;
+		}
+		if (await staleLock(lock)) {
+			const takeover = `${lock}.takeover`;
+			const taking = await fs.mkdir(takeover).then(
+				() => true,
+				() => false,
+			);
+			if (taking) {
+				try {
+					if (await staleLock(lock)) await fs.rm(lock, {recursive: true, force: true});
+				} finally {
+					await fs.rmdir(takeover).catch(() => undefined);
+				}
+				continue;
+			}
+			const left = await fs.stat(takeover).catch(() => null);
+			if (left !== null && Date.now() - left.mtimeMs > 30_000) await fs.rmdir(takeover).catch(() => undefined);
+		}
+		if (Date.now() >= end) return false;
+		await new Promise((resolve) => setTimeout(resolve, 200));
+	}
+}
+
 async function asidePath(home: string, now = new Date()): Promise<string> {
 	const two = (value: number) => String(value).padStart(2, '0');
 	const day = `${now.getFullYear()}${two(now.getMonth() + 1)}${two(now.getDate())}`;
@@ -225,6 +310,7 @@ export async function ensureRepository(
 	git: string,
 	home: string,
 	homedir = os.homedir(),
+	lockWait = 30_000,
 ): Promise<SoloCrewGit> {
 	const failed = (reason: string, step: string): SoloCrewGit => {
 		logger.warn('Couldn’t keep the SoloCrew folder’s history', {step});
@@ -350,7 +436,16 @@ export async function ensureRepository(
 		// ponytail: checked just above, not locked: two app processes sharing SOLOCREW_HOME can still set
 		// aside a history the other made a moment ago (kept, never deleted). Take a lock file in `home`
 		// around reading and replacing it if that ever bites.
-		if (seen !== null) await fs.rename(history, await asidePath(home));
+		if (seen !== null) {
+			// Only a folder has anything at work in it.
+			if (seen.isDirectory() && !(await holdHistory(history, lockWait))) {
+				return failed('The SoloCrew folder’s history is in use (its sync, say); try again in a moment', 'lock');
+			}
+			await fs.rename(history, await asidePath(home)).catch(async (error: unknown) => {
+				await fs.rm(path.join(history, 'solocrew.lock'), {recursive: true, force: true});
+				throw error;
+			});
+		}
 		// A rename never replaces a folder with something in it: another try's history stays.
 		await fs.rename(made, history);
 		return {state: 'repository'};

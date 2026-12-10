@@ -114,6 +114,11 @@ vi.mock('@electron/main/SoloCrewDevices', async (importOriginal) => ({
 	SYSTEM_OPENSSH: fake.tools,
 }));
 // This Mac's own SoloCrew folder isn't these tests' (SoloCrewGit's are): reading the state leaves it as it is.
+// The folder's sync, which SoloCrewSync's own tests run: never launchctl from here.
+vi.mock('@electron/main/SoloCrewSync', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@electron/main/SoloCrewSync')>()),
+	startSync: vi.fn(async () => undefined),
+}));
 vi.mock('@electron/main/SoloCrewGit', async (importOriginal) => ({
 	...(await importOriginal<typeof import('@electron/main/SoloCrewGit')>()),
 	makeRepository: async () => ({state: 'repository'}),

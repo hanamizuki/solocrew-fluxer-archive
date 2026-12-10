@@ -52,8 +52,10 @@ local half.
   application and user IDs, crew, channel, owner, the server's API address and whether it
   asks before each action, the paired devices (under `devices`; see Devices), the Stewards on
   them (under `stewards`), which Steward is resident (under `resident`; see Stewards on
-  devices) and the claimed agents of OpenClaw and Hermes gateways (under `claimed`; see Claimed
-  agents). It never holds a bot token or a password. A save keeps what a later build wrote
+  devices), the claimed agents of OpenClaw and Hermes gateways (under `claimed`; see Claimed
+  agents) and the SoloCrew folder's GitHub repository (under `workspaceRemote`: the account,
+  `owner/name` and how far connecting it got; see Syncing the SoloCrew folder). It never holds a bot
+  token or a password. A save keeps what a later build wrote
   there and this one doesn't read: other top-level keys, and other fields of the Steward, an
   agent, a device, a Steward on a device or a claimed agent (matched by ID), so going back to an
   older build loses none of them. A whole record this build can't read is dropped, as reading it
@@ -80,7 +82,10 @@ local half.
 - `ssh/`: each device's key pair in `<device ID>/` (`id_ed25519` and `id_ed25519.pub`), the
   devices' host keys in `known_hosts`, and `askpass`, the script that hands ssh the password
   while a device is paired (see Devices), with an empty `askpass-<random>` file while each
-  password login runs.
+  password login runs; this Mac's key for the SoloCrew folder's GitHub repository in
+  `workspace/<owner>/<name>/`, and GitHub's host keys in `github_known_hosts`.
+- `machine-name`, this Mac's name in the folder's commits; `workspace-sync.sh`, the sync's script
+  (0700), and `workspace-sync.json`, what its last run did (see Syncing the SoloCrew folder).
 
 Folders are readable by the owner only (0700) and so are the files (0600), except
 `bin/bun`, which is executable (0755), `ssh/askpass` (0700), and the public keys and
@@ -216,7 +221,10 @@ behaves as it would without it. To look at the history by hand:
   deleted, and a new history starts for the new folder. It is set aside only once the new one is made,
   right before that is moved in, so a switch that fails leaves it in use; only what was there when it
   was read is set aside, never a history another try put there since; when git gives no answer,
-  nothing is set aside.
+  nothing is set aside. A history is set aside only while the app holds its lock (`solocrew.lock`, as
+  the sync and the task tool take it, with `"by": "solocrew"`), which goes aside with it, so no run is at
+  work in it meanwhile; one left behind is taken over as the sync takes it over; held for 30 seconds by
+  another, the switch fails and says to try again.
 - Agents never see it: agent and Steward windows start with `GIT_DIR` and `GIT_WORK_TREE` removed from
   their environment, on this Mac and on devices, as does the device's login script, and the claude
   this Mac runs to list and install the plugin. An agent's own `git` in `workspace/<name>/` answers
@@ -288,6 +296,166 @@ behaves as it would without it. To look at the history by hand:
   the device finds a linked worktree's main checkout the same way. Agents in such a clone share its
   auto memory per Claude config and the Bash commands approved there with "don't ask again"; every
   other agent in `workspace/` keeps its own, as without SoloCrew's history.
+
+### Syncing the SoloCrew folder
+
+Like Dropbox, everything in the SoloCrew folder syncs between the owner's Macs, all the time, except what
+the rules above leave out (sign-ins, conversation histories, caches, keys) and what each Mac's sync leaves
+out as it finds it. With only this Mac, the history stays on this Mac: the sync commits the folder every
+minute, and there is no remote. Adding the first other Mac connects the folder to a private GitHub
+repository, made with this Mac's GitHub CLI sign-in; from then on the sync also merges the other Macs'
+commits and pushes this Mac's. Every Mac gets a key of its own that can read and write only that
+repository (a deploy key). Joining other Macs to the repository, and choosing which folders each Mac keeps,
+come later.
+
+- **This Mac's name**: commits, conflict copies and the deploy key's title name the Mac they come from,
+  from `~/.solocrew/machine-name` (one line, 0600): this Mac's `scutil --get LocalHostName`, written once
+  and never changed after (renaming the Mac doesn't rename its history), with `-2`, `-3`… while a paired
+  device has that name (compared as device names are). One macOS can't give is `Mac`.
+- **The job**: `~/.solocrew/workspace-sync.sh`, a fixed `/bin/sh` script whose second line names the git to
+  run, and the LaunchAgent `tw.hanamizuki.solocrew.workspace-sync` in `~/Library/LaunchAgents`, which runs
+  it every minute and when it loads, as a background job shown under the SoloCrew app in Login Items. The
+  app writes them, with `<history>/info/solocrew-exclude` (the Claude configs below) and
+  `<history>/info/solocrew-rules` (the folder's built-in rules), whenever it makes sure the folder has its
+  history and the history is there, each only when it changed (the script by renaming a new file over it,
+  so a run in progress keeps its own), and loads the LaunchAgent with `launchctl bootstrap gui/<uid>`
+  unless `launchctl print` finds it loaded (after a change, `bootout` first). It never enables a job the
+  user turned off. The app needn't be open for it to run. Only the account's own SoloCrew home
+  (`~/.solocrew`) gets the job: one with another `SOLOCREW_HOME` gets the script, for the app's own runs.
+  To stop it by hand: `launchctl bootout gui/$(id -u)/tw.hanamizuki.solocrew.workspace-sync`, then remove
+  the plist. When the app can't write or load them, it puts why in the status file (`The sync couldn’t
+  start: …`), over what the folder's last run wrote, so the Folder tab says so.
+- **Each run** takes the SoloCrew folder's lock (`solocrew.lock` in the history, as the task tool takes
+  it: `mkdir`, an `owner` with its process, host, start and a random ID, here with `"by":
+  "workspace-sync"`; stale when its process is gone on this host or it is over 10 minutes old, except
+  that the job never takes over a run of its own still at work on this Mac, by the mark and the process's
+  command, however long a first push takes; taken over through `solocrew.lock.takeover`). Busy, the run
+  gives its round up; the app's own run waits a minute. The lock is checked again before the commit, the
+  switch and the push, and let go only while it is still the run's. Each run keeps its scratch files in a
+  folder of its own in the history, `solocrew-sync.<process>`; one left by a run that is gone is
+  removed. git runs as the history's other steps run it
+  (`--git-dir`/`--work-tree` as arguments, none of the account's settings, hooks or signing), in the
+  folder `core.worktree` names. A run fails, saying why, while a rebase, merge, cherry-pick or revert
+  someone else started is under way (it never undoes one), when the history isn't on `main`, when the
+  folder has become a repository itself (a `.git` in it, which the app refuses too), or when the
+  app hasn't written its files yet; a lock file a killed git left over 10 minutes ago (`index.lock`,
+  `HEAD.lock`, the branch's or the remote branch's) is removed; with
+  `/usr/bin/git`, the Command Line Tools must be there (the stub would open their installer). Then:
+  1. **Fetch** `origin`, when there is one, before committing, pruning what it no longer has (a repository
+     deleted and made again gets this Mac's history pushed into it).
+  2. **What stays on this Mac.** Left out, and listed in the status file: a folder holding a `.git` (a
+     repository of its own; one this history tracks that became one since, `git init` there, stays at its
+     last committed version, as a kept file does); a new or changed file over 100 MB (GitHub's limit); a file named as keys are
+     (`id_ecdsa*`, `id_dsa*`, `.netrc`, `.git-credentials`, `.npmrc`, `.pypirc`, `*.jks`, `*.keystore`,
+     `*.pfx`); each Claude config the app knows inside the folder other than right in `harness/claude/`
+     (whose allowlist takes only instructions, settings and skills), the whole folder; a config that is the
+     folder itself stops the sync; a `harness/claude/*/settings.json` or a project's `.claude/settings.json`,
+     which Claude Code reads as well (by any case), with anything in its `env`, whatever its
+     names and values, or any header an HTTP hook sends, or that can't be read as JSON, so the values stay
+     on this Mac (the Folder tab says to move them out of `settings.json`); and what the keep list holds
+     (below). The history's `info/exclude`, which is
+     this Mac's own, holds them under a line of SoloCrew's that each run writes again (only when it
+     changed), after the folder's built-in rules and the key names, so no change to a tracked
+     `.gitignore` takes those away; lines above SoloCrew's are the user's. A tracked file over 100 MB, a
+     settings.json with an env, a config's tracked files and a tracked file the built-in rules or key
+     names match (committed by hand, say) stay at their last committed version.
+  3. **Commit** the rest: `git add -A` (leaving out by pathspec what stays at its committed version,
+     names with a line end, and a repository of its own a tracked `.gitignore` lets in), then, of what is staged: a blob over 100 MB, a settings.json with an env,
+     a config folder made since the scan, and anything new the built-in rules or key names leave out,
+     even where a tracked `.gitignore` lets it in (`!.env`, say), or with a line end in its name, are
+     taken out again (the last kinds onto the keep list). One commit by
+     `SoloCrew (<this Mac's name>)`, `sync <this Mac's name>: <n> files`. What the task tool commits as
+     its agents is committed already.
+  4. **Merge**, when both sides moved: in an index of its own, so nothing in the folder changes meanwhile
+     and no merge is ever left in progress: git's three-way merge of whole files, then each file both
+     sides changed: a text file through git's line merge (a `.gitignore`, by any case, keeps both sides'
+     lines);
+     otherwise, like Dropbox, the other Macs' version stays and this Mac's goes beside it as
+     `<name> (conflict <this Mac's name> <YYYY-MM-DD HHMM>)<.ext>` (`… 2`, `… 3` while the name is taken;
+     `<name>` cut at a character's end when the whole would pass the disk's 255 bytes;
+     where a folder above it is a file on the other Macs, the folder takes the name). One merge commit
+     with both sides as parents, so every commit and its author stays.
+  5. **Held**: the folder doesn't move, nothing is pushed and this Mac's commits wait, with the paths in
+     the status file, when the merge would overwrite, delete or write into something this Mac keeps to
+     itself: a path the other Macs added where something here isn't tracked (a file, a clone of its own,
+     a folder the rules leave out, a folder inside a repository of its own whatever a tracked
+     `.gitignore` says; not a path that is, on this disk, the same file as one the merge deletes: that
+     file renamed by case or Unicode form), a path this Mac keeps at its
+     committed version that they changed, or
+     a file it can't write (locked in Finder, in a folder it can't write). The next round tries again,
+     once one of them is renamed or unlocked. A file the merge changes that was written in the last
+     5 seconds (an agent at work) makes the switch wait a round too.
+  6. **Switch**: when it changes a `.gitignore` (by any case: the disk and git find `.GitIgnore` for it),
+     what the rules leave out is listed first, each by the rule
+     it matches (a folder a rule leaves out as one, else each file), into `<history>/info/solocrew-kept.pending`,
+     and the round stops when that can't be written. With the lock and its commit still the run's, `git
+     checkout --no-overwrite-ignore -B main <merge>`, after setting aside the old name of a file renamed as
+     above when it is as this Mac committed it (git folds only ASCII case, so it would take one renamed by
+     Unicode case for an untracked file in its way), back in its place when the checkout fails and nothing
+     took it (git refuses, changing nothing, when a file it would
+     change was edited since the commit or an untracked file is in the way; the next round commits the
+     edit and tries again). A file it said it switched and didn't write, or deleted and didn't, takes the
+     folder back to this Mac's commit, the round held. However the run ends (also after a checkout that
+     stopped once it wrote the folder), what the old rules left out and the new ones don't stays out on
+     this Mac, on the keep list (`<history>/info/solocrew-kept`), listed as left out; a pending list a run
+     that died left is finished at the next run's start, before anything is committed.
+  7. **Push** `origin main` when this side is ahead, the lock still the run's, unless the repository is
+     public now: its GitHub page answers signed out (a private one's isn't found), and the run fails
+     saying so, this Mac's commits kept here; no answer proves nothing, and the push goes.
+- **The status file**, `~/.solocrew/workspace-sync.json`, written at the end of every run that took the
+  lock: `folder` (the work tree it ran in), `lastRun`, `lastSuccess` (kept from before when a run fails),
+  `lastError` (one line: ssh's refusal or git's error first, with the files a refusal names), `keyRefused`
+  (GitHub turned this Mac's key away), `leftOut` (`repository`, `large`, `key`, `config`, `secret`,
+  `rule`), `held` (`inTheWay`, `kept`, `locked`) and `conflicts` (the copies the last switch that made any
+  made). Nothing is kept from a status of another folder, and the app shows one only for the SoloCrew
+  folder it has now.
+- **What it can't keep from GitHub**: commits made by hand with git outside SoloCrew go as they are,
+  with their history. A file a dropped rule left out, made while the switch runs, follows the new
+  rules, and an agent's save that lands while git itself writes the folder can be overwritten. The task
+  tool can take over a run's lock after 10 minutes; one that commits in the moment between the run's
+  last check and its switch loses that commit from `main` (git's reflog keeps it).
+- **Connecting** (once), where it is needed (below). The app asks the GitHub CLI, found on the login
+  shell's PATH as tmux and claude are, with its own sign-in only (no token or host from the environment):
+  `gh auth status --json hosts --hostname github.com` says whether this Mac is signed in, as whom, and
+  whether the token has the `repo` scope. Not installed → `brew install gh`, then the sign-in, to copy;
+  not signed in, or a token GitHub revoked → `gh auth login --hostname github.com --git-protocol https
+  --web` (it shows a code and opens GitHub's page); without `repo` → `gh auth refresh --hostname
+  github.com --scopes repo`; with Check again. A gh too old for `--json` (before 2.81) says how to update
+  it. Signed in, the app shows the account and the repository's name, `solocrew-workspace` by default.
+  The app never sees or stores the token: every GitHub call is a `gh api --hostname github.com` with
+  fixed arguments. Each step is saved in `config.json` (`workspaceRemote`: the account, `owner/name` and
+  how far it got: `repository`, `key`, `connected`) before the next, so trying again continues; a name
+  given while one is recorded is refused, and a recorded repository deleted on GitHub since is made again:
+  1. The repository `<account>/<name>`: an empty private one is used; one with anything in it, or a
+     public one, is refused; a missing one is made private (one GitHub made for another account, the
+     GitHub CLI's since it was asked, fails the connect).
+  2. This Mac's key for that repository (GitHub takes a deploy key for one repository only):
+     `~/.solocrew/ssh/workspace/<owner>/<name>/id_ed25519` (0700/0600), made unless it is there, added as
+     a deploy key that may push, titled `SoloCrew <this Mac's name>`, unless the repository has it.
+  3. GitHub's SSH host keys, from its API (`/meta`), written to `~/.solocrew/ssh/github_known_hosts`.
+  4. In the history's own config: `core.sshCommand`: ssh with no ssh config, the deploy key alone, no
+     agent, only those host keys, never a prompt, and a connection that stops answering dropped within a
+     minute (each path quoted; a `SOLOCREW_HOME` ssh would misread is refused); `main`'s upstream; and
+     last `origin` (`git@github.com:<owner>/<name>.git`), so a run of the job never sees a remote without
+     the rest. With no commit yet, an empty first one. Then one run
+     of the sync, which pushes.
+
+  With a recorded remote it does the steps after the first again, so it also adds this Mac's key back:
+  GitHub deletes a deploy key when the OAuth token that added it is revoked, and it revokes one by itself
+  once an account has more than ten GitHub CLI tokens with the same scopes. The sync then fails with
+  ssh's "Permission denied", and the Folder tab offers to add the key again. Pointed at another SoloCrew
+  folder (not while a connect runs, nor once one began while its dialog was open), the app drops
+  `workspaceRemote` and takes the remote off the current history, checking that it is gone (else the
+  choice isn't saved; without git, one in the history's config fails it too; a choice that can't be
+  saved puts a connected remote back), so nothing of the old folder is pushed even while the new one can't have a history
+  yet; the new folder's history has no remote.
+- **Where it shows**: the Folder tab says whether the folder syncs with GitHub (which repository) or only
+  this Mac has it, when it last synced, that the sync hasn't run for 15 minutes (with where to allow it in
+  Login Items), why the last sync failed, Add this Mac's key again after GitHub turned it away, what stays
+  on this Mac and why, what holds the merge back, and the conflict copies. While the folder isn't
+  connected and devices are paired, the Folder and Devices tabs say it doesn't sync with them and offer to
+  connect it. Add a Device, while the folder isn't connected, first connects it. "Change…" asks first
+  while the folder is connected, and waits while a connect runs and until the tab knows whether it is.
 
 ### Setting up the Steward
 
