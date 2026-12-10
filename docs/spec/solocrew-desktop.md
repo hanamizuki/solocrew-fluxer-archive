@@ -2483,7 +2483,10 @@ New config, which the settings API has (see Configs) and an agent's form uses. A
 through OpenAB run on this Mac only (paired devices come next), with their CLI's own model (no model or
 effort choice), and with no instructions of their own beyond their config's: a Claude agent's chat-mode
 instructions have no OpenAB counterpart, where its home channel settings stand in for them. The app
-doesn't install their CLIs. Agents on this Mac
+doesn't install their CLIs. The OpenAB build they run checks conversations at once only after a new
+conversation's session is open, so several that start together can run past it for a moment before
+the extra ones are turned away; and it can't read a reaction as this server sends it, so a new
+session in a thread with a reacted-to message gets none of the thread's earlier messages. Agents on this Mac
 don't start at login, and agents can't be removed from these settings, where only their permission choice
 can be changed. An agent stays on its device once its channel is
 made: one whose device was removed then can't be moved or given another bot. Stewards on devices
