@@ -40,12 +40,14 @@ import {
 	applyConfigFirst,
 	BUN_DOWNLOADS,
 	CLAUDE_SETTINGS_TEXT,
+	channelsBlockedBy,
 	classifySprite,
 	DISCORD_PLUGIN,
 	discordPluginEntries,
 	findSpriteWindow,
 	HOMEBREW_FOLDERS,
 	isDefaultClaudeConfig,
+	LMSTUDIO_LIST_MS,
 	lastLines,
 	MANAGED_SETTINGS,
 	mergeClaudeStateData,
@@ -54,9 +56,12 @@ import {
 	PROJECT_SETTINGS,
 	parseProcessTable,
 	pluginFoldersProblem,
+	providerRefusal,
 	readAuthStatus,
+	readLmStudioList,
 	run,
 	runsWithoutAsking,
+	type SettingsText,
 	type SpriteStart,
 	settingsAddPluginFolders,
 	TOOLS,
@@ -75,6 +80,7 @@ import type {
 	SoloCrewHomebrewInstall,
 	SoloCrewKeyChange,
 	SoloCrewKeysOn,
+	SoloCrewLmStudioModels,
 	SoloCrewNewConfig,
 	SoloCrewPlatform,
 	SoloCrewProblem,
@@ -354,6 +360,27 @@ copy_lines() {
 	done
 }
 copies() { section copies; copy_lines "$config"/plugins/cache/claude-plugins-official/discord/*/server.ts; }
+# The managed settings file $1 and each *.json in the managed-settings.d folder beside it (hidden ones left
+# out, in name order), for this Mac to merge as Claude Code does (SoloCrewSprite's channelsBlockedBy): each on
+# a line of its own, file, its path and its text, or unreadable and its path, in base64; the folder as
+# unreadable when it is there but can't be listed. What isn't there isn't said.
+managed_settings() {
+	section managed
+	ms_d="${'$'}{1%/*}/managed-settings.d"
+	[ -e "$1" ] && managed_file "$1"
+	if [ -d "$ms_d" ] && ls "$ms_d" >/dev/null 2>&1; then
+		for ms_f in "$ms_d"/*.json; do [ -e "$ms_f" ] && managed_file "$ms_f"; done
+	elif [ -e "$ms_d" ]; then
+		printf 'unreadable\t%s\n' "$(printf '%s' "$ms_d" | /usr/bin/base64)"
+	fi
+}
+managed_file() {
+	ms_n=$(printf '%s' "$1" | /usr/bin/base64)
+	if [ -f "$1" ] && ms_t=$(/usr/bin/base64 2>/dev/null < "$1"); then printf 'file\t%s\t%s\n' "$ms_n" "$ms_t"
+	else printf 'unreadable\t%s\n' "$ms_n"; fi
+}
+# Whether LM Studio is there: its lms is an executable file, looked at and never run.
+lmstudio() { [ -f "$HOME/.lmstudio/bin/lms" ] && [ -x "$HOME/.lmstudio/bin/lms" ]; }
 state_path() {
 	if [ "$config" = "$HOME/.claude" ]; then state="$HOME/.claude.json"; else state="$config/.claude.json"; fi
 	# A legacy .config.json in the config folder that Claude Code still uses, picked as this Mac's start
@@ -444,10 +471,11 @@ else
 fi
 finish`;
 
-// A config's check, for one the device offers or one of its agents uses (the values after the fourth).
+// A config's check, for one the device offers or one of its agents uses (the values after the fifth).
 // claude would make a config folder that isn't there yet, so it is asked only about one that is. It also
-// says whether git is there, which nothing waits for.
-const CHECK = `config=$1 probe=$2 brew_dirs=$3 xcode_select=$4; shift 4
+// says whether git is there, which nothing waits for, and what an agent on a model provider needs there:
+// LM Studio, and the managed settings.
+const CHECK = `config=$1 probe=$2 brew_dirs=$3 xcode_select=$4 managed=$5; shift 5
 h="$HOME/SoloCrew/harness/claude"
 known=0
 for c in "$@"; do [ "$c" = "$config" ] && known=1; done
@@ -460,11 +488,33 @@ say home "$HOME"
 search=$(tools_path)
 tmux=$(find_tool tmux); claude=$(find_tool claude); brew=$(find_tool brew)
 say tmux "$tmux"; say claude "$claude"; say brew "$brew"; say git_path "$(find_git)"
+lmstudio && say lmstudio 1
 if [ -n "$claude" ] && [ -d "$config" ]; then
 	say folder 1
 	section auth; claude_run auth status 2>/dev/null
 	section plugins; claude_run plugin list --json 2>/dev/null
 fi
+managed_settings "$managed"
+finish`;
+
+// The LLMs LM Studio has there, for the form once LM Studio is chosen: a script of its own, so a slow lms never
+// holds up the device's other reads. lms runs in the background, ended after $1 seconds by a watchdog whose
+// output goes nowhere (so the connection never waits for it); then its code, its list and its error's last
+// lines, the two in base64.
+const LMSTUDIO_MODELS = `seconds=$1 lms="$HOME/.lmstudio/bin/lms"
+section values
+lmstudio || { say missing 1; finish; }
+o=$(mktemp) && e=$(mktemp) || exit 3
+"$lms" ls --llm --json > "$o" 2> "$e" &
+p=$!
+( sleep "$seconds"; kill "$p" ) > /dev/null 2>&1 &
+k=$!
+wait "$p"; r=$?
+kill "$k" 2> /dev/null
+say code "$r"
+section list; /usr/bin/base64 < "$o"
+section error; tail -n 3 "$e" | /usr/bin/base64
+rm -f "$o" "$e"
 finish`;
 
 // What Homebrew's installer and every brew install there run under: one at a time on a device, from this
@@ -678,7 +728,8 @@ finish`;
 // checkout's main checkout, for a linked worktree whose gitdir leads back to it, as this Mac's start
 // finds it), the settings files whose \`env\`
 // reaches its sessions there (the config's, the Mac's managed settings, the main folder's own and its
-// checkout's), and Claude's state file (links followed, eight at most). A Steward's folder comes empty:
+// checkout's), and Claude's state file (links followed, eight at most), with what an agent on a model
+// provider needs there: LM Studio, and the managed settings. A Steward's folder comes empty:
 // it runs in the SoloCrew folder there, made when missing, as this Mac makes its own, and said as
 // `workspace`. First of all, as part of every start, the SoloCrew folder's history there is made
 // (`repository`); whether that worked is said, and the start goes on.
@@ -704,6 +755,7 @@ say tmux "$tmux"; say claude "$claude"; say bun "$bun"
 [ -d "$config" ] && say folder 1
 say git "$git_state"; say git_reason "$git_reason"
 say main_checkout "$(main_of "$main_root")"
+lmstudio && say lmstudio 1
 if [ -n "$list" ] && pl=$(mktemp); then
 	printf '%s' "$list" > "$pl"
 	i=0
@@ -724,6 +776,7 @@ copies
 for f in "$config/settings.json" "$managed" ${projectSettingsIn('$main', '$main_root')}; do
 	[ -f "$f" ] && { section "settings:$f"; /usr/bin/base64 < "$f"; }
 done
+managed_settings "$managed"
 state_body
 finish`;
 
@@ -1095,6 +1148,8 @@ export interface DeviceSetting {
 	readonly launchctl: string;
 	/** What says where Apple's Command Line Tools are there, whose git the /usr/bin/git stub runs. */
 	readonly xcodeSelect: string;
+	/** Claude Code's managed settings file there, beside its managed-settings.d folder. */
+	readonly managedSettings: string;
 }
 
 export const DEVICE_SETTING: DeviceSetting = {
@@ -1110,6 +1165,7 @@ export const DEVICE_SETTING: DeviceSetting = {
 	dseditgroup: '/usr/sbin/dseditgroup',
 	launchctl: '/bin/launchctl',
 	xcodeSelect: GIT_SETTING.xcodeSelect,
+	managedSettings: MANAGED_SETTINGS,
 };
 
 export const DEVICE_REMOVED = 'This device was removed from this Mac';
@@ -1405,7 +1461,7 @@ export async function startOnDevice(
 			PANE_FORMAT,
 			claudeConfig,
 			folder,
-			MANAGED_SETTINGS,
+			setting.managedSettings,
 			setting.xcodeSelect,
 			GIT_RULES,
 			START_AGENTS_SCRIPT,
@@ -1419,12 +1475,14 @@ export async function startOnDevice(
 		logger.warn('SoloCrew keeps no history of a device’s SoloCrew folder', {state: git.state});
 	// Where claude runs: an agent's main folder, or a Steward's, the SoloCrew folder there as the device said it.
 	const main = folder === '' ? first(inspected, 'workspace') : folder;
-	for (const [name, encoded] of inspected.sections) {
-		const file = name.startsWith('settings:') ? name.slice('settings:'.length) : null;
-		if (file !== null && settingsAddPluginFolders(Buffer.from(encoded, 'base64').toString('utf8'))) {
-			throw new Error(pluginFoldersProblem(file));
-		}
-	}
+	// The settings files whose env reaches claude there, in the order this Mac reads its own.
+	const settings = [...inspected.sections].flatMap(([name, encoded]) =>
+		name.startsWith('settings:')
+			? [{path: name.slice('settings:'.length), text: Buffer.from(encoded, 'base64').toString('utf8')}]
+			: [],
+	);
+	const pluginFolders = settings.find((file) => settingsAddPluginFolders(file.text));
+	if (pluginFolders !== undefined) throw new Error(pluginFoldersProblem(pluginFolders.path));
 	remember(device, inspected);
 	const current = statusFrom(tools, paths, device, owner, inspected);
 	if (current.problem === 'window-taken') return {...current, state: 'failed'};
@@ -1436,6 +1494,15 @@ export async function startOnDevice(
 		const loginCommand = deviceLoginCommand(tools, paths, device, home, claudeConfig, claude);
 		return {...failedStatus('not-logged-in'), loginCommand};
 	}
+	// fork: what an agent on a model provider can't start without there, as this Mac's start checks its own.
+	const managedFiles = managedSettingsFrom(inspected);
+	const refused = providerRefusal(start.provider, start.model, {
+		mac: device.name,
+		lmStudio: first(inspected, 'lmstudio') === '1',
+		channelsBlockedBy: channelsBlockedBy(setting.managedSettings, managedFiles),
+		settings: [...settings, ...managedFiles],
+	});
+	if (refused !== null) return {...failedStatus(refused.problem), reason: refused.reason};
 	// Made again here, it would be empty, and the agent would run there. A Steward's the device made.
 	const realMain = first(inspected, 'main').normalize('NFC');
 	if (realMain === '' && folder === '') throw new Error(`The SoloCrew folder ${main} couldn’t be made`);
@@ -1493,6 +1560,9 @@ export async function startOnDevice(
 			workspace: main,
 			extraFolders: start.extraFolders,
 			skipPermissions: start.skipPermissions,
+			// With LM Studio, its step too: an agent its login list starts loads its model the same way. The
+			// entry holds no secret, as LM Studio's token is a placeholder.
+			provider: start.provider,
 			model: start.model,
 			effort: start.effort,
 			instructions: start.instructions,
@@ -1597,6 +1667,7 @@ export async function checkOnDevice(
 		PROBE_SCRIPT,
 		setting.brewDirs,
 		setting.xcodeSelect,
+		setting.managedSettings,
 		...recorded,
 	]);
 	if (!answer.ok) throw new Error(`Couldn’t reach ${device.name}: ${answer.reason}`);
@@ -1605,8 +1676,13 @@ export async function checkOnDevice(
 	const claude = first(answer, 'claude');
 	const missing = TOOLS.filter((tool) => first(answer, tool) === '');
 	const loginCommand = deviceLoginCommand(tools, paths, device, first(answer, 'home'), claudeConfig, claude);
-	// Said apart from `missing`: nothing waits for git.
-	const there = {homebrew: first(answer, 'brew') !== '', git: first(answer, 'git_path') !== ''};
+	// Said apart from `missing`: nothing waits for git, nor for what an agent on a model provider needs there.
+	const there = {
+		homebrew: first(answer, 'brew') !== '',
+		git: first(answer, 'git_path') !== '',
+		lmStudio: first(answer, 'lmstudio') === '1',
+		providerChannelsBlockedBy: channelsBlockedBy(setting.managedSettings, managedSettingsFrom(answer)),
+	};
 	if (claude === '')
 		return {missing, loggedIn: null, subscription: null, pluginInstalled: null, loginCommand, ...there};
 	if (first(answer, 'folder') !== '1') {
@@ -1615,6 +1691,38 @@ export async function checkOnDevice(
 	const auth = readAuthStatus(answer.sections.get('auth') ?? '');
 	const pluginInstalled = (discordPluginEntries(answer.sections.get('plugins') ?? '') ?? []).length > 0;
 	return {...auth, missing, pluginInstalled, loginCommand, ...there};
+}
+
+/** The managed settings a script's managed_settings reported, in its order, for channelsBlockedBy. */
+function managedSettingsFrom(answer: Answer): Array<SettingsText> {
+	return (answer.sections.get('managed') ?? '').split('\n').flatMap((line): Array<SettingsText> => {
+		const [kind, name, text] = line.split('\t');
+		if (name === undefined || name === '') return [];
+		const file = Buffer.from(name, 'base64').toString('utf8');
+		if (kind === 'unreadable') return [{path: file, text: null}];
+		// An empty file's line ends in its tab, which the answer loses when that line is the section's last.
+		return kind === 'file' ? [{path: file, text: Buffer.from(text ?? '', 'base64').toString('utf8')}] : [];
+	});
+}
+
+/**
+ * The LLMs LM Studio has on the device, as lmStudioModelsHere lists this Mac's (LMSTUDIO_MODELS); `seconds`
+ * is how long lms gets there.
+ */
+export async function lmStudioModelsOnDevice(
+	tools: DeviceTools,
+	paths: SoloCrewPaths,
+	device: SoloCrewDeviceRecord,
+	seconds = LMSTUDIO_LIST_MS / 1000,
+): Promise<SoloCrewLmStudioModels> {
+	const answer = await askDevice(tools, paths, device, LMSTUDIO_MODELS, [String(seconds)]);
+	if (!answer.ok) throw new Error(`Couldn’t reach ${device.name}: ${answer.reason}`);
+	if (answer.values.has('missing')) return {installed: false, models: [], reason: null};
+	const decoded = (section: string) => Buffer.from(answer.sections.get(section) ?? '', 'base64').toString('utf8');
+	const code = Number(first(answer, 'code'));
+	// Ended by the script's watchdog (SIGTERM): no answer in time, as this Mac's own run says.
+	// ponytail: an lms that ends with 143 by itself reads as that too.
+	return readLmStudioList(code === 143 ? null : code, decoded('list'), decoded('error'));
 }
 
 /**

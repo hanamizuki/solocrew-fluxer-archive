@@ -157,6 +157,8 @@ describe('what an install on a device is for', () => {
 		loginCommand: 'claude',
 		homebrew,
 		git,
+		lmStudio: false,
+		providerChannelsBlockedBy: null,
 	});
 
 	it('installs git with brew, or with Homebrew’s own install without Homebrew, unless tmux’s line offers that', () => {

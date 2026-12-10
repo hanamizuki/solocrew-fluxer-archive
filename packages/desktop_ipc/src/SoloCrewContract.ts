@@ -9,6 +9,8 @@
 // when they start. Only the macOS app exposes this API; the web app shows the settings button only when it
 // exists.
 
+import type {SoloCrewProviderId} from '@fluxer/desktop_ipc/src/SoloCrewProviders';
+
 export const SOLOCREW_CHANNELS = {
 	state: 'solocrew:state',
 	chooseWorkspace: 'solocrew:choose-workspace',
@@ -60,6 +62,7 @@ export const SOLOCREW_CHANNELS = {
 	removeKey: 'solocrew:remove-key',
 	keysOn: 'solocrew:keys-on',
 	checkConfig: 'solocrew:check-config',
+	lmStudioModels: 'solocrew:lm-studio-models',
 } as const;
 
 /** What the user installs; the macOS app fetches bun itself when the Mac has none. */
@@ -126,6 +129,11 @@ export const SOLOCREW_CHAT_MODES: ReadonlyArray<SoloCrewChatMode> = ['direct', '
 /** Claude Code's aliases, which follow the latest version. null on a record: the config's own model. */
 export type SoloCrewModel = 'opus' | 'sonnet' | 'haiku' | 'fable';
 export const SOLOCREW_MODELS: ReadonlyArray<SoloCrewModel> = ['opus', 'sonnet', 'haiku', 'fable'];
+/**
+ * An agent's model: without a model provider one of Claude Code's aliases (SoloCrewModel); with a cloud
+ * provider one of its models; with LM Studio a model key as LM Studio names it (SoloCrewProviders).
+ */
+export type SoloCrewAgentModel = string;
 export type SoloCrewEffort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 export const SOLOCREW_EFFORTS: ReadonlyArray<SoloCrewEffort> = ['low', 'medium', 'high', 'xhigh', 'max'];
 
@@ -143,7 +151,13 @@ export interface SoloCrewAgentRecord extends Omit<SoloCrewSpriteRecord, 'guildCr
 	readonly extraFolders: ReadonlyArray<string>;
 	readonly device: SoloCrewDevice;
 	readonly chatMode: SoloCrewChatMode;
-	readonly model: SoloCrewModel | null;
+	/**
+	 * Where claude sends its model requests: a SoloCrewProviderId, or null for the Claude config's own
+	 * account. One a later build knows and this one doesn't is kept as it is, and can't start.
+	 */
+	readonly provider: string | null;
+	/** null: the config's own model, or the provider's default (LM Studio's start needs one). */
+	readonly model: SoloCrewAgentModel | null;
 	readonly effort: SoloCrewEffort;
 }
 
@@ -297,8 +311,10 @@ export interface SoloCrewAgentUpdate extends Omit<SoloCrewSpriteUpdate, 'guildCr
 	/** Only until the agent has its channel, and with its Claude config and main folder there. */
 	readonly device?: SoloCrewDevice;
 	readonly chatMode?: SoloCrewChatMode;
+	/** null clears it: the Claude config's own account. With the model, it has to leave a model that fits it. */
+	readonly provider?: SoloCrewProviderId | null;
 	/** null clears it. */
-	readonly model?: SoloCrewModel | null;
+	readonly model?: SoloCrewAgentModel | null;
 	readonly effort?: SoloCrewEffort;
 }
 
@@ -339,6 +355,30 @@ export interface SoloCrewCheck {
 	 * SoloCrew folder's history needs; unlike `missing`, nothing waits for it.
 	 */
 	readonly git?: boolean;
+	/** Whether that Mac has LM Studio (~/.lmstudio/bin/lms); nothing is run for it, so a check never starts it. */
+	readonly lmStudio: boolean;
+	/**
+	 * The managed settings there that would keep an agent on another model provider from its channel (the
+	 * file that decides), or null while they allow it.
+	 */
+	readonly providerChannelsBlockedBy: string | null;
+}
+
+/** An LLM LM Studio has on a Mac, for an agent there. */
+export interface SoloCrewLmStudioModel {
+	/** LM Studio's modelKey, which loads it. */
+	readonly key: string;
+	/** Its displayName. */
+	readonly name: string;
+}
+
+/** The LLMs LM Studio has on a Mac, as `lms ls` lists them there. */
+export interface SoloCrewLmStudioModels {
+	/** false: that Mac has no LM Studio. */
+	readonly installed: boolean;
+	readonly models: ReadonlyArray<SoloCrewLmStudioModel>;
+	/** Why the list is empty though LM Studio is there: lms failed, or didn't answer in time. */
+	readonly reason: string | null;
 }
 
 /** A Codex, Grok or Antigravity config's check; a Claude config's is SoloCrewCheck. */
@@ -384,7 +424,11 @@ export type SoloCrewProblem =
 	/** Starting threw before tmux, for example a missing plugin file; `reason` says what. */
 	| 'start-error'
 	/** The agent's device doesn't answer over SSH, or is no longer paired; `reason` says why. */
-	| 'device-unreachable';
+	| 'device-unreachable'
+	/** The API key of the agent's cloud model provider isn't there; `reason` names the provider. */
+	| 'provider-key-missing'
+	/** Managed settings there turn channels off for an agent on another model provider; `reason` names the file. */
+	| 'channels-blocked';
 
 export interface SoloCrewStatus {
 	readonly state: SoloCrewSpriteState;
@@ -881,4 +925,6 @@ export interface SoloCrewDesktopAPI {
 		path: string,
 		device?: SoloCrewDevice,
 	): Promise<SoloCrewConfigCheck>;
+	/** The LLMs LM Studio has on this Mac (`local`) or a paired device, for an agent there; 15 seconds at most. */
+	lmStudioModels(device: SoloCrewDevice): Promise<SoloCrewLmStudioModels>;
 }

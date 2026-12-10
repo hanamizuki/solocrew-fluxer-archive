@@ -26,7 +26,7 @@ export const keysVariable = (pairs: ReadonlyArray<KeyPair>): string =>
 
 const ENV_NAME = /^[A-Z_][A-Z0-9_]{0,127}$/;
 // The window script's own variables (IFS among them, which it sets and unsets, and PWD and OLDPWD, which its cd
-// sets after the keys are exported, so claude would get a folder instead of the key), and those that would change
+// sets), and those that would change
 // how the shell, tmux, node, Claude Code or the plugin run: ENV and ZDOTDIR name the files a shell reads as it
 // starts; SHELLOPTS and BASHOPTS, options every bash an agent runs turns on (only bash keeps them read-only,
 // so a /bin/sh that is dash or zsh would export them); CLAUDE_ENV_FILE, a script Claude Code runs before each
@@ -164,9 +164,10 @@ export function addStartKeys(source: StartKeys): void {
 	startKeySources.push(source);
 }
 
-// The most the pairs take as the window gets them, as an agent's extra folders do: tmux refuses a command
-// over about 16 KB.
-const MAX_PAIRS_BYTES = 4096;
+// The most the pairs take as the window gets them: with 4 KB of extra folders and an agent on LM Studio, whose
+// model and step the window gets too, 1 KB keeps its tmux command under 14 KB, here and as a device's login list
+// replays it; tmux refuses one over about 16 KB.
+const MAX_PAIRS_BYTES = 1024;
 
 /**
  * The pairs every source gives `start`, in the order the sources were added, each once. A pair whose variable
@@ -188,7 +189,7 @@ export async function startKeys(start: KeyStart): Promise<Array<KeyPair>> {
 		if (same === undefined) pairs.push({env, key});
 	}
 	if (Buffer.byteLength(keysVariable(pairs)) > MAX_PAIRS_BYTES) {
-		throw new Error('A start’s keys are too many for its window, 4 KB of names at most');
+		throw new Error('A start’s keys are too many for its window, 1 KB of names at most');
 	}
 	return pairs;
 }

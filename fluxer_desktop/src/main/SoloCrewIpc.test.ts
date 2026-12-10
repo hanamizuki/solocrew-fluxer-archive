@@ -322,6 +322,8 @@ describe('registerSoloCrewHandlers', () => {
 			subscription: 'max',
 			pluginInstalled: true,
 			loginCommand: 'claude auth login',
+			lmStudio: false,
+			providerChannelsBlockedBy: null,
 		});
 		await expect(handlers.get(SOLOCREW_CHANNELS.check)?.({trusted: true}, recorded)).resolves.toMatchObject({
 			loggedIn: true,
@@ -485,6 +487,7 @@ describe('registerSoloCrewHandlers', () => {
 				stateDir: soloCrewPaths().spriteStateDir,
 				claudeConfig: CONFIG,
 				// None of an agent's settings, so it keeps the effort its window inherits.
+				provider: null,
 				model: null,
 				effort: null,
 				instructions: '',
@@ -738,6 +741,105 @@ describe('agents', () => {
 		await expect(save({id: scout.id, effort: 'high'})).resolves.toMatchObject({chatMode: 'forum', effort: 'high'});
 	});
 
+	it('saves a model provider and a model that fit together, for a new agent and an edit alike', async () => {
+		const valid = {name: 'Scout', claudeConfig: OWN, mainFolder: MAIN};
+		const key = 'qwen/qwen3-coder-30b';
+		const local = await save({...valid, provider: 'lmstudio', model: key});
+		expect(local).toMatchObject({provider: 'lmstudio', model: key});
+		await expect(save({...valid, name: 'Kimi', provider: 'kimi', model: 'opus'})).rejects.toThrow(
+			'With Kimi, an agent’s model is one of k3.1-pro, or none for k3.1-pro',
+		);
+		await expect(save({...valid, name: 'Plain', model: 'k3.1-pro'})).rejects.toThrow(
+			'On its Claude config’s own account, an agent’s model is one of opus, sonnet, haiku, fable, or none for the config’s own',
+		);
+		// A provider this build doesn't know, or a model no provider takes, isn't an update at all.
+		await expect(save({...valid, name: 'Odd', provider: 'openrouter'})).rejects.toThrow('Invalid agent update');
+		await expect(save({...valid, name: 'Odd', provider: 'lmstudio', model: 'has space'})).rejects.toThrow(
+			'Invalid agent update',
+		);
+		// Omitting a field keeps it, null clears it, and what the record is left with fits.
+		await expect(save({id: local.id, effort: 'low'})).resolves.toMatchObject({
+			provider: 'lmstudio',
+			model: key,
+			effort: 'low',
+		});
+		await expect(save({id: local.id, provider: 'qwen'})).rejects.toThrow(
+			'With Qwen, an agent’s model is one of qwen3.8-max[1m], qwen3.8-flash[1m], or none for qwen3.8-max[1m]',
+		);
+		await expect(save({id: local.id, provider: 'qwen', model: 'qwen3.8-flash[1m]'})).resolves.toMatchObject({
+			provider: 'qwen',
+			model: 'qwen3.8-flash[1m]',
+		});
+		await expect(save({id: local.id, model: key})).rejects.toThrow('With Qwen, an agent’s model is one of');
+		await expect(save({id: local.id, provider: null})).rejects.toThrow('On its Claude config’s own account');
+		await expect(save({id: local.id, provider: null, model: null})).resolves.toMatchObject({
+			provider: null,
+			model: null,
+		});
+		// LM Studio without a model yet saves: only its start needs one.
+		await expect(save({id: local.id, provider: 'lmstudio'})).resolves.toMatchObject({
+			provider: 'lmstudio',
+			model: null,
+		});
+		expect((await readSoloCrewConfig(soloCrewPaths())).agents).toMatchObject([{provider: 'lmstudio', model: null}]);
+		// Neither Steward has a provider.
+		await expect(call(SOLOCREW_CHANNELS.saveSprite, {claudeConfig: OWN, provider: 'lmstudio'})).rejects.toThrow(
+			'Invalid Steward update',
+		);
+	});
+
+	it('keeps a provider this build doesn’t know, and a model that doesn’t fit, through an edit of other fields', async () => {
+		const {id} = await readyAgent('Scout', MAIN);
+		const written = await readSoloCrewConfig(soloCrewPaths());
+		const record = (fields: Partial<SoloCrewAgentRecord>) =>
+			writeSoloCrewConfig(soloCrewPaths(), {
+				...written,
+				agents: written.agents.map((agent) => ({...agent, ...fields})),
+			});
+		await record({provider: 'openrouter', model: 'some/model'});
+		expect(((await call(SOLOCREW_CHANNELS.state)) as SoloCrewState).agents).toMatchObject([
+			{provider: 'openrouter', model: 'some/model'},
+		]);
+		await expect(save({id, effort: 'low'})).resolves.toMatchObject({
+			provider: 'openrouter',
+			model: 'some/model',
+			effort: 'low',
+		});
+		await expect(save({id, provider: 'openrouter'})).rejects.toThrow('Invalid agent update');
+		// On LM Studio with a model that is no LM Studio key: other fields save, and its start gets it as recorded,
+		// which refuses it there (startSprite and startOnDevice).
+		await record({provider: 'lmstudio', model: 'qwen3.8-max[1m]'});
+		await expect(save({id, chatMode: 'thread'})).resolves.toMatchObject({
+			chatMode: 'thread',
+			provider: 'lmstudio',
+			model: 'qwen3.8-max[1m]',
+		});
+		// As the form saves an edit: the model it shows sent back unchanged, with the other fields. Only a
+		// model or provider that changes has to fit.
+		await expect(save({id, effort: 'high', model: 'qwen3.8-max[1m]', provider: 'lmstudio'})).resolves.toMatchObject({
+			effort: 'high',
+			model: 'qwen3.8-max[1m]',
+		});
+		await expect(save({id, model: 'glm-5.3[1m]'})).rejects.toThrow('With LM Studio, an agent’s model is a model key');
+		vi.mocked(startSprite).mockResolvedValueOnce(running);
+		await call(SOLOCREW_CHANNELS.startAgent, id);
+		expect(startSprite).toHaveBeenLastCalledWith(
+			TARGET,
+			expect.objectContaining({provider: 'lmstudio', model: 'qwen3.8-max[1m]'}),
+			windowOf({...written.agents[0], id} as SoloCrewAgentRecord),
+		);
+	});
+
+	it('says this Mac has no LM Studio while its lms isn’t there, and refuses a device that isn’t paired', async () => {
+		await expect(call(SOLOCREW_CHANNELS.lmStudioModels, 'local')).resolves.toEqual({
+			installed: false,
+			models: [],
+			reason: null,
+		});
+		await expect(call(SOLOCREW_CHANNELS.lmStudioModels, randomUUID())).rejects.toThrow('Unknown device');
+		await expect(call(SOLOCREW_CHANNELS.lmStudioModels, 'studio')).rejects.toThrow('Invalid device');
+	});
+
 	it('lets an agent without a channel change its chat mode freely', async () => {
 		const {id} = await save({name: 'Scout', claudeConfig: OWN, mainFolder: MAIN, chatMode: 'forum'});
 		await expect(save({id, chatMode: 'thread'})).resolves.toMatchObject({chatMode: 'thread', channelId: null});
@@ -768,6 +870,7 @@ describe('agents', () => {
 			ownerId: '5',
 			channelId: '4',
 			skipPermissions: true,
+			provider: null,
 			model: 'sonnet',
 			effort: 'high',
 			instructions: chatModeInstructions('thread', '4'),
@@ -1812,6 +1915,7 @@ describe('Stewards on devices', () => {
 			ownerId: '5',
 			channelId: '4',
 			skipPermissions: false,
+			provider: null,
 			model: null,
 			effort: null,
 			instructions: stewardInstructions('studio'),

@@ -94,6 +94,7 @@ import {
 	SOLOCREW_EFFORTS,
 	SOLOCREW_MODELS,
 	type SoloCrewAgent,
+	type SoloCrewAgentModel,
 	type SoloCrewChatMode,
 	type SoloCrewCheck,
 	type SoloCrewDesktopAPI,
@@ -1173,7 +1174,7 @@ function AgentSettingsFields({
 			)}
 
 			{/* After the config, since whether Fable is on offer depends on the config's plan. */}
-			<Combobox<SoloCrewModel | null>
+			<Combobox<SoloCrewAgentModel | null>
 				label={i18n._(M.MODEL_DESCRIPTOR)}
 				value={settings.model}
 				options={[

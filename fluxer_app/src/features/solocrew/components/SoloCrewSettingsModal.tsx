@@ -186,6 +186,9 @@ const PROBLEMS: Readonly<Record<SoloCrewProblem, MessageDescriptor>> = {
 	'window-taken': M.PROBLEM_WINDOW_TAKEN_DESCRIPTOR,
 	'start-error': M.PROBLEM_START_ERROR_DESCRIPTOR,
 	'device-unreachable': M.PROBLEM_DEVICE_UNREACHABLE_DESCRIPTOR,
+	// fork: an agent on a model provider's; their reason says what, until they get copy of their own.
+	'provider-key-missing': M.PROBLEM_START_ERROR_DESCRIPTOR,
+	'channels-blocked': M.PROBLEM_START_ERROR_DESCRIPTOR,
 };
 
 /** The Steward's problems, with the agent's name where they name the Steward. */
@@ -196,6 +199,8 @@ const AGENT_PROBLEMS: Readonly<Record<SoloCrewProblem, MessageDescriptor>> = {
 	'tmux-failed': M.AGENT_PROBLEM_TMUX_DESCRIPTOR,
 	'window-taken': M.AGENT_PROBLEM_WINDOW_TAKEN_DESCRIPTOR,
 	'start-error': M.AGENT_PROBLEM_START_ERROR_DESCRIPTOR,
+	'provider-key-missing': M.AGENT_PROBLEM_START_ERROR_DESCRIPTOR,
+	'channels-blocked': M.AGENT_PROBLEM_START_ERROR_DESCRIPTOR,
 };
 
 /**
