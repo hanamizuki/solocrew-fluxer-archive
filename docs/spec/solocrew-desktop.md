@@ -32,8 +32,8 @@ staged under the private staging directory’s `solocrew/` subdirectory. See the
 ## SoloCrew settings
 
 On macOS the crew rail has a settings button after the Add a crew button. It
-opens SoloCrew settings, with a Folder tab, a Steward tab, an Agents tab and a Devices tab. The
-Add a crew dialog also offers Create an Agent and Add a Device there (see Creating an agent and
+opens SoloCrew settings, with a Folder tab, a Steward tab, an Agents tab, a Configs tab and a Devices
+tab. The Add a crew dialog also offers Create an Agent and Add a Device there (see Creating an agent and
 The Devices tab), and an agent's channel settings have an Agent tab (see The Agent tab in channel
 settings). Windows, Linux and the web app show none of them, because only the macOS app has the
 local half.
@@ -299,7 +299,8 @@ through Claude's official Discord channel plugin.
   the SoloCrew folder moves away from them; then folders the user adds with a folder picker. No
   other folder is searched. A choice the list no longer offers (the old folder's own config, after the
   SoloCrew folder changed) moves to the recorded Steward's config, or to the first one when
-  there is none; any other choice stays.
+  there is none; any other choice stays. New config on This Mac… and the names other Macs have
+  make a config here, as in Create an Agent (see Creating an agent); Create waits while one is made.
 - The chosen config is checked: `tmux` and `claude` must be on the PATH of the user's login
   shell (an app opened from Finder gets a minimal PATH), the config must be signed in, and
   the plugin is installed or not. `bun` isn't asked for: starting fetches it when needed.
@@ -751,7 +752,14 @@ dialog's menu.
 6. Claude config: chosen and checked as for the Steward, with the same list, folder picker,
    missing tools and sign-in command; the plugin is turned on for the agent's main folder
    only. On a device the list is that device's configs, with New config on <device>… in place of
-   the folder picker, and the check runs there (see Agents on devices).
+   the folder picker, and the check runs there (see Agents on devices). On This Mac, New config on
+   This Mac… joins the folder picker: the same dialog, which makes
+   `<SoloCrew folder>/harness/claude/<name>` (see Configs). Under the list, each name the app knows
+   (`configNames`) that the Mac doesn't have yet, ignoring case and never `steward`, is a button
+   saying where the window knows it from (`builder — from Studio`: This Mac's own configs, and those
+   the agents and Stewards recorded on each device use; the SoloCrew folder when none of them has
+   it). Pressing one makes that config on the Mac, as New config does, and chooses it; they are
+   buttons rather than choices of the list, which the arrow keys move through.
 7. Model: Default (the Claude config's own model, chosen at first), Opus, Sonnet, Haiku or
    Fable, Claude Code's aliases for each one's latest version. It comes after the Claude
    config because Fable is offered only when the check of the chosen config says its plan is
@@ -1437,7 +1445,8 @@ here, with the same window, values and plugin patch.
   volume that ignores case, as macOS's does by default) is left as it is and chosen instead, and the
   field says so while it is chosen. A device that can't be reached, and a folder that can't be made
   (with mkdir's error), are said under the field. The new config, or the one there already, then gets
-  its name's instructions and skills (see Configs).
+  its name's instructions and skills (see Configs). A name offered under the list (see Creating an
+  agent) is made the same way, without the dialog.
 - Installing: Claude Code with Anthropic's native installer (`https://claude.ai/install.sh`,
   downloaded first, then run with bash), and tmux and git with Homebrew (`brew install tmux`,
   `brew install git`), each only after
@@ -1690,7 +1699,8 @@ status is asked for every five seconds, never while a request is pending.
      the device of this account's unfinished Steward shows the username last typed for its bot until one
      is typed in the field.
   5. Claude config: the device's configs, read and checked there as for an agent on that device (tools,
-     sign-in, the Homebrew and tmux installs), with New config on <device>…; first the config of a
+     sign-in, the Homebrew and tmux installs), with New config on <device>… and the names other Macs
+     have, as in Create an Agent; first the config of a
      Steward being finished, else the device's SoloCrew folder's own. Create waits for a check of the
      chosen config that passes, and for a config being made on the chosen device; one still being made
      on a device chosen before doesn't hold it.
@@ -2006,12 +2016,70 @@ lists every Mac's Claude configs and writes the instructions and skills into eac
 - Records: nothing new in `config.json`. The sources are files in the SoloCrew folder, and which configs
   there are is read from the disk on this Mac and over SSH on a device.
 
+### The Configs tab
+
+The Configs tab, after the Agents tab, lists every Mac's configs through the settings API (see Configs): This
+Mac first, then each paired device, in the Devices tab's order. Each Mac is asked for its configs on its own
+when the tab opens, so a slow device holds up only its row, which says Checking… meanwhile; one that can't be
+read says why (a device out of reach, or the Mac app's reason), with Check again. A Mac's configs show by
+platform (Claude, or the ID of a platform the tab doesn't know yet), each by its name, or its path when
+SoloCrew doesn't manage it, with its sign-in from `check`: ✓ signed in, ✗ not signed in, … while checking,
+and ? when the tab can't tell (the check failed, Claude Code isn't installed there, or the config is another
+platform's, which `check` doesn't cover); a line under the list says what the marks mean. A Mac's Claude
+configs are checked one at a time, as this Mac's checks take turns with saves and starts in the Mac app's
+queue and each of a device's opens an SSH session. Choosing a config opens its page in the tab's place, with
+Back.
+
+- Shared instructions, at the top: Edit opens the shared part's editor, a page of its own.
+- New config, under the list, opens a page with Back: the Mac (This Mac, then each paired device this Mac
+  reaches now, checked as in Create an Agent), the platform (Claude, the only one for now), and the name: one
+  of the names the app knows (`configNames`) that the chosen Mac doesn't have for that platform, ignoring case
+  and never `steward`, each saying which Macs the tab found it on ("same instructions and skills as on
+  Studio"), or a new one, typed, with the config-name rule said under the field as it is typed, and not one that
+  Mac has already. The field waits for that Mac's configs. Create makes it (`newDeviceConfig`); once it is
+  made, or found there already, that Mac's configs are read again and the config's page opens, with its
+  sign-in command; a device out of reach, or a folder that couldn't be made, is said above Create, which then
+  reads Try again. A config made on This Mac also reads the window's state again, so the other tabs list it.
+- A managed config's page: its name and platform, then each Mac that has a config of that name, each config
+  with its sign-in, Sign in (when it isn't signed in, its command shows at once) or Sign in again, which shows
+  the command from `check` with a copy button, and Check again, which reads that Mac's configs again and checks
+  them. One listed before its folder is there (`harness/claude/steward` before its sign-in, say) says that
+  signing it in makes it, and nothing else: no apply reaches it yet. A Mac whose `CLAUDE.md` is `stale` says
+  so, as does one with a skill not linked yet, with Apply; one whose `CLAUDE.md` is `edited` says it was changed
+  outside SoloCrew and left as it is, with Use SoloCrew's, which asks first (the file is kept beside the new one
+  as `CLAUDE.md.edited-<date and time>`) and then applies with `replaceEdited`; an apply that doesn't apply
+  says why. A Mac whose configs are still being read, or couldn't be, says so. Then:
+  - Instructions: the shared part, read-only, its first lines with Show all and Edit shared, and this name's own
+    part in a text field with Save.
+  - Skills: each skill with its state on each Mac whose config is there (linked; arriving when the SoloCrew
+    folder syncs there; that Mac has its own skill by that name, or a skills folder that is a link or a file,
+    which SoloCrew left; not linked yet, which Apply does), or, with none, that skills go in
+    `configs/<name>/skills/` in the SoloCrew folder, where the Steward can make them.
+  - Used by: each agent and Steward using a config of that name, with its Mac, or nothing yet.
+- An unmanaged config's page (`~/.claude`, a folder added from elsewhere): its path, its Mac, its sign-in and
+  who uses it, and a line saying SoloCrew doesn't change files in that folder: only the configs in the SoloCrew
+  folder's `harness/` share instructions and skills.
+- Editing a part, the shared one or a name's own: Save, once the text differs, sends it with the revision the
+  editor opened with; a text the Mac app wouldn't save (over 256 KB, or with a NUL) is said under the field.
+  When the file changed since (an agent, or another Mac's sync), the page says so and shows what it holds now
+  under the user's text, with Use theirs (which loads it) and Keep mine (which saves again over that revision).
+  Once saved, the page says so and what each Mac's apply came to, This Mac first: written; out of reach, with the
+  reason, saying that Mac gets the change at its next agent start, with Apply again; failed, with the reason and
+  Apply again; and each config whose `CLAUDE.md` was changed outside SoloCrew, naming its Mac, with Use
+  SoloCrew's, as above. A Mac without a config of that name isn't listed. The shared part's Apply again reads
+  that Mac's configs again and applies each name there. An apply's answer updates the configs the tab lists; a
+  Mac being read meanwhile is read again. Back from a page whose text isn't saved asks first; Edit shared,
+  switching tabs or closing settings keeps that text, with the revision it was edited from, for the page's next
+  opening, until the app reloads, as it keeps a save under way, which Back and the field wait for. A page that
+  opens with neither reads its part afresh; what a save that ended meanwhile came to shows on the configs'
+  pages, as each Mac's `CLAUDE.md` state.
+
 ### Not yet
 
 The Steward doesn't start at login and can't be removed from these settings. On this Mac, the app
-doesn't install tmux or Claude Code. Agents run only with Claude
-Code; those on this Mac don't start at login, and agents can't be removed from these settings,
-where only their permission choice can be changed. An agent stays on its device once its channel is
+doesn't install tmux or Claude Code. The Configs tab neither removes nor renames a config. Agents run
+only with Claude Code; those on this Mac don't start at login, and agents can't be removed from these
+settings, where only their permission choice can be changed. An agent stays on its device once its channel is
 made: one whose device was removed then can't be moved or given another bot. Stewards on devices
 can't be removed, moved, renamed or given another Claude config from these settings, and the resident
 mark can move but not be taken off. Their bots have no nickname, so the crew shows their username.

@@ -1,0 +1,417 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// fork: what the Configs tab of SoloCrew settings makes of the Mac app's answers (SoloCrewContract): a Mac's
+// row from its configs and their checks, the names a Mac doesn't have yet, a config's page across Macs, what
+// saving instructions or applying a config came to on each Mac, and the parts of the instructions being
+// edited, kept outside the tab. Kept apart from the components, so the node tests reach it.
+
+import {errorReason, foldName} from '@app/features/solocrew/SpriteSetup';
+import {
+	isConfigName,
+	isNewConfigName,
+	type SoloCrewCheck,
+	type SoloCrewConfigApplied,
+	type SoloCrewConfigEntry,
+	type SoloCrewConfigName,
+	type SoloCrewConfigs,
+	type SoloCrewConfigUser,
+	type SoloCrewDesktopAPI,
+	type SoloCrewDevice,
+	type SoloCrewInstructions,
+	type SoloCrewSkillState,
+} from '@fluxer/desktop_ipc/src/SoloCrewContract';
+import {makeAutoObservable, runInAction} from 'mobx';
+
+/** A part of the instructions the Mac app saves: UTF-8, 256 KB at most. */
+const MAX_INSTRUCTIONS_BYTES = 256 * 1024;
+
+/** The platforms' names, which stay as they are in every language; another platform shows by its ID. */
+const PLATFORM_NAMES: Readonly<Record<string, string>> = {claude: 'Claude'};
+
+export function platformLabel(platform: string): string {
+	return PLATFORM_NAMES[platform] ?? platform;
+}
+
+/**
+ * A config's name by its path, harness/claude/<name> in a SoloCrew folder: on this Mac in `workspace`, on a
+ * device in its ~/SoloCrew (`workspace` null), as the Mac app names the configs it manages.
+ */
+export function configNameOf(path: string, workspace: string | null): string | null {
+	const cut = path.lastIndexOf('/');
+	const parent = path.slice(0, cut);
+	const name = path.slice(cut + 1);
+	const harness =
+		workspace === null ? parent.endsWith('/SoloCrew/harness/claude') : parent === `${workspace}/harness/claude`;
+	return harness && isConfigName(name) ? name : null;
+}
+
+/** The names of the managed configs among `configs`, once each ignoring case; of one platform when given. */
+export function managedNames(configs: ReadonlyArray<SoloCrewConfigEntry>, platform?: string): Array<string> {
+	const names = new Map<string, string>();
+	for (const {name, platform: its} of configs) {
+		if (name !== null && (platform === undefined || its === platform) && !names.has(foldName(name))) {
+			names.set(foldName(name), name);
+		}
+	}
+	return [...names.values()];
+}
+
+/** A config's check, as the tab keeps it: null while it runs, or why it failed. */
+export type CheckAnswer = SoloCrewCheck | {readonly error: string} | null;
+
+/** Where a config's check is kept: its Mac and its path. */
+export function checkKey(device: SoloCrewDevice, path: string): string {
+	return `${device}\n${path}`;
+}
+
+/**
+ * A config's sign-in, as its mark says it: `unknown` when the check failed, Claude Code is missing there, or
+ * the config isn't Claude's, which `check` doesn't cover.
+ */
+export type SignIn = 'yes' | 'no' | 'checking' | 'unknown';
+
+export function signIn(entry: SoloCrewConfigEntry, answer: CheckAnswer | undefined): SignIn {
+	if (entry.platform !== 'claude') return 'unknown';
+	if (answer == null) return 'checking';
+	if ('error' in answer || answer.loggedIn === null) return 'unknown';
+	return answer.loggedIn ? 'yes' : 'no';
+}
+
+interface RowConfig {
+	readonly entry: SoloCrewConfigEntry;
+	/** Its name, or its path when the app doesn't manage it. */
+	readonly label: string;
+	readonly signIn: SignIn;
+}
+
+/**
+ * What a Mac's row shows: `checking` while its configs are read (undefined or null), why they couldn't be,
+ * or its configs by platform, each with its sign-in.
+ */
+export type MacRow =
+	| {readonly kind: 'checking'}
+	| {readonly kind: 'unreachable' | 'failed'; readonly reason: string}
+	| {
+			readonly kind: 'listed';
+			readonly groups: ReadonlyArray<{readonly platform: string; readonly configs: ReadonlyArray<RowConfig>}>;
+	  };
+
+/** A Mac's row while its configs aren't listed. */
+export type NotListed = Exclude<MacRow, {readonly kind: 'listed'}>;
+
+export function macRow(
+	device: SoloCrewDevice,
+	listing: SoloCrewConfigs | null | undefined,
+	checks: ReadonlyMap<string, CheckAnswer>,
+): MacRow {
+	if (listing == null) return {kind: 'checking'};
+	if (listing.outcome !== 'listed') return {kind: listing.outcome, reason: listing.reason};
+	const groups = new Map<string, Array<RowConfig>>();
+	for (const entry of listing.configs) {
+		const answer = checks.get(checkKey(device, entry.path));
+		const configs = groups.get(entry.platform) ?? [];
+		configs.push({entry, label: entry.name ?? entry.path, signIn: signIn(entry, answer)});
+		groups.set(entry.platform, configs);
+	}
+	return {kind: 'listed', groups: [...groups].map(([platform, configs]) => ({platform, configs}))};
+}
+
+/** A name other Macs have, offered to one that doesn't, with the Macs known to have it. */
+export interface NameOffer {
+	readonly name: string;
+	readonly from: ReadonlyArray<string>;
+}
+
+/**
+ * The names the app knows (`known`) that a Mac doesn't have (`has`), ignoring case, and only those the Mac
+ * app makes a config for (never steward, which every Mac has). `elsewhere` gives the Macs known to have each.
+ */
+export function offeredNames(
+	known: ReadonlyArray<SoloCrewConfigName>,
+	has: ReadonlyArray<string>,
+	elsewhere: ReadonlyArray<{readonly label: string; readonly names: ReadonlyArray<string>}>,
+): Array<NameOffer> {
+	const there = new Set(has.map(foldName));
+	return known
+		.filter(({name}) => isNewConfigName(name) && !there.has(foldName(name)))
+		.map(({name}) => ({
+			name,
+			from: elsewhere
+				.filter((mac) => mac.names.some((other) => foldName(other) === foldName(name)))
+				.map((mac) => mac.label),
+		}));
+}
+
+/** Why a typed new name can't be made on a Mac that has `has`: the config-name rule, or one it has. */
+export function newNameProblem(typed: string, has: ReadonlyArray<string>): 'rule' | 'taken' | null {
+	const name = typed.trim();
+	if (name === '') return null;
+	if (!isNewConfigName(name)) return 'rule';
+	return has.some((other) => foldName(other) === foldName(name)) ? 'taken' : null;
+}
+
+/** Why the Mac app would refuse to save `text` as a part, said before it does: too long, or a NUL in it. */
+export function instructionsProblem(text: string): 'too-long' | 'nul' | null {
+	if (text.includes('\0')) return 'nul';
+	return new TextEncoder().encode(text).length > MAX_INSTRUCTIONS_BYTES ? 'too-long' : null;
+}
+
+/** A Mac's configs as the tab holds them: undefined until asked, null while they are read. */
+interface MacListing {
+	readonly device: SoloCrewDevice;
+	readonly listing: SoloCrewConfigs | null | undefined;
+}
+
+/** What a managed config's page shows, across Macs. */
+interface NamedConfig {
+	/** The Macs that have it, each with its configs of that name (one per platform). */
+	readonly macs: ReadonlyArray<{readonly device: SoloCrewDevice; readonly entries: ReadonlyArray<SoloCrewConfigEntry>}>;
+	/** The Macs whose configs aren't read yet, or couldn't be: they may have it too. */
+	readonly unknown: ReadonlyArray<{readonly device: SoloCrewDevice; readonly row: NotListed}>;
+	/**
+	 * Each of its skills, with its state on each Mac whose config of that name is there: one listed before it
+	 * exists has no links to make yet, and no apply reaches it.
+	 */
+	readonly skills: ReadonlyArray<{
+		readonly skill: string;
+		readonly states: ReadonlyArray<{readonly device: SoloCrewDevice; readonly state: SoloCrewSkillState}>;
+	}>;
+	/** Who uses it, on which Mac. */
+	readonly usedBy: ReadonlyArray<{readonly device: SoloCrewDevice; readonly user: SoloCrewConfigUser}>;
+}
+
+export function namedConfig(name: string, listings: ReadonlyArray<MacListing>): NamedConfig {
+	const macs: Array<NamedConfig['macs'][number]> = [];
+	const unknown: Array<NamedConfig['unknown'][number]> = [];
+	for (const {device, listing} of listings) {
+		if (listing == null || listing.outcome !== 'listed') {
+			const row = macRow(device, listing, new Map());
+			if (row.kind !== 'listed') unknown.push({device, row});
+			continue;
+		}
+		const entries = listing.configs.filter((entry) => entry.name !== null && foldName(entry.name) === foldName(name));
+		if (entries.length > 0) macs.push({device, entries});
+	}
+	const skills = new Map<string, Array<{device: SoloCrewDevice; state: SoloCrewSkillState}>>();
+	for (const {device, entries} of macs) {
+		for (const entry of entries) {
+			for (const {skill, state} of entry.skills ?? []) {
+				const states = skills.get(skill) ?? [];
+				if (entry.exists) states.push({device, state});
+				skills.set(skill, states);
+			}
+		}
+	}
+	return {
+		macs,
+		unknown,
+		skills: [...skills].sort(([a], [b]) => a.localeCompare(b)).map(([skill, states]) => ({skill, states})),
+		usedBy: macs.flatMap(({device, entries}) =>
+			entries.flatMap((entry) => entry.usedBy.map((user) => ({device, user}))),
+		),
+	};
+}
+
+/** What applying came to on one Mac, as the page says it: with the configs whose CLAUDE.md was edited. */
+interface AppliedRow {
+	readonly device: SoloCrewDevice;
+	readonly outcome: SoloCrewConfigApplied['outcome'];
+	readonly reason: string | null;
+	/** The names of its configs SoloCrew left as someone else edited them, once each. */
+	readonly edited: ReadonlyArray<string>;
+}
+
+/**
+ * Each Mac's apply, in the tab's order of Macs (`order`), any other after them; one that applied nothing has
+ * no config of that name, and isn't listed.
+ */
+export function appliedRows(
+	applied: ReadonlyArray<SoloCrewConfigApplied>,
+	order: ReadonlyArray<SoloCrewDevice>,
+): Array<AppliedRow> {
+	const at = (device: SoloCrewDevice) => {
+		const index = order.indexOf(device);
+		return index === -1 ? order.length : index;
+	};
+	return applied
+		.filter(({outcome, configs}) => outcome !== 'applied' || configs.length > 0)
+		.sort((a, b) => at(a.device) - at(b.device))
+		.map(({device, outcome, reason, configs}) => ({
+			device,
+			outcome,
+			reason,
+			edited: managedNames(configs.filter((entry) => entry.instructions === 'edited')),
+		}));
+}
+
+/** `entries` with each of `updates` in place of the one at its path; with `adding`, the others after them. */
+function replaceEntries(
+	entries: ReadonlyArray<SoloCrewConfigEntry>,
+	updates: ReadonlyArray<SoloCrewConfigEntry>,
+	adding: boolean,
+): Array<SoloCrewConfigEntry> {
+	const byPath = new Map(updates.map((entry) => [entry.path, entry]));
+	const known = new Set(entries.map((entry) => entry.path));
+	const added = adding ? updates.filter((entry) => !known.has(entry.path)) : [];
+	return [...entries.map((entry) => byPath.get(entry.path) ?? entry), ...added];
+}
+
+/**
+ * A Mac's apply after another try there (Apply again, Use SoloCrew's): its configs take the place of those at
+ * the same paths, and the outcome is the latest try's.
+ */
+export function mergeApplied(previous: SoloCrewConfigApplied, next: SoloCrewConfigApplied): SoloCrewConfigApplied {
+	return {...next, configs: replaceEntries(previous.configs, next.configs, true)};
+}
+
+/** Several applies on one Mac, one per name, as one: the first that didn't apply says why. */
+export function combineApplied(
+	device: SoloCrewDevice,
+	results: ReadonlyArray<SoloCrewConfigApplied>,
+): SoloCrewConfigApplied {
+	const problem = results.find((result) => result.outcome !== 'applied');
+	return {
+		device,
+		outcome: problem?.outcome ?? 'applied',
+		reason: problem?.reason ?? null,
+		configs: results.flatMap((result) => result.configs),
+	};
+}
+
+/** A Mac's listing with the configs an apply there returned in place of those at the same paths. */
+export function withApplied(listing: SoloCrewConfigs, applied: SoloCrewConfigApplied): SoloCrewConfigs {
+	if (listing.outcome !== 'listed') return listing;
+	return {...listing, configs: replaceEntries(listing.configs, applied.configs, false)};
+}
+
+/** What the last save of a part came to: changed since its revision, with what is there now, saved, or refused. */
+type SaveOutcome =
+	| {readonly kind: 'changed'; readonly theirs: SoloCrewInstructions}
+	| {readonly kind: 'saved'; readonly applied: ReadonlyArray<SoloCrewConfigApplied>}
+	| {readonly kind: 'failed'; readonly reason: string};
+
+/**
+ * A part of the instructions being edited, the shared one or a name's own, kept outside the tab: leaving it, or
+ * closing settings, while its text isn't saved or a save runs loses neither, and the part's page shows them again.
+ */
+class PartEdit {
+	/** The part as read, or as last saved; null until it is read. */
+	base: SoloCrewInstructions | null = null;
+	text = '';
+	readFailed: string | null = null;
+	saving = false;
+	outcome: SaveOutcome | null = null;
+	/** The Mac another try after the save runs on: one at a time. */
+	retrying: SoloCrewDevice | null = null;
+
+	constructor(private readonly name: string | null) {
+		makeAutoObservable(this, {}, {autoBind: true, deep: false});
+	}
+
+	/** Its text differs from the part as read or saved. */
+	get unsaved(): boolean {
+		return this.base !== null && this.text !== this.base.text;
+	}
+
+	/** Reads the part afresh as its page opens, unless its text isn't saved or a save runs. */
+	async open(desktop: Pick<SoloCrewDesktopAPI, 'configInstructions'>): Promise<void> {
+		if (this.unsaved || this.saving) return;
+		this.base = null;
+		this.readFailed = null;
+		this.outcome = null;
+		try {
+			const read = await desktop.configInstructions(this.name);
+			runInAction(() => {
+				this.base = read;
+				this.text = read.text;
+			});
+		} catch (error) {
+			runInAction(() => {
+				this.readFailed = errorReason(error);
+			});
+		}
+	}
+
+	type(text: string): void {
+		this.text = text;
+	}
+
+	/** Takes the part as it is there now in place of the text typed. */
+	useTheirs(theirs: SoloCrewInstructions): void {
+		this.base = theirs;
+		this.text = theirs.text;
+		this.outcome = null;
+	}
+
+	/**
+	 * Saves the text over `revision`, the one it was edited from unless the user keeps theirs over a newer one.
+	 * Returns what each Mac's apply came to once saved, else null.
+	 */
+	async save(
+		desktop: Pick<SoloCrewDesktopAPI, 'saveConfigInstructions'>,
+		revision: string | null = this.base?.revision ?? null,
+	): Promise<ReadonlyArray<SoloCrewConfigApplied> | null> {
+		if (this.base === null || this.saving) return null;
+		const text = this.text;
+		this.saving = true;
+		this.outcome = null;
+		try {
+			const saved = await desktop.saveConfigInstructions({name: this.name, text, revision});
+			runInAction(() => {
+				if (saved.outcome === 'changed') {
+					this.outcome = {kind: 'changed', theirs: {text: saved.text, revision: saved.revision}};
+				} else {
+					this.base = {text, revision: saved.revision};
+					this.outcome = {kind: 'saved', applied: saved.applied};
+				}
+			});
+			return saved.outcome === 'saved' ? saved.applied : null;
+		} catch (error) {
+			runInAction(() => {
+				this.outcome = {kind: 'failed', reason: errorReason(error)};
+			});
+			return null;
+		} finally {
+			runInAction(() => {
+				this.saving = false;
+			});
+		}
+	}
+
+	/** Another try on one Mac after the save (Apply again, Use SoloCrew's): its outcome takes that Mac's place. */
+	async retry(
+		device: SoloCrewDevice,
+		run: () => Promise<SoloCrewConfigApplied>,
+	): Promise<SoloCrewConfigApplied | null> {
+		if (this.retrying !== null) return null;
+		this.retrying = device;
+		const next = await run().catch(
+			(error: unknown): SoloCrewConfigApplied => ({device, outcome: 'failed', reason: errorReason(error), configs: []}),
+		);
+		runInAction(() => {
+			this.retrying = null;
+			const {outcome} = this;
+			if (outcome?.kind !== 'saved') return;
+			const applied = outcome.applied.map((each) => (each.device === device ? mergeApplied(each, next) : each));
+			this.outcome = {kind: 'saved', applied};
+		});
+		return next;
+	}
+}
+
+// Plain, as deviceInstalls' map: each entry is made once and only dropped when its text is discarded.
+// ponytail: module-level, as there is one settings window; a reload of the app drops what isn't saved.
+const parts = new Map<string, PartEdit>();
+const partKey = (name: string | null) => (name === null ? '' : foldName(name));
+
+/** The part `name` (null: the shared one) being edited, the same for each page that shows it, ignoring case. */
+export function partEdit(name: string | null): PartEdit {
+	const part = parts.get(partKey(name)) ?? new PartEdit(name);
+	parts.set(partKey(name), part);
+	return part;
+}
+
+/** Drops what the part's editor holds, unsaved text included: its page reads it afresh. */
+export function discardPart(name: string | null): void {
+	parts.delete(partKey(name));
+}

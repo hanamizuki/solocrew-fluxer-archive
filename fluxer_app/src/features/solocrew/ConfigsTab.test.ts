@@ -1,0 +1,450 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import assert from 'node:assert/strict';
+import {describe, it} from 'node:test';
+import {
+	appliedRows,
+	type CheckAnswer,
+	checkKey,
+	combineApplied,
+	configNameOf,
+	discardPart,
+	instructionsProblem,
+	macRow,
+	managedNames,
+	mergeApplied,
+	namedConfig,
+	newNameProblem,
+	offeredNames,
+	partEdit,
+	platformLabel,
+	withApplied,
+} from '@app/features/solocrew/ConfigsTab';
+import type {
+	SoloCrewCheck,
+	SoloCrewConfigApplied,
+	SoloCrewConfigEntry,
+	SoloCrewConfigs,
+	SoloCrewDesktopAPI,
+	SoloCrewInstructions,
+	SoloCrewInstructionsSave,
+	SoloCrewInstructionsSaved,
+} from '@fluxer/desktop_ipc/src/SoloCrewContract';
+
+const HERE = '/Users/someone/SoloCrew';
+const STUDIO = 'studio-id';
+
+/** A config as `configs` lists it: managed when it has a name. */
+function entry(path: string, fields: Partial<SoloCrewConfigEntry> = {}): SoloCrewConfigEntry {
+	const name = fields.name === undefined ? configNameOf(path, HERE) : fields.name;
+	return {
+		path,
+		platform: 'claude',
+		name,
+		exists: true,
+		instructions: name === null ? null : 'current',
+		skills: name === null ? null : [],
+		usedBy: [],
+		...fields,
+	};
+}
+
+function check(loggedIn: boolean | null): SoloCrewCheck {
+	return {missing: [], loggedIn, subscription: null, pluginInstalled: true, loginCommand: 'claude auth login'};
+}
+
+const listed = (...configs: Array<SoloCrewConfigEntry>): SoloCrewConfigs => ({outcome: 'listed', configs});
+/** Another platform's ID, which the contract doesn't name yet. */
+const other = (platform: string) => platform as SoloCrewConfigEntry['platform'];
+
+describe('platformLabel', () => {
+	it('names Claude, and shows any other platform by its ID', () => {
+		assert.strictEqual(platformLabel('claude'), 'Claude');
+		assert.strictEqual(platformLabel('codex'), 'codex');
+	});
+});
+
+describe('configNameOf', () => {
+	it('names a config in this Mac’s SoloCrew folder’s harness/claude only', () => {
+		assert.strictEqual(configNameOf(`${HERE}/harness/claude/builder`, HERE), 'builder');
+		assert.strictEqual(configNameOf(`${HERE}/harness/claude/steward`, HERE), 'steward');
+		assert.strictEqual(configNameOf('/Users/someone/Other/harness/claude/builder', HERE), null);
+		assert.strictEqual(configNameOf('/Users/someone/.claude', HERE), null);
+		assert.strictEqual(configNameOf(`${HERE}/harness/claude/-dash`, HERE), null);
+		assert.strictEqual(configNameOf(`${HERE}/harness/claude/two words`, HERE), null);
+	});
+	it('names a device’s config in its ~/SoloCrew', () => {
+		assert.strictEqual(configNameOf('/Users/mini/SoloCrew/harness/claude/writer', null), 'writer');
+		assert.strictEqual(configNameOf('/Users/mini/.claude', null), null);
+		assert.strictEqual(configNameOf('/Users/mini/Elsewhere/harness/claude/writer', null), null);
+	});
+});
+
+describe('macRow', () => {
+	const steward = entry(`${HERE}/harness/claude/steward`);
+	const home = entry('/Users/someone/.claude');
+	const codex = entry(`${HERE}/harness/codex/builder`, {platform: other('codex'), name: 'builder'});
+
+	it('says it checks while its configs are read, and why they couldn’t be', () => {
+		assert.deepStrictEqual(macRow('local', undefined, new Map()), {kind: 'checking'});
+		assert.deepStrictEqual(macRow('local', null, new Map()), {kind: 'checking'});
+		assert.deepStrictEqual(macRow(STUDIO, {outcome: 'unreachable', reason: 'timed out'}, new Map()), {
+			kind: 'unreachable',
+			reason: 'timed out',
+		});
+	});
+
+	it('shows each config by name, or path when unmanaged, by platform, with its sign-in', () => {
+		const checks = new Map<string, CheckAnswer>([
+			[checkKey('local', steward.path), check(true)],
+			[checkKey('local', home.path), null],
+		]);
+		const row = macRow('local', listed(steward, home, codex), checks);
+		assert.ok(row.kind === 'listed');
+		assert.deepStrictEqual(
+			row.groups.map(({platform, configs}) => [platform, configs.map(({label, signIn}) => [label, signIn])]),
+			[
+				[
+					'claude',
+					[
+						['steward', 'yes'],
+						['/Users/someone/.claude', 'checking'],
+					],
+				],
+				// Not Claude's: `check` doesn't cover it, so it can't tell.
+				['codex', [['builder', 'unknown']]],
+			],
+		);
+	});
+
+	it('can’t tell when the check failed or Claude Code is missing there', () => {
+		const signIns = (answer: CheckAnswer) => {
+			const row = macRow('local', listed(steward), new Map([[checkKey('local', steward.path), answer]]));
+			return row.kind === 'listed' ? row.groups[0]?.configs[0]?.signIn : null;
+		};
+		assert.strictEqual(signIns({error: 'Unknown Claude config'}), 'unknown');
+		assert.strictEqual(signIns(check(null)), 'unknown');
+		assert.strictEqual(signIns(check(false)), 'no');
+	});
+});
+
+describe('offeredNames', () => {
+	const known = [
+		{name: 'steward', shared: false},
+		{name: 'Builder', shared: true},
+		{name: 'writer', shared: false},
+		{name: 'notes', shared: true},
+	];
+
+	it('offers the names a Mac doesn’t have, ignoring case, never steward', () => {
+		assert.deepStrictEqual(
+			offeredNames(known, ['steward', 'builder'], []).map(({name}) => name),
+			['writer', 'notes'],
+		);
+	});
+
+	it('says which Macs have each', () => {
+		assert.deepStrictEqual(
+			offeredNames(
+				known,
+				['steward'],
+				[
+					{label: 'This Mac', names: ['builder', 'steward']},
+					{label: 'Studio', names: ['BUILDER', 'writer']},
+				],
+			),
+			[
+				{name: 'Builder', from: ['This Mac', 'Studio']},
+				{name: 'writer', from: ['Studio']},
+				// Only in the SoloCrew folder's configs/, or recorded on a Mac the tab doesn't know of.
+				{name: 'notes', from: []},
+			],
+		);
+	});
+});
+
+describe('newNameProblem', () => {
+	it('takes a name the Mac app makes and the Mac doesn’t have, ignoring case', () => {
+		assert.strictEqual(newNameProblem('', []), null);
+		assert.strictEqual(newNameProblem(' reviewer ', ['builder']), null);
+		assert.strictEqual(newNameProblem('Builder', ['builder']), 'taken');
+		assert.strictEqual(newNameProblem('steward', []), 'rule');
+		assert.strictEqual(newNameProblem('-x', []), 'rule');
+		assert.strictEqual(newNameProblem('a'.repeat(41), []), 'rule');
+	});
+});
+
+describe('instructionsProblem', () => {
+	it('says what the Mac app would refuse to save: a NUL, or over 256 KB of UTF-8', () => {
+		assert.strictEqual(instructionsProblem(''), null);
+		assert.strictEqual(instructionsProblem('a\u0000b'), 'nul');
+		assert.strictEqual(instructionsProblem('a'.repeat(256 * 1024)), null);
+		assert.strictEqual(instructionsProblem('a'.repeat(256 * 1024 + 1)), 'too-long');
+		// Three bytes each.
+		assert.strictEqual(instructionsProblem('設'.repeat(87_382)), 'too-long');
+	});
+});
+
+describe('managedNames', () => {
+	it('lists each managed name once, ignoring case, of one platform when asked', () => {
+		const configs = [
+			entry(`${HERE}/harness/claude/builder`),
+			entry('/Users/someone/.claude'),
+			entry(`${HERE}/harness/codex/Builder`, {platform: other('codex'), name: 'Builder'}),
+			entry(`${HERE}/harness/codex/notes`, {platform: other('codex'), name: 'notes'}),
+		];
+		assert.deepStrictEqual(managedNames(configs), ['builder', 'notes']);
+		assert.deepStrictEqual(managedNames(configs, 'claude'), ['builder']);
+	});
+});
+
+describe('namedConfig', () => {
+	const studioBuilder = entry('/Users/mini/SoloCrew/harness/claude/Builder', {
+		name: 'Builder',
+		skills: [
+			{skill: 'review-pr', state: 'not-here'},
+			{skill: 'deploy', state: 'conflict'},
+		],
+		usedBy: [{kind: 'steward', id: 'steward-id', name: 'mini-steward'}],
+	});
+	const hereBuilder = entry(`${HERE}/harness/claude/builder`, {
+		skills: [{skill: 'review-pr', state: 'linked'}],
+		usedBy: [{kind: 'agent', id: 'agent-id', name: 'Writer'}],
+	});
+
+	it('gathers the config of that name on every Mac, ignoring case', () => {
+		const page = namedConfig('builder', [
+			{device: 'local', listing: listed(hereBuilder, entry('/Users/someone/.claude'))},
+			{device: STUDIO, listing: listed(studioBuilder)},
+			{device: 'mini-id', listing: listed(entry('/Users/x/SoloCrew/harness/claude/writer', {name: 'writer'}))},
+		]);
+		assert.deepStrictEqual(
+			page.macs.map(({device, entries}) => [device, entries.map(({path}) => path)]),
+			[
+				['local', [hereBuilder.path]],
+				[STUDIO, [studioBuilder.path]],
+			],
+		);
+		assert.deepStrictEqual(page.skills, [
+			{skill: 'deploy', states: [{device: STUDIO, state: 'conflict'}]},
+			{
+				skill: 'review-pr',
+				states: [
+					{device: 'local', state: 'linked'},
+					{device: STUDIO, state: 'not-here'},
+				],
+			},
+		]);
+		assert.deepStrictEqual(page.usedBy, [
+			{device: 'local', user: {kind: 'agent', id: 'agent-id', name: 'Writer'}},
+			{device: STUDIO, user: {kind: 'steward', id: 'steward-id', name: 'mini-steward'}},
+		]);
+		assert.deepStrictEqual(page.unknown, []);
+	});
+
+	it('says no skill states for a config listed before it exists, which no apply reaches', () => {
+		const notYet = entry('/Users/mini/SoloCrew/harness/claude/builder', {
+			name: 'builder',
+			exists: false,
+			instructions: 'stale',
+			skills: [{skill: 'review-pr', state: 'missing'}],
+		});
+		const page = namedConfig('builder', [{device: STUDIO, listing: listed(notYet)}]);
+		assert.deepStrictEqual(page.skills, [{skill: 'review-pr', states: []}]);
+	});
+
+	it('says which Macs it can’t tell about yet', () => {
+		const page = namedConfig('builder', [
+			{device: 'local', listing: null},
+			{device: STUDIO, listing: {outcome: 'unreachable', reason: 'timed out'}},
+		]);
+		assert.deepStrictEqual(page.macs, []);
+		assert.deepStrictEqual(page.unknown, [
+			{device: 'local', row: {kind: 'checking'}},
+			{device: STUDIO, row: {kind: 'unreachable', reason: 'timed out'}},
+		]);
+	});
+});
+
+describe('the outcomes of saving and applying', () => {
+	const edited = entry(`${HERE}/harness/claude/builder`, {instructions: 'edited'});
+	const current = entry(`${HERE}/harness/claude/writer`);
+	const applied = (device: string, fields: Partial<SoloCrewConfigApplied> = {}): SoloCrewConfigApplied => ({
+		device,
+		outcome: 'applied',
+		reason: null,
+		configs: [],
+		...fields,
+	});
+
+	it('lists each Mac in the tab’s order, with the configs it left as someone edited them', () => {
+		assert.deepStrictEqual(
+			appliedRows(
+				[
+					applied(STUDIO, {outcome: 'unreachable', reason: 'timed out'}),
+					applied('local', {configs: [edited, current]}),
+					applied('removed-id', {configs: [current]}),
+					// No config of that name there: nothing to say.
+					applied('mini-id'),
+				],
+				['local', STUDIO, 'mini-id'],
+			),
+			[
+				{device: 'local', outcome: 'applied', reason: null, edited: ['builder']},
+				{device: STUDIO, outcome: 'unreachable', reason: 'timed out', edited: []},
+				{device: 'removed-id', outcome: 'applied', reason: null, edited: []},
+			],
+		);
+	});
+
+	it('takes another try on a Mac over the configs it returned, keeping the rest', () => {
+		const fixed = {...edited, instructions: 'current' as const};
+		assert.deepStrictEqual(
+			mergeApplied(applied('local', {configs: [edited, current]}), applied('local', {configs: [fixed]})),
+			applied('local', {configs: [fixed, current]}),
+		);
+		assert.deepStrictEqual(
+			mergeApplied(applied(STUDIO, {configs: [edited]}), applied(STUDIO, {outcome: 'unreachable', reason: 'gone'})),
+			applied(STUDIO, {outcome: 'unreachable', reason: 'gone', configs: [edited]}),
+		);
+	});
+
+	it('makes one outcome of a Mac’s applies, name by name', () => {
+		assert.deepStrictEqual(combineApplied(STUDIO, [applied(STUDIO, {configs: [edited]}), applied(STUDIO)]), {
+			device: STUDIO,
+			outcome: 'applied',
+			reason: null,
+			configs: [edited],
+		});
+		assert.deepStrictEqual(
+			combineApplied(STUDIO, [
+				applied(STUDIO, {configs: [current]}),
+				applied(STUDIO, {outcome: 'failed', reason: 'builder: denied'}),
+			]),
+			{device: STUDIO, outcome: 'failed', reason: 'builder: denied', configs: [current]},
+		);
+	});
+
+	it('puts what an apply returned into the Mac’s listing', () => {
+		const fixed = {...edited, instructions: 'current' as const};
+		assert.deepStrictEqual(
+			withApplied(listed(edited, current), applied('local', {configs: [fixed]})),
+			listed(fixed, current),
+		);
+		const unreachable: SoloCrewConfigs = {outcome: 'unreachable', reason: 'timed out'};
+		assert.strictEqual(withApplied(unreachable, applied('local', {configs: [fixed]})), unreachable);
+	});
+});
+
+describe('a part being edited', () => {
+	/** The Mac app, whose answers the test gives; each save is in `saves`. */
+	function fakeMac(read: SoloCrewInstructions) {
+		const saves: Array<SoloCrewInstructionsSave> = [];
+		let answer: (saved: SoloCrewInstructionsSaved | Error) => void = () => undefined;
+		const desktop: Pick<SoloCrewDesktopAPI, 'configInstructions' | 'saveConfigInstructions'> = {
+			configInstructions: async () => read,
+			saveConfigInstructions: (save) => {
+				saves.push(save);
+				return new Promise((resolve, reject) => {
+					answer = (saved) => (saved instanceof Error ? reject(saved) : resolve(saved));
+				});
+			},
+		};
+		return {desktop, saves, answer: (saved: SoloCrewInstructionsSaved | Error) => answer(saved)};
+	}
+	const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+	it('saves over the revision it was read at, and holds what each Mac’s apply came to', async () => {
+		const mac = fakeMac({text: 'old', revision: 'a'.repeat(64)});
+		const part = partEdit('saved-part');
+		await part.open(mac.desktop);
+		assert.strictEqual(part.unsaved, false);
+		part.type('new');
+		assert.strictEqual(part.unsaved, true);
+		const saving = part.save(mac.desktop);
+		assert.strictEqual(part.saving, true);
+		assert.deepStrictEqual(mac.saves, [{name: 'saved-part', text: 'new', revision: 'a'.repeat(64)}]);
+		const applied = [{device: 'local', outcome: 'applied' as const, reason: null, configs: []}];
+		mac.answer({outcome: 'saved', revision: 'b'.repeat(64), applied});
+		assert.deepStrictEqual(await saving, applied);
+		assert.deepStrictEqual(part.base, {text: 'new', revision: 'b'.repeat(64)});
+		assert.strictEqual(part.unsaved, false);
+		assert.deepStrictEqual(part.outcome, {kind: 'saved', applied});
+		discardPart('saved-part');
+	});
+
+	it('shows what changed elsewhere, then uses theirs or saves again over their revision', async () => {
+		const mac = fakeMac({text: 'old', revision: 'a'.repeat(64)});
+		const part = partEdit('changed-part');
+		await part.open(mac.desktop);
+		part.type('mine');
+		const theirs = {text: 'theirs', revision: 'c'.repeat(64)};
+		const first = part.save(mac.desktop);
+		mac.answer({outcome: 'changed', ...theirs});
+		assert.strictEqual(await first, null);
+		assert.deepStrictEqual(part.outcome, {kind: 'changed', theirs});
+		assert.strictEqual(part.text, 'mine');
+		// Keep mine: the same text over their revision.
+		const again = part.save(mac.desktop, theirs.revision);
+		assert.deepStrictEqual(mac.saves[1], {name: 'changed-part', text: 'mine', revision: theirs.revision});
+		mac.answer(new Error("Error invoking remote method 'solocrew:save-config-instructions': Error: Disk full"));
+		assert.strictEqual(await again, null);
+		assert.deepStrictEqual(part.outcome, {kind: 'failed', reason: 'Disk full'});
+		part.useTheirs(theirs);
+		assert.deepStrictEqual([part.text, part.unsaved, part.outcome], ['theirs', false, null]);
+		discardPart('changed-part');
+	});
+
+	it('keeps unsaved text, and a save under way, when its page opens again, ignoring case', async () => {
+		const mac = fakeMac({text: 'old', revision: null});
+		const part = partEdit('Kept-Part');
+		await part.open(mac.desktop);
+		part.type('typed');
+		await partEdit('kept-part').open(mac.desktop);
+		assert.strictEqual(partEdit('kept-part').text, 'typed');
+		const saving = part.save(mac.desktop);
+		await part.open(mac.desktop);
+		assert.strictEqual(part.saving, true);
+		mac.answer({outcome: 'saved', revision: 'd'.repeat(64), applied: []});
+		await saving;
+		await settle();
+		// Saved: the next opening reads the part afresh.
+		await part.open(mac.desktop);
+		assert.deepStrictEqual(part.base, {text: 'old', revision: null});
+		discardPart('kept-part');
+		assert.notStrictEqual(partEdit('kept-part'), part);
+		discardPart('kept-part');
+	});
+
+	it('puts another try on a Mac in place of that Mac’s outcome', async () => {
+		const mac = fakeMac({text: '', revision: null});
+		const part = partEdit(null);
+		await part.open(mac.desktop);
+		part.type('shared');
+		const saving = part.save(mac.desktop);
+		const edited = entry(`${HERE}/harness/claude/builder`, {instructions: 'edited'});
+		mac.answer({
+			outcome: 'saved',
+			revision: 'e'.repeat(64),
+			applied: [
+				{device: 'local', outcome: 'applied', reason: null, configs: [edited]},
+				{device: STUDIO, outcome: 'unreachable', reason: 'timed out', configs: []},
+			],
+		});
+		await saving;
+		const fixed = {...edited, instructions: 'current' as const};
+		await part.retry('local', async () => ({device: 'local', outcome: 'applied', reason: null, configs: [fixed]}));
+		await part.retry(STUDIO, async () => {
+			throw new Error('Unknown device');
+		});
+		assert.deepStrictEqual(part.outcome, {
+			kind: 'saved',
+			applied: [
+				{device: 'local', outcome: 'applied', reason: null, configs: [fixed]},
+				{device: STUDIO, outcome: 'failed', reason: 'Unknown device', configs: []},
+			],
+		});
+		assert.strictEqual(part.retrying, null);
+		discardPart(null);
+	});
+});
