@@ -60,6 +60,9 @@ import {
 } from '@fluxer/desktop_ipc/src/SoloCrewContract';
 import {afterAll, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
 
+// A device's local exclude: the rules, and the folders a try cut short leaves.
+const DEVICE_EXCLUDE = `${GIT_RULES}/.solocrew-git-*/\n`;
+
 const fake = vi.hoisted(() => ({
 	tools: {ssh: '', sshKeygen: '/usr/bin/false'},
 	handlers: new Map<string, (event: unknown, value?: unknown, other?: unknown) => Promise<unknown>>(),
@@ -920,7 +923,7 @@ describe.skipIf(!MAC || GIT === undefined)('the SoloCrew folder on a device as a
 		expect(inits()).toHaveLength(1);
 		expect(statSync(folder()).mode & 0o777).toBe(0o700);
 		expect(readdirSync(folder())).toEqual(['.git']);
-		expect(readFileSync(path.join(folder(), '.git', 'info', 'exclude'), 'utf8')).toBe(GIT_RULES);
+		expect(readFileSync(path.join(folder(), '.git', 'info', 'exclude'), 'utf8')).toBe(DEVICE_EXCLUDE);
 		expect(git('config', '--local', '--get', 'core.untrackedCache')).toBe('true');
 		expect(fsmonitor()).toBe(
 			fsmonitorDaemon(execFileSync(GIT as string, ['version', '--build-options'], {encoding: 'utf8'})),
@@ -932,6 +935,8 @@ describe.skipIf(!MAC || GIT === undefined)('the SoloCrew folder on a device as a
 			mkdirSync(path.dirname(path.join(folder(), file)), {recursive: true});
 			writeFileSync(path.join(folder(), file), '');
 		}
+		// And the folder of a try cut short, with its repository, as git add would otherwise stop at it.
+		git('init', '-q', '.solocrew-git-a1b2c3');
 		expect(git('ls-files', '--others', '--exclude-standard')).toBe('harness/claude/steward/CLAUDE.md');
 		// Asked again, it is one: left as it is.
 		const config = readFileSync(path.join(folder(), '.git', 'config'), 'utf8');
@@ -1668,7 +1673,7 @@ describe.skipIf(!MAC || TMUX === undefined)('an agent on a device', () => {
 			// The Steward's, installed for the SoloCrew folder.
 			const {config, agent, copy, start, installs} = agentInRepository([{projectPath: soloCrew, enabled: true}]);
 			await expect(start()).resolves.toMatchObject({problem: null});
-			expect(readFileSync(path.join(soloCrew, '.git', 'info', 'exclude'), 'utf8')).toBe(GIT_RULES);
+			expect(readFileSync(path.join(soloCrew, '.git', 'info', 'exclude'), 'utf8')).toBe(DEVICE_EXCLUDE);
 			// None installed for the agent's folder: claude loads that one there, which is patched.
 			expect(existsSync(installs)).toBe(false);
 			expect(readFileSync(path.join(copy, 'server.ts'), 'utf8')).toContain(FLUXER_ENDPOINT_MARKER);
@@ -1886,7 +1891,7 @@ describe.skipIf(!MAC || TMUX === undefined)('a Steward on a device', () => {
 			await expect(
 				startOnDevice(fake.tools, paths, device, agentWindow(steward), stewardStart(steward), SETTING),
 			).resolves.toMatchObject({problem: null});
-			expect(readFileSync(path.join(folder, '.git', 'info', 'exclude'), 'utf8')).toBe(GIT_RULES);
+			expect(readFileSync(path.join(folder, '.git', 'info', 'exclude'), 'utf8')).toBe(DEVICE_EXCLUDE);
 			expect(existsSync(path.join(config, 'plugins', 'test-installs.json'))).toBe(false);
 			expect(readFileSync(path.join(copy, 'server.ts'), 'utf8')).toContain(FLUXER_ENDPOINT_MARKER);
 		},

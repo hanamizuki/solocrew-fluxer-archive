@@ -123,11 +123,11 @@ const ONE_OFF = [
 ];
 
 const lastLine = (text: string) => text.trim().split('\n').at(-1) ?? '';
-const realPath = (folder: string) =>
-	fs.realpath(folder).then(
-		(real) => real.normalize('NFC'),
-		() => null,
-	);
+/** Whether two paths lead to the same folder, by identity: macOS reaches one by more than one path. */
+async function sameFolder(one: string, other: string): Promise<boolean> {
+	const [a, b] = await Promise.all([fs.stat(one), fs.stat(other)]);
+	return a.dev === b.dev && a.ino === b.ino;
+}
 const isThere = (file: string) =>
 	fs.lstat(file).then(
 		() => true,
@@ -200,8 +200,14 @@ export async function ensureRepository(folder: string, git: string, homedir = os
 		return {state: 'failed', reason};
 	};
 	const env = gitEnvironment();
-	const real = await realPath(folder);
-	if (real === null) return failed('The SoloCrew folder isn’t there', 'folder');
+	if (
+		!(await fs.stat(folder).then(
+			(stat) => stat.isDirectory(),
+			() => false,
+		))
+	) {
+		return failed('The SoloCrew folder isn’t there', 'folder');
+	}
 	// Every folder in it that isn't a repository of its own would become part of one, and Claude Code
 	// would keep their local settings, trust and memory at its top.
 	if (await holdsHome(folder, homedir).catch(() => false)) {
@@ -212,7 +218,9 @@ export async function ensureRepository(folder: string, git: string, homedir = os
 	}
 	const top = await run(git, [...ONE_OFF, '-C', folder, 'rev-parse', '--show-toplevel'], env, 15_000);
 	// Only the line end comes off: a folder's name may end with a space.
-	if (top.code === 0 && (await realPath(top.stdout.replace(/\n$/, ''))) === real) return {state: 'repository'};
+	if (top.code === 0 && (await sameFolder(top.stdout.replace(/\n$/, ''), folder).catch(() => false))) {
+		return {state: 'repository'};
+	}
 	// A .git git doesn't read as this folder's own (broken, or another account's) is left alone.
 	if (await isThere(path.join(folder, '.git'))) {
 		const why = lastLine(top.stderr);
@@ -270,6 +278,8 @@ export async function ensureRepository(folder: string, git: string, homedir = os
 			);
 			if (!copied) return failed(CHANGED, 'changed');
 		} else {
+			// ponytail: a save in the moment since the last read is lost; POSIX has no compare-and-swap of
+			// a file's contents. Move the old one aside first and compare it if that ever bites.
 			await fs.rename(rules, ignore);
 		}
 		await fs.rename(path.join(scratch, '.git'), path.join(folder, '.git'));

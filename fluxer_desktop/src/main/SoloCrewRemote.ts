@@ -196,12 +196,12 @@ ${CHECKOUT}
 # Whether git reads ~/SoloCrew as the top of its own work tree: the same folder, whatever its spelling.
 repo_top() { repo_t=$(plain_git "$repo_g" -C "$repo_d" rev-parse --show-toplevel 2>/dev/null) && [ -n "$repo_t" ] && [ "$repo_t" -ef "$repo_d" ]; }
 # ~/SoloCrew made a git repository unless it is the top of one already, which is left as it is. It is
-# made in a folder of its own in ~/.solocrew, on the same disk and outside ~/SoloCrew: one git init from
-# a template whose config turns on core.untrackedCache (and core.fsmonitor, on a git whose daemon has its
-# macOS fixes, as SoloCrewGit's fsmonitorDaemon says) and whose info/exclude holds the rules ($rules),
-# then main as its branch; then, while nothing is at ~/SoloCrew/.git, its .git is moved there by one
-# rename, so it is there whole or not at all. So a repository made there never lacks the rules, and
-# one someone else made meanwhile is never touched. A try cut short leaves its folder in ~/.solocrew. No
+# made in a folder of its own inside ~/SoloCrew, so on its disk: one git init from a template whose
+# config turns on core.untrackedCache (and core.fsmonitor, on a git whose daemon has its macOS fixes, as
+# SoloCrewGit's fsmonitorDaemon says) and whose info/exclude holds the rules ($rules) and leaves those
+# folders out, then main as its branch; then, while nothing is at ~/SoloCrew/.git, its .git is moved
+# there by one rename, so it is there whole or not at all. So a repository made there never lacks the
+# rules, and one someone else made meanwhile is never touched. A try cut short leaves its folder. No
 # .gitignore and no commit: the device's history starts when it joins the shared repository, which
 # brings the tracked .gitignore. Never the home folder or one holding it, by identity (-ef, up its
 # parents by ..). First of all, a login script there that isn't this build's ($boot) is replaced,
@@ -231,19 +231,22 @@ repository() {
 	case $(plain_git "$repo_g" version --build-options 2>/dev/null) in
 		'git version 2.'4[89]*fsmonitor--daemon* | 'git version 2.'[5-9][0-9]*fsmonitor--daemon* | 'git version '[3-9]*fsmonitor--daemon*) repo_f=1 ;;
 	esac
-	repo_w=$(mkdir -p "$HOME/.solocrew" && mktemp -d "$HOME/.solocrew/git-XXXXXX") ||
-		{ git_reason='Couldn’t make a temporary folder'; return 0; }
-	if mkdir "$repo_w/t" "$repo_w/t/info" && printf '%s' "$rules" > "$repo_w/t/info/exclude" &&
+	repo_w=$(mktemp -d "$repo_d/.solocrew-git-XXXXXX") || { git_reason='Couldn’t make a temporary folder'; return 0; }
+	if mkdir "$repo_w/t" "$repo_w/t/info" && printf '%s/.solocrew-git-*/\n' "$rules" > "$repo_w/t/info/exclude" &&
 		{ printf '[core]\n\tuntrackedCache = true\n'; [ -z "$repo_f" ] || printf '\tfsmonitor = true\n'; } > "$repo_w/t/config"; then
 		# On main by symbolic-ref, which any git knows, rather than init's --initial-branch (2.28).
-		# ponytail: a .git that appears in the moment between the test and mv gets this one inside it,
-		# which git ignores there; claim the name first if that ever matters.
 		git_reason=$({ plain_git "$repo_g" -c init.defaultObjectFormat=sha1 -c init.defaultRefFormat=files init -q --template="$repo_w/t" "$repo_w/r" &&
 			plain_git "$repo_g" --git-dir="$repo_w/r/.git" symbolic-ref HEAD refs/heads/main; } 2>&1 >/dev/null) &&
 			if [ -e "$repo_d/.git" ] || [ -L "$repo_d/.git" ]; then
 				repo_c=1
-			else
-				git_reason=$(mv "$repo_w/r/.git" "$repo_d/.git" 2>&1) && git_state=repository git_reason=
+			elif git_reason=$(mv "$repo_w/r/.git" "$repo_d/.git" 2>&1); then
+				# A .git another run moved in a moment after the test took this one inside it, as mv does
+				# with a folder: this one comes back out, and that one stays.
+				if [ -d "$repo_d/.git/.git" ] && ! [ -e "$repo_w/r/.git" ]; then
+					mv "$repo_d/.git/.git" "$repo_w/r/.git" 2>/dev/null; repo_c=1
+				else
+					git_state=repository git_reason=
+				fi
 			fi
 	fi
 	# Another run (pairing's, the Devices tab's, a start's) made it a moment before.

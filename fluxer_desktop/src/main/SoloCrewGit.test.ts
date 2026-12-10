@@ -278,6 +278,16 @@ describe.skipIf(GIT === undefined)('making the SoloCrew folder a repository', ()
 		expect(readdirSync(folder)).toEqual(['.git']);
 	});
 
+	it('reads a repository reached by another path to it as the same one', async () => {
+		const folder = folderFor('own-alias');
+		git(folder, 'init', '-q');
+		// The same folder through the Data volume, as macOS also reaches it; git names it the other way.
+		const alias = path.join('/System/Volumes/Data', folder);
+		if (!existsSync(alias)) return;
+		await expect(ensureRepository(alias, gitPath)).resolves.toEqual({state: 'repository'});
+		expect(readdirSync(folder)).toEqual(['.git']);
+	});
+
 	it('never makes the home folder one, by another path to it either', async () => {
 		const home = folderFor('home-alias');
 		// The same folder through the Data volume, as macOS also reaches it.
