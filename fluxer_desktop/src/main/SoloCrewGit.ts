@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// fork: the SoloCrew folder as a git repository on this Mac, where the task system keeps its files
-// and commits them. Once git is there (Apple's Command Line Tools, or another git on the login shell's
-// PATH), a SoloCrew folder that isn't the top of its own work tree becomes one, with GIT_RULES as its
-// .gitignore in its first and only commit. The /usr/bin/git stub is never run while the Command Line
-// Tools are missing: it opens Apple's installer instead of running. A device keeps the same rules in
-// its repository's local exclude (SoloCrewRemote).
+// fork: the SoloCrew folder's git history on this Mac, where the task system keeps its files and commits
+// them. The history is kept outside the folder, in SoloCrew's own (~/.solocrew/workspace.git, whose
+// core.worktree names the folder), so nothing in the folder is a git repository: Claude Code keys auto
+// memory, "don't ask again" approvals, trust and a plugin's local scope on the repository a folder is in,
+// which every agent in workspace/ would otherwise share. Once git is there (Apple's Command Line Tools, or
+// another git on the login shell's PATH), the history starts with GIT_RULES as the folder's .gitignore in
+// its first and only commit. The /usr/bin/git stub is never run while the Command Line Tools are missing:
+// it opens Apple's installer instead of running. A device keeps the same rules in its history's local
+// exclude (SoloCrewRemote).
 
 import {constants as fsConstants} from 'node:fs';
 import fs from 'node:fs/promises';
@@ -19,8 +22,8 @@ import type {SoloCrewGit} from '@fluxer/desktop_ipc/src/SoloCrewContract';
 const logger = createChildLogger('SoloCrewGit');
 
 /**
- * What the SoloCrew folder's repository leaves out, the same on every Mac: this Mac's .gitignore, and
- * a device's local exclude. A Claude config folder is tracked by allowlist, so a file a later Claude
+ * What the SoloCrew folder's history leaves out, the same on every Mac: this Mac's .gitignore, and a
+ * device's local exclude. A Claude config folder is tracked by allowlist, so a file a later Claude
  * Code adds to one stays on its Mac unless it is listed here.
  */
 export const GIT_RULES = `# SoloCrew: what the SoloCrew folder's git repository leaves out, on every Mac: sign-ins,
@@ -161,18 +164,27 @@ async function holdsHome(folder: string, homedir: string): Promise<boolean> {
 	return false;
 }
 
-const CHANGED = 'The SoloCrew folder changed while it was being made a git repository; check again';
+/** The SoloCrew folder's history, in SoloCrew's own folder (SOLOCREW_HOME, ~/.solocrew by default). */
+export const HISTORY = 'workspace.git';
 
-// The local exclude of a repository made here: the folder of a try cut short (the app quit midway),
-// which holds a repository git add would otherwise stop at.
-const LOCAL_EXCLUDE = '/.solocrew-git-*/\n';
+const CHANGED = 'The SoloCrew folder or its history changed while SoloCrew was starting the history; check again';
 
-/** The rules after a .gitignore that was there before, its bytes as they were, so the rules win where they differ. */
+/**
+ * The rules after a .gitignore that was there before, its bytes as they were, so the rules win where
+ * they differ: always what was there and then more, which is appended rather than the file replaced.
+ */
 function withRules(kept: Buffer | null): Buffer {
 	const rules = Buffer.from(GIT_RULES);
-	if (kept === null || kept.toString('latin1').trim() === '') return rules;
+	if (kept === null || kept.length === 0) return rules;
 	if (kept.includes(rules)) return kept;
 	return Buffer.concat([kept, Buffer.from(kept.at(-1) === 0x0a ? '\n' : '\n\n'), rules]);
+}
+
+/** The name a history is set aside under: workspace-<YYYYMMDD-HHMMSS>.git, in this Mac's time. */
+function asideName(now = new Date()): string {
+	const two = (value: number) => String(value).padStart(2, '0');
+	const day = `${now.getFullYear()}${two(now.getMonth() + 1)}${two(now.getDate())}`;
+	return `workspace-${day}-${two(now.getHours())}${two(now.getMinutes())}${two(now.getSeconds())}.git`;
 }
 
 /**
@@ -187,16 +199,24 @@ export function fsmonitorDaemon(built: string): boolean {
 }
 
 /**
- * Makes `folder` a git repository with `git`, unless it is the top of its own work tree already, which
- * is left exactly as it is; a folder inside another repository gets its own. The repository is made in
- * a folder of this try's own inside it, then moved in, so one that appears there always has the rules
- * as its first commit. The home folder, and one holding it, is never made one, and a .gitignore that
- * isn't a plain file, or can't be read, is never replaced, nor one changed while the repository was
- * made. Never throws: what went wrong is logged and said.
+ * Keeps the history of `folder` in `home` (SoloCrew's own folder) as workspace.git, a git repository whose
+ * work tree is the folder, made with `git` unless git reads the one there as the folder's already. One
+ * that is another folder's (the SoloCrew folder changed), or that git can't read, is set aside as
+ * workspace-<time>.git, never deleted. A new one is made in a folder of this try's own in `home`, then
+ * renamed into place, so one there always has the rules as its first commit and a try cut short leaves
+ * nothing in the SoloCrew folder. A folder with a .git of its own, file or folder, is a repository
+ * someone made: no history is made for it and nothing is deleted. The home folder, and one holding it,
+ * never gets one, and a .gitignore that isn't a plain file, or can't be read, is never changed, nor one
+ * changed while the history was made. Never throws: what went wrong is logged and said.
  */
-export async function ensureRepository(folder: string, git: string, homedir = os.homedir()): Promise<SoloCrewGit> {
+export async function ensureRepository(
+	folder: string,
+	git: string,
+	home: string,
+	homedir = os.homedir(),
+): Promise<SoloCrewGit> {
 	const failed = (reason: string, step: string): SoloCrewGit => {
-		logger.warn('Couldn’t make the SoloCrew folder a git repository', {step});
+		logger.warn('Couldn’t keep the SoloCrew folder’s history', {step});
 		return {state: 'failed', reason};
 	};
 	const env = gitEnvironment();
@@ -208,23 +228,35 @@ export async function ensureRepository(folder: string, git: string, homedir = os
 	) {
 		return failed('The SoloCrew folder isn’t there', 'folder');
 	}
-	// Every folder in it that isn't a repository of its own would become part of one, and Claude Code
-	// would keep their local settings, trust and memory at its top.
+	// Every file in the home folder would be in its work tree, for a later commit to take.
 	if (await holdsHome(folder, homedir).catch(() => false)) {
 		return failed(
-			'The SoloCrew folder is, or holds, your home folder, which SoloCrew doesn’t make a git repository',
+			'The SoloCrew folder is, or holds, your home folder, which SoloCrew doesn’t keep a history of',
 			'home',
 		);
 	}
-	const top = await run(git, [...ONE_OFF, '-C', folder, 'rev-parse', '--show-toplevel'], env, 15_000);
-	// Only the line end comes off: a folder's name may end with a space.
-	if (top.code === 0 && (await sameFolder(top.stdout.replace(/\n$/, ''), folder).catch(() => false))) {
-		return {state: 'repository'};
+	const dotGit = path.join(folder, '.git');
+	if (await isThere(dotGit)) {
+		return failed(
+			'The SoloCrew folder is a git repository itself (it has a .git), so SoloCrew can’t keep its history while that’s there',
+			'git',
+		);
 	}
-	// A .git git doesn't read as this folder's own (broken, or another account's) is left alone.
-	if (await isThere(path.join(folder, '.git'))) {
-		const why = lastLine(top.stderr);
-		return failed(`The SoloCrew folder has a .git that git doesn’t read as its repository${why && `: ${why}`}`, 'git');
+	const history = path.join(home, HISTORY);
+	if (await isThere(history)) {
+		// The work tree git reads in its core.worktree; run from `home`, so one without it names no folder.
+		const top = await run(
+			git,
+			[...ONE_OFF, '-C', home, `--git-dir=${history}`, 'rev-parse', '--show-toplevel'],
+			env,
+			15_000,
+		);
+		// Only the line end comes off: a folder's name may end with a space.
+		if (top.code === 0 && (await sameFolder(top.stdout.replace(/\n$/, ''), folder).catch(() => false))) {
+			return {state: 'repository'};
+		}
+		// No answer (a slow disk, say) is no reason to set a history aside.
+		if (top.code === null) return failed('git didn’t answer', 'history');
 	}
 	const ignore = path.join(folder, '.gitignore');
 	let scratch: string | null = null;
@@ -233,44 +265,44 @@ export async function ensureRepository(folder: string, git: string, homedir = os
 		if (kept === 'other') {
 			return failed('The SoloCrew folder’s .gitignore isn’t a plain file, which SoloCrew doesn’t replace', 'gitignore');
 		}
+		if (await isThere(history)) await fs.rename(history, path.join(home, asideName()));
+		await fs.mkdir(home, {recursive: true, mode: 0o700});
 		// This try's own: another try, or another SoloCrew build's at the same moment, has its own.
-		// ponytail: a try cut short (the app quit midway) leaves its folder behind, which the repository's
-		// local exclude leaves out; remove stale ones at the next try if they ever pile up.
-		scratch = await fs.mkdtemp(path.join(folder, '.solocrew-git-'));
+		// ponytail: a try cut short (the app quit midway) leaves its folder in `home`, outside the SoloCrew
+		// folder; remove stale ones at the next try if they ever pile up.
+		scratch = await fs.mkdtemp(path.join(home, '.workspace-git-'));
 		const merged = withRules(kept);
 		await fs.writeFile(path.join(scratch, '.gitignore'), merged);
 		const built = await run(git, ['version', '--build-options'], env, 15_000);
+		const made = path.join(scratch, HISTORY);
 		const steps = [
-			// No template: none of the user's hooks or files.
-			['init', '--quiet', '--template='],
+			// The SoloCrew folder as its work tree, which git records by its real path in core.worktree. No
+			// template: none of the user's hooks or files.
+			[`--work-tree=${folder}`, 'init', '--quiet', '--template='],
 			// Rather than init's --initial-branch, which a git before 2.28 doesn't know.
 			['symbolic-ref', 'HEAD', 'refs/heads/main'],
-			['add', '--force', '--', '.gitignore'],
-			['commit', '--quiet', '--message', 'What the SoloCrew folder’s repository leaves out'],
+			// The first commit takes the scratch folder's .gitignore, never anything in the SoloCrew folder.
+			[`--work-tree=${scratch}`, 'add', '--force', '--', '.gitignore'],
+			[`--work-tree=${scratch}`, 'commit', '--quiet', '--message', 'What the SoloCrew folder’s repository leaves out'],
 			// The folder can hold many thousands of files, which git would otherwise look through in full for
-			// every status.
+			// every status. The fsmonitor daemon watches a history kept outside its work tree as well.
 			['config', 'core.untrackedCache', 'true'],
 			...(fsmonitorDaemon(built.stdout) ? [['config', 'core.fsmonitor', 'true']] : []),
 		];
-		// After init, the scratch's own .git by name: never a repository the SoloCrew folder may be in.
-		const own = [`--git-dir=${path.join(scratch, '.git')}`, `--work-tree=${scratch}`];
-		for (const [index, step] of steps.entries()) {
-			const ran = await run(git, [...ONE_OFF, '-C', scratch, ...(index === 0 ? [] : own), ...step], env, 30_000);
-			if (ran.code !== 0) return failed(lastLine(ran.stderr) || `git ${step[0]} failed`, step[0]);
+		for (const step of steps) {
+			const ran = await run(git, [...ONE_OFF, '-C', scratch, `--git-dir=${made}`, ...step], env, 30_000);
+			const name = step.find((word) => !word.startsWith('--')) ?? 'git';
+			if (ran.code !== 0) return failed(lastLine(ran.stderr) || `git ${name} failed`, name);
 		}
-		await fs.mkdir(path.join(scratch, '.git', 'info'), {recursive: true});
-		await fs.writeFile(path.join(scratch, '.git', 'info', 'exclude'), LOCAL_EXCLUDE);
-		// What changed there meanwhile wins: a .gitignore someone edited or replaced, or a .git another try
-		// moved in. The next try starts over from it.
+		// What changed meanwhile wins: a .gitignore someone edited or replaced, a .git someone made, or a
+		// history another try moved in. The next try starts over from it.
 		const now = await ignoreBytes(ignore);
 		const same = now === null || now === 'other' || kept === null ? now === kept : now.equals(kept);
-		if (!same || (await isThere(path.join(folder, '.git')))) return failed(CHANGED, 'changed');
-		// The rules first: a repository moved in without them would leave sign-ins to the next git add. A
-		// .gitignore that appears from here on stays: one is copied in only while none is there, and the
-		// .git renamed in only while none is (a rename never replaces a folder with something in it).
-		const rules = path.join(scratch, '.gitignore');
+		if (!same || (await isThere(dotGit)) || (await isThere(history))) return failed(CHANGED, 'changed');
+		// The rules first: a history in place without them would leave sign-ins to the next git add. A
+		// .gitignore that appears from here on stays: one is copied in only while none is there.
 		if (kept === null) {
-			const copied = await fs.copyFile(rules, ignore, fsConstants.COPYFILE_EXCL).then(
+			const copied = await fs.copyFile(path.join(scratch, '.gitignore'), ignore, fsConstants.COPYFILE_EXCL).then(
 				() => true,
 				(error: NodeJS.ErrnoException) => {
 					if (error.code === 'EEXIST') return false;
@@ -279,13 +311,14 @@ export async function ensureRepository(folder: string, git: string, homedir = os
 			);
 			if (!copied) return failed(CHANGED, 'changed');
 		} else if (merged !== kept) {
-			// Its lines and the rules, as the file it replaces was: the same mode.
-			// ponytail: a save in the moment since the last read is lost; POSIX has no compare-and-swap of
-			// a file's contents. Move the old one aside first and compare it if that ever bites.
-			await fs.chmod(rules, (await fs.stat(ignore)).mode & 0o7777);
-			await fs.rename(rules, ignore);
+			// The rules after its lines, appended: the file keeps its mode, a line saved since the last read
+			// stays, and nothing is written through a link that replaced it meanwhile.
+			await fs.appendFile(ignore, merged.subarray(kept.length), {
+				flag: fsConstants.O_WRONLY | fsConstants.O_APPEND | fsConstants.O_NOFOLLOW,
+			});
 		}
-		await fs.rename(path.join(scratch, '.git'), path.join(folder, '.git'));
+		// A rename never replaces a folder with something in it: another try's history stays.
+		await fs.rename(made, history);
 		return {state: 'repository'};
 	} catch (error) {
 		return failed(errorMessage(error), 'files');
@@ -294,10 +327,10 @@ export async function ensureRepository(folder: string, git: string, homedir = os
 	}
 }
 
-/** The SoloCrew folder made a repository once git is there: whether it is one, and why not. */
-export async function makeRepository(folder: string): Promise<SoloCrewGit> {
+/** The SoloCrew folder's history, kept in `home` once git is there: whether it is, and why not. */
+export async function makeRepository(folder: string, home: string): Promise<SoloCrewGit> {
 	const git = await findGit(recentPath).catch(() => null);
-	return git === null ? {state: 'missing'} : ensureRepository(folder, git);
+	return git === null ? {state: 'missing'} : ensureRepository(folder, git, home);
 }
 
 /**

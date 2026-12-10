@@ -209,65 +209,73 @@ find_git() (
 plain_git() { GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 "$@"; }
 ${CHECKOUT}
 ${MAIN_OF}
-# Whether git reads ~/SoloCrew as the top of its own work tree: the same folder, whatever its spelling.
-repo_top() { repo_t=$(plain_git "$repo_g" -C "$repo_d" rev-parse --show-toplevel 2>/dev/null) && [ -n "$repo_t" ] && [ "$repo_t" -ef "$repo_d" ]; }
-# ~/SoloCrew made a git repository unless it is the top of one already, which is left as it is. It is
-# made in a folder of its own inside ~/SoloCrew, so on its disk: one git init from a template whose
-# config turns on core.untrackedCache (and core.fsmonitor, on a git whose daemon has its macOS fixes, as
-# SoloCrewGit's fsmonitorDaemon says) and whose info/exclude holds the rules ($rules) and leaves those
-# folders out, then main as its branch; then, while nothing is at ~/SoloCrew/.git, its .git is moved
-# there by one rename, so it is there whole or not at all. So a repository made there never lacks the
-# rules, and one someone else made meanwhile is never touched. A try cut short leaves its folder. No
-# .gitignore and no commit: the device's history starts when it joins the shared repository, which
-# brings the tracked .gitignore. Never the home folder or one holding it, by identity (-ef, up its
-# parents by ..). First of all, a login script there that isn't this build's ($boot) is replaced,
-# whether or not there is a repository: one changes which settings claude reads in the folders in it,
-# which an older script doesn't check; none is made while that fails.
+# Whether git reads ~/.solocrew/workspace.git ($repo_x) as the history of ~/SoloCrew: its work tree, from
+# its core.worktree, the same folder whatever its spelling. Run from ~/.solocrew, so one without a
+# core.worktree names no SoloCrew folder.
+repo_mine() { repo_t=$(plain_git "$repo_g" -C "$HOME/.solocrew" --git-dir="$repo_x" rev-parse --show-toplevel 2>/dev/null) && [ -n "$repo_t" ] && [ "$repo_t" -ef "$repo_d" ]; }
+# ~/SoloCrew's history, kept outside it in ~/.solocrew/workspace.git with ~/SoloCrew as its work tree, so
+# nothing in the folder is a git repository (Claude Code keys memory, approvals and trust on one). Made
+# unless git reads the one there as ~/SoloCrew's, in a folder of its own inside ~/.solocrew: one git init
+# from a template whose config turns on core.untrackedCache (and core.fsmonitor, on a git whose daemon
+# has its macOS fixes, as SoloCrewGit's fsmonitorDaemon says) and whose info/exclude holds the rules
+# ($rules), with ~/SoloCrew as its work tree, then main as its branch; then, while nothing is at
+# ~/.solocrew/workspace.git, moved there by one rename, so it is there whole or not at all. So a history
+# there never lacks the rules, one someone else made meanwhile is never touched, and a try cut short
+# leaves nothing in ~/SoloCrew. No .gitignore and no commit: the device's history starts when it joins
+# the shared one, which brings the tracked .gitignore. A ~/SoloCrew with a .git of its own is a
+# repository someone made, and gets none; nor does the home folder or one holding it, by identity (-ef,
+# up its parents by ..). Something else at ~/.solocrew/workspace.git is left as it is, and said. First
+# of all, a login script there that isn't this build's ($boot) is replaced, whatever the history; none is
+# made while that fails.
 # Sets git_state (repository, missing or failed) and git_reason; its other variables start with repo_.
 repository() {
 	git_state=failed git_reason= repo_b=
 	repo_d="$HOME/SoloCrew"
-	mkdir -p "$repo_d" 2>/dev/null
+	repo_x="$HOME/.solocrew/workspace.git"
+	mkdir -p "$repo_d" "$HOME/.solocrew" 2>/dev/null
 	repo_l="$HOME/.solocrew/start-agents.sh"
 	[ -z "$boot" ] || [ ! -f "$repo_l" ] || printf '%s' "$boot" | cmp -s - "$repo_l" || put "$repo_l" 700 "$boot" || repo_b=1
 	repo_g=$(find_git) || { git_state=missing; return 0; }
-	repo_top && { git_state=repository; return 0; }
 	[ -d "$repo_d" ] || { git_reason="$repo_d isn’t a folder"; return 0; }
+	if [ -e "$repo_d/.git" ] || [ -L "$repo_d/.git" ]; then
+		git_reason="$repo_d is a git repository itself (it has a .git), so SoloCrew can’t keep its history while that’s there"; return 0
+	fi
+	repo_mine && { git_state=repository; return 0; }
+	if [ -e "$repo_x" ] || [ -L "$repo_x" ]; then
+		git_reason="$repo_x is there, but git doesn’t read it as the history of $repo_d"; return 0
+	fi
 	repo_h=$HOME
 	for repo_n in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16; do
-		[ "$repo_d" -ef "$repo_h" ] && { git_reason="$repo_d is, or holds, the home folder, which SoloCrew doesn’t make a git repository"; return 0; }
+		[ "$repo_d" -ef "$repo_h" ] && { git_reason="$repo_d is, or holds, the home folder, which SoloCrew doesn’t keep a history of"; return 0; }
 		[ "$repo_h/.." -ef "$repo_h" ] && break
 		repo_h="$repo_h/.."
 	done
-	if [ -e "$repo_d/.git" ] || [ -L "$repo_d/.git" ]; then
-		git_reason="$repo_d/.git is there, but git doesn’t read it as a repository"; return 0
-	fi
 	[ -z "$repo_b" ] || { git_reason='Couldn’t update the script that starts agents at login'; return 0; }
 	repo_f= repo_c=
 	case $(plain_git "$repo_g" version --build-options 2>/dev/null) in
 		'git version 2.'4[89]*fsmonitor--daemon* | 'git version 2.'[5-9][0-9]*fsmonitor--daemon* | 'git version '[3-9]*fsmonitor--daemon*) repo_f=1 ;;
 	esac
-	repo_w=$(mktemp -d "$repo_d/.solocrew-git-XXXXXX") || { git_reason='Couldn’t make a temporary folder'; return 0; }
-	if mkdir "$repo_w/t" "$repo_w/t/info" && printf '%s/.solocrew-git-*/\n' "$rules" > "$repo_w/t/info/exclude" &&
+	repo_w=$(mktemp -d "$HOME/.solocrew/.workspace-git-XXXXXX") || { git_reason='Couldn’t make a temporary folder'; return 0; }
+	if mkdir "$repo_w/t" "$repo_w/t/info" && printf '%s' "$rules" > "$repo_w/t/info/exclude" &&
 		{ printf '[core]\n\tuntrackedCache = true\n'; [ -z "$repo_f" ] || printf '\tfsmonitor = true\n'; } > "$repo_w/t/config"; then
 		# On main by symbolic-ref, which any git knows, rather than init's --initial-branch (2.28).
-		git_reason=$({ plain_git "$repo_g" -c init.defaultObjectFormat=sha1 -c init.defaultRefFormat=files init -q --template="$repo_w/t" "$repo_w/r" &&
-			plain_git "$repo_g" --git-dir="$repo_w/r/.git" symbolic-ref HEAD refs/heads/main; } 2>&1 >/dev/null) &&
-			if [ -e "$repo_d/.git" ] || [ -L "$repo_d/.git" ]; then
+		git_reason=$({ plain_git "$repo_g" -c init.defaultObjectFormat=sha1 -c init.defaultRefFormat=files --git-dir="$repo_w/workspace.git" --work-tree="$repo_d" init -q --template="$repo_w/t" &&
+			plain_git "$repo_g" --git-dir="$repo_w/workspace.git" symbolic-ref HEAD refs/heads/main; } 2>&1 >/dev/null) &&
+			if [ -e "$repo_x" ] || [ -L "$repo_x" ]; then
 				repo_c=1
-			elif git_reason=$(mv "$repo_w/r/.git" "$repo_d/.git" 2>&1); then
-				# A .git another run moved in a moment after the test took this one inside it, as mv does
+			elif git_reason=$(mv "$repo_w/workspace.git" "$repo_x" 2>&1); then
+				# A history another run moved in a moment after the test took this one inside it, as mv does
 				# with a folder: this one comes back out, and that one stays.
-				if [ -d "$repo_d/.git/.git" ] && ! [ -e "$repo_w/r/.git" ]; then
-					mv "$repo_d/.git/.git" "$repo_w/r/.git" 2>/dev/null; repo_c=1
+				if [ -d "$repo_x/workspace.git" ] && ! [ -e "$repo_w/workspace.git" ]; then
+					mv "$repo_x/workspace.git" "$repo_w/workspace.git" 2>/dev/null; repo_c=1
 				else
 					git_state=repository git_reason=
 				fi
 			fi
 	fi
 	# Another run (pairing's, the Devices tab's, a start's) made it a moment before.
-	[ -z "$repo_c" ] || ! repo_top || git_state=repository
-	[ -z "$repo_c" ] || [ "$git_state" = repository ] || git_reason="$repo_d/.git is there, but git doesn’t read it as a repository"
+	[ -z "$repo_c" ] || ! repo_mine || git_state=repository
+	[ -z "$repo_c" ] || [ "$git_state" = repository ] || git_reason="$repo_x is there, but git doesn’t read it as the history of $repo_d"
 	git_reason=$(printf '%s\n' "$git_reason" | tail -n 1)
 	rm -rf -- "${'$'}{repo_w:?}"
 }
@@ -419,12 +427,12 @@ case $tool in
 	*) exit 3 ;;
 esac
 # Claude Code goes into ~/.local/bin and tmux and git beside brew, all already searched; git is looked for
-# as the repository's step looks for it, never the /usr/bin/git stub without the Command Line Tools.
+# as the history's step looks for it, never the /usr/bin/git stub without the Command Line Tools.
 section values
 if [ "$tool" = git ]; then say path "$(find_git)"; else say path "$(find_tool "$tool")"; fi
 finish`;
 
-// The device's SoloCrew folder made a git repository unless it is one, right after pairing and when the
+// The device's SoloCrew folder's history made unless it is there, right after pairing and when the
 // Devices tab shows the device; a start does the same in INSPECT. The login shell's PATH is read only
 // while the Command Line Tools are missing there.
 const REPOSITORY = `probe=$1 brew_dirs=$2 xcode_select=$3 rules=$4 boot=$5
@@ -604,12 +612,12 @@ finish`;
 // reaches its sessions there (the config's, the Mac's managed settings, the main folder's own and its
 // checkout's), and Claude's state file (links followed, eight at most). A Steward's folder comes empty:
 // it runs in the SoloCrew folder there, made when missing, as this Mac makes its own, and said as
-// `workspace`. First of all, as part of every start, the SoloCrew folder there is made a git
-// repository (`repository`); whether that worked is said, and the start goes on.
+// `workspace`. First of all, as part of every start, the SoloCrew folder's history there is made
+// (`repository`); whether that worked is said, and the start goes on.
 const INSPECT = String.raw`probe=$1 brew_dirs=$2 socket=$3 session=$4 agent=$5 format=$6 config=$7 main=$8 managed=$9 xcode_select=${'$'}{10} rules=${'$'}{11} boot=${'$'}{12}
 [ -n "$main" ] || { main="$HOME/SoloCrew"; mkdir -p "$main"; }
 search=$(tools_path)
-# Before the plugin is listed, so it is listed, installed and turned on as claude will load it there.
+# First, as on this Mac; the history is kept outside the folder, so nothing claude reads depends on it.
 repository
 tmux=$(find_tool tmux); claude=$(find_tool claude)
 bun=$(find_tool bun) && "$bun" --version >/dev/null 2>&1 || bun=
@@ -774,7 +782,8 @@ const START_AGENTS_SCRIPT = `#!/bin/sh
 # be SoloCrew's patched copy (an update, or a change of its Claude config, since then); the app
 # starts that one.
 PATH=/usr/bin:/bin:/usr/sbin:/sbin; export PATH
-unset TMUX_TMPDIR
+# Nor a repository named by the environment: agents never run in one (see the window's own unset).
+unset TMUX_TMPDIR GIT_DIR GIT_WORK_TREE
 umask 077
 log="$HOME/.solocrew/autostart.log"
 windows='${WINDOWS}'
@@ -782,8 +791,8 @@ ${CHECKOUT}
 ${MAIN_OF}
 # Whether the agent is as the app's start left it: its .env holds the token under SoloCrew's name and
 # not under the plugin's own, Claude Code keys its trust where that start trusted it (a folder that is
-# in a repository since, the SoloCrew folder's say, would stop at the trust dialog; an entry an older
-# app wrote trusted the main folder itself), no settings file (the config's, the Mac's managed
+# in a repository since, a product's clone made around it say, would stop at the trust dialog; an entry
+# an older app wrote trusted the main folder itself), no settings file (the config's, the Mac's managed
 # settings, the main folder's own and its checkout's) names a folder claude loads plugins from, and
 # every copy claude lists for the main folder, or keeps in the config's cache, has the patch. Says
 # why not in the log.
@@ -1155,8 +1164,8 @@ function pluginCopies(answer: Answer): Array<PluginCopy> {
 
 /**
  * Whether the plugin is installed for the main folder, and turned on there: a copy that is the user's,
- * one installed for that folder, or one installed for another folder of its checkout (the SoloCrew
- * folder's, once it is a repository, for an agent in workspace/), among `copies`, as claude loads them
+ * one installed for that folder, or one installed for another folder of its checkout (a product's
+ * clone's, for an agent whose folder is inside it), among `copies`, as claude loads them
  * there; one claude lists without its files is none, and is installed again, as this Mac's start does.
  * Whichever copy claude loads there is patched (every copy in the config's cache and every one it lists
  * is), so unlike this Mac's own start, the copies that may load aren't told apart. `sameCheckout` holds
@@ -1180,11 +1189,11 @@ function pluginHere(
 	return {installed: here !== undefined, enabled: here !== undefined && here.enabled !== false};
 }
 
-/** Whether a device's SoloCrew folder is a git repository, as `repository` there said. */
+/** Whether SoloCrew keeps a device's SoloCrew folder's history, as `repository` there said. */
 function gitFrom(answer: Answer): SoloCrewGit {
 	const state = first(answer, 'git');
 	if (state === 'repository' || state === 'missing') return {state};
-	return {state: 'failed', reason: first(answer, 'git_reason') || 'git couldn’t make it a repository'};
+	return {state: 'failed', reason: first(answer, 'git_reason') || 'git couldn’t start its history'};
 }
 
 /** Each copy claude may load: every one in the config's cache, and any other it lists (a moved cache), read there too. */
@@ -1269,8 +1278,8 @@ async function prepareStateOnDevice(
  * the first-run preparation, the state folder and a window with the same values, so it runs there as
  * it would here; then puts it on the list the LaunchAgent starts at login. A Steward there starts the
  * same way, marked as an agent, with `start.workspace` '': it runs in the device's SoloCrew folder,
- * which the device makes when it's missing. Either first makes that folder a git repository, unless it
- * is one; a start goes on when it can't.
+ * which the device makes when it's missing. Either first makes that folder's history, unless it is
+ * there; a start goes on when it can't.
  */
 export async function startOnDevice(
 	tools: DeviceTools,
@@ -1305,9 +1314,10 @@ export async function startOnDevice(
 		TIMEOUTS.start,
 	);
 	if (!inspected.ok) return notAnswered(inspected);
-	// Made a repository there first; nothing waits for git, so a failure is only logged.
+	// Its history made there first; nothing waits for git, so a failure is only logged.
 	const git = gitFrom(inspected);
-	if (git.state !== 'repository') logger.warn('A device’s SoloCrew folder isn’t a git repository', {state: git.state});
+	if (git.state !== 'repository')
+		logger.warn('SoloCrew keeps no history of a device’s SoloCrew folder', {state: git.state});
 	// Where claude runs: an agent's main folder, or a Steward's, the SoloCrew folder there as the device said it.
 	const main = folder === '' ? first(inspected, 'workspace') : folder;
 	for (const [name, encoded] of inspected.sections) {
@@ -1498,8 +1508,8 @@ export async function checkOnDevice(
 }
 
 /**
- * Makes the device's SoloCrew folder a git repository unless it is one (REPOSITORY), as right after it
- * is paired and when the Devices tab shows it; says whether it is.
+ * Makes the device's SoloCrew folder's history unless it is there (REPOSITORY), as right after it is
+ * paired and when the Devices tab shows it; says whether it is.
  */
 export async function repositoryOnDevice(
 	tools: DeviceTools,

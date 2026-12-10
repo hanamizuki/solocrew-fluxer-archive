@@ -121,8 +121,8 @@ vi.mock('@electron/main/SoloCrewRemote', async (importOriginal) => ({
 	startOnDevice: vi.fn(),
 	stopOnDevice: vi.fn(),
 }));
-// The SoloCrew folder made a repository and git's installer, which SoloCrewGit's own tests run: here
-// only the calls.
+// The SoloCrew folder's history and git's installer, which SoloCrewGit's own tests run: here only the
+// calls.
 vi.mock('@electron/main/SoloCrewGit', async (importOriginal) => ({
 	...(await importOriginal<typeof import('@electron/main/SoloCrewGit')>()),
 	installGit: vi.fn(),
@@ -237,21 +237,21 @@ describe('registerSoloCrewHandlers', () => {
 		await writeSoloCrewConfig(soloCrewPaths(), {workspace: WORKSPACE, claudeConfigs: [], sprite: null, agents: []});
 	});
 
-	it('makes the SoloCrew folder a repository with it, and says whether it is one', async () => {
+	it('keeps the SoloCrew folder’s history in SoloCrew’s own folder, and says whether it does', async () => {
 		vi.mocked(makeRepository).mockClear();
 		const state = (await handlers.get(SOLOCREW_CHANNELS.state)?.({trusted: true})) as SoloCrewState;
 		expect(state.git).toEqual({state: 'repository'});
-		expect(makeRepository).toHaveBeenCalledWith(WORKSPACE);
+		expect(makeRepository).toHaveBeenCalledWith(WORKSPACE, soloCrewPaths().home);
 		// Without git, every reading of the state tries again, as once git is installed.
 		vi.mocked(makeRepository).mockResolvedValueOnce({state: 'missing'});
 		await expect(handlers.get(SOLOCREW_CHANNELS.state)?.({trusted: true})).resolves.toMatchObject({
 			git: {state: 'missing'},
 		});
-		// A folder picked is made one as soon as it is.
+		// A folder picked gets one as soon as it is.
 		const picked = path.join(home, 'Picked', 'SoloCrew');
 		vi.mocked(dialog.showOpenDialog).mockResolvedValueOnce({canceled: false, filePaths: [picked]});
 		await handlers.get(SOLOCREW_CHANNELS.chooseWorkspace)?.({trusted: true});
-		expect(makeRepository).toHaveBeenLastCalledWith(picked);
+		expect(makeRepository).toHaveBeenLastCalledWith(picked, soloCrewPaths().home);
 		await writeSoloCrewConfig(soloCrewPaths(), {workspace: WORKSPACE, claudeConfigs: [], sprite: null, agents: []});
 	});
 
@@ -1449,7 +1449,7 @@ describe('Stewards on devices', () => {
 		vi.mocked(spriteStatus).mockResolvedValue(failedStatus);
 	});
 
-	it('makes a paired device’s SoloCrew folder a repository when asked, and says whether it is one', async () => {
+	it('makes a paired device’s SoloCrew folder’s history when asked, and says whether it is there', async () => {
 		vi.mocked(repositoryOnDevice).mockReset().mockResolvedValueOnce({state: 'missing'});
 		await expect(call(SOLOCREW_CHANNELS.deviceGit, STUDIO.id)).resolves.toEqual({state: 'missing'});
 		expect(vi.mocked(repositoryOnDevice).mock.calls.map((args) => args[2])).toEqual([STUDIO]);

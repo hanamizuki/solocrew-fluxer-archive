@@ -51,10 +51,12 @@ const CLAUDE_WITHOUT_ASKING = `claude --dangerously-skip-permissions --settings 
 // finds plugins: those variables would let it load a copy of the plugin SoloCrew never patched, which
 // would send the bot token to Discord (code.claude.com/docs/en/env-vars). The values come
 // in SOLOCREW_* variables set by tmux, never in the script; an empty config means the default
-// one, which Claude Code finds with CLAUDE_CONFIG_DIR unset. sh has no aliases or functions to
-// slip flags in, and exec makes claude the login shell's own child.
+// one, which Claude Code finds with CLAUDE_CONFIG_DIR unset. Nor do GIT_DIR or GIT_WORK_TREE reach it,
+// which would make its folder part of a repository (the SoloCrew folder's history, say): Claude Code
+// keys memory, approvals and trust on that. sh has no aliases or functions to slip flags in, and exec
+// makes claude the login shell's own child.
 const LAUNCH_SCRIPT = [
-	'unset DISCORD_BOT_TOKEN SOLOCREW_BOT_TOKEN DISCORD_ACCESS_MODE CLAUDE_CONFIG_DIR CLAUDE_CODE_PLUGIN_CACHE_DIR CLAUDE_CODE_PLUGIN_SEED_DIR CLAUDE_CODE_PLUGIN_DIRS',
+	'unset DISCORD_BOT_TOKEN SOLOCREW_BOT_TOKEN DISCORD_ACCESS_MODE CLAUDE_CONFIG_DIR CLAUDE_CODE_PLUGIN_CACHE_DIR CLAUDE_CODE_PLUGIN_SEED_DIR CLAUDE_CODE_PLUGIN_DIRS GIT_DIR GIT_WORK_TREE',
 	'[ -n "$SOLOCREW_CLAUDE_CONFIG_DIR" ] && export CLAUDE_CONFIG_DIR="$SOLOCREW_CLAUDE_CONFIG_DIR"',
 	'export DISCORD_STATE_DIR="$SOLOCREW_DISCORD_STATE_DIR"',
 	// Last on PATH, so the user's own bun wins over the one SoloCrew downloaded.
@@ -358,6 +360,8 @@ function toolEnvironment(
 		'CLAUDE_CODE_PLUGIN_CACHE_DIR',
 		'CLAUDE_CODE_PLUGIN_SEED_DIR',
 		'CLAUDE_CODE_PLUGIN_DIRS',
+		'GIT_DIR',
+		'GIT_WORK_TREE',
 	];
 	for (const name of unset) delete env[name];
 	return {...env, ...claudeEnvironment(claudeConfig, homedir)};
@@ -754,8 +758,8 @@ export function pluginFoldersProblem(settingsFile: string): string {
 
 /**
  * The settings file that sets other plugin folders for `claudeConfig`'s sessions in `workspace`: the
- * config's, the Mac's managed settings, the workspace's own, or its checkout's when it is in one (as in
- * the SoloCrew folder, a repository), where Claude Code keeps the local scope of the folders in it;
+ * config's, the Mac's managed settings, the workspace's own, or its checkout's when it is in one (a
+ * product's clone in workspace/, say), where Claude Code keeps the local scope of the folders in it;
  * null when none does.
  */
 async function pluginFoldersSetting(claudeConfig: string, workspace: string): Promise<string | null> {
@@ -789,8 +793,9 @@ async function ensurePatchedPlugin(
 	workspace: string,
 ): Promise<SoloCrewProblem | null> {
 	// Turned on for the folder claude runs in only (local scope), so the config's other sessions don't
-	// start it. In a checkout, as in the SoloCrew folder, a repository, Claude Code keeps it in the
-	// checkout's .claude/settings.local.json, which turns it on in every folder of the checkout.
+	// start it. In a checkout (a product's clone in workspace/, say; never the SoloCrew folder, whose
+	// history is kept outside it), Claude Code keeps it in the checkout's .claude/settings.local.json,
+	// which turns it on in every folder of the checkout.
 	let plugin = await installedDiscordPlugin(claude, env, workspace);
 	if (plugin === null || !plugin.enabled) {
 		if (plugin === null) await ensureMarketplace(claude, env, workspace);
@@ -1115,9 +1120,9 @@ export function mergeClaudeStateData(
 
 /**
  * The folders whose trust Claude Code checks for a session in `realWorkspace`: the folder, and in a
- * repository its top (a linked worktree's main checkout), where Claude Code keys trust, as the SoloCrew
- * folder is for an agent in workspace/ once it is a repository. Never the home folder, which Claude Code
- * never trusts for good.
+ * repository its top (a linked worktree's main checkout), where Claude Code keys trust, as a product's
+ * clone is for an agent whose folder is inside it. Never the home folder, which Claude Code never
+ * trusts for good.
  */
 export function trustedFolders(realWorkspace: string, repository: string | null, realHome: string): Array<string> {
 	return [...new Set([realWorkspace, repository ?? realWorkspace])].filter((folder) => folder !== realHome);

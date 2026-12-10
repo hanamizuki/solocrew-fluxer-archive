@@ -82,7 +82,7 @@ vi.mock('@electron/main/SoloCrewDevices', async (importOriginal) => ({
 	SYSTEM_OPENSSH: fake.tools,
 	tailscaleClis: async () => fake.tailscale,
 }));
-// Making a device's SoloCrew folder a repository, and this Mac's, which their own tests run for real:
+// Keeping a device's SoloCrew folder's history, and this Mac's, which their own tests run for real:
 // here only the calls.
 vi.mock('@electron/main/SoloCrewRemote', async (importOriginal) => ({
 	...(await importOriginal<typeof import('@electron/main/SoloCrewRemote')>()),
@@ -497,7 +497,7 @@ describe.skipIf(process.platform === 'win32')('discovery', () => {
 
 describe.skipIf(!DEVICE_SCRIPTS)('pairing', () => {
 	it('adds a new key with one password login, then uses only that key and the host key it recorded', async () => {
-		// What config.json holds when the device's SoloCrew folder is made a repository.
+		// What config.json holds when the device's SoloCrew folder's history is made.
 		const recorded: Array<ReadonlyArray<SoloCrewDeviceRecord>> = [];
 		vi.mocked(repositoryOnDevice)
 			.mockClear()

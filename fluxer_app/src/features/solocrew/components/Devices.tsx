@@ -396,8 +396,8 @@ export function AddDeviceForm({desktop, onBack, onDone}: AddDeviceProps) {
 /**
  * A paired device, its host key fingerprint and whether this Mac can reach it now, asked when it shows
  * (without holding up the list) and again on request; what needs the user is said on a line of its own.
- * Once it is reachable, whether its SoloCrew folder is a git repository, which asking makes it unless git
- * is missing there. And Remove.
+ * Once it is reachable, whether SoloCrew keeps its SoloCrew folder's history, which asking starts unless
+ * git is missing there. And Remove.
  */
 function DeviceRow({
 	desktop,
@@ -433,7 +433,7 @@ function DeviceRow({
 		setGit(null);
 		if (reach !== 'reachable') return;
 		let shown = true;
-		// Not asked at all, rather than a folder git can't make a repository: the device went out of reach.
+		// Not asked at all, rather than a folder git can't keep a history of: the device went out of reach.
 		desktop.deviceGit(device.id).then(
 			(result) => shown && setGit(result),
 			() => shown && setReach('failed'),
