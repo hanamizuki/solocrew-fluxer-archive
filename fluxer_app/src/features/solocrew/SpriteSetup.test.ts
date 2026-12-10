@@ -890,6 +890,7 @@ const writer: SoloCrewAgent = {
 	extraFolders: ['/Users/someone/Notes'],
 	device: 'local',
 	chatMode: 'direct',
+	provider: null,
 	model: null,
 	effort: 'max',
 	applicationId: '200',

@@ -17,17 +17,21 @@ import {
 import fsPromises from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import {chatModeInstructions} from '@electron/main/SoloCrewChatModes';
 import {agentStateDir, type SoloCrewPaths, soloCrewPaths} from '@electron/main/SoloCrewHome';
-import {isKeyEnv} from '@electron/main/SoloCrewKeys';
+import {isKeyEnv, type KeyPair, keysVariable} from '@electron/main/SoloCrewKeys';
 import {
 	agentWindow,
 	attachCommand,
 	CLAUDE_SETTINGS_FILE,
+	channelsBlockedBy,
 	checkSprite,
 	classifySprite,
 	claudeEnvironment,
 	DISCORD_PLUGIN,
 	findSpriteWindow,
+	LMSTUDIO_STEP,
+	lmStudioModelsHere,
 	loginCommand,
 	PANE_FORMAT,
 	parseProbedPath,
@@ -39,11 +43,14 @@ import {
 	spriteWindowArgs,
 	startSprite,
 	stopSprite,
+	tmuxArgument,
 	tmuxTarget,
 	WINDOW_SCRIPT,
 	type WindowOwner,
+	windowArgs,
 } from '@electron/main/SoloCrewSprite';
 import type {SoloCrewStatus} from '@fluxer/desktop_ipc/src/SoloCrewContract';
+import {lmStudioEnvironment} from '@fluxer/desktop_ipc/src/SoloCrewProviders';
 import {afterAll, afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 
 interface FakeCall {
@@ -56,6 +63,9 @@ interface FakeCall {
 interface FakeReply {
 	readonly code?: number;
 	readonly stdout?: string;
+	readonly stderr?: string;
+	/** Killed at its timeout, as execFile reports one. */
+	readonly killed?: boolean;
 }
 
 // The app starts every command through execFile. Tests that set `reply` answer for it, so nothing
@@ -82,7 +92,11 @@ vi.mock('@electron/common/Logger', () => ({
 vi.mock('node:child_process', async (importOriginal) => {
 	const actual = await importOriginal<typeof import('node:child_process')>();
 	const {existsSync: exists} = await import('node:fs');
-	type Callback = (error: (Error & {code?: number | string}) | null, stdout: string, stderr: string) => void;
+	type Callback = (
+		error: (Error & {code?: number | string; killed?: boolean}) | null,
+		stdout: string,
+		stderr: string,
+	) => void;
 	return {
 		...actual,
 		execFile: (
@@ -98,8 +112,9 @@ vi.mock('node:child_process', async (importOriginal) => {
 					callback(Object.assign(new Error(`spawn ${file} ENOENT`), {code: 'ENOENT'}), '', '');
 					return;
 				}
-				const {code = 0, stdout = ''} = await fake.reply(call);
-				callback(code === 0 ? null : Object.assign(new Error(`exit ${code}`), {code}), stdout, '');
+				const {code = 0, stdout = '', stderr = '', killed = false} = await fake.reply(call);
+				if (killed) callback(Object.assign(new Error('killed'), {killed: true}), stdout, stderr);
+				else callback(code === 0 ? null : Object.assign(new Error(`exit ${code}`), {code}), stdout, stderr);
 			});
 			return {stdin: null};
 		},
@@ -118,6 +133,7 @@ const launch = {
 	workspace: '/Users/someone/SoloCrew',
 	extraFolders: [],
 	skipPermissions: false,
+	provider: null,
 	model: null,
 	effort: null,
 	instructions: '',
@@ -190,6 +206,13 @@ describe('spriteWindowArgs', () => {
 			'SOLOCREW_KEY_DIR=/Users/someone/.solocrew/data/keys',
 			'-e',
 			'SOLOCREW_KEYS=',
+			// Nor a model provider's environment or LM Studio's step.
+			'-e',
+			'SOLOCREW_PROVIDER_ENV=',
+			'-e',
+			'SOLOCREW_LMSTUDIO_MODEL=',
+			'-e',
+			'SOLOCREW_LMSTUDIO_STEP=',
 			'--',
 			'/bin/zsh',
 			'-l',
@@ -257,12 +280,16 @@ describe('spriteWindowArgs', () => {
 	});
 
 	it('hands no key in a variable the window script sets or unsets itself', () => {
+		// fork: but a model provider's, which the script unsets and sets before it exports the keys, so a provider's
+		// key goes in one of them (its ANTHROPIC_AUTH_TOKEN).
+		const provider = WINDOW_SCRIPT.match(/"\$SOLOCREW_PROVIDER_ENV" \] && unset ([A-Z_ ]+);/)?.[1].split(' ') ?? [];
+		expect(provider).toEqual(expect.arrayContaining(['ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL']));
 		const own = [
 			...[...WINDOW_SCRIPT.matchAll(/unset ([A-Z_ ]+);/g)].flatMap((match) => match[1].split(' ')),
 			...[...WINDOW_SCRIPT.matchAll(/export ([A-Z_]+)=/g)].map((match) => match[1]),
 			// cd sets both, in every shell /bin/sh may be.
 			...(/\bcd /.test(WINDOW_SCRIPT) ? ['PWD', 'OLDPWD'] : []),
-		];
+		].filter((name) => !provider.includes(name));
 		expect(own).toEqual(expect.arrayContaining(['CLAUDE_CODE_EFFORT_LEVEL', 'IFS']));
 		for (const name of own) expect(isKeyEnv(name), name).toBe(false);
 	});
@@ -296,6 +323,53 @@ describe('spriteWindowArgs', () => {
 		expect(args[args.indexOf('-c') + 1]).toBe('/Users/someone/SoloCrew/workspace/scout');
 		expect(args).toContain(`SOLOCREW_DISCORD_STATE_DIR=${stateDir}`);
 		expect(args).toContain('SOLOCREW_ADD_DIRS=/Users/someone/notes\t/Volumes/Shared Drive/docs');
+	});
+
+	it('keeps the longest window, an LM Studio agent’s, well within one tmux command, here and on a device', () => {
+		// 4 KB of extra folders, # and non-ASCII in every path, the longest instructions, a model key of 200, and
+		// the most key pairs a start takes (SoloCrewKeys), 1 KB of names.
+		const folder = (at: number) => `/Users/someone/Projects #${at}/資料夾-${'x'.repeat(40)}`;
+		const extraFolders: Array<string> = [];
+		while (Buffer.byteLength([...extraFolders, folder(extraFolders.length)].join('\t')) <= 4096) {
+			extraFolders.push(folder(extraFolders.length));
+		}
+		const channelId = '9'.repeat(19);
+		const instructions = [chatModeInstructions('thread', channelId), chatModeInstructions('forum', channelId)].sort(
+			(a, b) => b.length - a.length,
+		)[0];
+		const keys: Array<KeyPair> = [];
+		const pair = (at: number) => ({env: `CONNECTOR_${at}_TOKEN`, key: `CONNECTOR_${at}_KEY`});
+		while (Buffer.byteLength(keysVariable([...keys, pair(keys.length)])) <= 1024) keys.push(pair(keys.length));
+		const longest = {
+			...launch,
+			window: `小助手 #1 ${'w'.repeat(40)}`,
+			claudeConfig: `/Users/someone/Claude Configs/工作 #2/${'c'.repeat(80)}`,
+			stateDir: `/Users/someone/.solocrew/data/agents/${AGENT}`,
+			binDir: '/opt/homebrew/bin:/Users/someone/.local/bin:/Users/someone/.solocrew/bin',
+			workspace: `/Users/someone/SoloCrew/workspace/專案 #3/${'m'.repeat(80)}`,
+			extraFolders,
+			skipPermissions: true,
+			provider: 'lmstudio',
+			model: 'q'.repeat(200),
+			effort: 'max',
+			instructions: instructions ?? '',
+			keyDir: `/Users/someone/.solocrew/data/keys`,
+			keys,
+		} as const;
+		const bytes = (args: ReadonlyArray<string>) => args.reduce((total, arg) => total + Buffer.byteLength(arg) + 1, 0);
+		expect(bytes(spriteWindowArgs({socket: 'solocrew', session: 'solocrew'}, longest, true))).toBeLessThan(14 * 1024);
+		// A device's: what its login list replays, its tmux, socket, session, agent, window and config first.
+		const entry = [
+			'/opt/homebrew/bin/tmux',
+			'solocrew',
+			'solocrew',
+			AGENT,
+			longest.window.replaceAll('#', '##'),
+			longest.claudeConfig,
+			...windowArgs(longest, HOME).map(tmuxArgument),
+		];
+		// And what tmux gets of its own there: -u -L, new-window -d -t -n -P -F -c and the folder.
+		expect(bytes(entry) + 200 + Buffer.byteLength(longest.workspace)).toBeLessThan(14 * 1024);
 	});
 });
 
@@ -684,6 +758,406 @@ describe('the window script, in every login shell', () => {
 			},
 		);
 	}
+
+	// fork: an agent on a model provider. Stands in for claude and writes down its arguments, a line each, and
+	// its whole environment.
+	const dumped = path.join(scratch, 'dumped');
+	mkdirSync(dumped);
+	writeFileSync(
+		path.join(dumped, 'claude'),
+		'#!/bin/sh\nfor a; do printf "%s\\n" "$a"; done > "$SOLOCREW_TEST_OUT"\n/usr/bin/env -0 > "$SOLOCREW_TEST_OUT.env"\n',
+	);
+	chmodSync(path.join(dumped, 'claude'), 0o755);
+	// What may send claude elsewhere, pick another credential or turn channels off, each left by a tmux server
+	// or a startup file; and a proxy the login shell exports.
+	const PROVIDER_UNSET = [
+		'ANTHROPIC_API_KEY',
+		'ANTHROPIC_AUTH_TOKEN',
+		'ANTHROPIC_BASE_URL',
+		'ANTHROPIC_MODEL',
+		'ANTHROPIC_SMALL_FAST_MODEL',
+		'ANTHROPIC_DEFAULT_FABLE_MODEL',
+		'ANTHROPIC_DEFAULT_OPUS_MODEL',
+		'ANTHROPIC_DEFAULT_SONNET_MODEL',
+		'ANTHROPIC_DEFAULT_HAIKU_MODEL',
+		'ANTHROPIC_CUSTOM_HEADERS',
+		'ANTHROPIC_PROFILE',
+		'ANTHROPIC_FEDERATION_RULE_ID',
+		'CLAUDE_CODE_OAUTH_TOKEN',
+		'CLAUDE_CODE_SUBAGENT_MODEL',
+		'CLAUDE_CODE_USE_BEDROCK',
+		'CLAUDE_CODE_USE_VERTEX',
+		'CLAUDE_CODE_USE_FOUNDRY',
+		'CLAUDE_CODE_USE_GATEWAY',
+		'CLAUDE_CODE_USE_ANTHROPIC_AWS',
+		'CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD',
+		'CLAUDE_CODE_USE_MANTLE',
+		'ANTHROPIC_UNIX_SOCKET',
+		'CLAUDE_CODE_MAX_CONTEXT_TOKENS',
+		'CLAUDE_CODE_AUTO_COMPACT_WINDOW',
+		'CLAUDE_CODE_MAX_OUTPUT_TOKENS',
+		'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC',
+		'DISABLE_TELEMETRY',
+		'API_TIMEOUT_MS',
+		'LMS_SERVER_HOST',
+	];
+	const elsewhere = {
+		...Object.fromEntries(PROVIDER_UNSET.map((name) => [name, `inherited-${name}`])),
+		NO_PROXY: 'proxy.example',
+	};
+	// The window's values as the app hands them to tmux, each -e's NAME=value.
+	const windowValues = (overrides: Record<string, unknown>): Record<string, string> => {
+		const args = windowArgs({...launch, ...overrides} as Parameters<typeof windowArgs>[0], HOME);
+		return Object.fromEntries(
+			args.flatMap((arg, at) =>
+				args[at - 1] === '-e' ? [[arg.slice(0, arg.indexOf('=')), arg.slice(arg.indexOf('=') + 1)]] : [],
+			),
+		);
+	};
+	// What a shell sets of its own as it runs; zsh exports LOGNAME when none is set.
+	const SHELLS_OWN = ['PWD', 'OLDPWD', 'SHLVL', '_', 'LOGNAME'];
+
+	function launchDumped(shell: string, values: Record<string, string>) {
+		const out = path.join(scratch, `${path.basename(shell)}-dump`);
+		rmSync(out, {force: true});
+		const given = {
+			PATH: `${dumped}:/usr/bin:/bin`,
+			HOME: scratch,
+			SHELL: '/usr/bin/true',
+			SOLOCREW_TEST_OUT: out,
+			...elsewhere,
+			...values,
+			SOLOCREW_WORKSPACE: scratch,
+		};
+		const ran = spawnSync(shell, ['-c', WINDOW_SCRIPT], {encoding: 'utf8', env: given});
+		if (!existsSync(out)) return {given, args: null, env: null, stderr: ran.stderr};
+		const env = Object.fromEntries(
+			readFileSync(`${out}.env`, 'utf8')
+				.split('\0')
+				.slice(0, -1)
+				.map((entry) => [entry.slice(0, entry.indexOf('=')), entry.slice(entry.indexOf('=') + 1)])
+				.filter(([name]) => !SHELLS_OWN.includes(name)),
+		);
+		return {given, args: readFileSync(out, 'utf8').split('\n').slice(0, -1), env, stderr: ran.stderr};
+	}
+
+	const stateDir = path.join(scratch, 'data', 'agents', 'scout');
+	mkdirSync(stateDir, {recursive: true});
+
+	for (const shell of shells.filter((candidate) => existsSync(candidate))) {
+		const name = path.basename(shell);
+
+		it.skipIf(!existsSync('/usr/bin/lockf'))(
+			`${name}: runs an LM Studio agent’s step under the lock, then claude with LM Studio’s environment and nothing inherited that sends it elsewhere`,
+			() => {
+				const key = 'qwen/qwen3-coder-30b@q4_k_m';
+				const said = path.join(scratch, `${name}-step`);
+				const values = {
+					...windowValues({
+						provider: 'lmstudio',
+						model: key,
+						effort: 'medium',
+						stateDir,
+						extraFolders: [awkward, '/Users/someone/notes'],
+						instructions: 'Be brief',
+					}),
+					// For the step itself: what it was given, whether the lock was held (75: taken), and then LM Studio's
+					// port and the model's context.
+					SOLOCREW_LMSTUDIO_STEP: `printf "%s %s " "$0" "$1" > "${said}"; /usr/bin/lockf -t 0 "${stateDir}/../.lmstudio-lock" true 2>/dev/null; echo $? >> "${said}"; echo "41234 65536"`,
+				};
+				const {args, env} = launchDumped(shell, values);
+				expect(readFileSync(said, 'utf8')).toBe(`solocrew-lmstudio ${key} 75\n`);
+				expect(args).toEqual([
+					...channel,
+					'--add-dir',
+					awkward,
+					'--add-dir',
+					'/Users/someone/notes',
+					'--model',
+					key,
+					'--append-system-prompt',
+					'Be brief',
+				]);
+				// 5/3 of the model's context, as Claude Code counts LM Studio's cached tokens twice.
+				const provided: Record<string, string> = {
+					...lmStudioEnvironment(key),
+					ANTHROPIC_BASE_URL: 'http://127.0.0.1:41234',
+					CLAUDE_CODE_MAX_CONTEXT_TOKENS: '109226',
+				};
+				for (const variable of PROVIDER_UNSET)
+					expect([variable, env?.[variable]]).toEqual([variable, provided[variable]]);
+				expect(env).toMatchObject({
+					...provided,
+					CLAUDE_CODE_EFFORT_LEVEL: 'medium',
+					NO_PROXY: 'proxy.example,127.0.0.1',
+					no_proxy: '127.0.0.1',
+				});
+			},
+		);
+
+		it.skipIf(!existsSync('/usr/bin/lockf'))(
+			`${name}: exports the start’s keys after the model provider’s environment, so a key in one of its variables stays`,
+			() => {
+				const {env} = launchDumped(shell, {
+					...windowValues({
+						provider: 'lmstudio',
+						model: 'some/model',
+						stateDir,
+						keyDir,
+						keys: [{env: 'ANTHROPIC_AUTH_TOKEN', key: 'EXAMPLE_KEY'}],
+					}),
+					SOLOCREW_LMSTUDIO_STEP: 'echo "41234 65536"',
+				});
+				// The key file's value, not the placeholder LM Studio's environment sets, nor what was inherited.
+				expect(env?.ANTHROPIC_AUTH_TOKEN).toBe(VALUE);
+				expect(env).toMatchObject({
+					ANTHROPIC_BASE_URL: 'http://127.0.0.1:41234',
+					ANTHROPIC_DEFAULT_OPUS_MODEL: 'some/model',
+				});
+			},
+		);
+
+		it.skipIf(!existsSync('/usr/bin/lockf'))(
+			`${name}: stops before claude when LM Studio’s step fails or prints no port and context, its message left in the window`,
+			() => {
+				const values = (step: string) => ({
+					...windowValues({provider: 'lmstudio', model: 'some/model', stateDir}),
+					SOLOCREW_LMSTUDIO_STEP: step,
+				});
+				const failed = launchDumped(shell, values('echo "LM Studio has no model some/model" >&2; exit 1'));
+				expect(failed.args).toBeNull();
+				expect(failed.stderr).toContain('LM Studio has no model some/model\n');
+				for (const printed of ['', 'oops', '41234 64k', 'port 65536', '41234 65536x']) {
+					expect(launchDumped(shell, values(`echo "${printed}"`)).args).toBeNull();
+				}
+			},
+		);
+
+		it(`${name}: gives an agent without a model provider, and the Steward, the environment and arguments they had`, () => {
+			const cases = [
+				{values: windowValues({}), args: channel},
+				{
+					values: windowValues({
+						window: 'Scout',
+						model: 'sonnet',
+						effort: 'high',
+						instructions: 'Hi',
+						extraFolders: [awkward],
+					}),
+					args: [...channel, '--add-dir', awkward, '--model', 'sonnet', '--append-system-prompt', 'Hi'],
+				},
+			];
+			for (const {values, args} of cases) {
+				expect(values).toMatchObject({
+					SOLOCREW_PROVIDER_ENV: '',
+					SOLOCREW_LMSTUDIO_MODEL: '',
+					SOLOCREW_LMSTUDIO_STEP: '',
+				});
+				const launched = launchDumped(shell, values);
+				expect(launched.args).toEqual(args);
+				// Everything it was given, what it inherited from elsewhere included, but what the window always sets.
+				expect(launched.env).toEqual({
+					...launched.given,
+					PATH: `${launched.given.PATH}:${values.SOLOCREW_EXTRA_PATH}`,
+					CLAUDE_CONFIG_DIR: values.SOLOCREW_CLAUDE_CONFIG_DIR,
+					DISCORD_STATE_DIR: values.SOLOCREW_DISCORD_STATE_DIR,
+					...(values.SOLOCREW_EFFORT !== '' && {CLAUDE_CODE_EFFORT_LEVEL: values.SOLOCREW_EFFORT}),
+				});
+			}
+		});
+	}
+});
+
+// fork: the LM Studio step, run by /bin/sh as the window runs it, with an lms and a curl the test plays under a
+// home of its own; it reads JSON with /usr/bin/plutil, so on macOS only.
+describe.skipIf(process.platform !== 'darwin')('the LM Studio step, with lms and curl answered by the test', () => {
+	const KEY = 'qwen/qwen3-coder-30b';
+	// LM Studio's command-line tool: what it was asked, a line each, and its answers from the home's JSON files.
+	const FAKE_LMS = String.raw`#!/bin/sh
+printf '%s\n' "$*" >> "$HOME/lms-calls"
+case "$*" in
+"server status --json") cat "$HOME/status.json" ;;
+"server start --bind 127.0.0.1") echo "Starting the server"; cp "$HOME/started.json" "$HOME/status.json" ;;
+"ps --json") cat "$HOME/ps.json" ;;
+"ls --llm --json") cat "$HOME/ls.json" ;;
+load\ *) echo "Loading the model"; [ -f "$HOME/load-fails" ] && { printf '%s\n' 'Loading failed' 'Error: not enough memory \c for it' >&2; exit 1; }; cp "$HOME/loaded.json" "$HOME/ps.json" ;;
+*) exit 2 ;;
+esac
+`;
+	// curl as the step's check of LM Studio's server runs it: its arguments, and the HTTP code the test sets.
+	const FAKE_CURL = '#!/bin/sh\nprintf "%s\\n" "$@" > "$HOME/curl-args"\ncat "$HOME/curl-code"\n';
+	let home: string;
+
+	const json = (name: string, value: unknown) => writeFileSync(path.join(home, name), JSON.stringify(value));
+	const local = (fields: Record<string, unknown>) => ({type: 'llm', deviceIdentifier: null, ...fields});
+
+	beforeEach(() => {
+		home = mkdtempSync(path.join(os.tmpdir(), 'solocrew-lmstudio-'));
+		mkdirSync(path.join(home, 'tmp'));
+		const lms = path.join(home, '.lmstudio', 'bin', 'lms');
+		mkdirSync(path.dirname(lms), {recursive: true});
+		writeFileSync(lms, FAKE_LMS);
+		chmodSync(lms, 0o755);
+		writeFileSync(path.join(home, 'curl'), FAKE_CURL);
+		chmodSync(path.join(home, 'curl'), 0o755);
+		// Running on its default port, nothing loaded, the model downloaded with 256K of context.
+		json('status.json', {running: true, port: 1234});
+		json('started.json', {running: true, port: 1234});
+		json('ps.json', []);
+		json('ls.json', [local({modelKey: KEY, displayName: 'Qwen3 Coder 30B', maxContextLength: 262144})]);
+		json('loaded.json', [local({identifier: KEY, modelKey: KEY, contextLength: 131072})]);
+		writeFileSync(path.join(home, 'curl-code'), '200');
+	});
+	afterEach(() => rmSync(home, {recursive: true, force: true}));
+
+	function step() {
+		const ran = spawnSync(
+			'/bin/sh',
+			['-c', LMSTUDIO_STEP.replaceAll('/usr/bin/curl', path.join(home, 'curl')), 'solocrew-lmstudio', KEY],
+			{encoding: 'utf8', env: {HOME: home, PATH: '/usr/bin:/bin', TMPDIR: path.join(home, 'tmp')}},
+		);
+		// Its temporary file is gone, whatever happened.
+		expect(readdirSync(path.join(home, 'tmp'))).toEqual([]);
+		const calls = path.join(home, 'lms-calls');
+		return {
+			code: ran.status,
+			stdout: ran.stdout,
+			stderr: ran.stderr,
+			calls: existsSync(calls) ? readFileSync(calls, 'utf8').trim().split('\n') : [],
+		};
+	}
+	const load = (context: number) => `load ${KEY} --local --identifier ${KEY} -c ${context} -y`;
+
+	it('fits in the tmux command beside the window script, the instructions and the extra folders', () => {
+		expect(Buffer.byteLength(LMSTUDIO_STEP)).toBeLessThan(2048);
+		expect(LMSTUDIO_STEP.match(/\/usr\/bin\/curl/g)).toHaveLength(1);
+	});
+
+	it('keeps a model loaded with enough context as it is, and checks the server takes the placeholder token', () => {
+		json('ps.json', [local({identifier: KEY, modelKey: KEY, contextLength: 98304})]);
+		expect(step()).toEqual({code: 0, stdout: '1234 98304\n', stderr: '', calls: ['server status --json', 'ps --json']});
+		expect(readFileSync(path.join(home, 'curl-args'), 'utf8').trim().split('\n')).toEqual([
+			'--disable',
+			'--noproxy',
+			'*',
+			'-s',
+			'-m',
+			'5',
+			'-o',
+			'/dev/null',
+			'-w',
+			'%{http_code}',
+			'-H',
+			'Authorization: Bearer lmstudio',
+			'http://127.0.0.1:1234/v1/models',
+		]);
+	});
+
+	it('starts a stopped server on this Mac alone, then loads the model under its key with its context up to 131,072', () => {
+		json('status.json', {running: false});
+		json('started.json', {running: true, port: 41234});
+		expect(step()).toEqual({
+			code: 0,
+			stdout: '41234 131072\n',
+			stderr: '',
+			calls: [
+				'server status --json',
+				'server start --bind 127.0.0.1',
+				'server status --json',
+				'ps --json',
+				'ls --llm --json',
+				load(131072),
+				'ps --json',
+			],
+		});
+		// One whose context is shorter gets all of it, and the context read back is the one LM Studio gave it.
+		rmSync(path.join(home, 'lms-calls'));
+		json('ps.json', []);
+		json('ls.json', [local({modelKey: KEY, maxContextLength: 100000})]);
+		json('loaded.json', [local({identifier: KEY, modelKey: KEY, contextLength: 98000})]);
+		expect(step()).toMatchObject({code: 0, stdout: '41234 98000\n', calls: expect.arrayContaining([load(100000)])});
+	});
+
+	it('counts and loads only this Mac’s own models, never one LM Link shares from another, by their exact key', () => {
+		json('ps.json', [
+			local({identifier: KEY, contextLength: 131072, deviceIdentifier: 'studio'}),
+			local({identifier: `${KEY}:2`, contextLength: 131072}),
+		]);
+		json('ls.json', [
+			local({modelKey: KEY, maxContextLength: 262144, deviceIdentifier: 'studio'}),
+			local({modelKey: `${KEY}-instruct`, maxContextLength: 262144}),
+			local({modelKey: KEY, maxContextLength: 81920}),
+		]);
+		json('loaded.json', [
+			local({identifier: KEY, contextLength: 131072, deviceIdentifier: 'studio'}),
+			local({identifier: KEY, contextLength: 81920}),
+		]);
+		expect(step()).toMatchObject({code: 0, stdout: '1234 81920\n', calls: expect.arrayContaining([load(81920)])});
+	});
+
+	const failures: Array<[string, () => void, string]> = [
+		[
+			'loaded with too little context, which it leaves loaded',
+			() => json('ps.json', [local({identifier: KEY, contextLength: 8192})]),
+			`LM Studio has ${KEY} loaded with only 8192 tokens of context, too few for Claude Code; unload it in LM Studio and start the agent again`,
+		],
+		[
+			'not downloaded',
+			() => json('ls.json', [local({modelKey: `${KEY}-instruct`, maxContextLength: 262144})]),
+			`LM Studio has no model ${KEY}`,
+		],
+		[
+			'with too short a context',
+			() => json('ls.json', [local({modelKey: KEY, maxContextLength: 32768})]),
+			`${KEY}’s context is too short for Claude Code`,
+		],
+		[
+			'failing to load, with LM Studio’s last line as it printed it',
+			() => writeFileSync(path.join(home, 'load-fails'), ''),
+			`LM Studio couldn’t load ${KEY}: Error: not enough memory \\c for it`,
+		],
+		[
+			'loaded with less context than it takes',
+			() => json('loaded.json', [local({identifier: KEY, contextLength: 4096})]),
+			`LM Studio didn’t load ${KEY} with enough context for Claude Code`,
+		],
+		[
+			'whose server doesn’t start',
+			() => {
+				json('status.json', {running: false});
+				json('started.json', {running: false});
+			},
+			'LM Studio’s server didn’t start; open LM Studio and start the agent again',
+		],
+		[
+			'whose server asks for a token',
+			() => writeFileSync(path.join(home, 'curl-code'), '401'),
+			'LM Studio’s server asks for an API token; turn off Require Authentication in LM Studio’s server settings',
+		],
+		[
+			'whose server refuses the token',
+			() => writeFileSync(path.join(home, 'curl-code'), '403'),
+			'LM Studio’s server asks for an API token; turn off Require Authentication in LM Studio’s server settings',
+		],
+		[
+			'whose server doesn’t answer',
+			() => writeFileSync(path.join(home, 'curl-code'), '000'),
+			'LM Studio’s server doesn’t answer on 127.0.0.1:1234',
+		],
+		[
+			'without LM Studio',
+			() => rmSync(path.join(home, '.lmstudio'), {recursive: true}),
+			'LM Studio isn’t installed on this Mac',
+		],
+	];
+	for (const [what, prepare, message] of failures) {
+		it(`fails, saying why on its error output alone, for a model ${what}`, () => {
+			prepare();
+			const ran = step();
+			expect(ran).toMatchObject({code: 1, stdout: '', stderr: `${message}\n`});
+			expect(ran.calls.filter((call) => call.startsWith('unload'))).toEqual([]);
+		});
+	}
 });
 
 describe('findSpriteWindow', () => {
@@ -1070,6 +1544,8 @@ describe('checking and starting the Steward, with every command answered by the 
 
 	const config = () => path.join(root, 'SoloCrew', 'harness', 'claude', 'steward');
 	const userHome = () => path.join(root, 'user-home');
+	// This Mac's managed settings stand here, with its managed-settings.d beside them: none unless a test makes them.
+	const managedSettings = () => path.join(root, 'managed', 'managed-settings.json');
 	const ran = (program: string) => fake.calls.filter((call) => path.basename(call.file) === program);
 
 	function start(paths: SoloCrewPaths, overrides: Partial<SpriteStart> = {}, owner: WindowOwner = STEWARD_WINDOW) {
@@ -1086,10 +1562,12 @@ describe('checking and starting the Steward, with every command answered by the 
 				ownerId: '5',
 				channelId: '4',
 				skipPermissions: false,
+				provider: null,
 				model: null,
 				effort: null,
 				instructions: '',
 				homedir: userHome(),
+				managedSettings: managedSettings(),
 				...overrides,
 			},
 			owner,
@@ -1098,17 +1576,22 @@ describe('checking and starting the Steward, with every command answered by the 
 
 	it('leaves claude alone until the config folder exists, because claude would create it', async () => {
 		const {paths} = fakeMac();
-		await expect(checkSprite(config(), paths.binDir)).resolves.toEqual({
+		await expect(checkSprite(config(), paths.binDir, userHome(), managedSettings())).resolves.toEqual({
 			missing: [],
 			loggedIn: false,
 			subscription: null,
 			pluginInstalled: false,
 			loginCommand: `CLAUDE_CONFIG_DIR='${config()}' claude auth login`,
+			lmStudio: false,
+			providerChannelsBlockedBy: null,
 		});
 		expect(ran('claude')).toEqual([]);
 		expect(existsSync(config())).toBe(false);
 		mkdirSync(config(), {recursive: true});
-		await expect(checkSprite(config(), paths.binDir)).resolves.toMatchObject({loggedIn: true, pluginInstalled: false});
+		await expect(checkSprite(config(), paths.binDir, userHome(), managedSettings())).resolves.toMatchObject({
+			loggedIn: true,
+			pluginInstalled: false,
+		});
 		expect(
 			ran('claude')
 				.map((call) => call.args.join(' '))
@@ -1118,7 +1601,7 @@ describe('checking and starting the Steward, with every command answered by the 
 
 	it('asks the user for tmux and claude only, never bun', async () => {
 		const {paths} = fakeMac({tools: ['tmux']});
-		await expect(checkSprite(config(), paths.binDir)).resolves.toMatchObject({
+		await expect(checkSprite(config(), paths.binDir, userHome(), managedSettings())).resolves.toMatchObject({
 			missing: ['claude'],
 			loggedIn: null,
 			subscription: null,
@@ -1137,7 +1620,10 @@ describe('checking and starting the Steward, with every command answered by the 
 		const {paths} = fakeMac();
 		mkdirSync(config(), {recursive: true});
 		authAnswer({loggedIn: true, subscriptionType: 'max'});
-		await expect(checkSprite(config(), paths.binDir)).resolves.toMatchObject({loggedIn: true, subscription: 'max'});
+		await expect(checkSprite(config(), paths.binDir, userHome(), managedSettings())).resolves.toMatchObject({
+			loggedIn: true,
+			subscription: 'max',
+		});
 	});
 
 	it('has no plan when signed out or the answer names none', async () => {
@@ -1153,7 +1639,10 @@ describe('checking and starting the Steward, with every command answered by the 
 		] as const) {
 			fake.reply = reply;
 			authAnswer(answer);
-			await expect(checkSprite(config(), paths.binDir)).resolves.toMatchObject({loggedIn, subscription: null});
+			await expect(checkSprite(config(), paths.binDir, userHome(), managedSettings())).resolves.toMatchObject({
+				loggedIn,
+				subscription: null,
+			});
 		}
 	});
 
@@ -1818,6 +2307,211 @@ describe('checking and starting the Steward, with every command answered by the 
 		const listings = ran('tmux').filter((call) => call.args.includes('list-panes'));
 		expect(listings.length).toBeGreaterThan(0);
 		expect(listings.every((call) => call.args.includes('=solocrew-test:'))).toBe(true);
+	});
+
+	// fork: what an agent on a model provider needs of this Mac.
+	describe('an agent on a model provider', () => {
+		const KEY = 'qwen/qwen3-coder-30b';
+		const lms = () => path.join(userHome(), '.lmstudio', 'bin', 'lms');
+		function withLmStudio(): void {
+			mkdirSync(path.dirname(lms()), {recursive: true});
+			writeFileSync(lms(), '#!/bin/sh\n');
+			chmodSync(lms(), 0o755);
+		}
+		const managedFile = (name: string, settings: unknown) => {
+			const file =
+				name === '' ? managedSettings() : path.join(path.dirname(managedSettings()), 'managed-settings.d', name);
+			mkdirSync(path.dirname(file), {recursive: true});
+			writeFileSync(file, typeof settings === 'string' ? settings : JSON.stringify(settings));
+			return file;
+		};
+		const scout = agentWindow({id: AGENT, name: 'Scout'});
+		function startScout(paths: SoloCrewPaths, overrides: Partial<SpriteStart>) {
+			const workspace = path.join(root, 'SoloCrew', 'workspace', 'scout');
+			mkdirSync(workspace, {recursive: true});
+			return start(paths, {workspace, stateDir: agentStateDir(paths, AGENT), ...overrides}, scout);
+		}
+		const opened = () =>
+			ran('tmux').filter((call) => call.args.includes('new-session') || call.args.includes('new-window'));
+
+		it('checks for LM Studio by its lms alone, never running it, and reads the managed settings for channels', async () => {
+			const {paths} = fakeMac();
+			mkdirSync(config(), {recursive: true});
+			const check = () => checkSprite(config(), paths.binDir, userHome(), managedSettings());
+			await expect(check()).resolves.toMatchObject({lmStudio: false, providerChannelsBlockedBy: null});
+			withLmStudio();
+			const blocking = managedFile('', {permissions: {deny: []}});
+			await expect(check()).resolves.toMatchObject({lmStudio: true, providerChannelsBlockedBy: blocking});
+			expect(ran('lms')).toEqual([]);
+			// Claude Code's own rules: a drop-in, in name order after the file, may allow them; a hidden one counts for nothing.
+			managedFile('10-channels.json', {channelsEnabled: true});
+			managedFile('.20-off.json', {channelsEnabled: false});
+			await expect(check()).resolves.toMatchObject({providerChannelsBlockedBy: null});
+			const later = managedFile('30-off.json', {channelsEnabled: false});
+			await expect(check()).resolves.toMatchObject({providerChannelsBlockedBy: later});
+			rmSync(later);
+			// One there that can't be read, or isn't JSON, blocks them and is named.
+			const broken = managedFile('40-broken.json', '{"channelsEnabled": tru');
+			await expect(check()).resolves.toMatchObject({providerChannelsBlockedBy: broken});
+			rmSync(broken);
+			if (process.getuid?.() !== 0) {
+				const unreadable = managedFile('50-secret.json', {});
+				chmodSync(unreadable, 0o000);
+				await expect(check()).resolves.toMatchObject({providerChannelsBlockedBy: unreadable});
+				chmodSync(unreadable, 0o600);
+			}
+		});
+
+		it('decides channels as Claude Code merges managed settings: the file, then each drop-in, the last that says winning', () => {
+			const managed = '/Library/Application Support/ClaudeCode/managed-settings.json';
+			const dropIn = (name: string, text: string | null) => ({
+				path: `/Library/Application Support/ClaudeCode/managed-settings.d/${name}`,
+				text,
+			});
+			expect(channelsBlockedBy(managed, [])).toBeNull();
+			expect(channelsBlockedBy(managed, [{path: managed, text: '{}'}])).toBe(managed);
+			expect(channelsBlockedBy(managed, [{path: managed, text: '{"channelsEnabled": true}'}])).toBeNull();
+			// A value but true blocks them, named by the file that set it last.
+			const off = dropIn('20-off.json', '{"channelsEnabled": "yes"}');
+			expect(channelsBlockedBy(managed, [{path: managed, text: '{"channelsEnabled": true}'}, off])).toBe(off.path);
+			// Drop-ins alone, none setting it: the folder is named.
+			expect(channelsBlockedBy(managed, [dropIn('10-a.json', '{"env": {}}')])).toBe(
+				'/Library/Application Support/ClaudeCode/managed-settings.d',
+			);
+			for (const text of [null, '', '[]', 'null', '{"channelsEnabled": tr']) {
+				expect(
+					channelsBlockedBy(managed, [dropIn('10-a.json', '{"channelsEnabled": true}'), dropIn('20-b.json', text)]),
+				).toBe(dropIn('20-b.json', text).path);
+			}
+		});
+
+		it('refuses where the sign-in check refuses, before bun, the plugin or the window, saying why', async () => {
+			const {paths} = fakeMac({tools: ['tmux', 'claude', 'bun'], pluginInstalled: true});
+			mkdirSync(config(), {recursive: true});
+			const refused = async (overrides: Partial<SpriteStart>, problem: string, reason: string) => {
+				fake.calls.length = 0;
+				await expect(startScout(paths, overrides)).resolves.toMatchObject({state: 'failed', problem, reason});
+				expect(ran('claude').map((call) => call.args.join(' '))).toEqual(['auth status']);
+				expect(ran('bun')).toEqual([]);
+				expect(opened()).toEqual([]);
+			};
+			await refused(
+				{provider: 'openrouter', model: 'some/model'},
+				'start-error',
+				'The agent’s model provider openrouter isn’t one this version of SoloCrew knows',
+			);
+			await refused({provider: 'kimi', model: null}, 'provider-key-missing', 'The Kimi API key isn’t set');
+			await refused(
+				{provider: 'deepseek', model: 'deepseek-v4-pro[1m]'},
+				'provider-key-missing',
+				'The DeepSeek API key isn’t set',
+			);
+			for (const model of [null, 'qwen3.8-max[1m]']) {
+				await refused({provider: 'lmstudio', model}, 'start-error', 'No LM Studio model is chosen for the agent');
+			}
+			await refused({provider: 'lmstudio', model: KEY}, 'start-error', 'LM Studio isn’t installed on This Mac');
+			withLmStudio();
+			const managed = managedFile('', {});
+			await refused(
+				{provider: 'lmstudio', model: KEY},
+				'channels-blocked',
+				`${managed} turns channels off for an agent on another model provider; "channelsEnabled": true there would allow them`,
+			);
+			managedFile('10-channels.json', {channelsEnabled: true});
+			// What a settings file's env sets outranks the window's: refused, naming the file and the variable.
+			const settings = path.join(config(), 'settings.json');
+			writeFileSync(settings, JSON.stringify({env: {ANTHROPIC_BASE_URL: 'https://gateway.example'}}));
+			await refused(
+				{provider: 'lmstudio', model: KEY},
+				'start-error',
+				`${settings} sets ANTHROPIC_BASE_URL in its env, which outranks what SoloCrew sets for the agent’s model provider`,
+			);
+			rmSync(settings);
+			const dropIn = managedFile('20-quiet.json', {env: {CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1'}});
+			await refused(
+				{provider: 'lmstudio', model: KEY},
+				'start-error',
+				`${dropIn} sets CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC in its env, which outranks what SoloCrew sets for the agent’s model provider`,
+			);
+			const project = path.join(root, 'SoloCrew', 'workspace', 'scout', '.claude', 'settings.local.json');
+			rmSync(dropIn);
+			mkdirSync(path.dirname(project), {recursive: true});
+			writeFileSync(project, JSON.stringify({env: {CLAUDE_CODE_USE_BEDROCK: '1'}}));
+			await refused(
+				{provider: 'lmstudio', model: KEY},
+				'start-error',
+				`${project} sets CLAUDE_CODE_USE_BEDROCK in its env, which outranks what SoloCrew sets for the agent’s model provider`,
+			);
+		});
+
+		it('opens an LM Studio agent’s window with its environment, its model and the step, and leaves others as they were', async () => {
+			const {paths} = fakeMac({tools: ['tmux', 'claude', 'bun'], pluginInstalled: true});
+			mkdirSync(config(), {recursive: true});
+			withLmStudio();
+			await expect(startScout(paths, {provider: 'lmstudio', model: KEY, effort: 'medium'})).resolves.toMatchObject({
+				problem: null,
+			});
+			const [window] = opened();
+			const value = (name: string) => window?.args.find((arg) => arg.startsWith(`${name}=`))?.slice(name.length + 1);
+			expect(value('SOLOCREW_MODEL')).toBe(KEY);
+			expect(value('SOLOCREW_LMSTUDIO_MODEL')).toBe(KEY);
+			expect(value('SOLOCREW_LMSTUDIO_STEP')).toBe(LMSTUDIO_STEP);
+			expect(value('SOLOCREW_PROVIDER_ENV')?.split('\t')).toEqual(
+				Object.entries(lmStudioEnvironment(KEY)).map(([name, setting]) => `${name}=${setting}`),
+			);
+			// Managed settings that would block channels, and no LM Studio, leave an agent on its config's account alone.
+			rmSync(path.dirname(lms()), {recursive: true});
+			managedFile('', {});
+			fake.calls.length = 0;
+			await expect(startScout(paths, {provider: null, model: 'sonnet'})).resolves.toMatchObject({problem: null});
+			const [own] = opened();
+			for (const name of ['SOLOCREW_PROVIDER_ENV', 'SOLOCREW_LMSTUDIO_MODEL', 'SOLOCREW_LMSTUDIO_STEP']) {
+				expect(own?.args).toContain(`${name}=`);
+			}
+		});
+
+		it('lists the models LM Studio has here, its own only, and says why when it can’t', async () => {
+			fakeMac();
+			await expect(lmStudioModelsHere(userHome())).resolves.toEqual({installed: false, models: [], reason: null});
+			withLmStudio();
+			const listed = [
+				local('qwen/qwen3-coder-30b', 'Qwen3 Coder 30B'),
+				{...local('openai/gpt-oss-120b', 'GPT OSS 120B'), deviceIdentifier: 'studio'},
+				local('google/gemma-3-27b', ''),
+				local('-not-a-key', 'Odd'),
+			];
+			const answers: Array<FakeReply> = [
+				{stdout: `${JSON.stringify(listed)}\n`},
+				{code: 1, stderr: 'Connecting to LM Studio\nError: LM Studio is not running\n'},
+				{killed: true},
+				{stdout: 'Loading…'},
+			];
+			fake.reply = () => answers.shift() ?? {code: 99};
+			await expect(lmStudioModelsHere(userHome())).resolves.toEqual({
+				installed: true,
+				models: [
+					{key: 'qwen/qwen3-coder-30b', name: 'Qwen3 Coder 30B'},
+					{key: 'google/gemma-3-27b', name: 'google/gemma-3-27b'},
+				],
+				reason: null,
+			});
+			expect(ran('lms').map((call) => call.args)).toEqual([['ls', '--llm', '--json']]);
+			await expect(lmStudioModelsHere(userHome())).resolves.toEqual({
+				installed: true,
+				models: [],
+				reason: 'Error: LM Studio is not running',
+			});
+			await expect(lmStudioModelsHere(userHome())).resolves.toMatchObject({
+				reason: 'LM Studio didn’t list its models in time',
+			});
+			await expect(lmStudioModelsHere(userHome())).resolves.toMatchObject({
+				reason: 'LM Studio’s list of models couldn’t be read',
+			});
+
+			function local(modelKey: string, displayName: string) {
+				return {type: 'llm', modelKey, displayName, maxContextLength: 131072, deviceIdentifier: null};
+			}
+		});
 	});
 
 	describe('the plugin copy an agent’s main folder loads', () => {

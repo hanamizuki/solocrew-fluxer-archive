@@ -59,13 +59,14 @@ import {
 	installOnDevice,
 	LAUNCH_AGENT,
 	listDeviceFolders,
+	lmStudioModelsOnDevice,
 	newDeviceConfig,
 	repositoryOnDevice,
 	startOnDevice,
 	stopOnDevice,
 	WINDOWS,
 } from '@electron/main/SoloCrewRemote';
-import {agentWindow, type SpriteStart} from '@electron/main/SoloCrewSprite';
+import {agentWindow, LMSTUDIO_STEP, type SpriteStart} from '@electron/main/SoloCrewSprite';
 import {
 	SOLOCREW_CHANNELS,
 	type SoloCrewAgent,
@@ -166,6 +167,8 @@ const SETTING: DeviceSetting = {
 	launchctl: path.join(world, 'launchctl'),
 	// No Command Line Tools there, unless a test says otherwise: git is the one in the device's PATH, if any.
 	xcodeSelect: path.join(world, 'xcode-select'),
+	// None there, unless a test makes it: the device's managed settings are the test's own, never this Mac's.
+	managedSettings: path.join(world, 'managed', 'managed-settings.json'),
 };
 
 // The other Mac's ssh login: options parsed as ssh's, the key file required, then the command run
@@ -249,6 +252,11 @@ if (args.includes('--channels')) {
 			EXAMPLE_TOKEN: process.env.EXAMPLE_TOKEN ?? null,
 			GONE_TOKEN: process.env.GONE_TOKEN ?? null,
 			PATH: process.env.PATH,
+			// Where an agent on a model provider sends its requests, and with what.
+			ANTHROPIC_BASE_URL: process.env.ANTHROPIC_BASE_URL ?? null,
+			ANTHROPIC_AUTH_TOKEN: process.env.ANTHROPIC_AUTH_TOKEN ?? null,
+			ANTHROPIC_DEFAULT_OPUS_MODEL: process.env.ANTHROPIC_DEFAULT_OPUS_MODEL ?? null,
+			CLAUDE_CODE_MAX_CONTEXT_TOKENS: process.env.CLAUDE_CODE_MAX_CONTEXT_TOKENS ?? null,
 		},
 	}) + '\n');
 	// A line of the window's that looks like one of the scripts' own.
@@ -737,6 +745,92 @@ describe.skipIf(!MAC)('reading a device for the form', () => {
 		await expect(checkOnDevice(fake.tools, paths, offline, elsewhere, [], SETTING)).rejects.toThrow(
 			/^Couldn’t reach studio: ssh: connect to host .* Operation timed out$/,
 		);
+	});
+
+	it('says whether LM Studio is there, never running it, and which managed settings there keep channels off', async () => {
+		const device = setDevice();
+		const config = path.join(deviceHome(), 'SoloCrew', 'harness', 'claude', 'steward');
+		const managed = SETTING.managedSettings;
+		const dropIns = path.join(path.dirname(managed), 'managed-settings.d');
+		const check = () => checkOnDevice(fake.tools, paths, device, config, [], SETTING);
+		try {
+			await expect(check()).resolves.toMatchObject({lmStudio: false, providerChannelsBlockedBy: null});
+			// It would leave a mark, were it run.
+			executable(path.join(deviceHome(), '.lmstudio', 'bin', 'lms'), `#!/bin/sh\ntouch '${deviceHome()}/lms-ran'\n`);
+			mkdirSync(dropIns, {recursive: true});
+			// Empty, and the last line of what the device says of them: not JSON, so channels are off.
+			writeFileSync(managed, '');
+			await expect(check()).resolves.toMatchObject({lmStudio: true, providerChannelsBlockedBy: managed});
+			expect(existsSync(path.join(deviceHome(), 'lms-ran'))).toBe(false);
+			// Merged as Claude Code merges them: the file, then each *.json beside it in name order, hidden ones left out.
+			writeFileSync(managed, JSON.stringify({env: {}}));
+			writeFileSync(path.join(dropIns, '10-on.json'), JSON.stringify({channelsEnabled: true}));
+			writeFileSync(path.join(dropIns, '.20-off.json'), JSON.stringify({channelsEnabled: false}));
+			writeFileSync(path.join(dropIns, '20-notes.txt'), JSON.stringify({channelsEnabled: false}));
+			await expect(check()).resolves.toMatchObject({providerChannelsBlockedBy: null});
+			const later = path.join(dropIns, `30-${ODD}.json`);
+			writeFileSync(later, JSON.stringify({channelsEnabled: false}));
+			await expect(check()).resolves.toMatchObject({providerChannelsBlockedBy: later});
+			rmSync(later);
+			if (!AS_ROOT) {
+				// One that can't be read keeps them off and is named; so is a folder that can't be listed.
+				const secret = path.join(dropIns, '40-secret.json');
+				writeFileSync(secret, '{}', {mode: 0o000});
+				await expect(check()).resolves.toMatchObject({providerChannelsBlockedBy: secret});
+				rmSync(secret);
+				chmodSync(dropIns, 0o000);
+				try {
+					await expect(check()).resolves.toMatchObject({providerChannelsBlockedBy: dropIns});
+				} finally {
+					chmodSync(dropIns, 0o755);
+				}
+			}
+		} finally {
+			rmSync(path.dirname(managed), {recursive: true, force: true});
+		}
+	});
+
+	it('lists the models LM Studio has there in a script of its own, which a slow lms never holds up', async () => {
+		const device = setDevice();
+		await expect(lmStudioModelsOnDevice(fake.tools, paths, device)).resolves.toEqual({
+			installed: false,
+			models: [],
+			reason: null,
+		});
+		const lms = path.join(deviceHome(), '.lmstudio', 'bin', 'lms');
+		writeFileSync(
+			path.join(deviceHome(), 'ls.json'),
+			JSON.stringify([
+				{type: 'llm', modelKey: 'qwen/qwen3-coder-30b', displayName: 'Qwen3 Coder 30B', deviceIdentifier: null},
+				{type: 'llm', modelKey: 'openai/gpt-oss-120b', displayName: 'GPT OSS 120B', deviceIdentifier: 'elsewhere'},
+			]),
+		);
+		executable(lms, `#!/bin/sh\n[ "$*" = "ls --llm --json" ] || exit 2\ncat '${deviceHome()}/ls.json'\n`);
+		// Its watchdog holds nothing of the connection: an answer in time ends the call then.
+		const began = Date.now();
+		await expect(lmStudioModelsOnDevice(fake.tools, paths, device, 5)).resolves.toEqual({
+			installed: true,
+			models: [{key: 'qwen/qwen3-coder-30b', name: 'Qwen3 Coder 30B'}],
+			reason: null,
+		});
+		expect(Date.now() - began).toBeLessThan(4000);
+		executable(
+			lms,
+			'#!/bin/sh\necho "Connecting to LM Studio" >&2\necho "Error: LM Studio is not running" >&2\nexit 1\n',
+		);
+		await expect(lmStudioModelsOnDevice(fake.tools, paths, device, 5)).resolves.toEqual({
+			installed: true,
+			models: [],
+			reason: 'Error: LM Studio is not running',
+		});
+		executable(lms, '#!/bin/sh\nexec sleep 30\n');
+		const slow = Date.now();
+		await expect(lmStudioModelsOnDevice(fake.tools, paths, device, 1)).resolves.toEqual({
+			installed: true,
+			models: [],
+			reason: 'LM Studio didn’t list its models in time',
+		});
+		expect(Date.now() - slow).toBeLessThan(8000);
 	});
 
 	it('lists the folders under its workspace, hidden ones left out, and makes one there', async () => {
@@ -1456,6 +1550,7 @@ function agentOn(device: SoloCrewDeviceRecord, mainFolder: string, config: strin
 		extraFolders: [path.join(deviceHome(), 'Notes and "drafts"'), path.join(deviceHome(), `it's $HOME`)],
 		device: device.id,
 		chatMode: 'forum',
+		provider: null,
 		model: 'sonnet',
 		effort: 'high',
 		applicationId: '7',
@@ -1482,6 +1577,7 @@ function startOf(agent: SoloCrewAgent): SpriteStart {
 		ownerId: '5',
 		channelId: '4',
 		skipPermissions: agent.skipPermissions,
+		provider: agent.provider,
 		model: agent.model,
 		effort: agent.effort,
 		instructions: `SoloCrew chat mode: forum, with "quotes", 'apostrophes', $HOME and \\.`,
@@ -1601,6 +1697,129 @@ describe.skipIf(!MAC || TMUX === undefined)('an agent on a device', () => {
 		expect(state.pluginInstalls).toBe(1);
 		// The window is the agent's, and the status reads it.
 		expect(tmux('list-panes', '-s', '-t', '=solocrew-test:', '-F', '#{@solocrew_agent}').trim()).toBe(agent.id);
+	});
+
+	// fork: LM Studio there, as its command-line tool answers the step: running on `port`, the model downloaded
+	// with 256K of context, and loaded with 128K once the step loads it.
+	function lmStudioOn(home: string, port: number, key: string): void {
+		executable(
+			path.join(home, '.lmstudio', 'bin', 'lms'),
+			String.raw`#!/bin/sh
+printf '%s\n' "$*" >> "$HOME/lms-calls"
+case "$*" in
+"server status --json") printf '{"running":true,"port":${port}}' ;;
+"ps --json") cat "$HOME/lms-ps.json" 2>/dev/null || echo '[]' ;;
+"ls --llm --json") printf '[{"type":"llm","modelKey":"${key}","maxContextLength":262144,"deviceIdentifier":null}]' ;;
+"load ${key} --local --identifier ${key} -c 131072 -y") printf '[{"identifier":"${key}","contextLength":131072,"deviceIdentifier":null}]' > "$HOME/lms-ps.json" ;;
+*) exit 2 ;;
+esac
+`,
+		);
+	}
+
+	it('starts one on LM Studio there: its step loads the model, claude gets LM Studio’s environment, its entry no secret', async () => {
+		const KEY = 'qwen/qwen3-coder-30b';
+		// LM Studio's server, as the step's check of it reaches it: any GET answered.
+		const server = net.createServer((socket) =>
+			socket.once('data', () => socket.end('HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}')),
+		);
+		await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+		try {
+			const {port} = server.address() as net.AddressInfo;
+			const {home, agent, status} = await started(() => lmStudioOn(deviceHome(), port, KEY), {
+				provider: 'lmstudio',
+				model: KEY,
+			});
+			expect(status).toMatchObject({problem: null});
+			const [run] = await claudeRuns();
+			expect(after(run.args, '--model')).toEqual([KEY]);
+			expect(run.env).toMatchObject({
+				ANTHROPIC_BASE_URL: `http://127.0.0.1:${port}`,
+				ANTHROPIC_AUTH_TOKEN: 'lmstudio',
+				ANTHROPIC_DEFAULT_OPUS_MODEL: KEY,
+				CLAUDE_CODE_MAX_CONTEXT_TOKENS: '218453',
+				CLAUDE_CODE_EFFORT_LEVEL: 'high',
+			});
+			expect(readFileSync(path.join(home, 'lms-calls'), 'utf8')).toContain(
+				`load ${KEY} --local --identifier ${KEY} -c 131072 -y\n`,
+			);
+			// Its entry on the login list: the step, the model and LM Studio's placeholder token, which is no
+			// secret, and never the bot's token.
+			const entry = path.join(home, '.solocrew', 'autostart', agent.id);
+			expect(readFileSync(entry, 'utf8')).not.toContain(TOKEN);
+			const words = execFileSync('/bin/sh', ['-c', '. "$1"; printf "%s\\0" "$@"', 'sh', entry], {encoding: 'utf8'})
+				.split('\0')
+				.slice(0, -1);
+			expect(words).toContain(`SOLOCREW_MODEL=${KEY}`);
+			expect(words).toContain(`SOLOCREW_LMSTUDIO_MODEL=${KEY}`);
+			expect(words).toContain(`SOLOCREW_LMSTUDIO_STEP=${LMSTUDIO_STEP}`);
+			const provided = words.find((word) => word.startsWith('SOLOCREW_PROVIDER_ENV='));
+			expect(provided?.split('\t')).toContain('ANTHROPIC_AUTH_TOKEN=lmstudio');
+		} finally {
+			server.close();
+		}
+	});
+
+	it('refuses one on a model provider there as here, before bun, the plugin or the window, saying why', async () => {
+		const KEY = 'qwen/qwen3-coder-30b';
+		const managed = SETTING.managedSettings;
+		const refused = async (
+			prepare: (config: string) => void,
+			overrides: Partial<SpriteStart>,
+			problem: string,
+			reason: string,
+		) => {
+			const {home, config, status} = await started(prepare, overrides);
+			expect(status).toMatchObject({state: 'failed', problem, reason});
+			expect(existsSync(path.join(home, '.solocrew', 'bin', 'bun'))).toBe(false);
+			expect(existsSync(path.join(config, 'plugins', 'test-installs.json'))).toBe(false);
+			expect(spawnSync(TMUX as string, ['-L', SOCKET, 'list-windows', '-t', '=solocrew-test:']).status).not.toBe(0);
+		};
+		try {
+			await refused(
+				() => {},
+				{provider: 'kimi', model: 'k3.1-pro'},
+				'provider-key-missing',
+				'The Kimi API key isn’t set',
+			);
+			await refused(() => {}, {provider: 'lmstudio', model: KEY}, 'start-error', 'LM Studio isn’t installed on studio');
+			const withLmStudio = () => lmStudioOn(deviceHome(), 1, KEY);
+			mkdirSync(path.dirname(managed), {recursive: true});
+			writeFileSync(managed, '{}');
+			await refused(
+				withLmStudio,
+				{provider: 'lmstudio', model: KEY},
+				'channels-blocked',
+				`${managed} turns channels off for an agent on another model provider; "channelsEnabled": true there would allow them`,
+			);
+			const dropIn = path.join(path.dirname(managed), 'managed-settings.d', '10-gateway.json');
+			mkdirSync(path.dirname(dropIn), {recursive: true});
+			writeFileSync(
+				dropIn,
+				JSON.stringify({channelsEnabled: true, env: {ANTHROPIC_BASE_URL: 'https://gateway.example'}}),
+			);
+			await refused(
+				withLmStudio,
+				{provider: 'lmstudio', model: KEY},
+				'start-error',
+				`${dropIn} sets ANTHROPIC_BASE_URL in its env, which outranks what SoloCrew sets for the agent’s model provider`,
+			);
+			writeFileSync(dropIn, JSON.stringify({channelsEnabled: true}));
+			await refused(
+				(config) => {
+					withLmStudio();
+					writeFileSync(
+						path.join(config, 'settings.json'),
+						JSON.stringify({env: {ANTHROPIC_AUTH_TOKEN: 'sk-elsewhere'}}),
+					);
+				},
+				{provider: 'lmstudio', model: KEY},
+				'start-error',
+				`${path.join(deviceHome(), 'SoloCrew', 'harness', 'claude', 'steward', 'settings.json')} sets ANTHROPIC_AUTH_TOKEN in its env, which outranks what SoloCrew sets for the agent’s model provider`,
+			);
+		} finally {
+			rmSync(path.dirname(managed), {recursive: true, force: true});
+		}
 	});
 
 	it('trusts the main folder however large Claude’s state file is', async () => {
@@ -2046,6 +2265,7 @@ describe.skipIf(!MAC || TMUX === undefined)('a Steward on a device', () => {
 			ownerId: '5',
 			channelId: '4',
 			skipPermissions: false,
+			provider: null,
 			model: null,
 			effort: null,
 			instructions: stewardInstructions('studio'),
@@ -2864,6 +3084,16 @@ describe.skipIf(!MAC)('the settings API for devices', () => {
 		expect(readFileSync(entry, 'utf8')).toBe('set --\n');
 		await call(SOLOCREW_CHANNELS.saveAgent, {id: saved.id, skipPermissions: true});
 		expect(existsSync(entry)).toBe(false);
+		// A change of model provider alone does it too.
+		writeFileSync(entry, 'set --\n');
+		await call(SOLOCREW_CHANNELS.saveAgent, {id: saved.id, provider: 'lmstudio'});
+		expect(existsSync(entry)).toBe(false);
+		// And its form lists the models LM Studio has there: none, as the device has no LM Studio.
+		await expect(call(SOLOCREW_CHANNELS.lmStudioModels, device.id)).resolves.toEqual({
+			installed: false,
+			models: [],
+			reason: null,
+		});
 		// Its status comes from the device, which says when it can't be reached; then it may be running
 		// there, so it isn't renamed.
 		writeFileSync(path.join(world, 'devices', `${STUDIO}.json`), JSON.stringify({offline: true}));

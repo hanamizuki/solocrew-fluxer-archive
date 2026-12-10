@@ -230,7 +230,7 @@ describe('the keys a start gets', () => {
 		await expect(startKeys(start)).rejects.toThrow('A start’s keys give one environment variable two keys');
 		first = [];
 		second = Array.from({length: 40}, (_pair, at) => ({env: `TOKEN_${at}_${'X'.repeat(100)}`, key: 'SENTRY_TOKEN'}));
-		await expect(startKeys(start)).rejects.toThrow('A start’s keys are too many for its window, 4 KB of names at most');
+		await expect(startKeys(start)).rejects.toThrow('A start’s keys are too many for its window, 1 KB of names at most');
 		second = [];
 	});
 });

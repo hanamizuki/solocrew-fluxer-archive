@@ -89,6 +89,7 @@ import {
 	installOnDevice,
 	keysOnDevice,
 	listDeviceFolders,
+	lmStudioModelsOnDevice,
 	newDeviceConfig,
 	removeDeviceFolder,
 	removeKeyOnDevice,
@@ -103,6 +104,7 @@ import {
 	attachCommand,
 	checkSprite,
 	isDefaultClaudeConfig,
+	lmStudioModelsHere,
 	type SpriteStart,
 	STEWARD_WINDOW,
 	spriteStatus,
@@ -119,6 +121,7 @@ import {
 	isNewConfigName,
 	isPlatform,
 	SOLOCREW_CHANNELS,
+	SOLOCREW_MODELS,
 	type SoloCrewAgent,
 	type SoloCrewAgentRecord,
 	type SoloCrewClaimedAgent,
@@ -141,6 +144,7 @@ import {
 	type SoloCrewStatus,
 	THIS_MAC,
 } from '@fluxer/desktop_ipc/src/SoloCrewContract';
+import {LMSTUDIO, modelFits, soloCrewProvider} from '@fluxer/desktop_ipc/src/SoloCrewProviders';
 import {isRecord} from '@fluxer/record_utils/src/RecordGuards';
 import {BrowserWindow, dialog, type IpcMainInvokeEvent, ipcMain, type OpenDialogOptions} from 'electron';
 
@@ -344,15 +348,15 @@ async function windowsOf(
 
 /**
  * Starts the Steward or an agent with what `load` reads: its record, the folder claude starts in,
- * the folders it may reach, the plugin's state folder, and an agent's model, effort and chat-mode
- * instructions. Not set up while there is no record, bot token, owner, channel or server yet. Why it
- * failed is kept under the owner's value.
+ * the folders it may reach, the plugin's state folder, and an agent's model provider, model, effort and
+ * chat-mode instructions. Not set up while there is no record, bot token, owner, channel or server yet.
+ * Why it failed is kept under the owner's value.
  */
 async function start(
 	owner: WindowOwner,
 	paths: SoloCrewPaths,
 	load: () => Promise<
-		Pick<SpriteStart, 'workspace' | 'extraFolders' | 'stateDir' | 'model' | 'effort' | 'instructions'> & {
+		Pick<SpriteStart, 'workspace' | 'extraFolders' | 'stateDir' | 'provider' | 'model' | 'effort' | 'instructions'> & {
 			// An agent's or a device Steward's has its device; this Mac's Steward's has none.
 			readonly record: (Omit<SoloCrewSpriteRecord, 'guildCreated'> & {readonly device?: SoloCrewDevice}) | null;
 		}
@@ -410,7 +414,9 @@ function startSteward(paths: SoloCrewPaths): Promise<SoloCrewStatus> {
 			workspace: config.workspace,
 			extraFolders: [],
 			stateDir: paths.spriteStateDir,
-			// None of an agent's settings: it starts as it always has, with the effort it inherits.
+			// None of an agent's settings: it starts as it always has, on its config's own account, with the
+			// effort it inherits.
+			provider: null,
 			model: null,
 			effort: null,
 			instructions: '',
@@ -442,6 +448,8 @@ async function startAgent(paths: SoloCrewPaths, agent: SoloCrewAgentRecord): Pro
 				workspace: agent.mainFolder,
 				extraFolders: agent.extraFolders,
 				stateDir: agentStateDir(paths, agent.id),
+				// Checked where the start checks the sign-in, on its Mac: a running window just answers its status.
+				provider: agent.provider,
 				model: agent.model,
 				effort: agent.effort,
 				// Without a channel it isn't set up and doesn't start.
@@ -493,6 +501,7 @@ async function startDeviceSteward(paths: SoloCrewPaths, steward: SoloCrewDeviceS
 				workspace: '',
 				extraFolders: [],
 				stateDir: agentStateDir(paths, steward.id),
+				provider: null,
 				model: null,
 				effort: null,
 				// A device removed since has no name, nor a start: startOnDevice says it can't be reached.
@@ -755,6 +764,7 @@ const LAUNCH_FIELDS: ReadonlyArray<keyof SoloCrewAgentRecord> = [
 	'mainFolder',
 	'extraFolders',
 	'skipPermissions',
+	'provider',
 	'model',
 	'effort',
 	'chatMode',
@@ -890,6 +900,14 @@ async function saveAgent(paths: SoloCrewPaths, value: unknown, facts: DeviceFact
 	if (changesSpriteOwner(current, update)) {
 		throw new Error('This agent was set up by another account or on another server');
 	}
+	// The provider and the model the record is left with fit together, for a new agent and for a save that
+	// sends either. One read with a model that doesn't fit keeps it through a save of other fields: its start
+	// is refused until a model that fits is saved.
+	if (current === null || sent.provider !== undefined || sent.model !== undefined) {
+		const provider = sent.provider !== undefined ? sent.provider : (current?.provider ?? null);
+		const model = sent.model !== undefined ? sent.model : (current?.model ?? null);
+		if (!modelFits(provider, model)) throw new Error(fittingModels(provider));
+	}
 	const agent = mergeAgent(current, id, fields);
 	if (agent === null) throw new Error('A new agent needs a name, a Claude config and a main folder');
 	// A channel is a text channel or a forum for good: an agent moves between Forum and the text
@@ -899,6 +917,19 @@ async function saveAgent(paths: SoloCrewPaths, value: unknown, facts: DeviceFact
 		throw new Error('Switching to or from Forum needs a new channel');
 	}
 	return saveRecord(paths, config, AGENTS, current, agent, token, facts);
+}
+
+/** What fits as the model of an agent on `provider` (null: the Claude config's own account), for a save refused one. */
+function fittingModels(provider: string | null): string {
+	const known = soloCrewProvider(provider);
+	if (provider === null || known === undefined) {
+		return `On its Claude config’s own account, an agent’s model is one of ${SOLOCREW_MODELS.join(', ')}, or none for the config’s own`;
+	}
+	if (known.id === LMSTUDIO) {
+		return 'With LM Studio, an agent’s model is a model key as LM Studio names it: 1 to 200 letters, digits and . _ - / @ :, not starting with -';
+	}
+	const models = known.models.map(({id}) => id);
+	return `With ${known.name}, an agent’s model is one of ${models.join(', ')}, or none for ${models[0]}`;
 }
 
 /** Saves a Steward on a device, in the shared queue, with what its device said before it (askDeviceFacts). */
@@ -1221,6 +1252,16 @@ export function registerSoloCrewHandlers(): void {
 				if (typeof value !== 'string' || !claudeConfigs.includes(value)) throw new Error('Unknown Claude config');
 				return checkSprite(value, paths.binDir);
 			});
+		},
+		false,
+	);
+	// For the form once LM Studio is chosen: lms may take seconds there, so outside the shared queue.
+	handle(
+		SOLOCREW_CHANNELS.lmStudioModels,
+		async (_event, value) => {
+			const paths = soloCrewPaths();
+			const device = deviceNamed(await readSoloCrewConfig(paths), value);
+			return device === null ? lmStudioModelsHere() : lmStudioModelsOnDevice(SYSTEM_OPENSSH, paths, device);
 		},
 		false,
 	);

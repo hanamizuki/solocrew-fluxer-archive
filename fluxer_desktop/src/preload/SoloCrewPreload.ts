@@ -30,6 +30,7 @@ import {
 	type SoloCrewInstructionsSaved,
 	type SoloCrewKeyChange,
 	type SoloCrewKeysOn,
+	type SoloCrewLmStudioModels,
 	type SoloCrewNewConfig,
 	type SoloCrewPairing,
 	type SoloCrewPairRequest,
@@ -133,6 +134,8 @@ export function createSoloCrewPreloadAPI(
 				renderer.invoke(SOLOCREW_CHANNELS.keysOn, device, keys) as Promise<SoloCrewKeysOn>,
 			checkConfig: (platform: Exclude<SoloCrewPlatform, 'claude'>, path: string, device?: SoloCrewDevice) =>
 				renderer.invoke(SOLOCREW_CHANNELS.checkConfig, platform, path, device) as Promise<SoloCrewConfigCheck>,
+			lmStudioModels: (device: SoloCrewDevice) =>
+				renderer.invoke(SOLOCREW_CHANNELS.lmStudioModels, device) as Promise<SoloCrewLmStudioModels>,
 		}),
 	});
 }

@@ -339,6 +339,7 @@ describe('agents', () => {
 			extraFolders: [],
 			device: 'local',
 			chatMode: 'direct',
+			provider: null,
 			model: null,
 			effort: 'max',
 			applicationId: null,
@@ -391,6 +392,41 @@ describe('agents', () => {
 		expect((await readSoloCrewConfig(paths)).agents).toEqual([
 			{...made, chatMode: 'direct', model: null, effort: 'max'},
 		]);
+	});
+
+	it('reads a model provider as recorded, one this build doesn’t know and a model that doesn’t fit it included', async () => {
+		const paths = soloCrewPaths({SOLOCREW_HOME: root});
+		const ids = [AGENT, OTHER, '5a4b3c2d-1e0f-4a9b-8c7d-6e5f4a3b2c1d', '9f8e7d6c-5b4a-4321-8fed-cba987654321'];
+		const recorded = [
+			{provider: 'lmstudio', model: 'qwen/qwen3-coder-30b'},
+			// A later build's: kept as it is, so the agent never quietly runs on the config's own account.
+			{provider: 'openrouter', model: 'some/model'},
+			// Kept as read: an edit of other fields saves it, and its start is refused until one fits.
+			{provider: 'kimi', model: 'opus'},
+			// Without a provider, a model as before: none for one this build doesn't know.
+			{model: 'k3.1-pro'},
+		];
+		await writeFile(
+			paths.configFile,
+			JSON.stringify({agents: recorded.map((fields, at) => ({...made, provider: undefined, ...fields, id: ids[at]}))}),
+		);
+		expect((await readSoloCrewConfig(paths)).agents.map(({provider, model}) => ({provider, model}))).toEqual([
+			{provider: 'lmstudio', model: 'qwen/qwen3-coder-30b'},
+			{provider: 'openrouter', model: 'some/model'},
+			{provider: 'kimi', model: 'opus'},
+			{provider: null, model: null},
+		]);
+		// A provider that isn't a string, or a model no provider takes, isn't read as one.
+		await writeFile(
+			paths.configFile,
+			JSON.stringify({
+				agents: [
+					{...made, provider: 7},
+					{...made, id: OTHER, provider: 'lmstudio', model: 'has space'},
+				],
+			}),
+		);
+		expect((await readSoloCrewConfig(paths)).agents).toEqual([{...made, id: OTHER, provider: 'lmstudio', model: null}]);
 	});
 
 	it('keeps recorded ids when a retried setup sends more, and replaces the extra folders as a whole', () => {
@@ -459,6 +495,32 @@ describe('agents', () => {
 
 describe('readAgentUpdate', () => {
 	const offered = [CONFIG];
+
+	it('takes a known provider or none, and a model of any provider, leaving their fit to the save', () => {
+		const update = {provider: 'lmstudio', model: 'openai/gpt-oss-20b@mxfp4'} as const;
+		expect(readAgentUpdate(update, offered)).toEqual(update);
+		for (const fields of [
+			{provider: null, model: null},
+			{provider: 'qwen', model: 'qwen3.8-max[1m]'},
+			{provider: 'deepseek'},
+			// A model that doesn't fit the provider still has the shape of one: the save refuses it.
+			{provider: 'kimi', model: 'opus'},
+		]) {
+			expect(readAgentUpdate(fields, offered)).toEqual(fields);
+		}
+		for (const fields of [
+			{provider: 'openrouter'},
+			{provider: 'LM Studio'},
+			{provider: ''},
+			{model: 'has space'},
+			{model: '-flag'},
+			{model: 'x'.repeat(201)},
+			{model: 'made-up[1m]'},
+			{model: 7},
+		]) {
+			expect(readAgentUpdate(fields, offered)).toBeNull();
+		}
+	});
 
 	it('accepts well-formed fields', () => {
 		const update = {

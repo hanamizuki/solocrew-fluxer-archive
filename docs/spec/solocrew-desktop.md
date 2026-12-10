@@ -48,7 +48,7 @@ local half.
   server's API address, and the agents (under `agents`; see Agents): each with the ID the
   Mac app gave it when it was first saved, its name, harness (`claude`), Claude config
   folder, main folder, extra folders, device (`local` for this Mac, else a paired device's ID;
-  see Agents on devices), chat mode, model, effort, bot
+  see Agents on devices), chat mode, model provider, model, effort, bot
   application and user IDs, crew, channel, owner, the server's API address and whether it
   asks before each action, the paired devices (under `devices`; see Devices), the Stewards on
   them (under `stewards`), which Steward is resident (under `resident`; see Stewards on
@@ -407,11 +407,15 @@ through Claude's official Discord channel plugin.
   runs anywhere else, and runs
   `claude --allowedTools mcp__plugin_discord_discord --channels plugin:discord@claude-plugins-official`,
   followed by one `--add-dir` for each extra folder an agent has (the Steward has none),
-  then an agent's model and chat-mode instructions (see Agents),
+  then an agent's model and chat-mode instructions (see Agents), after the environment and
+  the LM Studio step of an agent on a model provider (`SOLOCREW_PROVIDER_ENV`,
+  `SOLOCREW_LMSTUDIO_MODEL` and `SOLOCREW_LMSTUDIO_STEP`, empty for every other agent and
+  the Steward; see Model providers under Agents),
   with `DISCORD_STATE_DIR` set to the state folder and `CLAUDE_CONFIG_DIR` set to the chosen
   config, except for
   `~/.claude`, where it stays unset because Claude Code keeps that config's sign-in under
-  the unset name. Before claude runs, the script hands it the start's keys (see Keys):
+  the unset name. Last before claude runs, after a model provider's environment and step, the
+  script hands it the start's keys (see Keys):
   `SOLOCREW_KEY_DIR` names the keys folder and `SOLOCREW_KEYS` holds the start's pairs as
   `env=key`, separated by spaces, both set even when empty and holding names only; for each pair
   it unsets `env`, whatever the tmux server or a startup file set, and, while
@@ -628,7 +632,8 @@ Agent and listed on the Agents tab, both through the settings API.
   model it uses and how hard it thinks. The chat mode is `direct`, `thread` (a thread for
   each message in its channel) or `forum` (its channel is a forum); the model is one of
   Claude Code's aliases `opus`, `sonnet`, `haiku` or `fable`, which follow the latest
-  version, or none, for the Claude config's own model; the effort is `low`, `medium`, `high`,
+  version, or none, for the Claude config's own model (with a model provider, that provider's;
+  see Model providers); the effort is `low`, `medium`, `high`,
   `xhigh` or `max`. A save takes only these values. An agent record without these settings,
   or with a value the app doesn't know, reads as `direct`, no model and `max`, and
   so does a new agent whose first save names none of them. A channel is a text channel or a
@@ -699,6 +704,156 @@ Agent and listed on the Agents tab, both through the settings API.
   another. It says neither why an earlier start failed, nor an earlier window's last lines,
   nor that its name is taken by its own new window before the app marks it. A start asked for
   with a value that isn't an agent's ID is refused at once.
+- Model providers: an agent's Claude Code can send its model requests to another provider's
+  Anthropic-compatible endpoint, or to a model LM Studio serves on the agent's Mac, while everything else
+  stays its own: the Claude config (instructions, skills, memory, sign-in), the Discord plugin, the
+  channel and the window. Claude Code does this through environment variables. The Steward and the
+  Stewards on devices have no provider.
+  - The list, fixed and shared by the Mac app and the window (`SoloCrewProviders.ts` in
+    `packages/desktop_ipc`), gives each provider its ID, its name, whether it bills per token, the key
+    store's name for its API key and its models, the default first: `kimi` (Kimi, `KIMI_API_KEY`:
+    `k3.1-pro` Kimi K3.1 Pro), `qwen` (Qwen, `QWEN_API_KEY`: `qwen3.8-max[1m]` Qwen3.8 Max,
+    `qwen3.8-flash[1m]` Qwen3.8 Flash), `glm` (GLM, `GLM_API_KEY`: `glm-5.3[1m]` GLM-5.3,
+    `glm-5.3-flash[1m]` GLM-5.3 Flash), `minimax` (MiniMax, `MINIMAX_API_KEY`: `MiniMax-M4[1m]`
+    MiniMax-M4, `MiniMax-M3.1-Flash[1m]` MiniMax-M3.1 Flash), `deepseek` (DeepSeek, `DEEPSEEK_API_KEY`, the
+    only one billed per token: `deepseek-flash[1m]` DeepSeek V4.1 Flash, `deepseek-v4-pro[1m]` DeepSeek V4
+    Pro) and `lmstudio` (LM Studio, no key: the LLMs LM Studio has downloaded on that Mac). `[1m]` is
+    Claude Code's own context marker, which it strips before a request. The cloud providers can be
+    recorded but don't start yet: their endpoints and environment come in a later change, which hands each
+    its key from the key store (see Keys).
+  - Records and saves: an agent records its `provider`, one of those IDs, or none for the Claude config's
+    own account (every agent before model providers, and a record without the field). An ID this build
+    doesn't know is kept as it is, so the agent never quietly falls back to the Claude account: it can be
+    edited but not started; a record whose provider is neither a string nor none isn't read, as one whose
+    device isn't a string. With no provider the model is as above (an alias or none); with a cloud
+    provider, one of its models, or none for its default; with LM Studio, a model key as LM Studio names
+    it, 1 to 200 ASCII letters, digits and `. _ - / @ :`, not starting with `-`, which a start needs. A
+    save takes a known ID or none as the provider, and as the model none, an LM Studio key or one of the
+    listed models; a first save, and any save that sends the provider or the model, is refused when the
+    record it leaves has a model that doesn't fit its provider, saying what fits. Omitting a field keeps
+    it, none clears it. A record read with a model that doesn't fit keeps it, so an edit of other fields
+    still saves, and starting it is refused until a model that fits is saved. Like the model, the
+    provider can be saved while the agent runs, and its next start uses it; for an agent on a device it is
+    among what takes the agent off its device's login list (see Agents on devices).
+  - The check of a Claude config, here and on a device, also says whether that Mac has LM Studio
+    (`lmStudio`: its `~/.lmstudio/bin/lms` is an executable file; nothing is run for it, so a check never
+    starts LM Studio) and `providerChannelsBlockedBy`: the managed settings there that would keep an agent
+    on another provider from its channel, or none (below). `lmStudioModels(device)`, for the form once LM
+    Studio is chosen, lists the LLMs `lms ls --llm --json` lists on that Mac, each with its key
+    (`modelKey`) and name (`displayName`, else its key), in its order; those LM Link shares from another
+    machine (their `deviceIdentifier` names it) are left out, as is a key a save wouldn't take. It waits 15
+    seconds for `lms` and reads 1 MB of its answer at most, answers an empty list with a reason when `lms`
+    fails or doesn't answer in time, and says when the Mac has no LM Studio. On a device it is a script of
+    its own, so a slow `lms` never holds up the device's other reads, and the watchdog that ends `lms` there
+    holds nothing of the connection.
+  - Channels: on a Mac whose Claude Code managed settings are there but don't set `channelsEnabled: true`,
+    a session authenticated with a key (`ANTHROPIC_AUTH_TOKEN` or `ANTHROPIC_API_KEY`) shows `--channels
+    blocked by org policy`: the plugin's server still runs, so the agent looks fine, but no message arrives
+    (Claude Code's channels docs, "Enterprise controls"; a Claude account's agent there is unaffected, as
+    Pro, Max and Ultra accounts skip that check). The managed settings that count are `MANAGED_SETTINGS`
+    and each `*.json` in the `managed-settings.d` folder beside it (hidden ones left out), merged as Claude
+    Code merges them: the file first, then the folder's files in name order, a later one winning a key.
+    Channels are allowed when none of these is there, or when the merged `channelsEnabled` is `true`;
+    otherwise the check names the file whose value decided (the last that set `channelsEnabled`, else
+    `managed-settings.json`, else the folder), and a file or folder that is there but can't be read or
+    parsed blocks them and is named (Claude Code refuses to start on one anyway). A device's scripts
+    report each of these as its text or unreadable, the names in base64, leave out what isn't there, and
+    this Mac merges them. MDM profiles and server-managed settings aren't read.
+  - Starting: an agent with a provider starts as any agent does (the window checks, the sign-in check,
+    `bun`, the plugin and its patch, the state file, the window and a device's login list), with these
+    additions. Its config must stay signed in to claude.ai: in one that isn't, `--channels` is ignored
+    ("Channels are not currently available") whatever key is set, so the sign-in check stays as it is. At
+    the point where that check refuses (after the window checks, so a running or waiting agent's start
+    still just answers its status, and before `bun` and the plugin), the start is refused, kept as the
+    agent's start problem as any other: for a provider this build doesn't know (`start-error`, "The
+    agent’s model provider <id> isn’t one this version of SoloCrew knows"); for a cloud provider
+    (`provider-key-missing`, "The <name> API key isn’t set"; the later change hands the key over from the
+    key store, and refuses only when it lacks it); for LM Studio without a model that fits (`start-error`, "No LM Studio model is
+    chosen for the agent") or on a Mac without LM Studio (`start-error`, "LM Studio isn’t installed on
+    <This Mac or the device's name>"); while channels are blocked there (`channels-blocked`, naming the file
+    and saying that `"channelsEnabled": true` there would allow them; for every provider, LM Studio
+    included, as its placeholder token is a key to Claude Code); and when a settings file the agent's
+    claude reads (those the plugin-folder check reads: the config's `settings.json`, the managed settings
+    file, the main folder's and its checkout's project settings, and besides them the managed settings'
+    drop-ins, read the same way here and from a device's inspection) sets in its `env`
+    `ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`,
+    `ANTHROPIC_UNIX_SOCKET`, one of the `CLAUDE_CODE_USE_*` switches (`_BEDROCK`, `_VERTEX`, `_FOUNDRY`,
+    `_GATEWAY`, `_ANTHROPIC_AWS`, `_ANTHROPIC_GOOGLE_CLOUD`, `_MANTLE`) or
+    `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` (`start-error`, naming the file and the variable): Claude
+    Code applies a settings file's `env` over the window's environment, and only command-line flags
+    outrank it, so the window can't override them. Restart stops the agent first, as always, and a
+    refused start leaves it stopped with the problem shown, as an expired sign-in does.
+  - The window: the provider's environment reaches the window script as `NAME=value` entries separated by
+    tabs (no value of the list, nor an LM Studio key, has a tab or a newline). The script first unsets
+    what could send claude elsewhere, pick another credential or turn channels off (`ANTHROPIC_API_KEY`,
+    `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL`, `ANTHROPIC_MODEL`, `ANTHROPIC_SMALL_FAST_MODEL`, the
+    `ANTHROPIC_DEFAULT_*_MODEL` slots, `ANTHROPIC_CUSTOM_HEADERS`, `ANTHROPIC_PROFILE`,
+    `ANTHROPIC_FEDERATION_RULE_ID`, `CLAUDE_CODE_OAUTH_TOKEN`, `CLAUDE_CODE_SUBAGENT_MODEL`, the
+    `CLAUDE_CODE_USE_*` switches, `ANTHROPIC_UNIX_SOCKET`, `CLAUDE_CODE_MAX_CONTEXT_TOKENS`,
+    `CLAUDE_CODE_AUTO_COMPACT_WINDOW`, `CLAUDE_CODE_MAX_OUTPUT_TOKENS`,
+    `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`, `DISABLE_TELEMETRY`, `API_TIMEOUT_MS` and
+    `LMS_SERVER_HOST`), whatever the tmux server or the user's startup files set, then exports each entry,
+    with globbing off as the extra folders are read, then runs the LM Studio step; the start's keys come
+    after all of it, so a key in a variable the unset names is never cleared again and the step never sees
+    one. A cloud provider's key goes in `ANTHROPIC_AUTH_TOKEN`: `ANTHROPIC_API_KEY` makes an interactive
+    Claude Code ask once whether to use the key, stopping the window at a prompt, while
+    `ANTHROPIC_AUTH_TOKEN` outranks a claude.ai sign-in and
+    doesn't ask (Claude Code's authentication docs, "Authentication precedence"), and every listed
+    provider's own Claude Code guide uses it. The model goes with `--model`, as always (for LM Studio, its
+    key). No provider's environment ever has `ANTHROPIC_MODEL`, `CLAUDE_CODE_EFFORT_LEVEL` (the agent's
+    effort applies, as always), `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` (it stops Claude Code's feature
+    flags, and the channels switch defaults to off; some providers' guides set it) or
+    `DISABLE_TELEMETRY`. An agent without a provider, and the Steward, get none of this: their environment
+    and arguments are as before, but for the three variables, empty.
+  - LM Studio's environment: every model slot (`ANTHROPIC_DEFAULT_FABLE_MODEL`, `_OPUS_`, `_SONNET_` and
+    `_HAIKU_MODEL`) and `CLAUDE_CODE_SUBAGENT_MODEL` are the agent's model, so subagents and background
+    work stay on that Mac; `ANTHROPIC_AUTH_TOKEN=lmstudio`, a fixed placeholder LM Studio doesn't check and
+    no secret, so Claude Code never sends the config's claude.ai token to LM Studio instead;
+    `CLAUDE_CODE_MAX_OUTPUT_TOKENS=16000`; `CLAUDE_CODE_TOTAL_TOKENS_REMINDER=off` and
+    `CLAUDE_CODE_ATTRIBUTION_HEADER=0`, which keep LM Studio's prompt cache valid from turn to turn;
+    `API_TIMEOUT_MS=3600000`, `API_FORCE_IDLE_TIMEOUT=0` and `CLAUDE_STREAM_IDLE_TIMEOUT_MS=1800000`, as LM
+    Studio sends nothing until a tool call is complete. `ANTHROPIC_BASE_URL` and
+    `CLAUDE_CODE_MAX_CONTEXT_TOKENS` come from the step, and `127.0.0.1` joins `NO_PROXY` and `no_proxy`, so
+    a proxy the login shell exports stays for claude.ai but never comes between claude and LM Studio.
+  - The LM Studio step, fixed text with no secret beside the window script, reaches the window in a
+    variable of its own, so a device's login list replays it and an LM Studio agent started there at login
+    loads its model the same way. The window runs it under a lock beside the agents' state folders
+    (`lockf`, 10 minutes at most), so two agents' steps on one Mac never load a model twice. LM Studio
+    needs the model loaded with a long enough context first: one it loads on the first request gets 8,192
+    tokens, and Claude Code's first request fails. So the step, with LM Studio's `~/.lmstudio/bin/lms`:
+    fails when it isn't there; reads `lms server status --json` and, while the server isn't running,
+    starts it with `--bind 127.0.0.1` (this Mac only, whatever `LMS_SERVER_HOST` says) and reads it again;
+    reads `lms ps --json` for the model loaded under its key as the identifier, keeping one loaded with at
+    least 65,536 tokens of context and failing for one loaded with less (never unloaded here, as another
+    program may use it: the message asks to unload it in LM Studio); when it isn't loaded, takes its
+    `maxContextLength` from `lms ls --llm --json` by its exact key (failing when LM Studio has no such
+    model, or its context is under 65,536) and loads it with `--local`, `--identifier` its key, `-c` the
+    smaller of 131,072 and that, and `-y`, with no TTL, so LM Studio keeps it; a failed load fails with
+    LM Studio's last line; then it reads the context it loaded with. Only this Mac's own models count,
+    loaded or not, never one LM Link shares from another machine. It then checks that Claude Code can talk
+    to the server: a local GET of `/v1/models` with the placeholder token (no model request), where 401 or
+    403 says to turn off Require Authentication in LM Studio's server settings and no answer or another
+    error says the server doesn't answer. It prints `<port> <context>`, which the window takes apart and
+    checks, exporting `ANTHROPIC_BASE_URL=http://127.0.0.1:<port>` and `CLAUDE_CODE_MAX_CONTEXT_TOKENS` of
+    5/3 of the context: LM Studio reports cached tokens in both `input_tokens` and
+    `cache_read_input_tokens`, which Claude Code adds up, so compaction starts at about half the real
+    context, leaving room for 16,000 output tokens. Only that line goes to standard output; every message
+    goes to standard error, and `lms`'s own output is kept out but for a failed load's last line. A failed
+    step stops the script before claude: what it said stays in the window, the login shell takes over and
+    the status is Failed with those last lines, as for any agent whose claude exited, on this Mac and on a
+    device. JSON is read with `/usr/bin/plutil` from a temporary file the step removes, as a Mac needn't
+    have `jq`. The step stays under 2 KB, so the window's tmux command, with 4 KB of extra folders, the
+    longest chat-mode instructions, a 200-character model key and 1 KB of key pairs, stays under 14 KB, on this Mac and as a
+    device's login list replays it; tmux refuses a command over about 16 KB. Efforts above medium make a
+    local model think for minutes per turn.
+  - Problems: `provider-key-missing` (a cloud provider's API key isn't there) and `channels-blocked`
+    (managed settings there turn channels off for an agent on another provider; the reason names the
+    file). The window shows both with the start-error copy and their reason for now.
+  - Known limits: a device's login script doesn't check the provider again, so an agent started at login
+    after its Mac's managed settings changed starts anyway, as an expired sign-in isn't checked there
+    either; the next start from the app refuses it. Model slots a config's settings pin
+    (`ANTHROPIC_DEFAULT_*_MODEL` in its `env`) outrank the provider's; only the main model is safe, through
+    `--model`.
 
 ### Creating an agent
 
@@ -1126,8 +1281,9 @@ the user can't see.
 - The macOS app validates every value the window sends: IDs are digits, the API address is
   `https`, or `http` to this Mac, and ends in `/v<n>`, the token has only token characters,
   folders are absolute paths without control characters, names have none either, the
-  permission and created-community choices are booleans, an agent's chat mode, model and
-  effort come from fixed lists, and the Claude config is one it offered. A config name is 1 to 40
+  permission and created-community choices are booleans, an agent's chat mode, model provider
+  and effort come from fixed lists, its model from a fixed list or, with LM Studio, the shape of
+  an LM Studio model key, and the Claude config is one it offered. A config name is 1 to 40
   ASCII letters, digits, `-` and `_`, not starting with `-`; a part of the instructions is UTF-8,
   256 KB at most, without NUL, and its revision a SHA-256 in hex (see Configs); a key's name and
   value are checked as Keys says, and an error never repeats the value. Agent IDs are ones
@@ -1545,7 +1701,8 @@ here, with the same window, values and plugin patch.
 - At login: a start also writes the agent's entry, `~/.solocrew/autostart/<agent ID>` (the claude,
   tool folders and main folder its check of the plugin runs with, the folder where that start trusted
   the main folder for Claude Code, and the window's values, the start's key pairs among them, by name,
-  so a start at login exports its keys the same way; 0600),
+  so a start at login exports its keys the same way, and for an agent on LM Studio its model, the step and
+  LM Studio's placeholder token, no secret; 0600),
   `~/.solocrew/start-agents.sh`, and the LaunchAgent
   `~/Library/LaunchAgents/tw.hanamizuki.solocrew.agents.plist`, the last only when it changed;
   launchd loads it at the next login, with SessionCreate, so it sees the keychain locked as SSH does.
@@ -1569,7 +1726,7 @@ here, with the same window, values and plugin patch.
   entry again, so a start or stop meanwhile is never undone, and opens the window unless the agent
   has one. Stop takes the agent off the list, and fails when it can't, since the agent would start
   again. So does a save that changes what the agent starts with there (its name, bot, channel, Claude
-  config, folders, permission choice, model, effort or chat mode), before it is saved, so the next
+  config, folders, permission choice, model provider, model, effort or chat mode), before it is saved, so the next
   login doesn't start it with the old values, and puts it back as it was when the save is refused;
   while the device can't be reached, such a save is refused, as it is while a start of the agent is
   under way, until that start ends. The agent's next start puts it back with the new values. macOS lists the LaunchAgent in
@@ -2284,7 +2441,7 @@ when it starts. A vendor can issue a key again: when every Mac is lost, the user
   runs as before. `env` is 1 to 128 capital letters, digits and `_`, not starting with a digit, and never one
   the window script manages itself (`CLAUDE_CONFIG_DIR`, `DISCORD_STATE_DIR`, `DISCORD_BOT_TOKEN`,
   `DISCORD_ACCESS_MODE`, `CLAUDE_CODE_EFFORT_LEVEL`, `IFS`, anything starting with `SOLOCREW_` or
-  `CLAUDE_CODE_PLUGIN_`, and `PWD` and `OLDPWD`, which its `cd` sets after exporting the keys), nor `PATH`,
+  `CLAUDE_CODE_PLUGIN_`, and `PWD` and `OLDPWD`, which its `cd` sets), nor `PATH`,
   `HOME`, `SHELL`, `USER`, `LOGNAME`, `TMPDIR`, `TMUX`, `TERM`, `LANG`, `NODE_OPTIONS`, `ENV`, `ZDOTDIR`,
   `SHELLOPTS`, `BASHOPTS`, `CLAUDE_ENV_FILE` or `CLAUDE_CODE_SHELL_PREFIX`,
   nor anything starting with `BUN_`, `BASH_`, `TMUX_`, `DYLD_`, `LC_` or `GIT_`: those would change how the
@@ -2295,8 +2452,9 @@ when it starts. A vendor can issue a key again: when every Mac is lost, the user
   adds flags to every bun run, `TMUX_TMPDIR` moves the tmux server an agent's own tmux commands reach). An
   `ANTHROPIC_` variable is allowed, for the code that
   means to set one. A pair outside these rules, one variable given two keys (the window would keep whichever
-  came last, or none), or pairs longer together than 4 KB, which one tmux command couldn't hold with the
-  window's other values, are a source's mistake: they fail the start, with a reason that repeats neither the
+  came last, or none), or pairs longer together than 1 KB, which one tmux command couldn't hold with the
+  window's other values (4 KB of extra folders and an LM Studio agent's model and step; see Model providers),
+  are a source's mistake: they fail the start, with a reason that repeats neither the
   pairs nor a value.
 - The window: the start's pairs reach the window script, by name, in `SOLOCREW_KEYS`, and the keys folder in
   `SOLOCREW_KEY_DIR` (see Running the Steward). Values never pass through tmux's arguments, `ps`, an
@@ -2334,4 +2492,5 @@ nothing in the window sets them yet. A device that can't be reached when a key i
 value until the key is set again, and one that can't be reached when a key is removed keeps the key, which
 its agents there still get, at login and at every start from this Mac (a start copies only the keys a
 device is missing), until the key is removed again while that device can be reached; an agent that runs
-has the values it started with until it starts again.
+has the values it started with until it starts again. An agent's model provider can't be chosen in the
+form yet, and an agent on a cloud provider doesn't start until its start is handed the provider's key.

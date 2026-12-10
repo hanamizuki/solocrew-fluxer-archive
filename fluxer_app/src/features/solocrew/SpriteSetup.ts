@@ -24,6 +24,7 @@ import {
 	isFolderPath,
 	SOLOCREW_CHAT_MODES,
 	type SoloCrewAgent,
+	type SoloCrewAgentModel,
 	type SoloCrewAgentUpdate,
 	type SoloCrewChatMode,
 	type SoloCrewDesktopAPI,
@@ -31,7 +32,6 @@ import {
 	type SoloCrewDeviceReach,
 	type SoloCrewDeviceRecord,
 	type SoloCrewEffort,
-	type SoloCrewModel,
 	type SoloCrewSprite,
 	type SoloCrewSpriteUpdate,
 	type SoloCrewState,
@@ -146,7 +146,10 @@ export function fableIncluded(subscription: string | null): boolean {
 }
 
 /** Why an agent can't run on this model with a config on this plan, or null. */
-export function modelProblem(model: SoloCrewModel | null, subscription: string | null): 'fable-not-included' | null {
+export function modelProblem(
+	model: SoloCrewAgentModel | null,
+	subscription: string | null,
+): 'fable-not-included' | null {
 	return model === 'fable' && !fableIncluded(subscription) ? 'fable-not-included' : null;
 }
 
@@ -536,8 +539,11 @@ export interface AgentSettings {
 	readonly device: SoloCrewDevice;
 	readonly chatMode: SoloCrewChatMode;
 	readonly claudeConfig: string | null;
-	/** null: the Claude config's own model. */
-	readonly model: SoloCrewModel | null;
+	/**
+	 * null: the Claude config's own model. An agent's on a model provider is that provider's (the form's
+	 * provider fields come later), kept as it is through an edit.
+	 */
+	readonly model: SoloCrewAgentModel | null;
 	readonly effort: SoloCrewEffort;
 	/** A folder inside workspace/, null for a new one named after the agent, or a new one at a typed path. */
 	readonly mainFolder: string | null | TypedFolder;
