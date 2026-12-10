@@ -275,6 +275,12 @@ through Claude's official Discord channel plugin.
   shows the command that signs it in. Create stays disabled until a finished check of the
   config chosen right now passes both.
 - Crew. Choose an existing crew the user owns or name a new one.
+- Username: the username of the Steward's bot, by Create an Agent's rule (see Creating an agent):
+  until the user types in it, the Steward's name with each space, `-` and `.` as `_` when that is
+  already a username (`Steward` by default), else empty, with a note asking for one, and Create waits
+  for one the server's username rule takes. The bot has no nickname, so its channel and direct
+  messages show this username. A failed try keeps whether it was typed: the setup opened again shows a
+  typed one, and one that followed the name follows it again.
 - "Don't ask before each action", off by default: the Steward then starts with
   `--dangerously-skip-permissions`, and Claude does anything it decides to without asking,
   except what the config's own rules say to ask about. It can be changed later on the
@@ -285,9 +291,15 @@ through Claude's official Discord channel plugin.
   arguments before the channel, the last one the launch fixes, since a wrapper named
   `claude` may put its own first, an `--add-dir` included).
 - Create makes a bot application named after the Steward (`Steward` unless the user names it
-  otherwise), creates the crew if it is new, adds the bot to it with permission to view,
-  send, read history, react, attach files and embed links, makes a text channel `steward`,
-  and starts the Steward. The channel is the user's and the bot's alone, as the Steward's replies
+  otherwise), whose bot the server makes with the username from the field, creates the crew if it
+  is new, adds the bot to it with permission to view, send, read history, react, attach files and
+  embed links, gives the bot the field's username again, makes a text channel `steward`, and starts
+  the Steward. Every try gives that username once the bot is in its crew, before the channel, so one
+  changed before Try again reaches a bot already made; the server keeps a username the bot has
+  already as it is, without counting a change. When the server refuses the username itself, as it
+  makes the bot or then, the field says why, as in Create an Agent, and the try stops with the
+  Steward unfinished, so the tab keeps showing its setup. The channel is the user's and the bot's
+  alone, as the Steward's replies
   may hold the user's paths and settings: its overwrites deny everyone in the crew View Channel,
   allow the user, as a member, the permissions the bot got, and allow the bot those plus Create
   Public Threads and Send Messages in Threads, the overwrite an agent's channel gives its bot, so
@@ -308,10 +320,12 @@ through Claude's official Discord channel plugin.
   otherwise; the lost bot keeps its own, as it stays in the crew. Saved before it joins the crew,
   that bot makes the Steward look set up, so the
   window keeps it in the app's storage, outside any account's, as soon as a try finds the token
-  lost, and until a try has added its bot and given it that overwrite, also after a restart or
-  signing out, the Steward counts as not set up: the Steward tab shows its setup rather than its
-  status, without Make resident, and Create there sends only the invite and the overwrite again,
-  then starts it. Until the channel exists the user
+  lost, and until a try has added its bot, given it its username and given it that overwrite, also
+  after a restart or signing out, the Steward counts as not set up: the Steward tab shows its setup
+  rather than its status, without Make resident, and Create there sends only the invite, the
+  username and the overwrite again, then starts it. This holds for any try once the channel exists: a
+  channel an earlier try made but the Mac app couldn't save, which the next try saves first, doesn't
+  make the Steward look set up before that try has given the username. Until the channel exists the user
   may switch to another crew: picking another one they own moves the Steward there,
   and picking a new one makes it, unless this setup already made one, which is reused.
 - The Steward belongs to the account that made its bot, on that server. From then on the Mac
@@ -672,18 +686,15 @@ dialog's menu.
    result the Mac app couldn't save yet, the name can't change, and a try asking for another
    name is refused before any request. If the Mac app can't give its state, the page says so
    where the Claude config waits for it, with Try again.
-4. Username: the username of the agent's bot. Until the user types in it, it follows the name,
-   made from it by the server's own rule for a bot's username (the server's
-   `deriveUsernameFromDisplayName`: the name in Latin letters by the `transliteration` package,
-   spaces, `-` and `.` as `_`, anything but letters, digits and `_` dropped, cut to 32
-   characters, and `fluxer` and `system message` taken out), so it shows what the server would
-   name the bot. The package is loaded with a dynamic import when the page opens, so it isn't in
-   the app's first load. A name that leaves nothing usable (only emoji, say) leaves the field
-   empty, with a note asking for one. What it shows is checked with the server's username rule
-   (1 to 32 letters, digits or `_`, not `everyone` or `here`, nothing with `fluxer`), which the
-   field says under it until it passes. Unlike the name, it can still change after a try has
-   made the bot. A failed try keeps whether the username was typed: reopened, a typed one stays
-   when the name changes, and one that followed the name follows it again. In the crew the bot shows the agent's name, its nickname there; direct
+4. Username: the username of the agent's bot. Until the user types in it, it follows the name:
+   the name with each space, `-` and `.` as `_`, when that is already a username by the server's
+   rule (1 to 32 letters, digits or `_`, not `everyone` or `here`, nothing with `fluxer`). Nothing
+   is transliterated, dropped or cut, so a name in Chinese, or with emoji or other symbols, leaves
+   the field empty, with a note asking for one, and Create waits for it. What the field shows is
+   checked with the server's username rule, which the field says under it until it passes. Unlike
+   the name, it can still change after a try has made the bot. A failed try keeps whether the
+   username was typed: reopened, a typed one stays when the name changes, and one that followed
+   the name follows it again. In the crew the bot shows the agent's name, its nickname there; direct
    messages have no crew, so the bot's direct messages (its permission requests, for one) show
    this username.
 5. Chat mode: Direct (it replies right in its channel), A thread for each message (it starts
@@ -745,25 +756,34 @@ dialog's menu.
 
 Create saves the agent before any request, with its name, device, Claude config, folders, owner,
 server, permission choice, chat mode, model and effort. The app then makes a bot application
-named after it, adds the bot to the crew with the Steward's permissions and makes its channel,
-named after the agent (the server turns the name into a channel name, as for any channel): a
+named after it, whose bot the server makes with the username from the field (so a name the server
+would make a blocked username of doesn't matter), adds the bot to the crew with the Steward's
+permissions, gives the bot the username from the field again, and makes its channel, named after
+the agent (the server turns the name into a channel name, as for any channel): a
 forum for a Forum agent, whose posts archive after a week without messages (a default
 auto-archive duration of 10080 minutes, the longest the server takes), else a text channel. In
 it the bot also gets a member overwrite allowing those permissions plus Create Public Threads
 and Send Messages in Threads, whatever the chat mode, so clients can tell the channel is the
 bot's, and the agent can start threads and reply in threads and posts in any mode it may later
-switch to. It then gives the bot the username from the field, and in the crew a nickname, the
+switch to. It then gives the bot in the crew a nickname, the
 agent's name as the server reads a nickname (without the invisible characters it strips), cut to
 the server's 32 characters as it counts them (UTF-16 units, without splitting a character).
 Then it starts the agent. It gives both names on every try, so a retry after any failure ends as
-the first try does; the server keeps a username the bot already has as it is, without counting
-it as a change. When the server refuses the username itself (one it blocks or finds taken, say,
-or after five changes in three hours), the try stops there and says why under the Username
-field while it holds that username; the field stays open to change for Try again. When it
+the first try does, with a username changed before Try again; the server keeps a username the bot
+already has as it is, without counting it as a change. The username is given once the bot is in
+its crew, before its channel, by the setup the agent shares with the Stewards; the nickname after
+the channel, by the agent's own. When the server refuses the
+username itself (one it blocks or finds taken, say, or after five changes in three hours), as it
+makes the bot or then, the try stops there and says why under the Username field while it holds
+that username; the field stays open to change for Try again. When the bot is made, the server
+answers a blocked application name as it answers a blocked username, so the field then says the
+server didn't take the name or the username, as either may be what it blocked. When it
 refuses the nickname (one it blocks, or one the user may not give), which no retry could change,
 the agent's name being its bot's for good, the try goes on without it: the crew shows the bot's
 username, the page says why once the agent is set up, and Edit's Save gives the nickname again.
-A try that stops at either call for any other reason has made the agent's channel but not
+A try that stops at the username for any other reason hasn't made the agent's channel, so asking
+for its name again continues it.
+One that stops at the nickname for any other reason has made the agent's channel but not
 started it: Try again finishes it, and after the app quits it is on the Agents tab, where Start
 starts it and Edit's Save gives its bot the agent's name as its nickname (a username typed in
 Create isn't kept there; type it in Edit). As for the Steward, each result is saved before the
@@ -788,7 +808,7 @@ already there counting as added. After a failure the page says why at its top, o
 Username field when the server refused the username, and brings that into view, and also
 offers Create a different agent, which starts the form afresh: the agent that failed stays
 unfinished, and asking for its name again finishes it, unless the try had made its channel (it
-stopped at the bot's names or the start): that agent is set up, so its name is taken, and the
+stopped at the nickname or the start): that agent is set up, so its name is taken, and the
 Agents tab has it, where Start starts it and Edit gives its bot its names. A server result the
 Mac app couldn't save is kept until it is saved, its agent is gone, or the user starts over,
 which tries it once more and then lets it go, as quitting the app would, so a save the Mac app
@@ -812,11 +832,14 @@ result the Mac app couldn't save for the first account is still saved for that a
 A bot made because an agent's token was lost joins its crew, on a retry too if adding it
 failed. Saved before it joins the crew, that bot makes the agent look set up, so the window keeps
 it in the app's storage, outside any account's, as soon as a try finds the token lost, and until a
-try has added its bot, also after the app restarts, the user signs out or starts over, the agent
-counts as unfinished: the Agents tab says it isn't fully set up and has neither its permission
-choice nor Edit, and Create an Agent with its name continues it without making another bot or
-channel. Once the bot is in the crew it counts as set up again, so a try that then stops at the
-bot's names leaves it to Edit. The Mac app doesn't give a running agent another bot, so a window still open on the
+try has added its bot and given it its username, also after the app restarts, the user signs out
+or starts over, the agent counts as unfinished: the Agents tab says it isn't fully set up and has
+neither its permission choice, Edit, Start nor Restart, and Create an Agent with its name continues it without
+making another bot or channel. This holds for any try once the channel exists: a channel an earlier
+try made but the Mac app couldn't save, which the next try saves first, doesn't make the agent look
+set up before that try has given the username. Once the bot is in the crew with its username it
+counts as set up again, so a try that then stops at the nickname leaves it to Edit.
+The Mac app doesn't give a running agent another bot, so a window still open on the
 lost bot is stopped once the server has made the new one, right before it is saved: a failure
 before then leaves the agent running, and a stop that fails keeps the new bot to save on the
 next try. A kept result whose bot the agent already has stops nothing. If the agent's channel
@@ -831,8 +854,9 @@ The Agents tab lists the agents in `config.json`. Each shows its name and status
 unreachable while the Mac it runs on can't be reached), its device (This Mac, a paired device's
 name, or a device removed since), its crew,
 why it didn't start (the Steward's problems, naming the agent; an agent of this account whose
-setup didn't finish, and isn't being created right now, says so, and how to finish it,
-before Start is tried; another account's says whose it is from its first save), why the
+setup didn't finish, and isn't being created right now, says so, and how to finish it; an
+unfinished one, also while it is being created, offers neither Start nor Restart, as the Mac app
+would run what is saved; another account's says whose it is from its first save), why the
 Mac app refused a Start, Stop, Restart or permission change, the sign-in command when its config isn't signed
 in, Start, or Stop and Restart (only Stop while it is Starting…, before it has a window,
 unless an edit asked for a restart, below;
@@ -1572,21 +1596,29 @@ status is asked for every five seconds, never while a request is pending.
      and the server accepts for a text channel in the chosen crew, not `steward`, and not the name of an
      agent, another Steward on a device or this Mac's Steward, ignoring case and Unicode form. Once a try
      has made its bot, which is named after it, the name stays.
-  4. Claude config: the device's configs, read and checked there as for an agent on that device (tools,
+  4. Username: its bot's username, by Create an Agent's rule (see Creating an agent): until the user
+     types in it, the name with each space, `-` and `.` as `_` when that is already a username
+     (`mini-steward` gives `mini_steward`), else empty, with a note asking for one; open to change after
+     a try has made the bot. The bot has no nickname, so its channel and direct messages show it. A
+     failed try keeps whether it was typed, as the name's.
+  5. Claude config: the device's configs, read and checked there as for an agent on that device (tools,
      sign-in, the Homebrew and tmux installs), with New config on <device>…; first the config of a
      Steward being finished, else the device's SoloCrew folder's own. Create waits for a check of the
      chosen config that passes, and for a config being made on the chosen device; one still being made
      on a device chosen before doesn't hold it.
-  5. "Don't ask before each action", off by default; for a Steward being finished it starts as that
+  6. "Don't ask before each action", off by default; for a Steward being finished it starts as that
      Steward has it, and choosing another device starts it afresh, as it does the Claude config.
 
   Create saves the Steward (its device, name, Claude config, owner, owner name, server and permission
-  choice), makes a bot application named after it, adds the bot to the crew with the Steward's
-  permissions, makes a text channel named after it, the user's and the bot's alone with the overwrites
-  this Mac's Steward's channel gets (see Setting up the Steward), and starts it. One set up before the
-  app kept its channel private keeps that channel as it is, seen by the whole crew, with the bot's
-  overwrite already, so its owner can make it private in the channel's permission settings. As for an
-  agent, each result is saved before the next request, so Try
+  choice), makes a bot application named after it, whose bot the server makes with the username from
+  the field, adds the bot to the crew with the Steward's permissions, gives the bot the field's username
+  again, as every try does once the bot is in its crew, makes a text channel named after it, the user's
+  and the bot's alone with the overwrites this Mac's Steward's channel gets (see Setting up the
+  Steward), and starts it. The server refusing the username, as it makes the bot or then, stops the try
+  before the channel is made and is said under the field, as in Create an Agent, instead of above
+  Create. One set up before the app kept its channel private keeps that channel as it is, seen by the
+  whole crew, with the bot's overwrite already, so its owner can make it private in the channel's
+  permission settings. As for an agent, each result is saved before the next request, so Try
   again continues where it stopped without a second bot or channel, and a request the server carried out
   whose answer never arrived is made again. A try continues this account's Steward on the chosen device,
   since a device has one: one whose setup didn't finish, or the one the last try saved, so Try again
@@ -1597,8 +1629,11 @@ status is asked for every five seconds, never while a request is pending.
   Saved before it joins the crew, that bot makes the Steward look set up, so the window keeps which
   Stewards have such a bot in the app's storage, outside any account's, as soon as a try finds the
   token lost, and each counts as unfinished (on its status, which then has neither its permission
-  choice nor Make resident, and in the Device field) until a try has added its bot and given it that
-  overwrite, also after a try on another device, a restart or signing out. A
+  choice, Make resident, Start nor Restart, and in the Device field) until a try has added its bot,
+  given it its username and given it that overwrite, also after a try on another device, a restart or
+  signing out. This holds for any try once the channel exists: a channel an earlier try made but the
+  Mac app couldn't save, which the next try saves first, doesn't make the Steward look set up before
+  that try has given the username. A
   server result the Mac app couldn't save stays in the window's memory and is saved first by the next
   try for that Steward; one kept for another Steward is tried once and let go, as starting Create an
   Agent over does, unless saving it would make that Steward look set up with a bot outside its crew. The
@@ -1888,14 +1923,14 @@ Code; those on this Mac don't start at login, and agents can't be removed from t
 where only their permission choice can be changed. An agent stays on its device once its channel is
 made: one whose device was removed then can't be moved or given another bot. Stewards on devices
 can't be removed, moved, renamed or given another Claude config from these settings, and the resident
-mark can move but not be taken off. Their bots keep the username the server makes from the name,
-without a nickname, so the crew shows that username. A device whose Steward another account began,
-or set up on another server, stays that account's to finish. A Mac removed and paired again is a new
-device, which may get a Steward of its own while the old one still runs there, unreachable from this
-Mac. Claimed agents can't be started, stopped or restarted from SoloCrew, SoloCrew doesn't connect
-them to its server or move their folders, and nothing shows them in the window yet. A scan doesn't
-read `OPENCLAW_HOME`. It follows OpenClaw's current layout, not the `~/.openclaw/workspace-<profile>`
-workspace OpenClaw 2026.5 gave a named profile. A `--profile` given with another profile's standard
-paths inherited in the environment still leaves `OPENCLAW_STATE_DIR` first. A Hermes `TERMINAL_CWD`
-set in its LaunchAgent's own environment isn't read. A Hermes docker terminal with the mount on and
-no cwd at all works in the folder Hermes runs in, which a scan doesn't know: it has no main folder.
+mark can move but not be taken off. Their bots have no nickname, so the crew shows their username.
+A device whose Steward another account began, or set up on another server, stays that account's to
+finish. A Mac removed and paired again is a new device, which may get a Steward of its own while the
+old one still runs there, unreachable from this Mac. Claimed agents can't be started, stopped or
+restarted from SoloCrew, SoloCrew doesn't connect them to its server or move their folders, and
+nothing shows them in the window yet. A scan doesn't read `OPENCLAW_HOME`. It follows OpenClaw's
+current layout, not the `~/.openclaw/workspace-<profile>` workspace OpenClaw 2026.5 gave a named
+profile. A `--profile` given with another profile's standard paths inherited in the environment still
+leaves `OPENCLAW_STATE_DIR` first. A Hermes `TERMINAL_CWD` set in its LaunchAgent's own environment
+isn't read. A Hermes docker terminal with the mount on and no cwd at all works in the folder Hermes
+runs in, which a scan doesn't know: it has no main folder.

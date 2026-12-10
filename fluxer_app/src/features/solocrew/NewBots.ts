@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// fork: the agents and Stewards that got a new bot because their token was lost after their channel was
-// made, until a try has added that bot to their crew and, a Steward's, let it into its private channel. The
-// bot is saved before it joins the crew, and from then the record has its token, crew and channel, so this
-// is all that keeps it unfinished (isSetUp) and has the next try send the invite and that overwrite again
-// once the try that made the bot is forgotten. The settings window keeps it in the app's storage, outside
-// any account's, so a restart or signing out does too.
+// fork: the agents and Stewards whose channel exists and whose bot a try has yet to have in its crew with
+// its username and, a Steward's bot made because its token was lost, let into its private channel: one that
+// got a new bot because its token was lost after its channel was made, or one a try is finishing, one whose
+// channel was saved late included, as an earlier try made it but couldn't save it. Once such a record has its
+// token, crew and channel, this is all that keeps it unfinished (isSetUp) and has the next try send the
+// invite, the username and that overwrite again once the try that marked it is forgotten. The settings
+// window keeps it in the app's storage, outside any account's, so a restart or signing out does too.
 
 import {makeAutoObservable} from 'mobx';
 
@@ -21,7 +22,10 @@ class NewBots {
 		makeAutoObservable(this, {}, {autoBind: true, deep: false});
 	}
 
-	/** Remembers that the one `key` names has a new bot to add to its crew, or, with `toAdd` false, forgets it. */
+	/**
+	 * Remembers that the one `key` names has its bot yet to have in its crew with its username, or, with
+	 * `toAdd` false, forgets it.
+	 */
 	mark(key: string, toAdd: boolean): void {
 		// Only a change is written: each write goes to the app's storage at once and redraws what reads it.
 		if (this.botsToAdd.includes(key) === toAdd) return;

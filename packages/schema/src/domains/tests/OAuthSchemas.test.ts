@@ -37,6 +37,16 @@ describe('application redirect_uris bounds', () => {
 	});
 });
 
+describe('application username', () => {
+	it('takes a bot username on create, by the username rules, and drops one from an update', () => {
+		expect(ApplicationCreateRequest.parse({name: 'Scout', username: 'Scout_Bot'})).toMatchObject({
+			username: 'Scout_Bot',
+		});
+		expect(ApplicationCreateRequest.safeParse({name: 'Scout', username: '簡報師'}).success).toBe(false);
+		expect(ApplicationUpdateRequest.parse({name: 'Scout', username: 'Scout_Bot'})).not.toHaveProperty('username');
+	});
+});
+
 describe.each([
 	{name: 'authorize query', schema: AuthorizeRequest},
 	{name: 'consent request', schema: AuthorizeConsentRequest},

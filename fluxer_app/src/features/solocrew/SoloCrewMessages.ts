@@ -287,20 +287,30 @@ export const USERNAME_DESCRIPTION_DESCRIPTOR = msg({
 	comment:
 		'Under the username field of an agent’s bot, in Create an Agent and in an agent’s edit. Direct messages have no community, so they show the username; in the community the bot’s nickname is the agent’s name, cut to the server’s 32-character limit for nicknames.',
 });
+export const STEWARD_USERNAME_DESCRIPTION_DESCRIPTOR = msg({
+	message: 'Its bot’s username, which its channel and direct messages show.',
+	comment:
+		'Under the username field of a Steward’s bot, in the Steward tab’s setup of this Mac’s Steward and in Add a Steward on another device. A Steward’s bot has no nickname, so its channel shows the username too.',
+});
 export const USERNAME_INVALID_DESCRIPTOR = msg({
 	message: 'Use 1 to 32 letters (A to Z), digits or _, without fluxer, and not everyone or here.',
 	comment:
-		'Under the username field of an agent’s bot when the server wouldn’t take what was typed. Keep fluxer, everyone and here as they are: the server refuses those words.',
+		'Under the username field of an agent’s or a Steward’s bot when the server wouldn’t take what was typed. Keep fluxer, everyone and here as they are: the server refuses those words.',
 });
 export const USERNAME_NEEDED_DESCRIPTOR = msg({
 	message: 'This name gives no username. Type one for its bot.',
 	comment:
-		'Under the username field in Create an Agent when the agent’s name has nothing the username can be made from, such as a name of emoji only.',
+		'Under the username field of a new agent’s or Steward’s bot when its name isn’t a username already, with spaces, - and . as _: a name in Chinese, say, or with emoji or other symbols. Nothing is made from such a name.',
 });
 export const USERNAME_REFUSED_DESCRIPTOR = msg({
 	message: 'The server didn’t take the username {username}: {reason}',
 	comment:
-		'Under the username field of an agent’s bot, or where an agent moved from when that field is gone, when the server refused the username, for example after five changes in three hours. {username} is the username refused; {reason} is the server’s reason.',
+		'Under the username field of an agent’s or a Steward’s bot, or where an agent moved from when that field is gone, when the server refused the username, for example after five changes in three hours. {username} is the username refused; {reason} is the server’s reason.',
+});
+export const NAME_OR_USERNAME_REFUSED_DESCRIPTOR = msg({
+	message: 'The server didn’t take the name or the username {username}: {reason}',
+	comment:
+		'Under the username field of a new agent’s or Steward’s bot when the server blocked what made the bot: it answers a blocked name and a blocked username alike, so this names both. {username} is the username sent; {reason} is the server’s reason.',
 });
 export const BOT_NAMES_READ_FAILED_DESCRIPTOR = msg({
 	message: 'Couldn’t read its bot’s username: {reason}',

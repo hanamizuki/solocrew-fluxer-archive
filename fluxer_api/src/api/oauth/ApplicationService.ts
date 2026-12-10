@@ -7,7 +7,7 @@ import type {ApplicationRow} from '@app/api/database/types/OAuth2Types';
 import {EMPTY_USER_ROW, type UserRow} from '@app/api/database/types/UserTypes';
 import type {GuildRepository} from '@app/api/guild/repositories/GuildRepository';
 import {contentModerationService} from '@app/api/infrastructure/ContentModerationService';
-import type {DiscriminatorService} from '@app/api/infrastructure/DiscriminatorService';
+import {type DiscriminatorService, UsernameNotAvailableError} from '@app/api/infrastructure/DiscriminatorService';
 import type {EntityAssetService, PreparedAssetUpload} from '@app/api/infrastructure/EntityAssetService';
 import type {UserCacheService} from '@app/api/infrastructure/UserCacheService';
 import {Logger} from '@app/api/Logger';
@@ -69,10 +69,22 @@ export class ApplicationService {
 		public readonly deps: ApplicationServiceDeps,
 	) {}
 
-	private async generateBotUsername(applicationName: string): Promise<{
+	private async generateBotUsername(
+		applicationName: string,
+		requestedUsername?: string,
+	): Promise<{
 		username: string;
 		discriminator: number;
 	}> {
+		// A username the request gives is the bot's as it is, or refused as a bot's username change refuses
+		// a taken one: never swapped for one made from the name, or a random one.
+		if (requestedUsername !== undefined) {
+			const discResult = await this.deps.discriminatorService.generateDiscriminator({username: requestedUsername});
+			if (!discResult.available || discResult.discriminator === -1) {
+				throw new UsernameNotAvailableError();
+			}
+			return {username: requestedUsername, discriminator: discResult.discriminator};
+		}
 		const preferredUsername = deriveUsernameFromDisplayName(applicationName);
 		if (preferredUsername) {
 			const discResult = await this.deps.discriminatorService.generateDiscriminator({
@@ -101,6 +113,8 @@ export class ApplicationService {
 	async createApplication(args: {
 		ownerUserId: UserID;
 		name: string;
+		/** The bot's username; without one it is made from the name. */
+		username?: string;
 		redirectUris?: Array<string>;
 		botPublic?: boolean;
 		botRequireCodeGrant?: boolean;
@@ -135,7 +149,7 @@ export class ApplicationService {
 		assertTierAllows(owner, TierGatedActions.APPLICATION_CREATE, NO_TIER_CONTEXT);
 		const applicationId: ApplicationID = (await this.apiContext.services.snowflake.generate()) as ApplicationID;
 		const botUserId = applicationIdToUserId(applicationId);
-		const {username, discriminator} = await this.generateBotUsername(args.name);
+		const {username, discriminator} = await this.generateBotUsername(args.name, args.username);
 		if (profileSubstringBlocklistCache.containsBannedSubstring('username', username)) {
 			throw new ContentBlockedError();
 		}

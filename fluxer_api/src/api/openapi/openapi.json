@@ -35279,6 +35279,10 @@
 				"type": "object",
 				"properties": {
 					"name": {"description": "The name of the application", "type": "string"},
+					"username": {
+						"description": "The username of the bot user; made from the name when omitted",
+						"$ref": "#/components/schemas/UsernameType"
+					},
 					"redirect_uris": {
 						"description": "The redirect URIs for OAuth2 flows",
 						"anyOf": [{"maxItems": 10, "type": "array", "items": {"type": "string"}}, {"type": "null"}]
