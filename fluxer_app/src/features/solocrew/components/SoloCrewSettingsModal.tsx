@@ -111,7 +111,9 @@ const STATUS_POLL_MS = 5000;
 // new bot's token, or a channel it saves late. What a build before typedUsernames stored still loads: a field
 // the stored value lacks stays at its default.
 // ponytail: the write is queued, not awaited, a round trip before that token or channel is saved, so a crash
-// in between loses the mark; keep the mark with the Mac app's record if that ever matters.
+// in between loses the mark. A write that lands while signing out switches the app's storage is lost too: the
+// storage refuses it and its reload takes the stored value back, and the try stops at its next request, which
+// sends nothing. Keep the marks and usernames with the Mac app's record if that ever matters.
 void makePersistent(newBots, AppStorageKey.SOLOCREW_BOTS_TO_ADD, ['botsToAdd', 'botsToFinish', 'typedUsernames'], {
 	writeDelayMs: 0,
 });

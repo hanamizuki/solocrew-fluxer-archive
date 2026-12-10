@@ -758,6 +758,29 @@ describe('AgentSetupState', () => {
 		assert.deepStrictEqual(newBots.typedUsernames, {});
 	});
 
+	it('keeps the last try’s username for its own agent, not another unfinished one the name continues', async () => {
+		const desktop = fakeDesktop();
+		// Writer's bot is made with a typed username, then its channel fails.
+		const server = fakeServer({failOnce: '/guilds/300/channels'});
+		const writerTry = {...request, username: 'Writer_Bot', usernameTyped: true};
+		assert.strictEqual(await new AgentSetupState().create(server.post, server.patch, desktop, writerTry), false);
+		// Then Editor's try, typed too, stops before its bot is made, so its name can still change.
+		const creation = new AgentSetupState();
+		const editor = {...request, name: 'Editor', username: 'Editor_Bot', usernameTyped: true};
+		const failing = fakeServer({failOnce: '/oauth2/applications'});
+		assert.strictEqual(await creation.create(failing.post, failing.patch, desktop, editor), false);
+		const {agents} = await desktop.state();
+		// Writer's name continues Writer, which shows the username typed for its own bot, not Editor's.
+		const writer = creation.continued(agents, request);
+		assert.partialDeepStrictEqual(writer, {name: 'Writer'});
+		assert.strictEqual(creation.requestFor(writer), null);
+		assert.strictEqual(typedUsername(null, creation.requestFor(writer), writer, request), 'Writer_Bot');
+		// Editor's own name, a new one (Editor renamed before its bot is made) or none keep the last try's.
+		assert.strictEqual(creation.requestFor(creation.continued(agents, editor)), creation.request);
+		assert.strictEqual(creation.requestFor(creation.continued(agents, {...request, name: 'Reader'})), creation.request);
+		assert.strictEqual(creation.requestFor(undefined), creation.request);
+	});
+
 	it('saves first what the Mac app could not save, then goes on without another bot', async () => {
 		let failing = true;
 		const creation = new AgentSetupState();

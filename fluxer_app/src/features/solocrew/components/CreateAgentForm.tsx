@@ -693,8 +693,15 @@ const NewAgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktop
 	const others = [...agents.filter((agent) => agent.id !== continued?.id), ...(state?.stewards ?? [])];
 	const nameTaken = isNameTaken(trimmed, others);
 	// A username the server refused is said under the field, which stays open to change for Try again. The
-	// agent the name continues gives it the username typed for its bot before, as after a restart.
-	const username = useUsernameField(trimmed, kept, continued, error === null ? null : agentSetup.setup.failure);
+	// last try, its username and its refusal go with the agent it was for (requestFor); the agent the name
+	// continues gives the username typed for its bot before, as after a restart.
+	const tried = kept === null ? null : agentSetup.requestFor(continued);
+	const username = useUsernameField(
+		trimmed,
+		tried,
+		continued,
+		error === null || tried === null ? null : agentSetup.setup.failure,
+	);
 	const offeredModes = chatModeChoices(continued);
 	// Each field says what keeps Create from going ahead under it; Create waits for all of them.
 	const valid = {

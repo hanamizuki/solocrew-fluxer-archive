@@ -199,6 +199,18 @@ export class AgentSetupState {
 	}
 
 	/**
+	 * The last try's request when it was for the agent the form continues (`continued`), so what was typed
+	 * there shows only for that agent: a new one (none continued), the one it saved, maybe renamed since, or
+	 * the one of its name. Another unfinished agent the name continues gets null, and shows the username
+	 * typed for its own bot instead (typedUsername).
+	 */
+	requestFor(continued: Pick<SoloCrewAgent, 'id' | 'name'> | undefined): AgentSetupRequest | null {
+		const {request} = this;
+		if (request === null || continued === undefined) return request;
+		return continued.id === this.agentId || continued.name === request.name ? request : null;
+	}
+
+	/**
 	 * Create a different agent: forgets the agent that failed, which its name still finishes. What
 	 * the Mac app couldn't save for it is tried once more and let go, as quitting the app would, so
 	 * a save the Mac app keeps refusing can't hold up every other agent. That try isn't waited for:

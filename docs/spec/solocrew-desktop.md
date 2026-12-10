@@ -729,16 +729,17 @@ dialog's menu.
    the field empty, with a note asking for one, and Create waits for it. What the field shows is
    checked with the server's username rule, which the field says under it until it passes. Unlike
    the name, it can still change after a try has made the bot. A failed try keeps whether the
-   username was typed: reopened, a typed one stays when the name changes, and one that followed
-   the name follows it again. A typed username is also kept until the setup finishes, across a
-   restart and signing out: each try records it with the agent, in the app's storage outside any
-   account's, once it has saved the agent and before it makes the bot (a try whose username followed
-   the name drops it), and the try that sets the agent up forgets it. So the form continuing an
-   unfinished agent of this account's on this server shows the username last typed for its bot, until
-   a username is typed in the field, and Try again sends it as typed; one the server refused is kept
-   too, and Try again says why again. In the crew the bot shows the agent's name, its nickname
-   there; direct messages have no crew, so the bot's direct messages (its permission requests, for
-   one) show this username.
+   username was typed: reopened, a typed one stays when the name changes, and one that followed the
+   name follows it again; the name of another unfinished agent shows that agent's own instead. A
+   typed username is also kept until the setup finishes, across a restart and signing out: each try
+   records it with the agent, in the app's storage outside any account's, once it has saved the
+   agent and before it makes the bot (a try whose username followed the name drops it), and the try
+   that sets the agent up forgets it. So the form continuing an unfinished agent of this account's
+   on this server shows the username last typed for its bot until one is typed in the field, a
+   username the window's last try for that agent typed coming first, and Try again sends it as
+   typed; one the server refused is kept too, and Try again says why again. In the crew the bot
+   shows the agent's name, its nickname there; direct messages have no crew, so the bot's direct
+   messages (its permission requests, for one) show this username.
 5. Chat mode: Direct (it replies right in its channel), A thread for each message (it starts
    a thread on each message in its channel and answers there) or Forum (its channel is a
    forum, one post per piece of work); Forum by default. A channel is a text channel or a
