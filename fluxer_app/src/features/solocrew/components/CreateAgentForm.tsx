@@ -28,7 +28,13 @@ import Permission from '@app/features/permissions/state/Permission';
 import {getPermissionTitleDescriptor} from '@app/features/permissions/utils/PermissionLabelDescriptors';
 import {useDebouncedAsyncResource} from '@app/features/platform/hooks/useDebouncedAsyncResource';
 import {http} from '@app/features/platform/transport/RestTransport';
-import {deviceLabel, REACH_LABELS, useDevices} from '@app/features/solocrew/components/Devices';
+import {
+	deviceFailureText,
+	deviceLabel,
+	outOfReachText,
+	REACH_LABELS,
+	useDevices,
+} from '@app/features/solocrew/components/Devices';
 import {
 	type AgentDevice,
 	AgentStatusView,
@@ -42,6 +48,7 @@ import {
 } from '@app/features/solocrew/components/SoloCrewSettingsModal';
 import styles from '@app/features/solocrew/components/SoloCrewSettingsModal.module.css';
 import {deviceInstalls} from '@app/features/solocrew/DeviceInstalls';
+import {type DeviceFailure, deviceFailure} from '@app/features/solocrew/DeviceReach';
 import {forumConversion, hasOwnAudience, oldChannelName} from '@app/features/solocrew/ForumConversion';
 import * as M from '@app/features/solocrew/SoloCrewMessages';
 import {
@@ -90,18 +97,21 @@ import {RadioGroup} from '@app/features/ui/radio_group/RadioGroup';
 import Users from '@app/features/user/state/Users';
 import {GuildFeatures} from '@fluxer/constants/src/GuildConstants';
 import {
+	outOfReachOf,
 	SOLOCREW_CHAT_MODES,
 	SOLOCREW_EFFORTS,
 	SOLOCREW_MODELS,
 	type SoloCrewAgent,
+	type SoloCrewAgentModel,
 	type SoloCrewChatMode,
 	type SoloCrewCheck,
 	type SoloCrewDesktopAPI,
 	type SoloCrewDevice,
-	type SoloCrewDeviceReach,
+	type SoloCrewDeviceCheck,
 	type SoloCrewDeviceRecord,
 	type SoloCrewEffort,
 	type SoloCrewModel,
+	type SoloCrewOutOfReach,
 	type SoloCrewState,
 	THIS_MAC,
 } from '@fluxer/desktop_ipc/src/SoloCrewContract';
@@ -264,7 +274,15 @@ function useFolderList(desktop: SoloCrewDesktopAPI, device: SoloCrewDevice) {
 		}),
 		[desktop, search, attempt, device],
 	);
-	const list = useDebouncedAsyncResource(request, FILTER_DELAY_MS, () => undefined);
+	// Why the last list failed when its device didn't answer (null for any other failure), and which Mac it was of.
+	const [failure, setFailure] = useState<{
+		readonly device: SoloCrewDevice;
+		readonly why: SoloCrewOutOfReach | null;
+	} | null>(null);
+	const list = useDebouncedAsyncResource(request, FILTER_DELAY_MS, (error: unknown) =>
+		setFailure({device, why: outOfReachOf(error)}),
+	);
+	const failed = list?.status === 'failed';
 	const folders = list?.value?.device === device ? list.value.folders : null;
 	const listedRoot = folders?.root ?? null;
 	if (listedRoot !== null && (root?.device !== device || root.path !== listedRoot)) setRoot({device, path: listedRoot});
@@ -284,20 +302,22 @@ function useFolderList(desktop: SoloCrewDesktopAPI, device: SoloCrewDevice) {
 		/** Nothing typed is found, nor a new folder that path could be. */
 		noMatch:
 			searched !== null && search !== '' && searched.folders.length === 0 && !searched.truncated && typed === null,
-		failed: list?.status === 'failed',
+		failed,
+		/** While the list is failed, why its device didn't answer; null for any other failure. */
+		outOfReach: failed && failure?.device === device ? failure.why : null,
 		retry: () => setAttempt((current) => current + 1),
 	};
 }
 
 /**
  * The Claude configs on offer where the agent runs: this Mac's come with the state, a device's are
- * asked for there, again on `retry` after it couldn't say.
+ * asked for there, again on `retry` after it couldn't say, and why.
  */
 export function useClaudeConfigs(desktop: SoloCrewDesktopAPI, state: SoloCrewState | null, device: SoloCrewDevice) {
 	const [read, setRead] = useState<{
 		device: SoloCrewDevice;
 		configs: ReadonlyArray<string> | null;
-		error: string | null;
+		error: DeviceFailure | null;
 	} | null>(null);
 	const [attempt, setAttempt] = useState(0);
 	useEffect(() => {
@@ -306,7 +326,7 @@ export function useClaudeConfigs(desktop: SoloCrewDesktopAPI, state: SoloCrewSta
 		setRead(null);
 		desktop.deviceClaudeConfigs(device).then(
 			(configs) => shown && setRead({device, configs, error: null}),
-			(error: unknown) => shown && setRead({device, configs: null, error: errorReason(error)}),
+			(error: unknown) => shown && setRead({device, configs: null, error: deviceFailure(error)}),
 		);
 		return () => {
 			shown = false;
@@ -406,27 +426,30 @@ export function DeviceField({
 	description?: MessageDescriptor;
 }) {
 	const {i18n} = useLingui();
-	const [reach, setReach] = useState<ReadonlyMap<string, SoloCrewDeviceReach>>(new Map());
+	const [checked, setChecked] = useState<ReadonlyMap<string, SoloCrewDeviceCheck>>(new Map());
 	const [checks, setChecks] = useState(0);
 	// Checked again when the devices listed change, not when a caller hands the same ones in a new list.
 	const listed = devices?.map((device) => device.id).join('\n') ?? null;
 	useEffect(() => {
 		if (devices === null) return;
 		let shown = true;
-		setReach(new Map());
+		setChecked(new Map());
 		for (const device of devices) {
-			const found = (result: SoloCrewDeviceReach) =>
-				shown && setReach((current) => new Map(current).set(device.id, result));
-			desktop.checkDevice(device.id).then(found, () => found('failed'));
+			const found = (result: SoloCrewDeviceCheck) =>
+				shown && setChecked((current) => new Map(current).set(device.id, result));
+			desktop.checkDevice(device.id).then(found, () => found({reach: 'failed', lastSeen: null}));
 		}
 		return () => {
 			shown = false;
 		};
 	}, [desktop, listed, checks]);
-	const choices = deviceChoices(devices ?? [], reach);
+	const choices = deviceChoices(devices ?? [], new Map([...checked].map(([id, check]) => [id, check.reach])));
 	const describe = ({device, reach: found, available}: DeviceChoice) => {
 		if (found === null) return i18n._(M.DEVICE_CHECKING_DESCRIPTOR);
 		if (available) return `${device.user}@${device.address}`;
+		// Out of reach, why in full, offline or Tailscale off here, as everywhere a device doesn't answer.
+		const check = checked.get(device.id);
+		if (check?.reach === 'offline' || check?.reach === 'tailscale-off') return outOfReachText(i18n, device.name, check);
 		return i18n._(M.DEVICE_UNAVAILABLE_DESCRIPTOR, {reason: i18n._(REACH_LABELS[found])});
 	};
 	const fixed = fixedFor !== null;
@@ -1057,7 +1080,7 @@ function AgentSettingsFields({
 		} catch (error) {
 			if (!shown.current) return;
 			setTypedProblem(
-				i18n._(M.DEVICE_CONFIG_CHECK_FAILED_DESCRIPTOR, {device: target.name, reason: errorReason(error)}),
+				deviceFailureText(i18n, target.name, deviceFailure(error), M.DEVICE_CONFIG_CHECK_FAILED_DESCRIPTOR),
 			);
 		} finally {
 			setCheckingTyped(false);
@@ -1139,7 +1162,7 @@ function AgentSettingsFields({
 			{state !== null && device !== null && claudeConfigs.error !== null && (
 				<div className={styles.row} data-flx="solocrew.create-agent-form.agent-settings-fields.configs-failed">
 					<p className={styles.problem} data-flx="solocrew.create-agent-form.agent-settings-fields.configs-problem">
-						{i18n._(M.DEVICE_CONFIGS_FAILED_DESCRIPTOR, {device: device.name, reason: claudeConfigs.error})}
+						{deviceFailureText(i18n, device.name, claudeConfigs.error, M.DEVICE_CONFIGS_FAILED_DESCRIPTOR)}
 					</p>
 					<Button
 						variant="secondary"
@@ -1180,7 +1203,7 @@ function AgentSettingsFields({
 			)}
 
 			{/* After the config, since whether Fable is on offer depends on the config's plan. */}
-			<Combobox<SoloCrewModel | null>
+			<Combobox<SoloCrewAgentModel | null>
 				label={i18n._(M.MODEL_DESCRIPTOR)}
 				value={settings.model}
 				options={[
@@ -1277,11 +1300,14 @@ function AgentSettingsFields({
 					{i18n._(M.FOLDERS_TRUNCATED_DESCRIPTOR)}
 				</p>
 			)}
-			{/* Create waits for the list, so one the Mac app couldn't give says so, with a way to ask again. */}
+			{/* Create waits for the list, so one the Mac app couldn't give says so, with a way to ask again: why,
+			    as the Device field says it, when its device didn't answer. */}
 			{folderList.failed && (
 				<div className={styles.row} data-flx="solocrew.create-agent-form.agent-form.row">
 					<p className={styles.problem} data-flx="solocrew.create-agent-form.agent-form.problem--3">
-						{i18n._(M.FOLDERS_FAILED_DESCRIPTOR)}
+						{device !== null && folderList.outOfReach !== null
+							? outOfReachText(i18n, device.name, folderList.outOfReach)
+							: i18n._(M.FOLDERS_FAILED_DESCRIPTOR)}
 					</p>
 					<Button
 						variant="secondary"

@@ -21,9 +21,12 @@ import {
 	withImplicitThreadBits,
 } from '@fluxer/constants/src/ThreadPermissionUtils';
 import {
+	ipcErrorMessage,
 	isFolderPath,
+	outOfReachOf,
 	SOLOCREW_CHAT_MODES,
 	type SoloCrewAgent,
+	type SoloCrewAgentModel,
 	type SoloCrewAgentUpdate,
 	type SoloCrewChatMode,
 	type SoloCrewClaimUpdate,
@@ -32,7 +35,6 @@ import {
 	type SoloCrewDeviceReach,
 	type SoloCrewDeviceRecord,
 	type SoloCrewEffort,
-	type SoloCrewModel,
 	type SoloCrewSprite,
 	type SoloCrewSpriteUpdate,
 	type SoloCrewState,
@@ -147,7 +149,10 @@ export function fableIncluded(subscription: string | null): boolean {
 }
 
 /** Why an agent can't run on this model with a config on this plan, or null. */
-export function modelProblem(model: SoloCrewModel | null, subscription: string | null): 'fable-not-included' | null {
+export function modelProblem(
+	model: SoloCrewAgentModel | null,
+	subscription: string | null,
+): 'fable-not-included' | null {
 	return model === 'fable' && !fableIncluded(subscription) ? 'fable-not-included' : null;
 }
 
@@ -231,12 +236,15 @@ type BotResult = Pick<
 	'applicationId' | 'botId' | 'token' | 'guildId' | 'guildCreated' | 'channelId'
 >;
 
-/** An error's message, without the channel Electron prefixes to the main process's errors. */
+/**
+ * An error's message, without the channel Electron prefixes to the main process's errors; a device out of
+ * reach (outOfReachOf) in short English, for where a reason is shown as it came.
+ */
 export function errorReason(cause: unknown): string {
-	return (cause instanceof Error ? cause.message : String(cause)).replace(
-		/^Error invoking remote method '[^']+': (Error: )?/,
-		'',
-	);
+	const why = outOfReachOf(cause);
+	if (why !== null)
+		return why.reach === 'tailscale-off' ? 'Tailscale isn’t connected on this Mac' : 'The device is offline';
+	return ipcErrorMessage(cause);
 }
 
 /**
@@ -540,8 +548,11 @@ export interface AgentSettings {
 	readonly device: SoloCrewDevice;
 	readonly chatMode: SoloCrewChatMode;
 	readonly claudeConfig: string | null;
-	/** null: the Claude config's own model. */
-	readonly model: SoloCrewModel | null;
+	/**
+	 * null: the Claude config's own model. An agent's on a model provider is that provider's (the form's
+	 * provider fields come later), kept as it is through an edit.
+	 */
+	readonly model: SoloCrewAgentModel | null;
 	readonly effort: SoloCrewEffort;
 	/** A folder inside workspace/, null for a new one named after the agent, or a new one at a typed path. */
 	readonly mainFolder: string | null | TypedFolder;
@@ -660,7 +671,7 @@ export function agentEdit(
  * What an agent's window starts with, besides its extra folders. Not its permission choice: the
  * status reads what the running window was started with, and its own note follows that.
  */
-const START_SETTINGS = ['claudeConfig', 'mainFolder', 'chatMode', 'model', 'effort'] as const;
+const START_SETTINGS = ['claudeConfig', 'mainFolder', 'chatMode', 'provider', 'model', 'effort'] as const;
 
 /** Whether `after` starts differently from `before`, so a window started before takes a restart. */
 export function needsRestart(before: SoloCrewAgent, after: SoloCrewAgent): boolean {

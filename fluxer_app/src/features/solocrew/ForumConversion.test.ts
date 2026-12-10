@@ -31,6 +31,7 @@ const writer: SoloCrewAgent = {
 	extraFolders: [],
 	device: 'local',
 	chatMode: 'direct',
+	provider: null,
 	model: null,
 	effort: 'max',
 	applicationId: '200',

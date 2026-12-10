@@ -38,17 +38,19 @@ import {
 	everyConfig,
 	named,
 } from '@electron/main/SoloCrewConfigs';
-import {deviceKey, makeDeviceKey} from '@electron/main/SoloCrewDevices';
+import {deviceKey, makeDeviceKey, NO_ANSWER} from '@electron/main/SoloCrewDevices';
 import {fsmonitorDaemon, GIT_RULES, gitEnvironment} from '@electron/main/SoloCrewGit';
 import {readSoloCrewConfig, type SoloCrewConfig, soloCrewPaths, writeSoloCrewConfig} from '@electron/main/SoloCrewHome';
 import {addStartKeys, type KeyPair} from '@electron/main/SoloCrewKeys';
 import {GROK_CONFIG} from '@electron/main/SoloCrewPlatforms';
 import {BOT_TOKEN_MARKER, FLUXER_ENDPOINT_MARKER} from '@electron/main/SoloCrewPluginPatch';
 import {
+	askDevice,
 	checkOnDevice,
 	copyKeysTo,
 	createDeviceFolder,
 	DEVICE_REMOVED,
+	DEVICE_SETTING,
 	DEVICE_SHELL,
 	type DeviceSetting,
 	deviceAgentStatus,
@@ -57,27 +59,34 @@ import {
 	deviceScript,
 	installHomebrewOnDevice,
 	installOnDevice,
+	keepAwakeOnDevice,
 	LAUNCH_AGENT,
 	listDeviceFolders,
+	lmStudioModelsOnDevice,
 	newDeviceConfig,
 	repositoryOnDevice,
+	sleepMinutes,
+	sleepOnDevice,
 	startOnDevice,
 	stopOnDevice,
 	WINDOWS,
 } from '@electron/main/SoloCrewRemote';
-import {agentWindow, type SpriteStart} from '@electron/main/SoloCrewSprite';
+import {agentWindow, LMSTUDIO_STEP, type SpriteStart} from '@electron/main/SoloCrewSprite';
 import {
+	outOfReachOf,
 	SOLOCREW_CHANNELS,
 	type SoloCrewAgent,
 	type SoloCrewConfigApplied,
 	type SoloCrewDeviceRecord,
 	type SoloCrewDeviceSteward,
+	type SoloCrewOutOfReach,
 	type SoloCrewStatus,
 } from '@fluxer/desktop_ipc/src/SoloCrewContract';
 import {afterAll, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
 
 const fake = vi.hoisted(() => ({
-	tools: {ssh: '', sshKeygen: '/usr/bin/false'},
+	// ssh and Tailscale's CLI are the test's fakes, set before the tests run.
+	tools: {ssh: '', sshKeygen: '/usr/bin/false', tailscale: async (): Promise<ReadonlyArray<string>> => []},
 	handlers: new Map<string, (event: unknown, value?: unknown, other?: unknown, third?: unknown) => Promise<unknown>>(),
 	logs: [] as Array<string>,
 }));
@@ -166,6 +175,31 @@ const SETTING: DeviceSetting = {
 	launchctl: path.join(world, 'launchctl'),
 	// No Command Line Tools there, unless a test says otherwise: git is the one in the device's PATH, if any.
 	xcodeSelect: path.join(world, 'xcode-select'),
+	// None there, unless a test makes it: the device's managed settings are the test's own, never this Mac's.
+	managedSettings: path.join(world, 'managed', 'managed-settings.json'),
+	// When the device sleeps, who logs in by itself and FileVault: fakes, each reading the device's home.
+	pmset: path.join(world, 'pmset'),
+	defaults: path.join(world, 'defaults'),
+	fdesetup: path.join(world, 'fdesetup'),
+};
+
+// When this Mac's Tailscale, a fake CLI reading tailscale.json, last saw the devices: studio offline since.
+const LAST_SEEN = '2026-12-08T10:21:41.100Z';
+const TAILSCALE_STATUS = {
+	BackendState: 'Running',
+	CurrentTailnet: {MagicDNSEnabled: true},
+	TailscaleIPs: ['127.0.0.1'],
+	Peer: {
+		a: {
+			ID: 'n10',
+			HostName: 'studio',
+			DNSName: `${STUDIO}.`,
+			OS: 'macOS',
+			TailscaleIPs: ['192.0.2.10'],
+			Online: false,
+			LastSeen: LAST_SEEN,
+		},
+	},
 };
 
 // The other Mac's ssh login: options parsed as ssh's, the key file required, then the command run
@@ -205,7 +239,12 @@ if (options.BatchMode !== 'yes' || options.IdentitiesOnly !== 'yes' || !fs.exist
 }
 const home = path.join(world, 'devices', host);
 const env = {HOME: home, SHELL: path.join(world, 'login-shell'), USER: user, LOGNAME: user, PATH: '/usr/bin:/bin:/usr/sbin:/sbin'};
-const ran = spawn('/bin/sh', ['-c', command], {cwd: home, env, stdio: 'inherit'});
+// A connection that drops, or times out, while the command runs there: it runs to its end all the same, but
+// nothing it prints on its standard output comes back, and ssh ends with an error of its own.
+const lost = device.dropped || device.timedOut;
+const ran = spawn('/bin/sh', ['-c', command], {cwd: home, env, stdio: lost ? ['inherit', 'ignore', 'inherit'] : 'inherit'});
+if (device.dropped) ran.on('exit', () => fail('Connection to ' + host + ' closed by remote host.'));
+if (device.timedOut) ran.on('exit', () => fail('packet_write_wait: Connection to ' + host + ' port 22: Operation timed out'));
 ran.on('exit', (code) => process.exit(code ?? 255));
 // As OpenSSH's client does once its session runs: SIGTERM ends it with 255, and the command goes on there.
 process.on('SIGTERM', () => process.exit(255));
@@ -249,6 +288,11 @@ if (args.includes('--channels')) {
 			EXAMPLE_TOKEN: process.env.EXAMPLE_TOKEN ?? null,
 			GONE_TOKEN: process.env.GONE_TOKEN ?? null,
 			PATH: process.env.PATH,
+			// Where an agent on a model provider sends its requests, and with what.
+			ANTHROPIC_BASE_URL: process.env.ANTHROPIC_BASE_URL ?? null,
+			ANTHROPIC_AUTH_TOKEN: process.env.ANTHROPIC_AUTH_TOKEN ?? null,
+			ANTHROPIC_DEFAULT_OPUS_MODEL: process.env.ANTHROPIC_DEFAULT_OPUS_MODEL ?? null,
+			CLAUDE_CODE_MAX_CONTEXT_TOKENS: process.env.CLAUDE_CODE_MAX_CONTEXT_TOKENS ?? null,
 		},
 	}) + '\n');
 	// A line of the window's that looks like one of the scripts' own.
@@ -382,6 +426,22 @@ if (flag('no-record')) {
 logged('dseditgroup', flag('not-admin') ? 67 : 0);
 `;
 
+// pmset as far as SoloCrew uses it there: -g custom prints the device's .test-pmset, as pmset prints its
+// custom settings, and -c sleep 0 sets their AC Power part's sleep to 0, as it would as root.
+const FAKE_PMSET = String.raw`${TOOL_LOG}
+const file = path.join(process.env.HOME, '.test-pmset');
+const asked = call.args.join(' ');
+if (asked === '-g custom') {
+	if (!fs.existsSync(file)) logged('pmset', 1);
+	process.stdout.write(fs.readFileSync(file, 'utf8'));
+	logged('pmset', 0);
+}
+if (asked !== '-c sleep 0' || !fs.existsSync(file)) logged('pmset', 1);
+const [battery, ac = ''] = fs.readFileSync(file, 'utf8').split('AC Power:');
+fs.writeFileSync(file, battery + 'AC Power:' + ac.replace(/^( sleep +)\d+/m, (_, lead) => lead + '0'));
+logged('pmset', 0);
+`;
+
 // Homebrew's installer: like the real one, it stops in a shell that exports POSIXLY_CORRECT, and runs
 // sudo -A for what needs an administrator; then brew in the device's homebrew/bin, the brew folder the
 // tests' setting names.
@@ -446,6 +506,10 @@ interface DeviceWith {
 	/** Homebrew's git, which notes each run in the device's git-runs. */
 	readonly git?: boolean;
 	readonly offline?: boolean;
+	/** Its connection drops while the command runs: the command does its work there, but its answer is lost. */
+	readonly dropped?: boolean;
+	/** As `dropped`, but the connection times out after the login, as ssh says once it can't send any more. */
+	readonly timedOut?: boolean;
 }
 
 /** git in a device's PATH, as Homebrew links it: this Mac's own, noting each run. */
@@ -457,7 +521,14 @@ function setDevice(tools: DeviceWith = {}, address = STUDIO): SoloCrewDeviceReco
 	const home = deviceHome(address);
 	rmSync(home, {recursive: true, force: true});
 	mkdirSync(deviceBin(address), {recursive: true});
-	writeFileSync(path.join(world, 'devices', `${address}.json`), JSON.stringify({offline: tools.offline === true}));
+	writeFileSync(
+		path.join(world, 'devices', `${address}.json`),
+		JSON.stringify({
+			offline: tools.offline === true,
+			dropped: tools.dropped === true,
+			timedOut: tools.timedOut === true,
+		}),
+	);
 	writeFileSync(
 		path.join(home, '.profile'),
 		`PATH='${deviceBin(address)}':/usr/bin:/bin:/usr/sbin:/sbin; export PATH\n`,
@@ -569,6 +640,22 @@ beforeAll(async () => {
 	writeFileSync(path.join(world, 'ssh.cjs'), FAKE_SSH);
 	executable(path.join(world, 'ssh'), `#!/bin/sh\nexec '${process.execPath}' '${world}/ssh.cjs' '${world}' "$@"\n`);
 	fake.tools.ssh = path.join(world, 'ssh');
+	// Tailscale's CLI: the status in tailscale.json, or, without it, Tailscale not running, as its CLI says it.
+	executable(
+		path.join(world, 'tailscale'),
+		`#!/bin/sh\n[ -f '${world}/tailscale.json' ] || { echo 'failed to connect to local Tailscale service; is Tailscale running?' >&2; exit 1; }\nexec /bin/cat '${world}/tailscale.json'\n`,
+	);
+	fake.tools.tailscale = async () => [path.join(world, 'tailscale')];
+	// What the device says of its sleep, its login after a restart and FileVault: files in its home, if any.
+	nodeProgram(path.join(world, 'pmset'), FAKE_PMSET);
+	executable(
+		path.join(world, 'defaults'),
+		`#!/bin/sh\n[ "$*" = 'read /Library/Preferences/com.apple.loginwindow autoLoginUser' ] || exit 2\n[ -f "$HOME/.test-loginwindow-unreadable" ] && { echo "Domain /Library/Preferences/com.apple.loginwindow does not exist" >&2; exit 1; }\n[ -f "$HOME/.test-auto-login" ] || { echo "Error: Could not find key 'autoLoginUser' in domain 'com.apple.loginwindow'." >&2; exit 1; }\nexec /bin/cat "$HOME/.test-auto-login"\n`,
+	);
+	executable(
+		path.join(world, 'fdesetup'),
+		'#!/bin/sh\n[ "$*" = status ] && [ -f "$HOME/.test-filevault" ] || exit 1\nexec /bin/cat "$HOME/.test-filevault"\n',
+	);
 	executable(path.join(world, 'login-shell'), LOGIN_SHELL);
 	// xcode-select on a Mac without the Command Line Tools.
 	executable(
@@ -617,6 +704,7 @@ afterAll(() => {
 
 beforeEach(() => {
 	rmSync(path.join(world, 'ssh.jsonl'), {force: true});
+	writeFileSync(path.join(world, 'tailscale.json'), JSON.stringify(TAILSCALE_STATUS));
 	rmSync(paths.home, {recursive: true, force: true});
 	if (TMUX !== undefined) spawnSync(TMUX, ['-L', SOCKET, 'kill-server']);
 });
@@ -733,10 +821,134 @@ describe.skipIf(!MAC)('reading a device for the form', () => {
 		await expect(checkOnDevice(fake.tools, paths, device, elsewhere, [elsewhere], SETTING)).resolves.toMatchObject({
 			loggedIn: false,
 		});
+		// Out of reach, it says why as Tailscale here sees it, for the window to say in its own words.
 		const offline = setDevice({offline: true});
-		await expect(checkOnDevice(fake.tools, paths, offline, elsewhere, [], SETTING)).rejects.toThrow(
-			/^Couldn’t reach studio: ssh: connect to host .* Operation timed out$/,
+		const failed = await checkOnDevice(fake.tools, paths, offline, elsewhere, [], SETTING).catch((error) => error);
+		expect(outOfReachOf(failed)).toEqual({reach: 'offline', lastSeen: LAST_SEEN});
+		expect(String(failed)).not.toContain('Operation timed out');
+		rmSync(path.join(world, 'tailscale.json'));
+		const off = await checkOnDevice(fake.tools, paths, offline, elsewhere, [], SETTING).catch((error) => error);
+		expect(outOfReachOf(off)).toEqual({reach: 'tailscale-off', lastSeen: null});
+		// Any other failure of ssh's keeps its reason: here the key it signs in with is gone.
+		const keyless = setDevice();
+		rmSync(deviceKey(paths, keyless.id));
+		await expect(checkOnDevice(fake.tools, paths, keyless, elsewhere, [], SETTING)).rejects.toThrow(
+			/^Couldn’t reach studio: someone@studio\.tailnet\.example: Permission denied \(publickey\)\.$/,
 		);
+	});
+
+	it('says whether LM Studio is there, never running it, and which managed settings there keep channels off', async () => {
+		const device = setDevice();
+		const config = path.join(deviceHome(), 'SoloCrew', 'harness', 'claude', 'steward');
+		const managed = SETTING.managedSettings;
+		const dropIns = path.join(path.dirname(managed), 'managed-settings.d');
+		const check = () => checkOnDevice(fake.tools, paths, device, config, [], SETTING);
+		try {
+			await expect(check()).resolves.toMatchObject({lmStudio: false, providerChannelsBlockedBy: null});
+			// It would leave a mark, were it run.
+			executable(path.join(deviceHome(), '.lmstudio', 'bin', 'lms'), `#!/bin/sh\ntouch '${deviceHome()}/lms-ran'\n`);
+			mkdirSync(dropIns, {recursive: true});
+			// Empty, and the last line of what the device says of them: it counts as {}, which leaves channels off.
+			writeFileSync(managed, '');
+			await expect(check()).resolves.toMatchObject({lmStudio: true, providerChannelsBlockedBy: managed});
+			expect(existsSync(path.join(deviceHome(), 'lms-ran'))).toBe(false);
+			// Merged as Claude Code merges them: the file, then each *.json beside it in name order, hidden ones left out.
+			writeFileSync(managed, JSON.stringify({env: {}}));
+			writeFileSync(path.join(dropIns, '10-on.json'), JSON.stringify({channelsEnabled: true}));
+			writeFileSync(path.join(dropIns, '.20-off.json'), JSON.stringify({channelsEnabled: false}));
+			writeFileSync(path.join(dropIns, '20-notes.txt'), JSON.stringify({channelsEnabled: false}));
+			await expect(check()).resolves.toMatchObject({providerChannelsBlockedBy: null});
+			const later = path.join(dropIns, `30-${ODD}.json`);
+			writeFileSync(later, JSON.stringify({channelsEnabled: false}));
+			await expect(check()).resolves.toMatchObject({providerChannelsBlockedBy: later});
+			rmSync(later);
+			if (!AS_ROOT) {
+				// One that can't be read keeps them off and is named; so is a folder that can't be listed.
+				const secret = path.join(dropIns, '40-secret.json');
+				writeFileSync(secret, '{}', {mode: 0o000});
+				await expect(check()).resolves.toMatchObject({providerChannelsBlockedBy: secret});
+				rmSync(secret);
+				chmodSync(dropIns, 0o000);
+				try {
+					await expect(check()).resolves.toMatchObject({providerChannelsBlockedBy: dropIns});
+				} finally {
+					chmodSync(dropIns, 0o755);
+				}
+			}
+		} finally {
+			rmSync(path.dirname(managed), {recursive: true, force: true});
+		}
+	});
+
+	it('lists the models LM Studio has there in a script of its own, which a slow lms never holds up', async () => {
+		const device = setDevice();
+		await expect(lmStudioModelsOnDevice(fake.tools, paths, device)).resolves.toEqual({
+			installed: false,
+			models: [],
+			reason: null,
+		});
+		const lms = path.join(deviceHome(), '.lmstudio', 'bin', 'lms');
+		writeFileSync(
+			path.join(deviceHome(), 'ls.json'),
+			JSON.stringify([
+				{type: 'llm', modelKey: 'qwen/qwen3-coder-30b', displayName: 'Qwen3 Coder 30B', deviceIdentifier: null},
+				{type: 'llm', modelKey: 'openai/gpt-oss-120b', displayName: 'GPT OSS 120B', deviceIdentifier: 'elsewhere'},
+			]),
+		);
+		executable(lms, `#!/bin/sh\n[ "$*" = "ls --llm --json" ] || exit 2\ncat '${deviceHome()}/ls.json'\n`);
+		// Its watchdog holds nothing of the connection: an answer in time ends the call then.
+		const began = Date.now();
+		await expect(lmStudioModelsOnDevice(fake.tools, paths, device, 5)).resolves.toEqual({
+			installed: true,
+			models: [{key: 'qwen/qwen3-coder-30b', name: 'Qwen3 Coder 30B'}],
+			reason: null,
+		});
+		expect(Date.now() - began).toBeLessThan(4000);
+		executable(
+			lms,
+			'#!/bin/sh\necho "Connecting to LM Studio" >&2\necho "Error: LM Studio is not running" >&2\nexit 1\n',
+		);
+		await expect(lmStudioModelsOnDevice(fake.tools, paths, device, 5)).resolves.toEqual({
+			installed: true,
+			models: [],
+			reason: 'Error: LM Studio is not running',
+		});
+		executable(lms, '#!/bin/sh\nexec sleep 30\n');
+		const slow = Date.now();
+		await expect(lmStudioModelsOnDevice(fake.tools, paths, device, 1)).resolves.toEqual({
+			installed: true,
+			models: [],
+			reason: 'LM Studio didn’t list its models in time',
+		});
+		expect(Date.now() - slow).toBeLessThan(8000);
+	});
+
+	it('says why a call its time limit ended, or whose name doesn’t resolve, got no answer only when Tailscale explains it', async () => {
+		const device = setDevice();
+		const failed = (outOfReach: SoloCrewOutOfReach | null, reason = NO_ANSWER) => ({
+			ok: false,
+			unreachable: true,
+			problem: 'offline',
+			outOfReach,
+			reason,
+		});
+		// The login gets through, then this Mac's own time limit for the call ends it.
+		const ask = () => askDevice(fake.tools, paths, device, 'sleep 5', [], 300);
+		// Tailscale lists the device offline since a time: that is why.
+		await expect(ask()).resolves.toEqual(failed({reach: 'offline', lastSeen: LAST_SEEN}));
+		// Listed online, it says no more than that no answer came in time.
+		const online = {...TAILSCALE_STATUS.Peer.a, Online: true, LastSeen: undefined};
+		writeFileSync(path.join(world, 'tailscale.json'), JSON.stringify({...TAILSCALE_STATUS, Peer: {a: online}}));
+		await expect(ask()).resolves.toEqual(failed(null));
+		rmSync(path.join(world, 'tailscale.json'));
+		await expect(ask()).resolves.toEqual(failed({reach: 'tailscale-off', lastSeen: null}));
+		// With Tailscale connected here, a name that doesn't resolve isn't a Mac asleep: MagicDNS answers for an
+		// offline one too. ssh's own reason stays; with Tailscale off here, that is why.
+		rmSync(path.join(world, 'devices', `${STUDIO}.json`));
+		const unresolved = `ssh: Could not resolve hostname ${STUDIO}: nodename nor servname provided, or not known`;
+		await expect(ask()).resolves.toEqual(failed({reach: 'tailscale-off', lastSeen: null}, unresolved));
+		writeFileSync(path.join(world, 'tailscale.json'), JSON.stringify(TAILSCALE_STATUS));
+		await expect(ask()).resolves.toEqual(failed(null, unresolved));
 	});
 
 	it('lists the folders under its workspace, hidden ones left out, and makes one there', async () => {
@@ -1210,7 +1422,8 @@ describe.skipIf(!MAC || GIT === undefined)('the SoloCrew folder’s history on a
 
 	it('says the device is unreachable', async () => {
 		const offline = setDevice({offline: true});
-		await expect(repositoryOnDevice(fake.tools, paths, offline, SETTING)).rejects.toThrow(/^Couldn’t reach studio: /);
+		const failed = await repositoryOnDevice(fake.tools, paths, offline, SETTING).catch((error) => error);
+		expect(outOfReachOf(failed)).toEqual({reach: 'offline', lastSeen: LAST_SEEN});
 	});
 });
 
@@ -1446,6 +1659,222 @@ describe.skipIf(!MAC)('installing Homebrew and tmux on a device', () => {
 	});
 });
 
+// Real `pmset -g custom` outputs, the AC Power part's sleep made a value: a Mac mini's, which has only that
+// part, and a MacBook Pro's, whose Battery Power part comes first and goes to sleep after a minute.
+const desktopPmset = (sleep: number) => `AC Power:
+ Sleep On Power Button 1
+ autorestartatconnect 0
+ powermode            0
+ standby              0
+ ttyskeepawake        1
+ powernap             1
+ displaysleep         0
+ womp                 1
+ networkoversleep     0
+ sleep                ${sleep}
+ tcpkeepalive         1
+ autorestart          0
+ disksleep            10
+`;
+const laptopPmset = (sleep: number) => `Battery Power:
+ Sleep On Power Button 1
+ powermode            0
+ standby              1
+ ttyskeepawake        1
+ hibernatemode        3
+ powernap             1
+ hibernatefile        /var/vm/sleepimage
+ displaysleep         5
+ womp                 1
+ networkoversleep     0
+ sleep                1
+ lessbright           1
+ tcpkeepalive         1
+ disksleep            10
+AC Power:
+ Sleep On Power Button 1
+ powermode            0
+ standby              1
+ ttyskeepawake        1
+ hibernatemode        3
+ powernap             1
+ hibernatefile        /var/vm/sleepimage
+ displaysleep         0
+ womp                 1
+ networkoversleep     0
+ sleep                ${sleep}
+ tcpkeepalive         1
+ disksleep            10
+`;
+
+describe('when a Mac goes to sleep by itself', () => {
+	it('is its AC Power part’s sleep, a desktop’s only part, never a laptop’s Battery Power part', () => {
+		expect(sleepMinutes(desktopPmset(0))).toBe(0);
+		expect(sleepMinutes(desktopPmset(1))).toBe(1);
+		// Its Battery Power part says a minute.
+		expect(sleepMinutes(laptopPmset(0))).toBe(0);
+		expect(sleepMinutes(laptopPmset(10))).toBe(10);
+		// What it can't read is unknown: nothing, another part's alone, or no sleep in it.
+		for (const unreadable of ['', 'pmset: not found', 'Battery Power:\n sleep                1\n', 'AC Power:\n']) {
+			expect(sleepMinutes(unreadable)).toBeNull();
+		}
+	});
+});
+
+describe.skipIf(!MAC)('a device’s sleep and login', () => {
+	const put = (name: string, text: string) => writeFileSync(path.join(deviceHome(), name), text);
+	const read = (device: SoloCrewDeviceRecord, setting = SETTING) => sleepOnDevice(fake.tools, paths, device, setting);
+
+	beforeEach(() => {
+		rmSync(path.join(world, 'tools.jsonl'), {force: true});
+	});
+
+	it('reads them there without an administrator, from what pmset, defaults and fdesetup say', async () => {
+		const device = setDevice();
+		put('.test-pmset', desktopPmset(1));
+		put('.test-filevault', 'FileVault is Off.\n');
+		// Nobody logs in by itself: the key isn't there.
+		await expect(read(device)).resolves.toEqual({sleepMinutes: 1, autoLogin: false, fileVault: false});
+		// The account this Mac uses there does; FileVault on.
+		put('.test-auto-login', `${USER}\n`);
+		put('.test-pmset', laptopPmset(0));
+		put('.test-filevault', 'FileVault is On.\n');
+		await expect(read(device)).resolves.toEqual({sleepMinutes: 0, autoLogin: true, fileVault: true});
+		// Another account's automatic login brings this one's agents nothing.
+		put('.test-auto-login', 'someone-else\n');
+		await expect(read(device)).resolves.toMatchObject({autoLogin: false});
+		// Read only: no sudo, and nothing changed.
+		expect(toolCalls().map(({tool, args}) => [tool, ...args])).toEqual(Array(3).fill(['pmset', '-g', 'custom']));
+		expect(readFileSync(path.join(deviceHome(), '.test-pmset'), 'utf8')).toBe(laptopPmset(0));
+	});
+
+	it('leaves what it can’t read unknown, never a problem', async () => {
+		const device = setDevice();
+		put('.test-pmset', 'Unrecognized output\n');
+		put('.test-filevault', 'FileVault is Off, but will be enabled after the next restart.\n');
+		await expect(read(device)).resolves.toEqual({sleepMinutes: null, autoLogin: false, fileVault: null});
+		// defaults failing otherwise than for a missing key: a preference it can't read says nothing of the login.
+		put('.test-loginwindow-unreadable', '');
+		await expect(read(device)).resolves.toMatchObject({autoLogin: null});
+		// None of the three there.
+		const missing = path.join(world, 'nowhere');
+		const without = {...SETTING, pmset: missing, defaults: missing, fdesetup: missing};
+		await expect(read(device, without)).resolves.toEqual({sleepMinutes: null, autoLogin: null, fileVault: null});
+	});
+
+	it('says the device is unreachable', async () => {
+		const failed = await read(setDevice({offline: true})).catch((error) => error);
+		expect(outOfReachOf(failed)).toEqual({reach: 'offline', lastSeen: LAST_SEEN});
+	});
+});
+
+describe.skipIf(!MAC)('keeping a device awake', () => {
+	const flag = (name: string) => writeFileSync(path.join(deviceHome(), `.test-${name}`), '');
+	const pmsetFile = () => path.join(deviceHome(), '.test-pmset');
+	const keepAwake = (device: SoloCrewDeviceRecord, password = DEVICE_PASSWORD) =>
+		keepAwakeOnDevice(fake.tools, paths, device, password, SETTING);
+
+	beforeEach(() => {
+		rmSync(path.join(world, 'tools.jsonl'), {force: true});
+		fake.logs.length = 0;
+	});
+
+	it('runs pmset -c sleep 0 as root with the password, which goes there only in the script ssh reads', async () => {
+		const device = setDevice();
+		writeFileSync(pmsetFile(), laptopPmset(10));
+		await expect(sleepOnDevice(fake.tools, paths, device, SETTING)).resolves.toMatchObject({sleepMinutes: 10});
+		await expect(keepAwake(device)).resolves.toEqual({outcome: 'done', reason: null});
+		// Read again, it no longer sleeps by itself on power; on battery it still does.
+		await expect(sleepOnDevice(fake.tools, paths, device, SETTING)).resolves.toMatchObject({sleepMinutes: 0});
+		expect(readFileSync(pmsetFile(), 'utf8')).toBe(laptopPmset(0));
+		const calls = toolCalls();
+		const started = ['/usr/bin/env', '-u', 'SOLOCREW_SUDO_PASSWORD', '-u', 'SOLOCREW_SUDO_ONCE', '-u', 'SUDO_ASKPASS'];
+		expect(calls.map(({tool, args}) => [tool, ...args])).toEqual([
+			['pmset', '-g', 'custom'],
+			['dseditgroup', '-o', 'checkmember', '-m', USER, 'admin'],
+			// sudo runs pmset, then says so; then sudo -k on the way out.
+			['pmset', '-c', 'sleep', '0'],
+			['sudo', '-A', '-k', ...started, SETTING.pmset, '-c', 'sleep', '0'],
+			['sudo', '-k'],
+			['pmset', '-g', 'custom'],
+		]);
+		// One sudo asks for it, once, through a helper that holds none of it, in a folder that is gone now.
+		const asked = calls[3];
+		expect(asked).toMatchObject({passwordInEnvironment: true, prompts: 1, passwordInArguments: false});
+		expect(asked).toMatchObject({helper: {mode: '700', folder: '700', holdsPassword: false}});
+		expect(existsSync(path.dirname(String(asked?.askpass)))).toBe(false);
+		// Nothing else gets it: dseditgroup, pmset, which env starts without it, and the reads.
+		for (const other of calls.filter((call) => call !== asked)) expect(other.passwordInEnvironment).toBe(false);
+		// Not in this Mac's ssh arguments or environment, nor in its logs, nor in a file here or there.
+		const escaped = JSON.stringify(LEAKED).slice(1, -1);
+		for (const text of [...textsUnder(world), ...textsUnder(paths.home), ...fake.logs]) {
+			expect(text).not.toContain(LEAKED);
+			expect(text).not.toContain(escaped);
+		}
+		expect(sshCalls().every((ssh) => ssh.command === DEVICE_SHELL && ssh.passwordInEnvironment === false)).toBe(true);
+	});
+
+	it('stops at a wrong password, tried once, before pmset runs', async () => {
+		const device = setDevice();
+		writeFileSync(pmsetFile(), desktopPmset(1));
+		await expect(keepAwake(device, 'not the password')).resolves.toEqual({outcome: 'wrong-password', reason: null});
+		const calls = toolCalls();
+		expect(calls.map(({tool}) => tool)).toEqual(['dseditgroup', 'sudo', 'sudo']);
+		expect(calls[1]).toMatchObject({prompts: 1, helper: {holdsPassword: false}});
+		expect(readFileSync(pmsetFile(), 'utf8')).toBe(desktopPmset(1));
+	});
+
+	it('stops before asking anything when the account isn’t an administrator there', async () => {
+		const device = setDevice();
+		flag('not-admin');
+		await expect(keepAwake(device)).resolves.toEqual({outcome: 'not-admin', reason: null});
+		expect(toolCalls().map(({tool}) => tool)).toEqual(['dseditgroup']);
+	});
+
+	it('says why it failed when sudo refused, or the account couldn’t be looked up', async () => {
+		let device = setDevice();
+		flag('sudo-denies-after-asking');
+		await expect(keepAwake(device)).resolves.toEqual({
+			outcome: 'failed',
+			reason: expect.stringContaining('may not run sudo'),
+		});
+		device = setDevice();
+		flag('no-record');
+		await expect(keepAwake(device)).resolves.toEqual({outcome: 'failed', reason: 'Unable to find the user record'});
+	});
+
+	it('says the device is unreachable', async () => {
+		const device = setDevice({offline: true});
+		await expect(keepAwake(device)).resolves.toEqual({
+			outcome: 'unreachable',
+			reason: expect.stringContaining('Operation timed out'),
+		});
+		expect(toolCalls()).toEqual([]);
+	});
+
+	it('says it couldn’t confirm the change when the connection dropped before the script’s answer came back', async () => {
+		const device = setDevice({dropped: true});
+		writeFileSync(pmsetFile(), desktopPmset(1));
+		await expect(keepAwake(device)).resolves.toEqual({
+			outcome: 'unconfirmed',
+			reason: `Connection to ${STUDIO} closed by remote host.`,
+		});
+		// pmset ran there all the same.
+		expect(readFileSync(pmsetFile(), 'utf8')).toBe(desktopPmset(0));
+	});
+
+	it('says it couldn’t confirm the change when the connection timed out after the login, not before', async () => {
+		const device = setDevice({timedOut: true});
+		writeFileSync(pmsetFile(), desktopPmset(1));
+		await expect(keepAwake(device)).resolves.toEqual({
+			outcome: 'unconfirmed',
+			reason: `packet_write_wait: Connection to ${STUDIO} port 22: Operation timed out`,
+		});
+		// pmset ran there all the same, though ssh's timed out reads as offline.
+		expect(readFileSync(pmsetFile(), 'utf8')).toBe(desktopPmset(0));
+	});
+});
+
 function agentOn(device: SoloCrewDeviceRecord, mainFolder: string, config: string): SoloCrewAgent {
 	return {
 		id: randomUUID(),
@@ -1456,6 +1885,7 @@ function agentOn(device: SoloCrewDeviceRecord, mainFolder: string, config: strin
 		extraFolders: [path.join(deviceHome(), 'Notes and "drafts"'), path.join(deviceHome(), `it's $HOME`)],
 		device: device.id,
 		chatMode: 'forum',
+		provider: null,
 		model: 'sonnet',
 		effort: 'high',
 		applicationId: '7',
@@ -1482,6 +1912,7 @@ function startOf(agent: SoloCrewAgent): SpriteStart {
 		ownerId: '5',
 		channelId: '4',
 		skipPermissions: agent.skipPermissions,
+		provider: agent.provider,
 		model: agent.model,
 		effort: agent.effort,
 		instructions: `SoloCrew chat mode: forum, with "quotes", 'apostrophes', $HOME and \\.`,
@@ -1601,6 +2032,129 @@ describe.skipIf(!MAC || TMUX === undefined)('an agent on a device', () => {
 		expect(state.pluginInstalls).toBe(1);
 		// The window is the agent's, and the status reads it.
 		expect(tmux('list-panes', '-s', '-t', '=solocrew-test:', '-F', '#{@solocrew_agent}').trim()).toBe(agent.id);
+	});
+
+	// fork: LM Studio there, as its command-line tool answers the step: running on `port`, the model downloaded
+	// with 256K of context, and loaded with 128K once the step loads it.
+	function lmStudioOn(home: string, port: number, key: string): void {
+		executable(
+			path.join(home, '.lmstudio', 'bin', 'lms'),
+			String.raw`#!/bin/sh
+printf '%s\n' "$*" >> "$HOME/lms-calls"
+case "$*" in
+"server status --json") printf '{"running":true,"port":${port}}' ;;
+"ps --json") cat "$HOME/lms-ps.json" 2>/dev/null || echo '[]' ;;
+"ls --llm --json") printf '[{"type":"llm","modelKey":"${key}","maxContextLength":262144,"deviceIdentifier":null}]' ;;
+"load ${key} --local --identifier ${key} -c 131072 -y") printf '[{"identifier":"${key}","contextLength":131072,"deviceIdentifier":null}]' > "$HOME/lms-ps.json" ;;
+*) exit 2 ;;
+esac
+`,
+		);
+	}
+
+	it('starts one on LM Studio there: its step loads the model, claude gets LM Studio’s environment, its entry no secret', async () => {
+		const KEY = 'qwen/qwen3-coder-30b';
+		// LM Studio's server, as the step's check of it reaches it: any GET answered.
+		const server = net.createServer((socket) =>
+			socket.once('data', () => socket.end('HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}')),
+		);
+		await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+		try {
+			const {port} = server.address() as net.AddressInfo;
+			const {home, agent, status} = await started(() => lmStudioOn(deviceHome(), port, KEY), {
+				provider: 'lmstudio',
+				model: KEY,
+			});
+			expect(status).toMatchObject({problem: null});
+			const [run] = await claudeRuns();
+			expect(after(run.args, '--model')).toEqual([KEY]);
+			expect(run.env).toMatchObject({
+				ANTHROPIC_BASE_URL: `http://127.0.0.1:${port}`,
+				ANTHROPIC_AUTH_TOKEN: 'lmstudio',
+				ANTHROPIC_DEFAULT_OPUS_MODEL: KEY,
+				CLAUDE_CODE_MAX_CONTEXT_TOKENS: '218453',
+				CLAUDE_CODE_EFFORT_LEVEL: 'high',
+			});
+			expect(readFileSync(path.join(home, 'lms-calls'), 'utf8')).toContain(
+				`load ${KEY} --local --identifier ${KEY} -c 131072 -y\n`,
+			);
+			// Its entry on the login list: the step, the model and LM Studio's placeholder token, which is no
+			// secret, and never the bot's token.
+			const entry = path.join(home, '.solocrew', 'autostart', agent.id);
+			expect(readFileSync(entry, 'utf8')).not.toContain(TOKEN);
+			const words = execFileSync('/bin/sh', ['-c', '. "$1"; printf "%s\\0" "$@"', 'sh', entry], {encoding: 'utf8'})
+				.split('\0')
+				.slice(0, -1);
+			expect(words).toContain(`SOLOCREW_MODEL=${KEY}`);
+			expect(words).toContain(`SOLOCREW_LMSTUDIO_MODEL=${KEY}`);
+			expect(words).toContain(`SOLOCREW_LMSTUDIO_STEP=${LMSTUDIO_STEP}`);
+			const provided = words.find((word) => word.startsWith('SOLOCREW_PROVIDER_ENV='));
+			expect(provided?.split('\t')).toContain('ANTHROPIC_AUTH_TOKEN=lmstudio');
+		} finally {
+			server.close();
+		}
+	});
+
+	it('refuses one on a model provider there as here, before bun, the plugin or the window, saying why', async () => {
+		const KEY = 'qwen/qwen3-coder-30b';
+		const managed = SETTING.managedSettings;
+		const refused = async (
+			prepare: (config: string) => void,
+			overrides: Partial<SpriteStart>,
+			problem: string,
+			reason: string,
+		) => {
+			const {home, config, status} = await started(prepare, overrides);
+			expect(status).toMatchObject({state: 'failed', problem, reason});
+			expect(existsSync(path.join(home, '.solocrew', 'bin', 'bun'))).toBe(false);
+			expect(existsSync(path.join(config, 'plugins', 'test-installs.json'))).toBe(false);
+			expect(spawnSync(TMUX as string, ['-L', SOCKET, 'list-windows', '-t', '=solocrew-test:']).status).not.toBe(0);
+		};
+		try {
+			await refused(
+				() => {},
+				{provider: 'kimi', model: 'k3.1-pro'},
+				'provider-key-missing',
+				'The Kimi API key isn’t set',
+			);
+			await refused(() => {}, {provider: 'lmstudio', model: KEY}, 'start-error', 'LM Studio isn’t installed on studio');
+			const withLmStudio = () => lmStudioOn(deviceHome(), 1, KEY);
+			mkdirSync(path.dirname(managed), {recursive: true});
+			writeFileSync(managed, '{}');
+			await refused(
+				withLmStudio,
+				{provider: 'lmstudio', model: KEY},
+				'channels-blocked',
+				`${managed} turns channels off for an agent on another model provider; "channelsEnabled": true there would allow them`,
+			);
+			const dropIn = path.join(path.dirname(managed), 'managed-settings.d', '10-gateway.json');
+			mkdirSync(path.dirname(dropIn), {recursive: true});
+			writeFileSync(
+				dropIn,
+				JSON.stringify({channelsEnabled: true, env: {ANTHROPIC_BASE_URL: 'https://gateway.example'}}),
+			);
+			await refused(
+				withLmStudio,
+				{provider: 'lmstudio', model: KEY},
+				'start-error',
+				`${dropIn} sets ANTHROPIC_BASE_URL in its env, which outranks what SoloCrew sets for the agent’s model provider`,
+			);
+			writeFileSync(dropIn, JSON.stringify({channelsEnabled: true}));
+			await refused(
+				(config) => {
+					withLmStudio();
+					writeFileSync(
+						path.join(config, 'settings.json'),
+						JSON.stringify({env: {ANTHROPIC_AUTH_TOKEN: 'sk-elsewhere'}}),
+					);
+				},
+				{provider: 'lmstudio', model: KEY},
+				'start-error',
+				`${path.join(deviceHome(), 'SoloCrew', 'harness', 'claude', 'steward', 'settings.json')} sets ANTHROPIC_AUTH_TOKEN in its env, which outranks what SoloCrew sets for the agent’s model provider`,
+			);
+		} finally {
+			rmSync(path.dirname(managed), {recursive: true, force: true});
+		}
 	});
 
 	it('trusts the main folder however large Claude’s state file is', async () => {
@@ -1818,20 +2372,21 @@ describe.skipIf(!MAC || TMUX === undefined)('an agent on a device', () => {
 		const offline = setDevice({offline: true});
 		const agent = agentOn(offline, path.join(deviceHome(), 'SoloCrew', 'workspace', 'Writer'), '/nowhere');
 		const owner = agentWindow(agent);
+		// With why, as Tailscale here sees it, for the window to say in its own words.
 		const unreachable: Partial<SoloCrewStatus> = {
 			state: 'unreachable',
 			problem: 'device-unreachable',
 			attachCommand: '',
+			outOfReach: {reach: 'offline', lastSeen: LAST_SEEN},
 		};
 		await expect(deviceAgentStatus(fake.tools, paths, offline, owner, SETTING)).resolves.toMatchObject(unreachable);
 		await expect(startOnDevice(fake.tools, paths, offline, owner, startOf(agent), SETTING)).resolves.toMatchObject(
 			unreachable,
 		);
 		await expect(stopOnDevice(fake.tools, paths, offline, owner, SETTING)).resolves.toMatchObject(unreachable);
-		await expect(deviceAgentStatus(fake.tools, paths, null, owner, SETTING)).resolves.toMatchObject({
-			...unreachable,
-			reason: DEVICE_REMOVED,
-		});
+		const removed = await deviceAgentStatus(fake.tools, paths, null, owner, SETTING);
+		expect(removed).toMatchObject({state: 'unreachable', problem: 'device-unreachable', reason: DEVICE_REMOVED});
+		expect(removed.outOfReach).toBeUndefined();
 	});
 
 	describe.skipIf(GIT === undefined)('in the SoloCrew folder there, whose history is outside it', () => {
@@ -2046,6 +2601,7 @@ describe.skipIf(!MAC || TMUX === undefined)('a Steward on a device', () => {
 			ownerId: '5',
 			channelId: '4',
 			skipPermissions: false,
+			provider: null,
 			model: null,
 			effort: null,
 			instructions: stewardInstructions('studio'),
@@ -2864,6 +3420,16 @@ describe.skipIf(!MAC)('the settings API for devices', () => {
 		expect(readFileSync(entry, 'utf8')).toBe('set --\n');
 		await call(SOLOCREW_CHANNELS.saveAgent, {id: saved.id, skipPermissions: true});
 		expect(existsSync(entry)).toBe(false);
+		// A change of model provider alone does it too.
+		writeFileSync(entry, 'set --\n');
+		await call(SOLOCREW_CHANNELS.saveAgent, {id: saved.id, provider: 'lmstudio'});
+		expect(existsSync(entry)).toBe(false);
+		// And its form lists the models LM Studio has there: none, as the device has no LM Studio.
+		await expect(call(SOLOCREW_CHANNELS.lmStudioModels, device.id)).resolves.toEqual({
+			installed: false,
+			models: [],
+			reason: null,
+		});
 		// Its status comes from the device, which says when it can't be reached; then it may be running
 		// there, so it isn't renamed.
 		writeFileSync(path.join(world, 'devices', `${STUDIO}.json`), JSON.stringify({offline: true}));
@@ -2874,9 +3440,14 @@ describe.skipIf(!MAC)('the settings API for devices', () => {
 		await expect(call(SOLOCREW_CHANNELS.saveAgent, {id: saved.id, skipPermissions: false})).rejects.toThrow(
 			'This Mac can’t reach the agent’s device to change what it starts with there at login',
 		);
-		// Nor restarted: the old window may still run there.
+		// Nor restarted: the old window may still run there. Why, for the window to say in its own words.
+		const restarted = await call(SOLOCREW_CHANNELS.restartAgent, saved.id).catch((error: unknown) => error);
+		expect(outOfReachOf(restarted)).toEqual({reach: 'offline', lastSeen: LAST_SEEN});
+		// Out of reach otherwise (its key turned away, say), ssh's own reason.
+		writeFileSync(path.join(world, 'devices', `${STUDIO}.json`), JSON.stringify({offline: false}));
+		rmSync(deviceKey(paths, device.id));
 		await expect(call(SOLOCREW_CHANNELS.restartAgent, saved.id)).rejects.toThrow(
-			'This Mac couldn’t reach the agent’s device to stop it',
+			'This Mac couldn’t reach the agent’s device to stop it: someone@studio.tailnet.example: Permission denied',
 		);
 		expect((await readSoloCrewConfig(paths)).agents[0]?.device).toBe(device.id);
 	});
@@ -2999,6 +3570,12 @@ describe.skipIf(!MAC)('the settings API for devices', () => {
 		await expect(call(SOLOCREW_CHANNELS.installHomebrewOnDevice, 'studio', DEVICE_PASSWORD)).rejects.toThrow(
 			'Invalid device',
 		);
+		// Keeping one awake likewise. Only refusals here: the IPC runs the device's real sudo and pmset.
+		for (const password of ['', 'two\nlines', 'x'.repeat(1024), 7]) {
+			await expect(call(SOLOCREW_CHANNELS.keepDeviceAwake, device.id, password)).rejects.toThrow(/^Invalid password$/);
+		}
+		await expect(call(SOLOCREW_CHANNELS.keepDeviceAwake, 'studio', DEVICE_PASSWORD)).rejects.toThrow('Invalid device');
+		await expect(call(SOLOCREW_CHANNELS.deviceSleep, randomUUID())).rejects.toThrow('Unknown device');
 		expect(sshCalls()).toEqual([]);
 		await expect(call(SOLOCREW_CHANNELS.isDeviceFolder, device.id, 'relative')).resolves.toBe(false);
 		await expect(call(SOLOCREW_CHANNELS.isDeviceFolder, device.id, deviceHome())).resolves.toBe(true);
@@ -3256,7 +3833,9 @@ describe.skipIf(!MAC || !existsSync(SSHD))('through a real sshd', () => {
 	const home = path.join(scratch, 'home');
 	const ownPaths = soloCrewPaths({SOLOCREW_HOME: path.join(scratch, 'solocrew')});
 	let sshd: ChildProcess | null = null;
-	let tools = {ssh: '', sshKeygen: '/usr/bin/ssh-keygen'};
+	// The sshd answers every login, so Tailscale's fake is never asked why it didn't.
+	const tailscale = () => fake.tools.tailscale();
+	let tools = {ssh: '', sshKeygen: '/usr/bin/ssh-keygen', tailscale};
 	let device: SoloCrewDeviceRecord;
 
 	beforeAll(async () => {
@@ -3302,7 +3881,7 @@ describe.skipIf(!MAC || !existsSync(SSHD))('through a real sshd', () => {
 		});
 		const ssh = path.join(scratch, 'ssh');
 		executable(ssh, `#!/bin/sh\nexec /usr/bin/ssh -p ${port} "$@"\n`);
-		tools = {ssh, sshKeygen: '/usr/bin/ssh-keygen'};
+		tools = {ssh, sshKeygen: '/usr/bin/ssh-keygen', tailscale};
 		const id = randomUUID();
 		writeFileSync(authorized, `${await makeDeviceKey(tools, ownPaths, id)}\n`);
 		const hostBlob = readFileSync(`${hostKey}.pub`, 'utf8').split(' ')[1] ?? '';
@@ -3331,5 +3910,14 @@ describe.skipIf(!MAC || !existsSync(SSHD))('through a real sshd', () => {
 			made: [path.join(home, 'SoloCrew', 'workspace', ODD)],
 		});
 		await expect(listDeviceFolders(tools, ownPaths, device, 'SCOUT')).resolves.toMatchObject({folders: [ODD]});
+	});
+
+	it('reads when this Mac goes to sleep, and whether it logs in by itself, with its own tools', async () => {
+		// pmset, defaults and fdesetup as a device's are, read only, without an administrator.
+		const read = await sleepOnDevice(tools, ownPaths, device, DEVICE_SETTING);
+		expect(typeof read.sleepMinutes).toBe('number');
+		expect(read.autoLogin === null || typeof read.autoLogin === 'boolean').toBe(true);
+		// fdesetup fails on a host that can't inspect its boot volume, where FileVault is unknown.
+		expect(read.fileVault === null || typeof read.fileVault === 'boolean').toBe(true);
 	});
 });

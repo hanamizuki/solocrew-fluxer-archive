@@ -26,7 +26,7 @@ import {
 	useClaudeConfigs,
 	useUsernameField,
 } from '@app/features/solocrew/components/CreateAgentForm';
-import {deviceLabel, useDevices} from '@app/features/solocrew/components/Devices';
+import {deviceFailureText, deviceLabel, useDevices} from '@app/features/solocrew/components/Devices';
 import {
 	ClaudeConfigChoice,
 	currentApiUrl,
@@ -317,7 +317,7 @@ export const DeviceStewardForm = observer(({desktop, state, onState, onBack}: De
 			{target !== null && claudeConfigs.error !== null && (
 				<div className={styles.row} data-flx="solocrew.device-steward-form.configs-failed">
 					<p className={styles.problem} data-flx="solocrew.device-steward-form.configs-problem">
-						{i18n._(M.DEVICE_CONFIGS_FAILED_DESCRIPTOR, {device: target.name, reason: claudeConfigs.error})}
+						{deviceFailureText(i18n, target.name, claudeConfigs.error, M.DEVICE_CONFIGS_FAILED_DESCRIPTOR)}
 					</p>
 					<Button
 						variant="secondary"

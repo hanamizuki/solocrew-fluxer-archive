@@ -53,7 +53,15 @@ function entry(path: string, fields: Partial<SoloCrewConfigEntry> = {}): SoloCre
 }
 
 function check(loggedIn: boolean | null): SoloCrewCheck {
-	return {missing: [], loggedIn, subscription: null, pluginInstalled: true, loginCommand: 'claude auth login'};
+	return {
+		missing: [],
+		loggedIn,
+		subscription: null,
+		pluginInstalled: true,
+		loginCommand: 'claude auth login',
+		lmStudio: false,
+		providerChannelsBlockedBy: null,
+	};
 }
 
 const listed = (...configs: Array<SoloCrewConfigEntry>): SoloCrewConfigs => ({outcome: 'listed', configs});
