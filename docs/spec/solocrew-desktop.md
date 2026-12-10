@@ -2031,8 +2031,10 @@ and writes the instructions and skills into each config the app manages.
   platform; the other's is left as `edited`. Any other (no header
   while there is an own part, or with a text no part could hold; a text changed since the app wrote it; a
   link or folder at its name; a file the app can't read) is left as it is and listed as `edited`, until the
-  user asks for SoloCrew's (`replaceEdited`): it is then renamed `<file>.edited-<YYYYMMDD-HHMMSS>` (this
-  Mac's time) beside it, a link as the link itself, and the file is written. Each write goes to a
+  user asks for SoloCrew's (`replaceEdited`), which replaces such files of one platform's configs alone:
+  Claude Code's `CLAUDE.md`, unless `applyConfig` names another platform; the other platforms' stay as they
+  are. Each is then renamed `<file>.edited-<YYYYMMDD-HHMMSS>` (this Mac's time) beside it, a link as the
+  link itself, and the file is written. Each write goes to a
   temporary file beside the file and is moved over it, keeps the file's mode (0644 for a new one), never
   goes through a link at the file's name, and happens only while the file is what was read. Claude Code
   reads the file when a session starts, so a running agent gets a change at its next start, and a line in
@@ -2067,13 +2069,18 @@ and writes the instructions and skills into each config the app manages.
   and the start goes on with what the config has; and when the window asks (`applyConfig`). A device's
   own start at login (its LaunchAgent) runs without the app, so the agents it starts use what their
   configs had from the last apply. On this Mac the app reads and writes the files itself, one apply or
-  save at a time; a config whose read or write fails doesn't stop the others, and that Mac's outcome is
-  then `failed`, with the first reason, naming its config (a Codex, Grok or Antigravity one as
+  save at a time, and right before a config's changes checks that its folder is still a folder and not a
+  link (one made a link since it was read stops them, so nothing goes where it leads); a config whose read
+  or write fails doesn't stop the others, and that Mac's outcome is then `failed`, with the first reason,
+  naming its config (a Codex, Grok or Antigravity one as
   `<platform>/<name>`), and the configs that were applied. On a device the same code decides here: one
   fixed script reads what is there (each instructions file with its `cksum`, taken before its text, each
   entry in its skills folder with its link target, and the skills in `~/SoloCrew/configs/<name>/skills/`),
-  and a second fixed script makes the changes, each only while what it changes is what was read (a file by
-  its `cksum`, checked again right before SoloCrew's text, written beside it, is moved over it; a link by
+  and a second fixed script makes the changes: before a config's, its folder is checked again to be, links
+  resolved, that very folder of the SoloCrew folder, as the first script read it (one made a link since
+  stops the script before anything goes where it leads); then each change only while what it changes is
+  what was read (a file by its `cksum`, checked again right before SoloCrew's text, written beside it, is
+  moved over it; a link by
   its target; a folder something goes into, the skills folder included, or one on the way to it, made,
   then checked to be a folder and not a link), with paths and texts
   only as its values (texts in base64), then reads them again for the answer; a change skipped because
@@ -2124,8 +2131,11 @@ and writes the instructions and skills into each config the app manages.
     (with none there when read, one a sync made since stays), and leaves a name's own part an empty file:
     no own part on purpose, so an instructions file written by hand in one of its configs, which then
     stays as `edited`, isn't adopted again. A name is checked before any file is touched.
-  - `applyConfig(name, {device, replaceEdited})`: that name's managed configs on that Mac, every
+  - `applyConfig(name, {device, replaceEdited, platform})`: that name's managed configs on that Mac, every
     platform's, or on every Mac without a device, each Mac's outcome with its configs as listed afterwards.
+    `replaceEdited` puts aside and replaces the `edited` instructions files of `platform`'s configs alone,
+    Claude Code's `CLAUDE.md` without one (as the Configs tab asks about it); every platform's configs are
+    applied either way. A `platform` not in the table is refused before anything runs.
   - `newDeviceConfig('local', name, platform)` makes `<SoloCrew folder>/harness/<platform>/<name>` (0700,
     with any parent it lacks; `claude` without a platform) unless a folder of that name is there, spelled
     so or else in any case, as a device's New config does (see Agents on devices), gives a Grok one its

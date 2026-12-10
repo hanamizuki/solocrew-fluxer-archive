@@ -52,7 +52,11 @@ import {
 	writeSoloCrewConfig,
 } from '@electron/main/SoloCrewHome';
 import {GROK_CONFIG} from '@electron/main/SoloCrewPlatforms';
-import type {SoloCrewAgentRecord, SoloCrewConfigEntry} from '@fluxer/desktop_ipc/src/SoloCrewContract';
+import type {
+	SoloCrewAgentRecord,
+	SoloCrewConfigApplied,
+	SoloCrewConfigEntry,
+} from '@fluxer/desktop_ipc/src/SoloCrewContract';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 
 vi.mock('@electron/common/Logger', () => ({
@@ -481,6 +485,7 @@ describe('linking a config’s skills', () => {
 			{skill: 'review', state: 'missing'},
 		]);
 		expect(plan.changes).toEqual([
+			{kind: 'config', file: folder},
 			{kind: 'folder', file: `${folder}/skills`},
 			{kind: 'unlink', file: `${folder}/skills/old`, target: skillLink('builder', 'old')},
 			{kind: 'link', file: `${folder}/skills/review`, target: skillLink('builder', 'review')},
@@ -876,7 +881,8 @@ describe('configs of other platforms', () => {
 			expect(readFileSync(path.join(soloCrew, 'harness', file), 'utf8')).toBe(text);
 			expect(mode(path.join(soloCrew, 'harness', file))).toBe(0o644);
 		}
-		// Changed since, it is left as it is until SoloCrew's is asked for, which puts it aside beside it.
+		// Changed since, it is left as it is until SoloCrew's is asked for Antigravity's files, which puts it
+		// aside beside it.
 		const agents = path.join(configOf('antigravity', 'builder'), '.gemini', 'AGENTS.md');
 		writeFileSync(agents, `${text}An agent added this.\n`);
 		const again = await applyHere(config, named('builder'));
@@ -885,7 +891,7 @@ describe('configs of other platforms', () => {
 			'edited',
 		]);
 		expect(readFileSync(agents, 'utf8')).toBe(`${text}An agent added this.\n`);
-		await applyHere(config, named('builder'), true);
+		await applyHere(config, named('builder'), true, 'antigravity');
 		expect(readFileSync(agents, 'utf8')).toBe(text);
 		const aside = readdirSync(path.dirname(agents)).filter((name) => name.startsWith('AGENTS.md.'));
 		expect(aside).toEqual([expect.stringMatching(/^AGENTS\.md\.edited-\d{8}-\d{6}$/)]);
@@ -894,6 +900,40 @@ describe('configs of other platforms', () => {
 		await applyHere(config, named('builder'));
 		expect(existsSync(agents)).toBe(false);
 		expect(existsSync(path.join(configOf('codex', 'builder'), 'AGENTS.md'))).toBe(false);
+	});
+
+	it('puts aside and replaces one platform’s edited files, Claude Code’s unless another is named', async () => {
+		// The name has an own part, so neither file written by hand is adopted: both are edited.
+		source('builder/INSTRUCTIONS.md', 'Own.\n');
+		for (const platform of ['claude', 'codex']) mkdirSync(configOf(platform, 'builder'), {recursive: true});
+		const claude = path.join(configOf('claude', 'builder'), 'CLAUDE.md');
+		const codex = path.join(configOf('codex', 'builder'), 'AGENTS.md');
+		writeFileSync(claude, 'Claude’s, by hand.\n');
+		writeFileSync(codex, 'Codex’s, by hand.\n');
+		const text = composeInstructions('builder', '', 'Own.\n');
+		const states = (result: SoloCrewConfigApplied) =>
+			result.configs.map(({platform, instructions}) => [platform, instructions]);
+		const aside = (folder: string, file: string) =>
+			readdirSync(folder).filter((name) => name.startsWith(`${file}.edited-`));
+		expect(states(await applyHere(config, named('builder'), true))).toEqual([
+			['claude', 'current'],
+			['codex', 'edited'],
+		]);
+		expect(readFileSync(claude, 'utf8')).toBe(text);
+		expect(aside(configOf('claude', 'builder'), 'CLAUDE.md')).toHaveLength(1);
+		expect(readdirSync(configOf('codex', 'builder'))).toEqual(['AGENTS.md']);
+		expect(readFileSync(codex, 'utf8')).toBe('Codex’s, by hand.\n');
+		// Codex's, named: its AGENTS.md alone, and a CLAUDE.md edited again stays as it is.
+		writeFileSync(claude, 'Claude’s, by hand again.\n');
+		expect(states(await applyHere(config, named('builder'), true, 'codex'))).toEqual([
+			['claude', 'edited'],
+			['codex', 'current'],
+		]);
+		expect(readFileSync(claude, 'utf8')).toBe('Claude’s, by hand again.\n');
+		expect(aside(configOf('claude', 'builder'), 'CLAUDE.md')).toHaveLength(1);
+		expect(readFileSync(codex, 'utf8')).toBe(text);
+		const [codexAside = ''] = aside(configOf('codex', 'builder'), 'AGENTS.md');
+		expect(readFileSync(path.join(configOf('codex', 'builder'), codexAside), 'utf8')).toBe('Codex’s, by hand.\n');
 	});
 
 	it('adopts an AGENTS.md someone else wrote while the name has no own part, the first one only', async () => {
@@ -963,7 +1003,7 @@ describe('configs of other platforms', () => {
 		mkdirSync(configOf('antigravity', 'builder'), {recursive: true});
 		symlinkSync(theirs, path.join(configOf('antigravity', 'builder'), '.gemini'));
 		for (const replaceEdited of [false, true]) {
-			const result = await applyHere(config, named('builder'), replaceEdited);
+			const result = await applyHere(config, named('builder'), replaceEdited, 'antigravity');
 			expect(result).toMatchObject({outcome: 'applied', reason: null});
 			expect(result.configs).toEqual([
 				expect.objectContaining({instructions: 'edited', skills: [{skill: 'review', state: 'conflict'}]}),
@@ -994,6 +1034,7 @@ describe('configs of other platforms', () => {
 			'antigravity',
 		);
 		expect(plan.changes.map((change) => [change.kind, path.relative(folder, change.file)])).toEqual([
+			['config', ''],
 			['folder', '.gemini'],
 			['put', '.gemini/AGENTS.md'],
 			['folder', '.gemini'],
@@ -1018,11 +1059,34 @@ describe('configs of other platforms', () => {
 			},
 			{shared: '', own: null, skills: new Set(['review'])},
 		);
-		expect(plan.changes.map(({kind}) => kind)).toEqual(['folder', 'link']);
+		expect(plan.changes.map(({kind}) => kind)).toEqual(['config', 'folder', 'link']);
 		const theirs = path.join(root, 'theirs');
 		mkdirSync(theirs);
 		symlinkSync(theirs, skills('builder'));
 		await expect(changeHere(plan.changes)).rejects.toThrow('isn’t a folder');
+		expect(readdirSync(theirs)).toEqual([]);
+	});
+
+	it('stops at a config folder made a link after it was read, before anything lands where it leads', async () => {
+		madeConfig('builder');
+		const plan = planConfig(
+			harness('builder'),
+			'builder',
+			{
+				file: {kind: 'missing', text: '', sum: 'missing', mode: 0o644},
+				entries: new Map(),
+				sources: new Set(['review']),
+				linkable: true,
+			},
+			{shared: 'Shared.\n', own: null, skills: new Set(['review'])},
+		);
+		expect(plan.changes.map(({kind}) => kind)).toEqual(['config', 'put', 'folder', 'link']);
+		// Someone's own folder takes the config folder's place: its CLAUDE.md and skills/ would be written there.
+		const theirs = path.join(root, 'theirs');
+		mkdirSync(theirs);
+		rmSync(harness('builder'), {recursive: true});
+		symlinkSync(theirs, harness('builder'));
+		await expect(changeHere(plan.changes)).rejects.toThrow(`${harness('builder')} isn’t a folder`);
 		expect(readdirSync(theirs)).toEqual([]);
 	});
 });

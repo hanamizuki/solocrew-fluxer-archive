@@ -2065,6 +2065,11 @@ describe('configs', () => {
 		await expect(call(SOLOCREW_CHANNELS.applyConfig, 'builder', {replaceEdited: 1})).rejects.toThrow(
 			'Invalid apply options',
 		);
+		for (const platform of ['gemini', null]) {
+			await expect(call(SOLOCREW_CHANNELS.applyConfig, 'builder', {replaceEdited: true, platform})).rejects.toThrow(
+				'Invalid apply options',
+			);
+		}
 		await expect(call(SOLOCREW_CHANNELS.applyConfig, 'builder', {device: randomUUID()})).rejects.toThrow(
 			'Unknown device',
 		);

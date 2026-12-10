@@ -2747,12 +2747,12 @@ describe.skipIf(!MAC)('Codex, Grok and Antigravity configs on a device', () => {
 		mkdirSync(harness('antigravity', 'builder'), {recursive: true});
 		symlinkSync(theirs, path.join(harness('antigravity', 'builder'), '.gemini'));
 		for (const replaceEdited of [false, true]) {
-			await expect(applyOnDevice(fake.tools, paths, device, config, everyConfig, replaceEdited)).resolves.toMatchObject(
-				{
-					outcome: 'applied',
-					configs: [{platform: 'antigravity', instructions: 'edited'}],
-				},
-			);
+			await expect(
+				applyOnDevice(fake.tools, paths, device, config, everyConfig, replaceEdited, 'antigravity'),
+			).resolves.toMatchObject({
+				outcome: 'applied',
+				configs: [{platform: 'antigravity', instructions: 'edited'}],
+			});
 		}
 		expect(readdirSync(theirs)).toEqual(['AGENTS.md']);
 		// A folder change the app planned before the link came stops the script there.
@@ -2762,6 +2762,27 @@ describe.skipIf(!MAC)('Codex, Grok and Antigravity configs on a device', () => {
 		]);
 		expect(answer).toMatchObject({ok: false, reason: expect.stringContaining('Couldn’t change')});
 		expect(readFileSync(path.join(theirs, 'AGENTS.md'), 'utf8')).toBe('Global, by hand.\n');
+	});
+
+	it('stops at a config folder there made a link after it was read, before anything is written where it leads', async () => {
+		const device = setDevice();
+		// Another folder of the SoloCrew folder there takes builder's place: inside it, but not that very folder.
+		const other = harness('codex', 'other');
+		mkdirSync(other, {recursive: true});
+		symlinkSync(other, harness('codex', 'builder'));
+		const answer = await changeOnDevice(fake.tools, paths, device, [
+			{kind: 'config', file: harness('codex', 'builder')},
+			{kind: 'folder', file: path.join(harness('codex', 'builder'), 'skills')},
+			{
+				kind: 'put',
+				file: path.join(harness('codex', 'builder'), 'AGENTS.md'),
+				sum: 'missing',
+				mode: 0o644,
+				text: 'SoloCrew’s.\n',
+			},
+		]);
+		expect(answer).toMatchObject({ok: false, reason: expect.stringContaining('Couldn’t change')});
+		expect(readdirSync(other)).toEqual([]);
 	});
 });
 

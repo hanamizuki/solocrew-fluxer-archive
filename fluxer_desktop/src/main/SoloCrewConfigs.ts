@@ -286,7 +286,10 @@ export interface ConfigSources {
 }
 
 /**
- * A change on a Mac, made only while what it changes is as it was read. `folder` makes one folder inside the
+ * A change on a Mac, made only while what it changes is as it was read. `config`, first of a config's
+ * changes, checks that the config's folder is still the folder it was (on a device, links resolved, that
+ * very folder of the SoloCrew folder; here, a folder and not a link): one made a link since stops the
+ * changes after it, which would go into the folder it leads to. `folder` makes one folder inside the
  * config's folder that a file or link goes into, or one on the way to it (.gemini/, skills/), alone, never
  * its parents, and only while nothing but a folder is there; a link there stops the changes after it.
  */
@@ -294,7 +297,7 @@ export type ConfigChange =
 	| {readonly kind: 'put'; readonly file: string; readonly sum: string; readonly mode: number; readonly text: string}
 	| {readonly kind: 'aside'; readonly file: string; readonly sum: string; readonly to: string}
 	| {readonly kind: 'remove'; readonly file: string; readonly sum: string}
-	| {readonly kind: 'folder'; readonly file: string}
+	| {readonly kind: 'config' | 'folder'; readonly file: string}
 	| {readonly kind: 'link' | 'unlink'; readonly file: string; readonly target: string};
 
 export interface ConfigPlan {
@@ -306,8 +309,8 @@ export interface ConfigPlan {
 }
 
 // What an apply still makes when the own part it would adopt came meanwhile: the skills, with the folders on
-// the way to them.
-const isSkillChange = (change: ConfigChange) => ['link', 'unlink', 'folder'].includes(change.kind);
+// the way to them and, before them all, the check of the config's folder.
+const isSkillChange = (change: ConfigChange) => ['link', 'unlink', 'folder', 'config'].includes(change.kind);
 
 /** This Mac's local time, as an instructions file put aside is named. */
 function stamp(now: Date): string {
@@ -324,7 +327,8 @@ function stamp(now: Date): string {
  * unless `replaceEdited` puts it aside first (never one `elsewhere`). Each skill whose source is on that Mac
  * is linked when nothing is at its name; the app's own links whose source is gone there are removed first,
  * which frees their names. The folders inside the config's folder that a file or link goes into (.gemini/,
- * the skills folder and those on the way to it) come first, each made when it isn't there.
+ * the skills folder and those on the way to it) come first, each made when it isn't there; and before
+ * everything, whenever there is any change, the check of the config's folder itself (`config`).
  */
 export function planConfig(
 	folder: string,
@@ -349,8 +353,8 @@ export function planConfig(
 	if (edited) instructions = 'edited';
 	else if (next === there) instructions = next === null ? 'none' : 'current';
 	// Each folder from the config's folder down to `relative`, a folder in it, outermost first (none for `.`,
-	// the config's folder itself, which no change makes): made when it isn't there, and checked right before
-	// anything changes in it to be the config's own still.
+	// the config's folder itself, which no change makes and the `config` change checks): made when it isn't
+	// there, and checked right before anything changes in it to be the config's own still.
 	const folders = (relative: string): Array<ConfigChange> => {
 		const parts = relative === '.' ? [] : relative.split('/');
 		return parts.map((_part, index) => ({kind: 'folder', file: path.join(folder, ...parts.slice(0, index + 1))}));
@@ -403,6 +407,9 @@ export function planConfig(
 		// The skills folder itself among them: one made a link since it was read takes no link, nor loses one.
 		if (toSkills.length > 0) changes.push(...folders(row.skills), ...toSkills);
 	}
+	// The config's folder was read as its own: a link put in its place since would take every change after
+	// this into the folder it leads to, so it is checked again before any of them.
+	if (changes.length > 0) changes.unshift({kind: 'config', file: folder});
 	return {instructions, skills, adopt, changes};
 }
 
@@ -544,6 +551,11 @@ export async function changeHere(changes: ReadonlyArray<ConfigChange>): Promise<
 	const unchanged = async (file: string, sum: string) => (await readInstructionsFile(file)).sum === sum;
 	for (const change of changes) {
 		switch (change.kind) {
+			case 'config':
+				// A link put at the config's folder since it was read leads to someone else's files: every change
+				// after this one would land there, so they stop here.
+				if (!(await fs.lstat(change.file)).isDirectory()) throw new Error(`${change.file} isn’t a folder`);
+				break;
 			case 'put':
 				await writeModePreservingAtomically(change.file, change.text, change.mode, () =>
 					unchanged(change.file, change.sum),
@@ -615,7 +627,8 @@ export async function configsHere(config: SoloCrewConfig, offered: ReadonlyArray
 const label = (platform: SoloCrewPlatform, name: string) => (platform === 'claude' ? name : `${platform}/${name}`);
 
 /**
- * Applies the managed configs on this Mac that `pick` takes, every platform's, Claude's first, in its turn.
+ * Applies the managed configs on this Mac that `pick` takes, every platform's, Claude's first, in its turn;
+ * `replaceEdited` puts aside and replaces the edited instructions files of `replacing`'s configs alone.
  * A read or write that fails stops only its config's apply: the others go on, and the outcome is `failed`,
  * with the first reason, naming its config, and the configs that were applied.
  */
@@ -623,6 +636,7 @@ export function applyHere(
 	config: SoloCrewConfig,
 	pick: ConfigPick,
 	replaceEdited = false,
+	replacing: SoloCrewPlatform = 'claude',
 ): Promise<SoloCrewConfigApplied> {
 	const soloCrew = config.workspace;
 	return oneAtATime(async (): Promise<SoloCrewConfigApplied> => {
@@ -637,7 +651,7 @@ export function applyHere(
 					const name = managedName(soloCrew, folder, platform);
 					if (name === null || !pick(name, folder) || !(await managedHere(soloCrew, folder, name, platform))) continue;
 					try {
-						const plan = await planHere(soloCrew, platform, folder, name, replaceEdited);
+						const plan = await planHere(soloCrew, platform, folder, name, replaceEdited && platform === replacing);
 						// Saved as the window saves a part, in this turn already (savePart); an own part that came
 						// meanwhile makes the file one someone else wrote: it stays. A config of that name read after
 						// it, on another platform, has that own part, so only the first one's file is adopted.
@@ -740,17 +754,21 @@ done
 finish`;
 
 // The changes, each only while what it changes is as it was read: a file as now() tells it, a link by its
-// target. A text comes in base64 and is written beside its file, which is checked right before the text
-// is moved over it: an edit saved meanwhile stays, and the text written beside it goes. A move never goes
-// into a folder a link at its target leads to (mv -h). A folder something goes into, the skills folder
-// included, or one on the way to it, is made alone, then checked: one that is a link stops the script
-// before anything goes through it, and a link goes only into the skills folder its folder change checked.
-// A change whose file changed since is skipped; one that fails stops the script, saying which. Nothing is
-// printed before the configs are read again, the answer.
+// target. Before a config's changes its folder is checked again to be, links resolved, that very folder of
+// the SoloCrew folder, as READ's managed() reads it (PRELUDE's inside): one made a link since it was read
+// stops the script before anything goes where it leads. A text comes in base64 and is written beside its
+// file, which is checked right before the text is moved over it: an edit saved meanwhile stays, and the
+// text written beside it goes. A move never goes into a folder a link at its target leads to (mv -h). A
+// folder something goes into, the skills folder included, or one on the way to it, is made alone, then
+// checked: one that is a link stops the script before anything goes through it, and a link goes only into
+// the skills folder its folder change checked. A change whose file changed since is skipped; one that fails
+// stops the script, saying which. Nothing is printed before the configs are read again, the answer.
 const WRITE = `${NOW}
 fail() { echo "Couldn’t change $1" >&2; exit 3; }
+root="$HOME/SoloCrew"
 while [ $# -gt 0 ]; do
 	case $1 in
+		config) inside "$2" && [ "$kept" = "$2" ] || fail "$2"; shift 2 || exit 3 ;;
 		folder) mkdir "$2" 2>/dev/null; { [ ! -L "$2" ] && [ -d "$2" ]; } || fail "$2"; shift 2 || exit 3 ;;
 		put)
 			t=$(mktemp "$2.XXXXXX") && printf '%s' "$5" | /usr/bin/base64 -D > "$t" && chmod "$4" "$t" ||
@@ -864,8 +882,9 @@ export function changeOnDevice(
 				return ['aside', change.file, change.sum, change.to];
 			case 'remove':
 				return ['remove', change.file, change.sum];
+			case 'config':
 			case 'folder':
-				return ['folder', change.file];
+				return [change.kind, change.file];
 			default:
 				return [change.kind, change.file, change.target];
 		}
@@ -874,7 +893,8 @@ export function changeOnDevice(
 }
 
 /**
- * Applies the managed configs on a device that `pick` takes: read there, decided here, changed there. A
+ * Applies the managed configs on a device that `pick` takes: read there, decided here, changed there;
+ * `replaceEdited` puts aside and replaces the edited instructions files of `replacing`'s configs alone. A
  * change skipped because another write came first (an apply from another call, say) is planned again from
  * what the device answered, three times at most. A device that doesn't answer is `unreachable`.
  */
@@ -885,6 +905,7 @@ export async function applyOnDevice(
 	config: SoloCrewConfig,
 	pick: ConfigPick,
 	replaceEdited = false,
+	replacing: SoloCrewPlatform = 'claude',
 ): Promise<SoloCrewConfigApplied> {
 	const failed = (reason: string, unreachable = false): SoloCrewConfigApplied => ({
 		device: device.id,
@@ -910,7 +931,8 @@ export async function applyOnDevice(
 			// A config gone since stays gone: nothing makes its folder again.
 			for (const {platform, name, folder} of managed.filter(({key}) => read.values.has(key))) {
 				const sources = await readSources(config.workspace, name);
-				const plan = planConfig(folder, name, factsThere(read, platform, name), sources, replaceEdited, platform);
+				const facts = factsThere(read, platform, name);
+				const plan = planConfig(folder, name, facts, sources, replaceEdited && platform === replacing, platform);
 				// Saved on this Mac as the window saves a part, in its turn; an own part that came meanwhile makes
 				// the file one someone else wrote: it stays.
 				const adopted =
@@ -935,7 +957,10 @@ export async function applyOnDevice(
 	}
 }
 
-/** Applies the managed configs that `pick` takes on this Mac (`device` null) or on a paired device. */
+/**
+ * Applies the managed configs that `pick` takes on this Mac (`device` null) or on a paired device, with
+ * `replaceEdited` for `replacing`'s configs alone.
+ */
 export function applyOn(
 	tools: DeviceTools,
 	paths: SoloCrewPaths,
@@ -943,10 +968,11 @@ export function applyOn(
 	config: SoloCrewConfig,
 	pick: ConfigPick,
 	replaceEdited = false,
+	replacing: SoloCrewPlatform = 'claude',
 ): Promise<SoloCrewConfigApplied> {
 	return device === null
-		? applyHere(config, pick, replaceEdited)
-		: applyOnDevice(tools, paths, device, config, pick, replaceEdited);
+		? applyHere(config, pick, replaceEdited, replacing)
+		: applyOnDevice(tools, paths, device, config, pick, replaceEdited, replacing);
 }
 
 /** Says in the log what applying left undone: a file someone edited, skills not linked, a Mac that failed. */

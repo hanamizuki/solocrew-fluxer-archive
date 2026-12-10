@@ -133,6 +133,7 @@ import {
 	type SoloCrewKeyChange,
 	type SoloCrewKeysOn,
 	type SoloCrewPairing,
+	type SoloCrewPlatform,
 	type SoloCrewProblem,
 	type SoloCrewRemoval,
 	type SoloCrewSpriteRecord,
@@ -1425,16 +1426,20 @@ export function registerSoloCrewHandlers(): void {
 	registerClaimHandlers();
 }
 
-/** Applies the configs `pick` takes on this Mac and on every paired device, each device on its own. */
+/**
+ * Applies the configs `pick` takes on this Mac and on every paired device, each device on its own, with
+ * `replaceEdited` for `replacing`'s configs alone.
+ */
 async function applyEverywhere(
 	paths: SoloCrewPaths,
 	config: SoloCrewConfig,
 	pick: ConfigPick,
 	replaceEdited: boolean,
+	replacing: SoloCrewPlatform = 'claude',
 ): Promise<Array<SoloCrewConfigApplied>> {
 	return Promise.all(
 		[null, ...(config.devices ?? [])].map((device) =>
-			applyOn(SYSTEM_OPENSSH, paths, device, config, pick, replaceEdited),
+			applyOn(SYSTEM_OPENSSH, paths, device, config, pick, replaceEdited, replacing),
 		),
 	);
 }
@@ -1495,12 +1500,14 @@ function registerConfigHandlers(): void {
 		async (_event, value, options) => {
 			if (!isConfigName(value)) throw new Error('Invalid config name');
 			if (options !== undefined && !isRecord(options)) throw new Error('Invalid apply options');
-			const {device, replaceEdited = false} = options ?? {};
-			if (typeof replaceEdited !== 'boolean') throw new Error('Invalid apply options');
+			// The platform whose edited files replaceEdited replaces: Claude Code's unless the window names another.
+			const {device, replaceEdited = false, platform = 'claude'} = options ?? {};
+			if (typeof replaceEdited !== 'boolean' || !isPlatform(platform)) throw new Error('Invalid apply options');
 			const paths = soloCrewPaths();
 			const config = await readSoloCrewConfig(paths);
-			if (device === undefined) return applyEverywhere(paths, config, named(value), replaceEdited);
-			return [await applyOn(SYSTEM_OPENSSH, paths, deviceNamed(config, device), config, named(value), replaceEdited)];
+			if (device === undefined) return applyEverywhere(paths, config, named(value), replaceEdited, platform);
+			const deviceRecord = deviceNamed(config, device);
+			return [await applyOn(SYSTEM_OPENSSH, paths, deviceRecord, config, named(value), replaceEdited, platform)];
 		},
 		false,
 	);

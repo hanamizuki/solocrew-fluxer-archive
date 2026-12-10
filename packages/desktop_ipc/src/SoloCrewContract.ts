@@ -658,10 +658,16 @@ export interface SoloCrewApplyOptions {
 	/** That Mac's configs only: `local` or a paired device's ID. Without it, every Mac's. */
 	readonly device?: SoloCrewDevice;
 	/**
-	 * An instructions file someone else wrote is put aside as <file>.edited-<time> (CLAUDE.md.edited-<time>,
-	 * say), and SoloCrew's is written.
+	 * Each of `platform`'s instructions files that someone else wrote or changed is put aside as
+	 * <file>.edited-<time> (CLAUDE.md.edited-<time>, say), and SoloCrew's is written; the other platforms'
+	 * stay as they are.
 	 */
 	readonly replaceEdited?: boolean;
+	/**
+	 * The platform whose edited instructions files `replaceEdited` puts aside and replaces: Claude Code's when
+	 * not given, as the Configs tab asks about CLAUDE.md. Every platform's configs are applied either way.
+	 */
+	readonly platform?: SoloCrewPlatform;
 }
 
 // 1 to 64 capital letters, digits and _, starting with a letter: a file name on every Mac, and a word the
