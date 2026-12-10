@@ -8,6 +8,7 @@ import {
 	type SoloCrewAgent,
 	type SoloCrewAgentUpdate,
 	type SoloCrewCheck,
+	type SoloCrewClaimPick,
 	type SoloCrewDesktopAPI,
 	type SoloCrewDevice,
 	type SoloCrewDeviceReach,
@@ -21,6 +22,7 @@ import {
 	type SoloCrewPairing,
 	type SoloCrewPairRequest,
 	type SoloCrewRemoval,
+	type SoloCrewScan,
 	type SoloCrewSpriteUpdate,
 	type SoloCrewState,
 	type SoloCrewStatus,
@@ -94,6 +96,11 @@ export function createSoloCrewPreloadAPI(
 			stopDeviceSteward: (id: string) => status(SOLOCREW_CHANNELS.stopDeviceSteward, id),
 			restartDeviceSteward: (id: string) => status(SOLOCREW_CHANNELS.restartDeviceSteward, id),
 			setResident: (resident: string | null) => state(SOLOCREW_CHANNELS.setResident, resident),
+			scanAgents: (device: SoloCrewDevice, apiUrl: string | null) =>
+				renderer.invoke(SOLOCREW_CHANNELS.scanAgents, device, apiUrl) as Promise<SoloCrewScan>,
+			claimAgents: (device: SoloCrewDevice, picks: ReadonlyArray<SoloCrewClaimPick>) =>
+				state(SOLOCREW_CHANNELS.claimAgents, device, picks),
+			unclaimAgent: (id: string) => state(SOLOCREW_CHANNELS.unclaimAgent, id),
 		}),
 	});
 }

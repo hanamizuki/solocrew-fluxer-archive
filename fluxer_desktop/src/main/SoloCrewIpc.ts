@@ -11,6 +11,7 @@ import path from 'node:path';
 import {createChildLogger} from '@electron/common/Logger';
 import {requirePrivilegedRendererDocumentSender} from '@electron/main/PrivilegedRendererDocuments';
 import {chatModeInstructions, stewardInstructions} from '@electron/main/SoloCrewChatModes';
+import {CLAIM_SETTING, claimsFromScan, readPicks, scanAgents, withClaims} from '@electron/main/SoloCrewClaim';
 import {
 	discoverDevices,
 	isDevicePassword,
@@ -46,6 +47,7 @@ import {
 	removeEmptyFolders,
 	type SoloCrewConfig,
 	type SoloCrewPaths,
+	server,
 	soloCrewPaths,
 	writeSoloCrewConfig,
 	writeSpriteEnv,
@@ -187,6 +189,7 @@ async function currentState(paths: SoloCrewPaths): Promise<SoloCrewState> {
 		agents: await Promise.all(config.agents.map((agent) => withToken(paths, agent))),
 		stewards: await Promise.all((config.stewards ?? []).map((steward) => withToken(paths, steward))),
 		resident: config.resident ?? null,
+		claimed: config.claimed ?? [],
 	};
 }
 
@@ -479,17 +482,6 @@ async function stopAgent(
 }
 
 type BotOnServer = Pick<SoloCrewAgentRecord, 'applicationId' | 'botId' | 'apiUrl'>;
-
-/**
- * A server's API address in one spelling: a default port, a capital in the host, localhost for
- * 127.0.0.1 or another /v<n> still name the same server. One URL can't read stays as written.
- */
-function server(apiUrl: string | null): string | null {
-	if (apiUrl === null || !URL.canParse(apiUrl)) return apiUrl;
-	const url = new URL(apiUrl);
-	if (url.hostname === 'localhost') url.hostname = '127.0.0.1';
-	return `${url.origin}${url.pathname.replace(/\/v[0-9]+$/, '')}`;
-}
 
 /**
  * One bot, one agent or Steward: a bot two of them shared on a server would carry each DM to both. A
@@ -1335,6 +1327,54 @@ export function registerSoloCrewHandlers(): void {
 		false,
 	);
 	registerDeviceHandlers();
+	registerClaimHandlers();
+}
+
+/**
+ * Scanning a Mac for OpenClaw and Hermes agents and claiming them (SoloCrewClaim). A scan reads and writes
+ * nothing here and takes seconds over SSH, so it runs outside the shared queue; a claim scans before its
+ * turn there, and writes in it.
+ */
+function registerClaimHandlers(): void {
+	handle(
+		SOLOCREW_CHANNELS.scanAgents,
+		async (_event, value, apiUrl) => {
+			// Only ever compared with the gateways' server addresses, but checked as a save checks one.
+			if (apiUrl !== null && !isApiUrl(apiUrl)) throw new Error('Invalid server address');
+			const paths = soloCrewPaths();
+			const config = await readSoloCrewConfig(paths);
+			const device = deviceNamed(config, value);
+			return scanAgents(SYSTEM_OPENSSH, paths, device, apiUrl, config.claimed ?? [], CLAIM_SETTING);
+		},
+		false,
+	);
+	handle(
+		SOLOCREW_CHANNELS.claimAgents,
+		async (_event, value, asked) => {
+			const picks = readPicks(asked);
+			if (picks === null) throw new Error('Invalid agents to claim');
+			const paths = soloCrewPaths();
+			const device = deviceNamed(await readSoloCrewConfig(paths), value);
+			const drafts = await claimsFromScan(SYSTEM_OPENSSH, paths, device, picks, CLAIM_SETTING);
+			return serialized(async () => {
+				const config = await readSoloCrewConfig(paths);
+				// Named again: a device removed meanwhile is refused.
+				deviceNamed(config, value);
+				await writeSoloCrewConfig(paths, {...config, claimed: withClaims(config.claimed ?? [], drafts)});
+				return currentState(paths);
+			});
+		},
+		false,
+	);
+	handle(SOLOCREW_CHANNELS.unclaimAgent, async (_event, value) => {
+		if (!isAgentId(value)) throw new Error('Invalid claimed agent');
+		const paths = soloCrewPaths();
+		const config = await readSoloCrewConfig(paths);
+		const claimed = config.claimed ?? [];
+		if (!claimed.some((record) => record.id === value)) throw new Error('Unknown claimed agent');
+		await writeSoloCrewConfig(paths, {...config, claimed: claimed.filter((record) => record.id !== value)});
+		return currentState(paths);
+	});
 }
 
 // Pairings and removals go one at a time, in an order of their own, since their SSH logins take

@@ -119,6 +119,7 @@ function fakeDesktop(
 			agents: [...agents.values()],
 			stewards: [],
 			resident: null,
+			claimed: [],
 		}),
 		// A device's folder is noted with its ID; this Mac's by its name alone.
 		createFolder: async (name: string, device?: string): Promise<string> => {

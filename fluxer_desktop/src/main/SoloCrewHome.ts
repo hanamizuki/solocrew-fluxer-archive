@@ -2,11 +2,12 @@
 
 // fork: SoloCrew's files on this Mac. SOLOCREW_HOME (default ~/.solocrew) holds config.json,
 // with the workspace folder, the Claude configs the user added, the Steward, the agents, the paired
-// devices, the Stewards on them and which Steward is resident, data/steward/, the Discord channel
-// plugin's state folder (.env with the bot token, access.json), data/agents/<id>/, each agent's own
-// and each device Steward's, bin/, where SoloCrew keeps the bun it downloads when the Mac has none,
-// and ssh/, with a key pair for each device. Agents work in folders under the SoloCrew folder's
-// workspace/.
+// devices, the Stewards on them, which Steward is resident and the claimed agents of OpenClaw and Hermes
+// gateways, data/steward/, the Discord channel plugin's state folder (.env with the bot token,
+// access.json), data/agents/<id>/, each agent's own and each device Steward's, bin/, where SoloCrew
+// keeps the bun it downloads when the Mac has none, and ssh/, with a key pair for each device. Agents
+// work in folders under the SoloCrew folder's workspace/; a claimed agent's stays where its gateway
+// keeps it.
 
 import fs from 'node:fs/promises';
 import net from 'node:net';
@@ -19,6 +20,7 @@ import {
 	SOLOCREW_MODELS,
 	type SoloCrewAgentRecord,
 	type SoloCrewAgentUpdate,
+	type SoloCrewClaimedAgent,
 	type SoloCrewDeviceRecord,
 	type SoloCrewDeviceStewardRecord,
 	type SoloCrewDeviceStewardUpdate,
@@ -47,6 +49,8 @@ export interface SoloCrewConfig {
 	readonly stewards?: ReadonlyArray<SoloCrewDeviceStewardRecord>;
 	/** The resident Steward, THIS_MAC or a device Steward's ID; absent while none is. */
 	readonly resident?: string;
+	/** The claimed agents of OpenClaw and Hermes gateways, likewise read only when there is one. */
+	readonly claimed?: ReadonlyArray<SoloCrewClaimedAgent>;
 }
 
 const MAX_PATH_LENGTH = 1024;
@@ -70,6 +74,10 @@ const DNS_NAME =
 	/^(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$/;
 // What OpenSSH prints for a host key: SHA256 of the key, in base64 without padding.
 const HOST_KEY_FINGERPRINT = /^SHA256:[A-Za-z0-9+/]{43}$/;
+// A gateway's launchd label, and an agent's key in it (OpenClaw's agent ID, Hermes's profile).
+const GATEWAY_LABEL = /^[A-Za-z0-9._-]{1,200}$/;
+const GATEWAY_AGENT_KEY = /^[A-Za-z0-9._-]{1,128}$/;
+const MAX_GATEWAY_AGENT_NAME_LENGTH = 200;
 
 function hasControlCharacter(value: string): boolean {
 	for (let index = 0; index < value.length; index += 1) {
@@ -119,6 +127,35 @@ export function isSpriteName(value: unknown): value is string {
 
 export function isAgentId(value: unknown): value is string {
 	return typeof value === 'string' && AGENT_ID.test(value);
+}
+
+export function isGatewayLabel(value: unknown): value is string {
+	return typeof value === 'string' && GATEWAY_LABEL.test(value);
+}
+
+export function isGatewayAgentKey(value: unknown): value is string {
+	return typeof value === 'string' && GATEWAY_AGENT_KEY.test(value);
+}
+
+/** A gateway agent's name as its gateway's files give it: any text without control characters, 200 at most. */
+export function isGatewayAgentName(value: unknown): value is string {
+	return (
+		typeof value === 'string' &&
+		value !== '' &&
+		value.length <= MAX_GATEWAY_AGENT_NAME_LENGTH &&
+		!hasControlCharacter(value)
+	);
+}
+
+/**
+ * A server's API address in one spelling: a default port, a capital in the host, localhost for
+ * 127.0.0.1 or another /v<n> still name the same server. One URL can't read stays as written.
+ */
+export function server(apiUrl: string | null): string | null {
+	if (apiUrl === null || !URL.canParse(apiUrl)) return apiUrl;
+	const url = new URL(apiUrl);
+	if (url.hostname === 'localhost') url.hostname = '127.0.0.1';
+	return `${url.origin}${url.pathname.replace(/\/v[0-9]+$/, '')}`;
 }
 
 /**
@@ -325,6 +362,25 @@ function readDeviceStewardRecord(record: unknown): SoloCrewDeviceStewardRecord |
 	return {id, name, claudeConfig, device, ...botFields(record)};
 }
 
+function readClaimedRecord(record: unknown): SoloCrewClaimedAgent | null {
+	if (!isRecord(record)) return null;
+	// As an agent's, its device may be gone (removed since): the record stays.
+	const {id, device, harness, gateway, agent, name, mainFolder, home, claimedAt} = record;
+	if (!isAgentId(id) || !(device === THIS_MAC || isAgentId(device))) return null;
+	if ((harness !== 'openclaw' && harness !== 'hermes') || !isGatewayLabel(gateway) || !isGatewayAgentKey(agent)) {
+		return null;
+	}
+	if (
+		!isGatewayAgentName(name) ||
+		!(mainFolder === null || isAbsolutePathValue(mainFolder)) ||
+		!isAbsolutePathValue(home)
+	) {
+		return null;
+	}
+	if (typeof claimedAt !== 'string' || Number.isNaN(Date.parse(claimedAt))) return null;
+	return {id, device, harness, gateway, agent, name, mainFolder, home, claimedAt};
+}
+
 function readDeviceRecord(record: unknown): SoloCrewDeviceRecord | null {
 	if (!isRecord(record)) return null;
 	const {id, name, address, user, hostKey, pairedAt} = record;
@@ -376,6 +432,18 @@ export async function readSoloCrewConfig(
 	const {resident} = parsed;
 	const residentKept =
 		typeof resident === 'string' && (resident === THIS_MAC || stewards.some((steward) => steward.id === resident));
+	const claimed: Array<SoloCrewClaimedAgent> = [];
+	for (const value of Array.isArray(parsed.claimed) ? parsed.claimed : []) {
+		const record = readClaimedRecord(value);
+		if (record === null) continue;
+		// One record per agent of a gateway on a Mac, and per ID, which forgetting it names.
+		const repeats = claimed.some(
+			(other) =>
+				other.id === record.id ||
+				(other.device === record.device && other.gateway === record.gateway && other.agent === record.agent),
+		);
+		if (!repeats) claimed.push(record);
+	}
 	return {
 		workspace: isAbsolutePathValue(parsed.workspace) ? parsed.workspace : defaultWorkspace(homedir),
 		claudeConfigs: [...new Set(claudeConfigs)],
@@ -385,13 +453,16 @@ export async function readSoloCrewConfig(
 		...(devices.length > 0 && {devices}),
 		...(stewards.length > 0 && {stewards}),
 		...(residentKept && {resident}),
+		...(claimed.length > 0 && {claimed}),
 	};
 }
 
 export async function writeSoloCrewConfig(paths: SoloCrewPaths, config: SoloCrewConfig): Promise<void> {
 	await fs.mkdir(paths.home, {recursive: true, mode: 0o700});
-	const {sprite, agents, ...rest} = config;
-	const contents = `${JSON.stringify({...rest, steward: sprite, agents}, null, '\t')}\n`;
+	const {sprite, agents, claimed, ...rest} = config;
+	// Written only when there is one, so forgetting the last one leaves the file as it was before any.
+	const kept = claimed !== undefined && claimed.length > 0 ? {claimed} : {};
+	const contents = `${JSON.stringify({...rest, ...kept, steward: sprite, agents}, null, '\t')}\n`;
 	await writeFileAtomically(paths.configFile, contents, 0o600);
 }
 
