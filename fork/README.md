@@ -56,6 +56,9 @@ upstream merges stay clean. Today they are:
   `GET /v1/gateway`, and Ready, a bot's Guild Create, members, roles and reaction
   events carry the fields those libraries require; multipart attachments may leave out
   `filename`, and starting a thread takes null settings.
+- `fix/temporary-member-kick-lock` (upstream candidate): removing a temporary member when
+  their last session ends holds the member role lock, so a member given a role at that
+  moment stays in the guild.
 - Desktop identity (`fork: our own Mac app identity`): `SoloCrew`, app ID
   `tw.hanamizuki.solocrew.desktop`, signed for development, in `CHANNELS.stable`
   of `fluxer_desktop/electron-builder.config.cjs` and in
