@@ -496,6 +496,44 @@ describe('DeviceStewardSetupState', () => {
 		assert.strictEqual(server.channels, 1);
 	});
 
+	it('still finishes a Steward whose new bot never joined its crew, after a try on another device and a restart', async () => {
+		const desktop = fakeDesktop();
+		const server = fakeServer();
+		assert.strictEqual(await new DeviceStewardSetupState().create(server.post, desktop, request), true);
+		const [made] = desktop.stewards.values();
+		desktop.stewards.set(made.id, {...made, hasToken: false}); // Its .env went missing.
+		let failing = true;
+		const post: SpritePost = async <T>(path: string, body: Record<string, unknown>): Promise<T> => {
+			if (failing && path === '/oauth2/authorize/consent' && body.client_id === '201') {
+				failing = false;
+				throw new HttpError({method: 'POST', path, status: 500});
+			}
+			return server.post<T>(path, body);
+		};
+		const creation = new DeviceStewardSetupState();
+		assert.strictEqual(await creation.create(post, desktop, request), false);
+		// Saved with its new bot, it looks set up; then a try on another device is the one the last try saved.
+		const studio = {...request, device: STUDIO, name: 'studio-steward'};
+		assert.strictEqual(await creation.create(post, desktop, studio), true);
+		// A restart forgets the window's memory, but not what the app's storage kept.
+		const restarted = new DeviceStewardSetupState();
+		restarted.botsToAdd = creation.botsToAdd;
+		const {stewards} = await desktop.state();
+		const devices = [device(MINI, 'mini'), device(STUDIO, 'studio')];
+		assert.deepStrictEqual(
+			restarted.offered(devices, stewards, request).map((offer) => offer.id),
+			[MINI],
+		);
+		const requests = server.requests.length;
+		assert.strictEqual(await restarted.create(post, desktop, request), true);
+		assert.deepStrictEqual(
+			server.requests.slice(requests).map(({path, body}) => `${path} ${body.client_id}`),
+			['/oauth2/authorize/consent 201'],
+		);
+		assert.deepStrictEqual(restarted.botsToAdd, []);
+		assert.deepStrictEqual(restarted.offered(devices, (await desktop.state()).stewards, request), []);
+	});
+
 	it('leaves another account’s Steward on the device alone', async () => {
 		const desktop = fakeDesktop();
 		const server = fakeServer({failOnce: '/oauth2/applications'});

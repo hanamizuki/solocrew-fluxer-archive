@@ -1043,6 +1043,17 @@ export const NO_STEWARD_COMMUNITIES_DESCRIPTOR = msg({
 	comment:
 		'Shown in the form that adds a Steward on another Mac when no community the user is in lets them add its bot and make its channel. {permissions} lists the permissions’ names as the permission settings show them.',
 });
+export const STEWARD_COMMUNITY_NOT_ALLOWED_DESCRIPTOR = msg({
+	message: 'You can no longer add a Steward in this community, which takes these permissions: {permissions}.',
+	comment:
+		'Under the community field of the form that adds a Steward on another Mac, when the user lost the permissions to add its bot or make its channel in the community a failed try used. {permissions} lists the permissions’ names as the permission settings show them.',
+});
+export const STEWARD_CHANNEL_COMMUNITY_NOT_ALLOWED_DESCRIPTOR = msg({
+	message:
+		'{name} already has its channel in this community, where you can no longer add a Steward, so it can’t be finished. That takes these permissions: {permissions}.',
+	comment:
+		'Under the community field of the form that adds a Steward on another Mac, when the Steward being finished has its channel in a community where the user lost the permissions to add its bot or make channels. {name} is the Steward’s name; {permissions} lists the permissions’ names as the permission settings show them.',
+});
 export const DEVICE_STEWARD_NAME_DESCRIPTION_DESCRIPTOR = msg({
 	message: 'Its bot, its channel and its window on that Mac are named after it.',
 	comment: 'Under the name field of the form that adds a Steward on another Mac.',

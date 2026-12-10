@@ -259,8 +259,8 @@ export const DeviceStewardForm = observer(({desktop, state, onState, onBack}: De
 							? i18n._(M.AGENT_COMMUNITY_FIXED_DESCRIPTOR, {name: trimmed})
 							: i18n._(
 									continued?.channelId == null
-										? M.COMMUNITY_NOT_ALLOWED_DESCRIPTOR
-										: M.AGENT_COMMUNITY_NOT_ALLOWED_DESCRIPTOR,
+										? M.STEWARD_COMMUNITY_NOT_ALLOWED_DESCRIPTOR
+										: M.STEWARD_CHANNEL_COMMUNITY_NOT_ALLOWED_DESCRIPTOR,
 									{name: trimmed, permissions: permissionNames(i18n)},
 								)}
 					</p>

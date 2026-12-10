@@ -1050,6 +1050,16 @@ msgstr "選擇它的機器人要加入的社群，它的頻道會建在那裡。
 msgid "None of your communities lets you add a Steward, which takes these permissions: {permissions}. Create a community of your own, or ask a community’s owner for them."
 msgstr "你的社群都不能新增小精靈，這需要這些權限：{permissions}。請建立自己的社群，或向社群的擁有者要這些權限。"
 
+#. Under the community field of the form that adds a Steward on another Mac, when the user lost the permissions to add its bot or make its channel in the community a failed try used. {permissions} lists the permissions’ names as the permission settings show them.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "You can no longer add a Steward in this community, which takes these permissions: {permissions}."
+msgstr "你已經無法在這個社群新增小精靈，這需要以下權限：{permissions}。"
+
+#. Under the community field of the form that adds a Steward on another Mac, when the Steward being finished has its channel in a community where the user lost the permissions to add its bot or make channels. {name} is the Steward’s name; {permissions} lists the permissions’ names as the permission settings show them.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "{name} already has its channel in this community, where you can no longer add a Steward, so it can’t be finished. That takes these permissions: {permissions}."
+msgstr "{name} 的頻道已經在這個社群裡，但你已經無法在這裡新增小精靈，所以無法完成設定。這需要以下權限：{permissions}。"
+
 #. Under the name field of the form that adds a Steward on another Mac.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "Its bot, its channel and its window on that Mac are named after it."

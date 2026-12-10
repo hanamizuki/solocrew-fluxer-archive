@@ -20,6 +20,7 @@ import {isIMEComposing} from '@app/features/messaging/utils/IMECompositionUtils'
 import * as RouterUtils from '@app/features/navigation/utils/RouterUtils';
 import {AccountScopedWork, type AccountScopedWorkTicket} from '@app/features/platform/state/AccountScopedWork';
 import {http} from '@app/features/platform/transport/RestTransport';
+import {makePersistent} from '@app/features/platform/utils/MobXPersistence';
 import {Command} from '@app/features/solocrew/components/Command';
 // ponytail: CreateAgentForm and DeviceStewardForm import this file's shared parts too, and
 // DeviceStewardForm CreateAgentForm's. None uses another's exports before render (nothing at the top
@@ -84,6 +85,11 @@ import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 type SettingsTab = 'folder' | 'sprite' | 'agents' | 'devices';
 const NEW_COMMUNITY = 'new';
 const STATUS_POLL_MS = 5000;
+
+// The Stewards on devices whose new bot no try has added to their crew yet, kept in the app's storage so
+// a restart still finishes them; here, as the app's storage doesn't load outside the app, where the
+// setup's own module is tested.
+void makePersistent(deviceStewardSetup, 'SoloCrewDeviceStewardSetup', ['botsToAdd']);
 
 // Copied by the user, never run by the app.
 const INSTALL_COMMANDS: Readonly<Record<SoloCrewTool, string>> = {
@@ -971,7 +977,9 @@ const BotStatusView = observer((props: BotStatusProps) => {
 		'id' in record &&
 		((agentSetup.setup.running && agentSetup.agentId === record.id) ||
 			(deviceStewardSetup.setup.running && deviceStewardSetup.stewardId === record.id));
-	const problem = status.problem ?? (isSetUp(record) || elsewhere || creating ? null : 'not-set-up');
+	// A Steward on a device whose new bot no try has added to its crew yet looks set up, but isn't.
+	const setUp = isSetUp(record) && !('id' in record && deviceStewardSetup.botsToAdd.includes(record.id));
+	const problem = status.problem ?? (setUp || elsewhere || creating ? null : 'not-set-up');
 	const notes =
 		onSkipPermissions === undefined
 			? []
@@ -1560,6 +1568,11 @@ const SpriteSetupView = observer(({desktop, state, onState, picked, onPick}: Set
 interface StewardsPageProps extends SetupProps {
 	/** Puts a Steward on a device as the Mac app saved it into the window's state. */
 	readonly onSteward: (steward: SoloCrewDeviceSteward) => void;
+	/** The Steward whose resident mark is being saved, as setResident names it, or null. */
+	readonly marking: string | null;
+	/** Why the Mac app refused the last move of the mark, naming the Steward it was for. */
+	readonly residentRefused: {readonly name: string; readonly reason: string} | null;
+	readonly onMakeResident: (key: string, name: string) => void;
 }
 
 /**
@@ -1568,13 +1581,10 @@ interface StewardsPageProps extends SetupProps {
  * another device, whose form takes the tab's place.
  */
 const StewardsPage = observer((props: StewardsPageProps) => {
-	const {desktop, state, onState, onSteward, picked, onPick} = props;
+	const {desktop, state, onState, onSteward, picked, onPick, marking, residentRefused, onMakeResident} = props;
 	const {i18n} = useLingui();
 	// Opened on the form while this account's Steward is being added, as after a visit to another tab.
 	const [adding, setAdding] = useState(() => deviceStewardSetup.setup.running && isMine(deviceStewardSetup.request));
-	// The Steward whose resident mark is being saved, and why the Mac app refused the last one.
-	const [marking, setMarking] = useState<string | null>(null);
-	const [refused, setRefused] = useState<{name: string; reason: string} | null>(null);
 	if (adding) {
 		return (
 			<DeviceStewardForm
@@ -1588,18 +1598,6 @@ const StewardsPage = observer((props: StewardsPageProps) => {
 			/>
 		);
 	}
-	// One call moves the mark; every Make resident waits for it.
-	const makeResident = async (key: string, name: string) => {
-		setMarking(key);
-		setRefused(null);
-		try {
-			onState(await desktop.setResident(key));
-		} catch (error) {
-			setRefused({name, reason: errorReason(error)});
-		} finally {
-			setMarking(null);
-		}
-	};
 	const residentControl = (record: SoloCrewSprite | SoloCrewDeviceSteward, key: string) => {
 		const mark = residentMark(record, key, state.resident);
 		if (mark === 'resident') {
@@ -1616,7 +1614,7 @@ const StewardsPage = observer((props: StewardsPageProps) => {
 				small
 				submitting={marking === key}
 				disabled={marking !== null}
-				onClick={() => void makeResident(key, record.name)}
+				onClick={() => onMakeResident(key, record.name)}
 				data-flx="solocrew.solo-crew-settings-modal.stewards-page.button.make-resident"
 			>
 				{i18n._(M.MAKE_RESIDENT_DESCRIPTOR)}
@@ -1684,13 +1682,13 @@ const StewardsPage = observer((props: StewardsPageProps) => {
 					{i18n._(M.RESIDENT_DESCRIPTION_DESCRIPTOR)}
 				</p>
 			)}
-			{refused !== null && (
+			{residentRefused !== null && (
 				<p
 					className={styles.problem}
 					role="alert"
 					data-flx="solocrew.solo-crew-settings-modal.stewards-page.resident-refused"
 				>
-					{i18n._(M.RESIDENT_FAILED_DESCRIPTOR, refused)}
+					{i18n._(M.RESIDENT_FAILED_DESCRIPTOR, residentRefused)}
 				</p>
 			)}
 			<div className={styles.actions} data-flx="solocrew.solo-crew-settings-modal.stewards-page.actions">
@@ -1725,6 +1723,22 @@ export const SoloCrewSettingsModal = observer(({desktop}: {desktop: SoloCrewDesk
 				},
 		);
 	const [pickedConfig, setPickedConfig] = useState<string | null>(null);
+	// The resident mark's move and its refusal live here, not on the Steward tab, which another tab
+	// unmounts while the call may still wait in the Mac app's queue behind a start.
+	const [marking, setMarking] = useState<string | null>(null);
+	const [residentRefused, setResidentRefused] = useState<{name: string; reason: string} | null>(null);
+	// One call moves the mark; every Make resident waits for it.
+	const makeResident = async (key: string, name: string) => {
+		setMarking(key);
+		setResidentRefused(null);
+		try {
+			setState(await desktop.setResident(key));
+		} catch (error) {
+			setResidentRefused({name, reason: errorReason(error)});
+		} finally {
+			setMarking(null);
+		}
+	};
 	const settingUp = spriteSetup.running;
 	const creatingAgent = agentSetup.setup.running;
 	const movingAgent = forumConversion.running;
@@ -1771,6 +1785,9 @@ export const SoloCrewSettingsModal = observer(({desktop}: {desktop: SoloCrewDesk
 				onSteward={putSteward}
 				picked={pickedConfig}
 				onPick={setPickedConfig}
+				marking={marking}
+				residentRefused={residentRefused}
+				onMakeResident={(key, name) => void makeResident(key, name)}
 				data-flx="solocrew.solo-crew-settings-modal.stewards-page"
 			/>
 		);

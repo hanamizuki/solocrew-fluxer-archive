@@ -1285,9 +1285,9 @@ status is asked for every five seconds, never while a request is pending.
   that the resident Steward runs the work only one Steward should do, such as keeping project forums in
   step with the task files, so it should be on a Mac that stays on. Make resident moves the mark with
   one call (`setResident`), and the tab then shows the state the Mac app answers with; while it runs,
-  every Make resident waits, and a refusal is said under the list. Nothing is resident until the owner
-  picks one. A Steward no longer set up, or whose device was removed, keeps the mark it has and still
-  shows it; this Mac's Steward shows it above its setup.
+  every Make resident waits, and a refusal is said under the list, also after a visit to another tab
+  meanwhile. Nothing is resident until the owner picks one. A Steward no longer set up, or whose device
+  was removed, keeps the mark it has and still shows it; this Mac's Steward shows it above its setup.
 - Add a Steward on another device, under the list, puts a form in the tab's place, on one page as
   Create an Agent is, with Back above it (held while a try runs); while this account's try runs,
   opening the tab shows the form. Each field says under it what keeps Create from going ahead:
@@ -1324,7 +1324,10 @@ status is asked for every five seconds, never while a request is pending.
   since a device has one: one whose setup didn't finish, or the one the last try saved, so Try again
   after the Mac app refused its start starts it again; a start that failed on the device shows on its
   status, with Start, as for an agent. When a Steward being finished lost its bot token, the setup
-  makes it a new bot and stops its window on the old one right before saving it, as for an agent. A
+  makes it a new bot and stops its window on the old one right before saving it, as for an agent.
+  Saved before it joins the crew, that bot makes the Steward look set up, so the window keeps which
+  Stewards have such a bot in the app's storage, and each counts as unfinished, on its status and in
+  the Device field, until a try has added its bot, after a try on another device or a restart too. A
   server result the Mac app couldn't save stays in the window's memory and is saved first by the next
   try for that Steward; one kept for another Steward is tried once and let go, as starting Create an
   Agent over does, unless saving it would make that Steward look set up with a bot outside its crew. The
