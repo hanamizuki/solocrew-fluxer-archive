@@ -23,12 +23,14 @@ import {
 	applyConfigFirst,
 	changingWindows,
 	ensureBun,
+	findPlatformCli,
 	HOMEBREW_FOLDERS,
 	lastLines,
 	OPENAB_MARK,
 	openAbProcess,
 	parseProcessTable,
 	readStatus,
+	recentPath,
 	resolveToolchain,
 	run,
 	type SpriteStart,
@@ -422,7 +424,7 @@ export async function ensureCodexAcp(paths: SoloCrewPaths, bun: string, searchPa
 }
 
 // The inner /bin/sh script, inside single quotes in OPENAB_WINDOW_SCRIPT, so no single quote or backslash in
-// it. Its values come in SOLOCREW_* variables set by tmux, never in the script: SoloCrew's bin/ last on PATH,
+// it. Its values come in SOLOCREW_* variables set by tmux, never in the script (its PATH too, see below):
 // the main folder it runs in or not at all (tmux opens the window in the home folder when its folder is gone,
 // and a startup file may cd elsewhere), the bot token read from the state folder's .env (written there on
 // every start, the only file that holds it) into DISCORD_BOT_TOKEN, which openab.toml names, HOME set to the
@@ -430,7 +432,6 @@ export async function ensureCodexAcp(paths: SoloCrewPaths, bun: string, searchPa
 // since OpenAB's default /tmp/openab.sock is every OpenAB's on the Mac. exec makes openab the window shell's
 // own child, which status looks for.
 const OPENAB_LAUNCH = [
-	'[ -n "$SOLOCREW_EXTRA_PATH" ] && export PATH="$PATH:$SOLOCREW_EXTRA_PATH"',
 	'cd "$SOLOCREW_WORKSPACE" || exit 1',
 	'DISCORD_BOT_TOKEN=$(/usr/bin/sed -n "s/^SOLOCREW_BOT_TOKEN=//p" "$SOLOCREW_STATE_DIR/.env" | /usr/bin/head -n 1)',
 	'[ -n "$DISCORD_BOT_TOKEN" ] || { echo "SoloCrew: the agent’s state folder has no bot token"; exit 1; }',
@@ -439,19 +440,20 @@ const OPENAB_LAUNCH = [
 	`export OPENAB_SOCK="$SOLOCREW_STATE_DIR/${SOCKET_FILE}"`,
 	`config="$SOLOCREW_STATE_DIR/${OPENAB_CONFIG_FILE}"`,
 	'openab=$SOLOCREW_OPENAB',
-	'unset SOLOCREW_EXTRA_PATH SOLOCREW_WORKSPACE SOLOCREW_STATE_DIR SOLOCREW_OPENAB',
+	'unset SOLOCREW_WORKSPACE SOLOCREW_STATE_DIR SOLOCREW_OPENAB',
 	'exec "$openab" run -c "$config"',
 ].join('; ');
 
 /**
- * What the window runs in the login shell, which sets PATH: env -i hands the script nothing but what names the
- * account, that PATH and the window's own values. So none of the tmux server's or the startup files' variables
+ * What the window runs in the login shell: env -i hands the script nothing but what names the account, the
+ * PATH the CLI's check ran with and SoloCrew's bin (SOLOCREW_PATH, never the shell's own, whose empty or
+ * relative entry would find a program in the main folder) and the window's own values. So none of the tmux server's or the startup files' variables
  * reaches OpenAB: not DISCORD_BOT_TOKEN, nor the tokens OpenAB starts another chat adapter for when it finds
  * them in its environment (TELEGRAM_BOT_TOKEN, LINE_CHANNEL_SECRET, FEISHU_APP_ID and the like), nor RUST_LOG.
  * One quoted word in sh, bash, zsh and fish alike; when OpenAB exits the login shell takes over, so the
  * window stays with its last lines.
  */
-export const OPENAB_WINDOW_SCRIPT = `/usr/bin/env -i HOME="$HOME" PATH="$PATH" USER="$USER" LOGNAME="$LOGNAME" SOLOCREW_EXTRA_PATH="$SOLOCREW_EXTRA_PATH" SOLOCREW_WORKSPACE="$SOLOCREW_WORKSPACE" SOLOCREW_STATE_DIR="$SOLOCREW_STATE_DIR" ${OPENAB_MARK} /bin/sh -c '${OPENAB_LAUNCH}'; exec "$SHELL" -l`;
+export const OPENAB_WINDOW_SCRIPT = `/usr/bin/env -i HOME="$HOME" PATH="$SOLOCREW_PATH" USER="$USER" LOGNAME="$LOGNAME" SOLOCREW_WORKSPACE="$SOLOCREW_WORKSPACE" SOLOCREW_STATE_DIR="$SOLOCREW_STATE_DIR" ${OPENAB_MARK} /bin/sh -c '${OPENAB_LAUNCH}'; exec "$SHELL" -l`;
 
 /** What opens an OpenAB agent's window. */
 export interface OpenAbLaunch {
@@ -459,8 +461,8 @@ export interface OpenAbLaunch {
 	readonly window: string;
 	readonly workspace: string;
 	readonly stateDir: string;
-	/** What comes after the login shell's PATH in the window: the folders the CLI's check ran with, then SoloCrew's bin. */
-	readonly extraPath: string;
+	/** OpenAB's PATH, whole: the one the CLI's check ran with (findPlatformCli), then SoloCrew's bin. */
+	readonly searchPath: string;
 	readonly openab: string;
 }
 
@@ -476,7 +478,7 @@ export function openAbWindowArgs(target: TmuxTarget, launch: OpenAbLaunch, sessi
 		? ['new-window', '-d', '-t', `=${target.session}:`, '-n', window]
 		: ['new-session', '-d', '-s', target.session, '-n', window];
 	const environment = {
-		SOLOCREW_EXTRA_PATH: launch.extraPath,
+		SOLOCREW_PATH: launch.searchPath,
 		SOLOCREW_WORKSPACE: launch.workspace,
 		SOLOCREW_STATE_DIR: launch.stateDir,
 		SOLOCREW_OPENAB: launch.openab,
@@ -569,9 +571,10 @@ export async function startOpenAb(target: TmuxTarget, start: OpenAbStart, owner:
 		window: owner.name,
 		workspace: start.workspace,
 		stateDir: start.stateDir,
-		// The CLI's check ran with Homebrew's folders and ~/.local/bin after the login shell's PATH (findPlatformCli),
-		// so the CLI OpenAB starts runs with them too, and SoloCrew's bin last.
-		extraPath: [HOMEBREW_FOLDERS, path.join(homedir, '.local', 'bin'), paths.binDir].join(':'),
+		// The PATH the CLI's check ran with (findPlatformCli: the login shell's absolute folders, then Homebrew's and
+		// ~/.local/bin), then SoloCrew's bin, and none of the window shell's own, whose empty or relative entry
+		// would find a program in the main folder, where OpenAB and its CLI run.
+		searchPath: `${(await findPlatformCli(harness, recentPath, HOMEBREW_FOLDERS, homedir)).searchPath}:${paths.binDir}`,
 		openab,
 	};
 	const opened = await changingWindows(async () => {

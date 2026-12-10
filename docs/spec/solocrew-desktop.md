@@ -1136,15 +1136,16 @@ there); and it answers its owner's direct messages too. For now it runs on this 
   file; it also reads an `[agent.env]` value that is all `${NAME}` from its environment, and no
   value starts so. A start fails before the window opens when the control socket's path (below) is
   104 bytes or more, macOS's limit.
-- The window runs the login shell, for its PATH, which hands over through `/usr/bin/env -i` to a
-  fixed `/bin/sh` script with nothing else of its environment: `HOME`, `PATH`, `USER`, `LOGNAME`
-  and the window's own values. So no variable the tmux server or a startup file sets reaches
-  OpenAB, which starts another chat adapter (Telegram's, LINE's, Feishu's, …) when it finds that
-  adapter's token in its environment. The values reach the script in variables of their own, set
-  by tmux, never inside it. It puts Homebrew's folders and `~/.local/bin` after the login shell's
-  PATH, as the CLI's check runs with them (see Configs), and SoloCrew's `bin/` last, changes into
-  the main folder (and stops if it can't), reads the token from the state folder's `.env` into
-  `DISCORD_BOT_TOKEN` (and stops without one), sets `HOME` to the state folder (OpenAB keeps its
+- The window runs the login shell, which hands over through `/usr/bin/env -i` to a fixed
+  `/bin/sh` script with nothing else of its environment: `HOME`, `USER`, `LOGNAME`, the window's
+  own values and a `PATH` that isn't the shell's: the one the CLI's check runs with (see Configs:
+  the login shell's folders that are absolute paths, then Homebrew's folders and `~/.local/bin`),
+  then SoloCrew's `bin/`, so an empty or relative entry in the shell's own never finds a program in
+  the main folder. So no variable the tmux server or a startup file sets reaches OpenAB, which
+  starts another chat adapter (Telegram's, LINE's, Feishu's, …) when it finds that adapter's token
+  in its environment. The values reach the script in variables of their own, set by tmux, never
+  inside it. It changes into the main folder (and stops if it can't), reads the token from the
+  state folder's `.env` into `DISCORD_BOT_TOKEN` (and stops without one), sets `HOME` to the state folder (OpenAB keeps its
   session map and caches in `$HOME/.openab/`, which several agents must not share) and
   `OPENAB_SOCK` to `<state folder>/ctl.sock` (OpenAB's default `/tmp/openab.sock` is every
   OpenAB's on the Mac), and runs `<SOLOCREW_HOME>/tools/openab/current/openab run -c
@@ -1466,8 +1467,9 @@ app then refuses the save, as when creating, while a move to a forum (below) tha
 keeps it, and its Try again finds it. An agent through OpenAB's form has its config, chat mode,
 Conversations at once and main folder, as Create an Agent shows them for it, and neither a model,
 an effort, extra folders nor a permission choice; what it runs with stays. Save is one save with the
-agent's ID and every setting on the page (Claude config, main folder, extra folders, chat mode, model
-and effort, conversations at once for an agent through OpenAB, and the permission choice when it changed,
+agent's ID and every setting on the page (Claude config, main folder, extra folders, none for an agent
+through OpenAB, even ones a build before them gave it, chat mode, model and effort, conversations at
+once for an agent through OpenAB, and the permission choice when it changed,
 so one the agent's status is saving meanwhile isn't put back), never its crew,
 name, bot or channel. Before it, with the user's sign-in, Save changes the bot's username when
 the field differs from the bot's, then sets the bot's nickname in the crew to the agent's name

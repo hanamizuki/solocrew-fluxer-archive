@@ -71,27 +71,27 @@ describe('records', () => {
 	};
 
 	it('holds an OpenAB agent to this Mac with Apple silicon, no extra folders, a server it reaches and its range', () => {
-		expect(openAbRecord(AGENT, null, {})).toEqual(AGENT);
+		expect(openAbRecord(AGENT, null, {}, 'arm64')).toEqual(AGENT);
 		// A model provider is Claude Code's: one kept from a Claude agent goes with its model.
-		expect(openAbRecord({...AGENT, provider: 'lmstudio', model: 'qwen3-coder'}, null, {})).toEqual(AGENT);
-		expect(() => openAbRecord({...AGENT, device: AGENT.id}, null, {})).toThrow(/on this Mac only/);
+		expect(openAbRecord({...AGENT, provider: 'lmstudio', model: 'qwen3-coder'}, null, {}, 'arm64')).toEqual(AGENT);
+		expect(() => openAbRecord({...AGENT, device: AGENT.id}, null, {}, 'arm64')).toThrow(/on this Mac only/);
 		expect(() => openAbRecord(AGENT, null, {}, 'x64')).toThrow(/Apple silicon/);
-		expect(() => openAbRecord({...AGENT, extraFolders: ['/Users/someone/notes']}, null, {})).toThrow(
+		expect(() => openAbRecord({...AGENT, extraFolders: ['/Users/someone/notes']}, null, {}, 'arm64')).toThrow(
 			/no extra folders/,
 		);
 		for (const apiUrl of ['https://api.example.com/v10', 'https://example.com/fluxer/api/v10']) {
-			expect(() => openAbRecord({...AGENT, apiUrl}, null, {})).toThrow(/origin followed by \/api\/v<n>/);
+			expect(() => openAbRecord({...AGENT, apiUrl}, null, {}, 'arm64')).toThrow(/origin followed by \/api\/v<n>/);
 		}
-		expect(openAbRecord({...AGENT, apiUrl: 'http://localhost:8088/api/v10'}, null, {}).apiUrl).toBe(
+		expect(openAbRecord({...AGENT, apiUrl: 'http://localhost:8088/api/v10'}, null, {}, 'arm64').apiUrl).toBe(
 			'http://localhost:8088/api/v10',
 		);
 		// Codex and Grok take 1 to 5, Antigravity 1 or 2; a value sent outside that is refused, never put right.
-		expect(openAbRecord(AGENT, null, update({maxSessions: 5})).maxSessions).toBe(5);
-		expect(() => openAbRecord(AGENT, null, update({maxSessions: 6}))).toThrow(/1 to 5 conversations/);
-		expect(() => openAbRecord(AGENT, null, update({maxSessions: 0}))).toThrow(/1 to 5 conversations/);
-		expect(() => openAbRecord(AGENT, null, update({maxSessions: null}))).toThrow(/1 to 5 conversations/);
+		expect(openAbRecord(AGENT, null, update({maxSessions: 5}), 'arm64').maxSessions).toBe(5);
+		expect(() => openAbRecord(AGENT, null, update({maxSessions: 6}), 'arm64')).toThrow(/1 to 5 conversations/);
+		expect(() => openAbRecord(AGENT, null, update({maxSessions: 0}), 'arm64')).toThrow(/1 to 5 conversations/);
+		expect(() => openAbRecord(AGENT, null, update({maxSessions: null}), 'arm64')).toThrow(/1 to 5 conversations/);
 		const antigravity = {...AGENT, harness: 'antigravity' as const, maxSessions: 1};
-		expect(() => openAbRecord(antigravity, null, update({maxSessions: 3}))).toThrow(/1 to 2 conversations/);
+		expect(() => openAbRecord(antigravity, null, update({maxSessions: 3}), 'arm64')).toThrow(/1 to 2 conversations/);
 	});
 });
 
@@ -249,7 +249,8 @@ describe('the window script, in every login shell', () => {
 		execFileSync(shell, ['-c', OPENAB_WINDOW_SCRIPT], {
 			stdio: 'ignore',
 			env: {
-				PATH: '/usr/bin:/bin',
+				// An empty entry and a relative one, which would find programs in the main folder: OpenAB gets none.
+				PATH: '/usr/bin:/bin::.',
 				HOME: '/Users/someone',
 				USER: 'someone',
 				LOGNAME: 'someone',
@@ -260,7 +261,7 @@ describe('the window script, in every login shell', () => {
 				TELEGRAM_BOT_TOKEN: 'someone-elses-bot',
 				OPENAB_SOCK: '/tmp/openab.sock',
 				RUST_LOG: 'trace',
-				SOLOCREW_EXTRA_PATH: bin,
+				SOLOCREW_PATH: `/usr/bin:/bin:${bin}`,
 				SOLOCREW_WORKSPACE: main,
 				SOLOCREW_STATE_DIR: state,
 				SOLOCREW_OPENAB: openab,
@@ -298,6 +299,7 @@ describe('the window script, in every login shell', () => {
 				'TELEGRAM_BOT_TOKEN',
 				'RUST_LOG',
 				'SHELL',
+				'SOLOCREW_PATH',
 				'SOLOCREW_STATE_DIR',
 				'SOLOCREW_OPENAB',
 			]) {
@@ -482,7 +484,8 @@ describe('openAbWindowArgs', () => {
 			window: 'Scout #1',
 			workspace: '/Users/someone/SoloCrew/workspace/scout #1',
 			stateDir: '/Users/someone/.solocrew/data/agents/x',
-			extraPath: '/opt/homebrew/bin:/usr/local/bin:/Users/someone/.local/bin:/Users/someone/.solocrew/bin',
+			searchPath:
+				'/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin:/Users/someone/.local/bin:/Users/someone/.solocrew/bin',
 			openab: '/Users/someone/.solocrew/tools/openab/current/openab',
 		};
 		expect(openAbWindowArgs({socket: null, session: 'solocrew'}, launch, true)).toEqual([
@@ -498,7 +501,7 @@ describe('openAbWindowArgs', () => {
 			'-c',
 			'/Users/someone/SoloCrew/workspace/scout ##1',
 			'-e',
-			`SOLOCREW_EXTRA_PATH=${launch.extraPath}`,
+			`SOLOCREW_PATH=${launch.searchPath}`,
 			'-e',
 			`SOLOCREW_WORKSPACE=${launch.workspace}`,
 			'-e',

@@ -663,7 +663,9 @@ export function agentEdit(
 		id: agent.id,
 		claudeConfig: settings.claudeConfig ?? agent.claudeConfig,
 		mainFolder,
-		extraFolders,
+		// fork: none for an agent through OpenAB, whose form shows none: ones an older build gave it, which read
+		// it as Claude Code's, would otherwise come back with every save, and each be refused.
+		extraFolders: isOpenAbHarness(agent.harness) ? [] : extraFolders,
 		...(skipPermissions === agent.skipPermissions ? {} : {skipPermissions}),
 		chatMode,
 		model,

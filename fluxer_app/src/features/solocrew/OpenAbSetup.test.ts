@@ -160,6 +160,8 @@ describe('an OpenAB agent’s fields and saves', () => {
 		assert.equal(edit.maxSessions, 2);
 		assert.equal(edit.model, null);
 		assert.equal('skipPermissions' in edit, false);
+		// None, even ones an older build gave it, which every save would bring back to be refused.
+		assert.deepEqual(agentEdit(agent, {...agent, extraFolders: ['/Users/someone/notes']}).extraFolders, []);
 		assert.equal(needsRestart(agent, {...agent, maxSessions: 2}), true);
 		assert.equal(needsRestart(agent, {...agent}), false);
 	});
