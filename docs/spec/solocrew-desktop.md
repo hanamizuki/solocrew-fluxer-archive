@@ -1389,14 +1389,13 @@ settings API do this; the Agents tab's list for it comes later.
   `export KEY=value` lines, which win, as the wrapper sources the file before it starts the gateway.
   Only `OPENCLAW_STATE_DIR`, `OPENCLAW_CONFIG_PATH`, `OPENCLAW_PROFILE`, `OPENCLAW_WORKSPACE_DIR`,
   `DISCORD_API_URL` and `DISCORD_BOT_TOKEN` (only whether it is set) are read, and a leading `~/` is
-  the home folder. Every env file the scan
-  reads is read as the shell, dotenv and python-dotenv read one, Windows line endings too: one pair
-  of quotes around a value comes off, a comment after them allowed, and in single quotes `'\''` is
-  a quote, as OpenClaw writes one; outside quotes, a `#` after whitespace starts a comment.
-  `--profile <name>` or `--profile=<name>` among its arguments sets the profile, over the
-  environment's. Its state folder is `OPENCLAW_STATE_DIR`, else `~/.openclaw-<profile>` for a profile
-  other than `default` (in any case), else `~/.openclaw`; its config is `OPENCLAW_CONFIG_PATH`, else
-  `openclaw.json` in the state folder.
+  the home folder. Every env file the scan reads is read as the shell, dotenv and python-dotenv read
+  one, Windows line endings too: one pair of quotes around a value comes off, a comment after them
+  allowed, and in single quotes `'\''` is a quote, as OpenClaw writes one; outside quotes, a `#`
+  after whitespace starts a comment. `--profile <name>` or `--profile=<name>` among its arguments
+  sets the profile, over the environment's. Its state folder is `OPENCLAW_STATE_DIR`, else
+  `~/.openclaw-<profile>` for a profile other than `default` (in any case), else `~/.openclaw`; its
+  config is `OPENCLAW_CONFIG_PATH`, else `openclaw.json` in the state folder.
 - Its config is read as JSON. One that isn't there, can't be read (macOS keeps Desktop, Documents and
   Downloads from SSH sessions), isn't plain JSON (OpenClaw also reads JSON5) or has `$include`
   anywhere in it (OpenClaw follows one at any depth, so what is read here wouldn't be all of it)
@@ -1418,14 +1417,18 @@ settings API do this; the Agents tab's list for it comes later.
   derives it from rules that depend on the config's history, and a wrong folder is worse than none.
 - Its platforms: each of `bindings` whose `agentId` is the agent's, normalized the same way, names a
   channel (`match.channel`, in lowercase) and an account (`match.accountId`; `default` when absent,
-  every account of the channel for `*`). The owner also has every account of every channel that no
-  binding names, whatever agent the binding is for, even one the roster doesn't have; with no
-  bindings at all, that is every account of every channel. Each channel and account is listed once. A
-  channel's accounts are the keys of its `accounts`, and `default` when the channel itself has a
-  `token`, `botToken`, `appToken` or `tokenFile`, or, for `discord`, when `DISCORD_BOT_TOKEN` is set
-  (not empty once read) where `DISCORD_API_URL` is read below: the environment above, the state
-  folder's `.env` or `env.vars` (OpenClaw's Discord setup prefers that variable for a gateway a
-  service manager starts). A channel the config doesn't have has no accounts. Each platform says its
+  every account of the channel for `*`); an ACP binding (`type: "acp"`), which OpenClaw doesn't
+  route by, names none. The owner also has every account of every channel that no unscoped binding
+  names, whatever agent the binding is for, even one the roster doesn't have. A binding scoped to a
+  peer, a guild, a team or roles (a `match.peer` that isn't null, a `match.guildId` or
+  `match.teamId` that isn't empty, or a `match.roles` list that isn't empty) gets its agent only
+  some of the account's messages, and the owner the rest, so its account is listed under both. With
+  no bindings at all, the owner has every account of every channel. Each channel and account is
+  listed once. A channel's accounts are the keys of its `accounts`, and `default` when the channel
+  itself has a `token`, `botToken`, `appToken` or `tokenFile`, or, for `discord`, when
+  `DISCORD_BOT_TOKEN` is set (not empty once read) in the environment above, the state folder's
+  `.env` or `env.vars` (OpenClaw's Discord setup prefers that variable for a gateway a service
+  manager starts). A channel the config doesn't have has no accounts. Each platform says its
   channel, its account, whether it is on (neither the channel nor the account is turned off with
   `enabled: false`; an account a binding names that the channel doesn't have is off) and, for
   Discord, the account's application ID (or the channel's, which the account inherits) when it is 1
@@ -1446,36 +1449,39 @@ settings API do this; the Agents tab's list for it comes later.
   after the home's folder, but for the profile Hermes calls `default`, keyed `default` and named
   `hermes`: its gateway has the bare label `ai.hermes.gateway` (whose `HERMES_HOME` Hermes writes with
   symlinks resolved, so a linked `~/.hermes` names another folder), or its home is `~/.hermes`. Its
-  main folder depends on where its terminal runs. The home's `config.yaml` is read for the keys right
-  under its top-level `terminal:` block (at the block's first indent, the first of each), each value
-  read as an env file's: one pair of quotes off, a `#` after whitespace outside them starting a
-  comment, Windows line endings too. The backend is `terminal.backend`, else the `TERMINAL_ENV=` line
-  of the home's `.env`, else `local`, in any case. For `local`, the main folder is `terminal.cwd`,
-  else the `TERMINAL_CWD=` line, else the `MESSAGING_CWD=` line of `.env`, skipping Hermes's
-  placeholders `.`, `auto` and `cwd`; none when none is set (Hermes then works in its home). For
-  `docker`, the cwd (`terminal.cwd`, else `TERMINAL_CWD=`, placeholders skipped) is a path in the
-  container, and the main folder is where it is on the Mac: the host side of the
-  `terminal.docker_volumes` item holding it, the one with the longest container path, followed by the
-  rest of the cwd. An item is `host:container` or `host:container:mode`, both paths absolute (a
-  leading `~/` of the host being the home folder), trailing slashes dropped; the list is a block
-  list, its `- ` items at its key's indent (as Hermes writes it) or deeper, each read as a value, and
-  a flow-style list (`[a, b]`) reads as none. Without such an item, when
-  `terminal.docker_mount_cwd_to_workspace` is on (`true`, `yes` or `on`, in any case) and the
-  `MESSAGING_CWD=` line is an absolute path (a leading `~/` being the home folder), a folder on the
-  Mac that Hermes mounts at `/workspace`,
-  a cwd of `/workspace` or under it is that folder followed by the rest of the cwd, and no cwd at all
-  is that folder; otherwise there is none. Any other backend (`ssh`, `modal`, `singularity`,
-  `daytona`, …) works elsewhere: none. Only the `TERMINAL_ENV=`, `TERMINAL_CWD=` and
-  `MESSAGING_CWD=` lines of `.env`
-  are read. Its platforms are those in the home's `gateway_state.json`, the status file a running
-  Hermes gateway keeps, each with its state (`connected`, `retrying`, …) and its last error's code
-  (`token_in_use_elsewhere`, …), both only as codes (a lowercase letter, then lowercase letters, digits
-  and `_`, 64 characters at most; any other text is none), never the error's message, where Hermes
-  keeps an exception's text, which can quote a token; except `api_server`, `webhook` and
-  `msgraph_webhook`, which are local endpoints, not chats, and
-  those a gateway serving several profiles lists as another's (`<profile>:<platform>`); without that
-  file they aren't known. Hermes talks to Discord itself, so none of them is on this server. The
-  other profiles a gateway serves aren't listed yet.
+  main folder depends on where its terminal runs. The home's `config.yaml` is read for `backend`,
+  `cwd`, `docker_mount_cwd_to_workspace` and `docker_volumes` right under its top-level `terminal:`
+  block (at the block's first indent, the first of each; a key may be quoted, and have spaces before
+  its colon, as YAML allows), each value read as an env file's: one pair of quotes off, a `#` after
+  whitespace outside them starting a comment, Windows line endings too. Of the home's `.env`, only
+  the `TERMINAL_ENV=`, `TERMINAL_CWD=` and `MESSAGING_CWD=` lines are read. The backend (in any
+  case) is `terminal.backend`, else `TERMINAL_ENV=`, else `local`. For `local`, the main folder is
+  `terminal.cwd`, else `TERMINAL_CWD=`, else `MESSAGING_CWD=`, skipping Hermes's placeholders `.`,
+  `auto` and `cwd`; none when none is set (Hermes then works in its home). For `docker`, it is the
+  folder on the Mac that the terminal works in, found as Hermes finds it. The cwd is `terminal.cwd`,
+  else `TERMINAL_CWD=`, else, when `terminal.docker_mount_cwd_to_workspace` is on (`true`, `yes`,
+  `on`, `y` or `1`, in any case, as Hermes reads YAML's true values), `MESSAGING_CWD=`, placeholders
+  skipped; a leading `~/` is the home folder, `.` and `..` parts are resolved, empty parts and
+  trailing slashes dropped, and a cwd that isn't an absolute path has none. With the mount on,
+  Hermes mounts at `/workspace` a cwd it takes for a folder on the Mac, one under `/Users/` or
+  `/home/` or an existing folder whose path doesn't start with `/workspace` or `/root`: that folder.
+  With the mount off, Hermes drops a cwd under `/Users/` or `/home/`: none. Any other cwd is a path
+  in the container, and the main folder is where it is on the Mac: the host side of the
+  `terminal.docker_volumes` item holding it, the one with the longest container path, followed by
+  the rest of the cwd; none without such an item. An item is `host:container` or
+  `host:container:mode`, both paths absolute (a leading `~/` of the host being the home folder) and
+  read as the cwd is; the list is a block list, its `- ` items at its key's indent (as PyYAML writes
+  them) or deeper (as Hermes writes them), each read as a value, and a flow-style list (`[a, b]`)
+  reads as none. Any other backend (`ssh`, `modal`, `singularity`, `daytona`, …) works elsewhere:
+  none. Its platforms are those in the home's `gateway_state.json`, the status file a running Hermes
+  gateway keeps, each with its state (`connected`, `retrying`, …) and its last error's code
+  (`token_in_use_elsewhere`, …), both only as codes (a lowercase letter, then lowercase letters,
+  digits and `_`, 64 characters at most; any other text is none), never the error's message, where
+  Hermes keeps an exception's text, which can quote a token; except `api_server`, `webhook` and
+  `msgraph_webhook`, which are local endpoints, not chats, and those a gateway serving several
+  profiles lists as another's (`<profile>:<platform>`); without that file they aren't known. Hermes
+  talks to Discord itself, so none of them is on this server. The other profiles a gateway serves
+  aren't listed yet.
 - What a scan returns: the gateways, or that the Mac can't be reached or the script failed, with
   why, as other device calls say. Each gateway has its harness (`openclaw` or `hermes`), label, run
   state and PID, state folder or home, problem and why, Discord server (OpenClaw's), and its agents,
@@ -1524,4 +1530,5 @@ them to its server or move their folders, and nothing shows them in the window y
 read `OPENCLAW_HOME`. It follows OpenClaw's current layout, not the `~/.openclaw/workspace-<profile>`
 workspace OpenClaw 2026.5 gave a named profile. A `--profile` given with another profile's standard
 paths inherited in the environment still leaves `OPENCLAW_STATE_DIR` first. A Hermes `TERMINAL_CWD`
-set in its LaunchAgent's own environment isn't read.
+set in its LaunchAgent's own environment isn't read. A Hermes docker terminal with the mount on and
+no cwd at all works in the folder Hermes runs in, which a scan doesn't know: it has no main folder.
