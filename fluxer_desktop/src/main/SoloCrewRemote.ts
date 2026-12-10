@@ -114,7 +114,7 @@ const WINDOW_LOCK_SECONDS = 15;
 const FOLDER_LISTING_BYTES = 16 * 1024 * 1024;
 
 /** A value as /bin/sh reads it back exactly: in single quotes, a ' closed, escaped and opened again. */
-function shellWord(value: string): string {
+export function shellWord(value: string): string {
 	// /bin/sh can't hold a NUL; nothing the app sends has one.
 	if (value.includes('\0')) throw new Error('A value for the device has a NUL character');
 	return `'${value.replaceAll("'", `'\\''`)}'`;

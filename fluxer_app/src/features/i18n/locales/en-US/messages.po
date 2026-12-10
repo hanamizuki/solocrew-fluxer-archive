@@ -24,6 +24,11 @@ msgstr "--{name} isn't a Fluxer variable and isn't set anywhere in your CSS."
 msgid "... turn dense mode on. Nice!"
 msgstr "... turn dense mode on. Nice!"
 
+#. When the GitHub CLI’s sign-in lacks the repo scope; the command that adds it follows. {account} is a GitHub account name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "{account}’s GitHub sign-in on this Mac can’t make repositories. Give it that access in Terminal, then check again:"
+msgstr "{account}’s GitHub sign-in on this Mac can’t make repositories. Give it that access in Terminal, then check again:"
+
 #. On the Devices tab once another Mac no longer goes to sleep by itself after a while without use when it’s on power. It still sleeps on battery, and a laptop still sleeps when its lid is closed. {device} is that Mac’s name.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "{device} no longer goes to sleep by itself while it’s plugged in."
@@ -69,6 +74,46 @@ msgstr "{name} isn’t fully set up. Create an Agent with the same name to finis
 msgid "{name}’s Claude config isn’t signed in. Sign it in from Terminal, then start it again:"
 msgstr "{name}’s Claude config isn’t signed in. Sign it in from Terminal, then start it again:"
 
+#. A line under “These stay on this Mac”. {path} is a Claude Code config folder inside the SoloCrew folder.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "{path}: a Claude config, with its sign-in and conversations"
+msgstr "{path}: a Claude config, with its sign-in and conversations"
+
+#. A line under “These stay on this Mac”. {path} is a folder in the SoloCrew folder.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "{path}: a git repository of its own"
+msgstr "{path}: a git repository of its own"
+
+#. A line under “These stay on this Mac”, for a file a .gitignore rule left out until another Mac changed that rule, or one the SoloCrew folder’s own rules leave out. {path} is in the SoloCrew folder.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "{path}: a rule leaves it out here (the folder’s own, or one another Mac changed since)"
+msgstr "{path}: a rule leaves it out here (the folder’s own, or one another Mac changed since)"
+
+#. A line under “These stay on this Mac”, for a file named as keys and sign-ins are. {path} is a file in the SoloCrew folder.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "{path}: may hold a key or a password"
+msgstr "{path}: may hold a key or a password"
+
+#. A line under “These stay on this Mac”. {path} is a file in the SoloCrew folder.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "{path}: over 100 MB"
+msgstr "{path}: over 100 MB"
+
+#. A line under “These stay on this Mac”, for a Claude config’s settings.json with anything in its env, or headers an HTTP hook sends, or which can’t be read. Keep env, headers and settings.json as they are.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "{path}: what its env (or an HTTP hook’s headers) holds stays on this Mac, so your other Macs keep its version from before. Move those values out of settings.json to sync it."
+msgstr "{path}: what its env (or an HTTP hook’s headers) holds stays on this Mac, so your other Macs keep its version from before. Move those values out of settings.json to sync it."
+
+#. When the GitHub repository named isn’t empty. {repository} is owner/name on GitHub.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "{repository} already has something in it. Choose another name: SoloCrew can’t join an existing repository yet."
+msgstr "{repository} already has something in it. Choose another name: SoloCrew can’t join an existing repository yet."
+
+#. When the GitHub repository named is empty but public. {repository} is owner/name on GitHub.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "{repository} is public. Choose another name, or make it private on GitHub first."
+msgstr "{repository} is public. Choose another name, or make it private on GitHub first."
+
 #. Option to create a new community for the Steward.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "A new community"
@@ -94,6 +139,11 @@ msgstr "Add a config folder…"
 msgid "Add a folder…"
 msgstr "Add a folder…"
 
+#. Button on the Folder tab that adds this Mac’s key to the SoloCrew folder’s GitHub repository again.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Add this Mac’s key again"
+msgstr "Add this Mac’s key again"
+
 #. Reminder on the Devices tab under a Mac where the account this Mac uses there doesn’t log in by itself after a restart. {name} is that Mac’s name, {user} that account, the one its agents run as, so another account logging in doesn’t bring them back; the path names the macOS settings; use the names macOS shows in your language.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "After a restart, {name}’s agents come back once {user} logs in there. To have them come back by themselves, turn on automatic login for {user} in System Settings → Users & Groups."
@@ -109,15 +159,65 @@ msgstr "Agent name"
 msgid "Agents"
 msgstr "Agents"
 
+#. On the Folder tab, one line per path, while the SoloCrew folder’s sync waits: another Mac has a file where this Mac keeps its own (a repository of its own, a file left out, a Claude config). {path} is in the SoloCrew folder.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Another Mac added {path}, which this Mac keeps to itself: rename one of them."
+msgstr "Another Mac added {path}, which this Mac keeps to itself: rename one of them."
+
+#. On the Folder tab, one line per path, while the SoloCrew folder’s sync waits for a file it can’t write (locked in Finder, or in a folder this Mac can’t write). {path} is in the SoloCrew folder.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Another Mac changed {path}, which is locked or read-only on this Mac: unlock it for the sync to go on."
+msgstr "Another Mac changed {path}, which is locked or read-only on this Mac: unlock it for the sync to go on."
+
+#. On the Folder tab, one line per path, while the SoloCrew folder’s sync waits: another Mac changed a file this Mac keeps at its last committed version (too big, or a settings.json with an env). {path} is in the SoloCrew folder.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Another Mac changed {path}, which this Mac keeps at its own version: rename one of them."
+msgstr "Another Mac changed {path}, which this Mac keeps at its own version: rename one of them."
+
 #. Button that opens a folder picker to change the SoloCrew folder.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "Change…"
 msgstr "Change…"
 
+#. On the Folder tab above the conflict copies the SoloCrew folder’s last sync made, one per line.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Changed on this Mac and another one at the same time, so this Mac’s version was saved beside the other’s:"
+msgstr "Changed on this Mac and another one at the same time, so this Mac’s version was saved beside the other’s:"
+
+#. Button in that dialog that goes on to choose another SoloCrew folder.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Choose Another Folder"
+msgstr "Choose Another Folder"
+
+#. Button that connects the SoloCrew folder to a private GitHub repository, or shows the steps to.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Connect to GitHub"
+msgstr "Connect to GitHub"
+
+#. When the GitHub CLI’s account isn’t the one a connect began with; the command to switch follows. {account} and {current} are GitHub account names.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Connecting the SoloCrew folder began as {account} on GitHub, and this Mac’s GitHub CLI is signed in as {current}. Switch it back in Terminal (or sign in as {account}), then check again:"
+msgstr "Connecting the SoloCrew folder began as {account} on GitHub, and this Mac’s GitHub CLI is signed in as {current}. Switch it back in Terminal (or sign in as {account}), then check again:"
+
+#. When an earlier try to connect the SoloCrew folder to GitHub stopped part way. {repository} is owner/name on GitHub.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Connecting the SoloCrew folder to {repository} didn’t finish."
+msgstr "Connecting the SoloCrew folder to {repository} didn’t finish."
+
+#. While SoloCrew connects the SoloCrew folder to GitHub.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Connecting: the repository, this Mac’s key on it, then the folder’s first push, which takes a while for a big folder."
+msgstr "Connecting: the repository, this Mac’s key on it, then the folder’s first push, which takes a while for a big folder."
+
 #. On the Devices tab when keeping another Mac from going to sleep by itself may have worked there but its answer was lost on the way, until its setting is read again; the Check again button it names follows. {device} is that Mac’s name.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "Couldn’t confirm that {device} took the change: its answer didn’t come back. Check again to read its setting."
 msgstr "Couldn’t confirm that {device} took the change: its answer didn’t come back. Check again to read its setting."
+
+#. When connecting the SoloCrew folder to GitHub failed; trying again continues where it stopped. {reason} is why, in English.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Couldn’t connect: {reason}"
+msgstr "Couldn’t connect: {reason}"
 
 #. On the Devices tab when keeping another Mac from going to sleep by itself failed. {device} is that Mac’s name; {reason} is the error, in English.
 #: src/features/solocrew/SoloCrewMessages.ts
@@ -129,6 +229,16 @@ msgstr "Couldn’t keep {device} awake: {reason}"
 msgid "Couldn’t reach {device}, so nothing changed there. Try again."
 msgstr "Couldn’t reach {device}, so nothing changed there. Try again."
 
+#. When the GitHub CLI couldn’t say whether this Mac is signed in. {reason} is why, in English.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Couldn’t read this Mac’s GitHub sign-in: {reason}"
+msgstr "Couldn’t read this Mac’s GitHub sign-in: {reason}"
+
+#. On the Folder, Devices or Add a Device view when SoloCrew couldn’t read the sync’s status; Try again follows.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Couldn’t read what the SoloCrew folder’s sync last did."
+msgstr "Couldn’t read what the SoloCrew folder’s sync last did."
+
 #. Body of the dialog that asks for the password before keeping another Mac from going to sleep by itself; the password field follows. {device} is that Mac’s name.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "Enter the password of the account this Mac uses on {device}: only an administrator can change when it goes to sleep. It’s used for this change only and isn’t kept."
@@ -138,6 +248,16 @@ msgstr "Enter the password of the account this Mac uses on {device}: only an adm
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "FileVault is on, so {name} can’t log in by itself: after a restart, {user} has to log in there before its agents come back."
 msgstr "FileVault is on, so {name} can’t log in by itself: after a restart, {user} has to log in there before its agents come back."
+
+#. On the Folder tab when GitHub turned this Mac’s deploy key away at the last sync; a button to add it again follows.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "GitHub no longer takes this Mac’s key for the repository: it removes the keys the GitHub CLI added when that sign-in is revoked, which GitHub also does by itself once the GitHub CLI is signed in on more than ten Macs. Add the key again with this Mac’s GitHub sign-in."
+msgstr "GitHub no longer takes this Mac’s key for the repository: it removes the keys the GitHub CLI added when that sign-in is revoked, which GitHub also does by itself once the GitHub CLI is signed in on more than ten Macs. Add the key again with this Mac’s GitHub sign-in."
+
+#. Said on the Folder tab once the SoloCrew folder is connected to GitHub. {repository} is owner/name on GitHub.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "It syncs with your other Macs through the private GitHub repository {repository}, every minute."
+msgstr "It syncs with your other Macs through the private GitHub repository {repository}, every minute."
 
 #. Said under the SoloCrew folder on the Folder tab of SoloCrew settings when SoloCrew keeps its git history. Keep the path as it is.
 #: src/features/solocrew/SoloCrewMessages.ts
@@ -179,6 +299,46 @@ msgstr "Keep {device} awake?"
 msgid "Keep it awake"
 msgstr "Keep it awake"
 
+#. On the Folder tab, when the SoloCrew folder’s changes were last committed on this Mac, while it isn’t connected to GitHub. {time} is a date and time.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Last saved to its history {time}."
+msgstr "Last saved to its history {time}."
+
+#. On the Folder tab, when the SoloCrew folder’s sync last ended well. {time} is a date and time.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Last synced {time}."
+msgstr "Last synced {time}."
+
+#. While SoloCrew asks the GitHub CLI whether this Mac is signed in to GitHub.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Looking for a GitHub sign-in on this Mac…"
+msgstr "Looking for a GitHub sign-in on this Mac…"
+
+#. On the Folder tab before the SoloCrew folder’s sync has ended well once.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Not synced yet."
+msgstr "Not synced yet."
+
+#. Said under the SoloCrew folder’s history on the Folder tab while the folder isn’t connected to GitHub. SoloCrew commits it every minute either way.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Only this Mac has it: every minute, SoloCrew saves what changed in it to its history. Adding another Mac connects it to a private GitHub repository, so it syncs with that Mac too."
+msgstr "Only this Mac has it: every minute, SoloCrew saves what changed in it to its history. Adding another Mac connects it to a private GitHub repository, so it syncs with that Mac too."
+
+#. Label of the field with the name of the SoloCrew folder’s GitHub repository.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Private repository"
+msgstr "Private repository"
+
+#. When the GitHub CLI isn’t signed in on this Mac; the command to sign in follows, then Check again.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Sign in to GitHub on this Mac with the GitHub CLI in Terminal: it shows a code and opens GitHub’s page to enter it. Then check again:"
+msgstr "Sign in to GitHub on this Mac with the GitHub CLI in Terminal: it shows a code and opens GitHub’s page to enter it. Then check again:"
+
+#. When the GitHub CLI (gh) isn’t on this Mac; the commands to install it and sign in follow, then Check again.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "SoloCrew makes the repository with the GitHub CLI’s sign-in on this Mac, and the GitHub CLI isn’t installed. Install it with Homebrew in Terminal, sign in, then check again:"
+msgstr "SoloCrew makes the repository with the GitHub CLI’s sign-in on this Mac, and the GitHub CLI isn’t installed. Install it with Homebrew in Terminal, sign in, then check again:"
+
 #. Why this Mac can’t reach another Mac, or add one, while Tailscale isn’t running or connected here; on the Devices tab, in Add a Device, in the Device field and wherever SoloCrew says why a Mac is out of reach.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "Tailscale isn’t connected on this Mac. Connect it, then try again."
@@ -188,6 +348,61 @@ msgstr "Tailscale isn’t connected on this Mac. Connect it, then try again."
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "The account this Mac uses on {device} isn’t an administrator there, so it can’t keep {device} awake. Make it one in System Settings → Users & Groups on {device}, then try again."
 msgstr "The account this Mac uses on {device} isn’t an administrator there, so it can’t keep {device} awake. Make it one in System Settings → Users & Groups on {device}, then try again."
+
+#. On the Folder tab when the SoloCrew folder’s last sync failed. {reason} is git’s or the sync’s reason, in English.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "The last sync failed: {reason}"
+msgstr "The last sync failed: {reason}"
+
+#. On the Devices tab and the Folder tab when there are devices and the SoloCrew folder isn’t connected to GitHub; a Connect to GitHub button follows.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "The SoloCrew folder isn’t on GitHub yet, so it doesn’t sync with your other Macs."
+msgstr "The SoloCrew folder isn’t on GitHub yet, so it doesn’t sync with your other Macs."
+
+#. On the Folder tab when the SoloCrew folder’s sync job hasn’t run for over 15 minutes. {time} is a date and time.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "The sync hasn’t run since {time}. It runs every minute while this Mac is awake: check that SoloCrew is allowed in the background in System Settings, General, Login Items."
+msgstr "The sync hasn’t run since {time}. It runs every minute while this Mac is awake: check that SoloCrew is allowed in the background in System Settings, General, Login Items."
+
+#. On the Folder tab above the files and folders the SoloCrew folder’s sync leaves out on this Mac, one per line.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "These stay on this Mac and don’t sync:"
+msgstr "These stay on this Mac and don’t sync:"
+
+#. In the dialog before changing the SoloCrew folder while it syncs with GitHub. {repository} is owner/name on GitHub.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "This folder syncs with {repository}. Another folder gets a history of its own, not connected to GitHub, and connecting it takes another, empty repository: {repository} can’t be used again."
+msgstr "This folder syncs with {repository}. Another folder gets a history of its own, not connected to GitHub, and connecting it takes another, empty repository: {repository} can’t be used again."
+
+#. Before connecting the SoloCrew folder to GitHub. {account} is a GitHub account name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "This Mac is signed in to GitHub as {account}. SoloCrew uses that sign-in to make the private repository and to add each Mac’s own key to it; it never sees the sign-in itself."
+msgstr "This Mac is signed in to GitHub as {account}. SoloCrew uses that sign-in to make the private repository and to add each Mac’s own key to it; it never sees the sign-in itself."
+
+#. First step of Add a Device while the SoloCrew folder isn’t connected to GitHub.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "To sync with other Macs, the SoloCrew folder must be connected to a private GitHub repository first. This takes a minute, once."
+msgstr "To sync with other Macs, the SoloCrew folder must be connected to a private GitHub repository first. This takes a minute, once."
+
+#. Under the repository name field. {account} is a GitHub account name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Under {account} on GitHub. An empty repository with this name is used as it is; else SoloCrew makes one, private."
+msgstr "Under {account} on GitHub. An empty repository with this name is used as it is; else SoloCrew makes one, private."
+
+#. On the Folder tab under the lines about what holds the SoloCrew folder’s sync back.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Until then, this Mac’s changes wait here. A file kept here for a key or password in it syncs once renamed: move it out of the SoloCrew folder instead."
+msgstr "Until then, this Mac’s changes wait here. A file kept here for a key or password in it syncs once renamed: move it out of the SoloCrew folder instead."
+
+#. Title of the dialog before changing the SoloCrew folder while it syncs with GitHub.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Use another SoloCrew folder?"
+msgstr "Use another SoloCrew folder?"
+
+#. Under the repository name field when GitHub wouldn’t take what was typed.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Use up to 100 letters (A to Z), digits, ., - or _, not ending in .git."
+msgstr "Use up to 100 letters (A to Z), digits, ., - or _, not ending in .git."
 
 #. Under the community field of Create an Agent, when the user lost the permissions to add the bot or make its channel in the community a failed try used. {permissions} lists the permissions’ names as the permission settings show them.
 #: src/features/solocrew/SoloCrewMessages.ts
