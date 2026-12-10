@@ -8,7 +8,7 @@ import {getCacheService} from '@app/api/middleware/ServiceSingletons';
 import {type ApiTestHarness, createApiTestHarness} from '@app/api/test/ApiTestHarness';
 import {HTTP_STATUS, wait} from '@app/api/test/TestConstants';
 import {createBuilder} from '@app/api/test/TestRequestBuilder';
-import {afterEach, beforeEach, describe, expect, test} from 'vitest';
+import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
 
 describe('Kicking a temporary member', () => {
 	let harness: ApiTestHarness;
@@ -18,6 +18,7 @@ describe('Kicking a temporary member', () => {
 	});
 
 	afterEach(async () => {
+		vi.restoreAllMocks();
 		await harness?.shutdown();
 	});
 
@@ -30,25 +31,23 @@ describe('Kicking a temporary member', () => {
 		if (!member) throw new Error('expected the member row');
 		await guildRepository.upsertMember({...member.toRow(), temporary: true}, member.toRow());
 
-		const {kick, memberWhileLocked} = await withGuildMemberRoleWriteLock(
-			getCacheService(),
-			guildId,
-			userId,
-			async () => {
-				const kick = createBuilder<{type: string; data: {success: boolean}}>(harness, '')
-					.post('/test/rpc-session-init')
-					.body({type: 'kick_temporary_member', user_id: userId.toString(), guild_ids: [guild.id]})
-					.expect(HTTP_STATUS.OK)
-					.execute();
-				await wait(200);
-				const memberWhileLocked = await guildRepository.getMember(guildId, userId);
-				if (memberWhileLocked) {
-					const row = memberWhileLocked.toRow();
-					await guildRepository.upsertMember({...row, temporary: false}, row);
-				}
-				return {kick, memberWhileLocked};
-			},
-		);
+		const cache = getCacheService();
+		const acquireLock = vi.spyOn(cache, 'acquireLock');
+		const {kick, memberWhileLocked} = await withGuildMemberRoleWriteLock(cache, guildId, userId, async () => {
+			const kick = createBuilder<{type: string; data: {success: boolean}}>(harness, '')
+				.post('/test/rpc-session-init')
+				.body({type: 'kick_temporary_member', user_id: userId.toString(), guild_ids: [guild.id]})
+				.expect(HTTP_STATUS.OK)
+				.execute();
+			await wait(200);
+			await vi.waitFor(() => expect(acquireLock).toHaveResolvedWith(null));
+			const memberWhileLocked = await guildRepository.getMember(guildId, userId);
+			if (memberWhileLocked) {
+				const row = memberWhileLocked.toRow();
+				await guildRepository.upsertMember({...row, temporary: false}, row);
+			}
+			return {kick, memberWhileLocked};
+		});
 		const response = await kick;
 
 		expect(memberWhileLocked?.isTemporary).toBe(true);
