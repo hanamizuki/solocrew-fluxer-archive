@@ -223,8 +223,9 @@ repo_mine() { repo_t=$(plain_git "$repo_g" -C "$HOME/.solocrew" --git-dir="$repo
 # there never lacks the rules, one someone else made meanwhile is never touched, and a try cut short
 # leaves nothing in ~/SoloCrew. No .gitignore and no commit: the device's history starts when it joins
 # the shared one, which brings the tracked .gitignore. A ~/SoloCrew with a .git of its own is a
-# repository someone made, and gets none; nor does the home folder or one holding it, by identity (-ef,
-# up its parents by ..). Something else at ~/.solocrew/workspace.git is left as it is, and said. First
+# repository someone made, and gets none, also when one appears while the history is made; nor does
+# ~/.solocrew, the home folder or a folder holding them, by identity (-ef, up the parents of
+# ~/.solocrew by ..). Something else at ~/.solocrew/workspace.git is left as it is, and said. First
 # of all, a login script there that isn't this build's ($boot) is replaced, whatever the history; none is
 # made while that fails.
 # Sets git_state (repository, missing or failed) and git_reason; its other variables start with repo_.
@@ -237,16 +238,17 @@ repository() {
 	[ -z "$boot" ] || [ ! -f "$repo_l" ] || printf '%s' "$boot" | cmp -s - "$repo_l" || put "$repo_l" 700 "$boot" || repo_b=1
 	repo_g=$(find_git) || { git_state=missing; return 0; }
 	[ -d "$repo_d" ] || { git_reason="$repo_d isn’t a folder"; return 0; }
+	repo_s="$repo_d is a git repository itself (it has a .git), so SoloCrew can’t keep its history while that’s there"
 	if [ -e "$repo_d/.git" ] || [ -L "$repo_d/.git" ]; then
-		git_reason="$repo_d is a git repository itself (it has a .git), so SoloCrew can’t keep its history while that’s there"; return 0
+		git_reason=$repo_s; return 0
 	fi
 	repo_mine && { git_state=repository; return 0; }
 	if [ -e "$repo_x" ] || [ -L "$repo_x" ]; then
 		git_reason="$repo_x is there, but git doesn’t read it as the history of $repo_d"; return 0
 	fi
-	repo_h=$HOME
-	for repo_n in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16; do
-		[ "$repo_d" -ef "$repo_h" ] && { git_reason="$repo_d is, or holds, the home folder, which SoloCrew doesn’t keep a history of"; return 0; }
+	repo_h=$HOME/.solocrew
+	for repo_n in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17; do
+		[ "$repo_d" -ef "$repo_h" ] && { git_reason="$repo_d is, or holds, the home folder or ~/.solocrew, where SoloCrew keeps its history"; return 0; }
 		[ "$repo_h/.." -ef "$repo_h" ] && break
 		repo_h="$repo_h/.."
 	done
@@ -263,6 +265,8 @@ repository() {
 			plain_git "$repo_g" --git-dir="$repo_w/workspace.git" symbolic-ref HEAD refs/heads/main; } 2>&1 >/dev/null) &&
 			if [ -e "$repo_x" ] || [ -L "$repo_x" ]; then
 				repo_c=1
+			elif [ -e "$repo_d/.git" ] || [ -L "$repo_d/.git" ]; then
+				git_reason=$repo_s
 			elif git_reason=$(mv "$repo_w/workspace.git" "$repo_x" 2>&1); then
 				# A history another run moved in a moment after the test took this one inside it, as mv does
 				# with a folder: this one comes back out, and that one stays.

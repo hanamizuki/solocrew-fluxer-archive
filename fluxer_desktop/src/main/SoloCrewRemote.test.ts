@@ -1052,14 +1052,33 @@ describe.skipIf(!MAC || GIT === undefined)('the SoloCrew folder’s history on a
 		}
 	});
 
-	it('never keeps one of the home folder, through a link or as the folder holding it', async () => {
-		const device = setDevice({git: true});
+	it('never keeps one of the home folder or ~/.solocrew, through a link or as the folder holding it', async () => {
+		const refused = () => ({
+			state: 'failed',
+			reason: `${folder()} is, or holds, the home folder or ~/.solocrew, where SoloCrew keeps its history`,
+		});
+		let device = setDevice({git: true});
 		symlinkSync(deviceHome(), folder());
+		await expect(repositoryOnDevice(fake.tools, paths, device, SETTING)).resolves.toEqual(refused());
+		expect(existsSync(path.join(deviceHome(), '.git'))).toBe(false);
+		expect(existsSync(history())).toBe(false);
+		device = setDevice({git: true});
+		mkdirSync(path.join(deviceHome(), '.solocrew'));
+		symlinkSync(path.join(deviceHome(), '.solocrew'), folder());
+		await expect(repositoryOnDevice(fake.tools, paths, device, SETTING)).resolves.toEqual(refused());
+		expect(existsSync(history())).toBe(false);
+	});
+
+	it('makes none when ~/SoloCrew gets a .git of its own while the history is made', async () => {
+		const device = setDevice({git: true});
+		executable(
+			path.join(deviceBin(), 'git'),
+			`#!/bin/sh\ncase " $* " in *" symbolic-ref "*) mkdir -p "$HOME/SoloCrew/.git" ;; esac\nexec '${GIT}' "$@"\n`,
+		);
 		await expect(repositoryOnDevice(fake.tools, paths, device, SETTING)).resolves.toEqual({
 			state: 'failed',
-			reason: `${folder()} is, or holds, the home folder, which SoloCrew doesn’t keep a history of`,
+			reason: `${folder()} is a git repository itself (it has a .git), so SoloCrew can’t keep its history while that’s there`,
 		});
-		expect(existsSync(path.join(deviceHome(), '.git'))).toBe(false);
 		expect(existsSync(history())).toBe(false);
 	});
 

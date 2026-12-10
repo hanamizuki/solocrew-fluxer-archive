@@ -198,19 +198,23 @@ behaves as it would without it. To look at the history by hand:
 - A folder that has a `.git` (a file or a folder) is a repository someone made by hand: SoloCrew
   makes no history for it, deletes nothing, and the Folder tab (or that device's status) says the
   folder is a git repository itself, so SoloCrew can't keep its history while that's there. A
-  repository the folder is inside doesn't matter: the history is outside both. The home folder, or a
-  folder holding it, never gets one, by identity rather than by path (macOS reaches one folder by more
-  than one path, the Data volume's say), its parents walked by `..`. What went wrong is logged (the
-  step, not the path) and said.
+  repository the folder is inside doesn't matter to the history, which is outside both; Claude Code
+  then keys on that repository, as it did before SoloCrew kept a history. The home folder, the folder
+  the history is kept in (`~/.solocrew`, or `SOLOCREW_HOME`), or a folder holding either, never gets
+  one, by identity rather than by path (macOS reaches one folder by more than one path, the Data
+  volume's say), their parents walked by `..`. What went wrong is logged (the step, not the path) and
+  said.
 - Another folder: `core.worktree` names the folder the history belongs to. When the app is pointed at
   a different SoloCrew folder, the history there (or anything at `workspace.git` git doesn't read as a
-  history) is set aside as `~/.solocrew/workspace-<YYYYMMDD-HHMMSS>.git`, in this Mac's time, kept and
-  never deleted, and a new history starts for the new folder. When git gives no answer, nothing is set
-  aside.
+  history) is set aside as `~/.solocrew/workspace-<YYYYMMDD-HHMMSS>.git`, in this Mac's time (with
+  `-2`, `-3`… added when that name is taken, so nothing set aside earlier is replaced), kept and never
+  deleted, and a new history starts for the new folder. Only what was there when it was read is set
+  aside, never a history another try put there since; when git gives no answer, nothing is set aside.
 - Agents never see it: agent and Steward windows start with `GIT_DIR` and `GIT_WORK_TREE` removed from
   their environment, on this Mac and on devices, as does the device's login script, and the claude
   this Mac runs to list and install the plugin. An agent's own `git` in `workspace/<name>/` answers
-  "not a git repository", unless its folder is in a repository of its own (a product's clone).
+  "not a git repository", unless its folder is in a repository of its own (a product's clone) or the
+  SoloCrew folder sits inside one (a home folder kept in git, say).
 - The Folder tab says under the folder where its history is (`~/.solocrew/workspace.git`), or why
   there is none: git isn't installed on this Mac, with Install git, which runs `xcode-select --install`
   (Apple's installer opens in a window of its own and takes a few minutes; what `xcode-select` said
@@ -232,10 +236,11 @@ behaves as it would without it. To look at the history by hand:
   shared one, which brings the tracked `.gitignore`. Run again, it changes nothing, so rules a later
   build changes don't rewrite a device's exclude made earlier; a run that finds another one's there
   says it is there once git reads it so, while a branch it couldn't set stays a failure. A
-  `~/SoloCrew` with a `.git` of its own gets none, as on this Mac; something else at
+  `~/SoloCrew` with a `.git` of its own gets none, as on this Mac, also when one appears while the
+  history is made (it is looked for again right before the rename); something else at
   `~/.solocrew/workspace.git` (another folder's history) is left as it is, and said. A `~/SoloCrew`
-  that is, or holds, the home folder (through a link, say) never gets one, by identity (`-ef`) up the
-  home folder's parents. Each run first replaces a login script there (`~/.solocrew/start-agents.sh`)
+  that is, or holds, `~/.solocrew` or the home folder (through a link, say) never gets one, by
+  identity (`-ef`) up the parents of `~/.solocrew`. Each run first replaces a login script there (`~/.solocrew/start-agents.sh`)
   that isn't this build's, history or not; while it can't be, no history is made. It runs right
   after pairing (in the background; how it went is logged), at the start of every start of an agent
   or a Steward there (a start that can't make it logs that and goes on), and when the Devices tab
@@ -251,10 +256,10 @@ behaves as it would without it. To look at the history by hand:
   `xcode-select` returns, and its Check again says when the settings couldn't be read.
 - The Discord plugin in a repository: Claude Code keeps a folder's local scope in the
   `.claude/settings.local.json` of its checkout (the nearest folder at or above it with a `.git`),
-  which every folder of the checkout reads. The SoloCrew folder is never one, so the plugin a start
-  turns on for the Steward is on in the SoloCrew folder alone, and an agent in `workspace/` gets a
-  copy of its own; but an agent whose folder is in a repository (a product's clone in `workspace/`,
-  say) shares the checkout's, and a manual Claude Code session there with a config that has the
+  which every folder of the checkout reads. SoloCrew never makes the SoloCrew folder one, so unless
+  the folder sits inside a repository of the user's own, the plugin a start turns on for the Steward
+  is on in the SoloCrew folder alone, and an agent in `workspace/` gets a copy of its own; but an
+  agent whose folder is in a repository (a product's clone in `workspace/`, say) shares the checkout's, and a manual Claude Code session there with a config that has the
   plugin installed starts it too. Without a token it stops right away (it reads
   `~/.claude/channels/discord/.env` and exits asking for `DISCORD_BOT_TOKEN`), and the session goes
   on without it. A start counts a copy installed for another folder of the same checkout as one

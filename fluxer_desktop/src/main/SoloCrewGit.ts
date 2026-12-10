@@ -147,12 +147,13 @@ async function ignoreBytes(file: string): Promise<Buffer | null | 'other'> {
 }
 
 /**
- * Whether `folder` is the home folder or holds it, by identity: macOS reaches one folder by more than
- * one path (the Data volume's, say), so its parents are walked by `..`, as the disk has them.
+ * Whether `folder` is `inside` (the home folder, say) or holds it, by identity: macOS reaches one folder
+ * by more than one path (the Data volume's, say), so the parents of `inside` are walked by `..`, as the
+ * disk has them.
  */
-async function holdsHome(folder: string, homedir: string): Promise<boolean> {
+async function holds(folder: string, inside: string): Promise<boolean> {
 	const target = await fs.stat(folder);
-	let up = homedir;
+	let up = inside;
 	for (let depth = 0; depth < 64; depth += 1) {
 		const at = await fs.stat(up).catch(() => null);
 		if (at === null) return false;
@@ -180,11 +181,18 @@ function withRules(kept: Buffer | null): Buffer {
 	return Buffer.concat([kept, Buffer.from(kept.at(-1) === 0x0a ? '\n' : '\n\n'), rules]);
 }
 
-/** The name a history is set aside under: workspace-<YYYYMMDD-HHMMSS>.git, in this Mac's time. */
-function asideName(now = new Date()): string {
+/**
+ * Where a history is set aside in `home`: workspace-<YYYYMMDD-HHMMSS>.git, in this Mac's time, with -2,
+ * -3… after it when that name is taken (two changes in one second, or a clock set back), so no history
+ * set aside earlier is ever replaced.
+ */
+async function asidePath(home: string, now = new Date()): Promise<string> {
 	const two = (value: number) => String(value).padStart(2, '0');
 	const day = `${now.getFullYear()}${two(now.getMonth() + 1)}${two(now.getDate())}`;
-	return `workspace-${day}-${two(now.getHours())}${two(now.getMinutes())}${two(now.getSeconds())}.git`;
+	const name = `workspace-${day}-${two(now.getHours())}${two(now.getMinutes())}${two(now.getSeconds())}`;
+	let aside = path.join(home, `${name}.git`);
+	for (let n = 2; await isThere(aside); n += 1) aside = path.join(home, `${name}-${n}.git`);
+	return aside;
 }
 
 /**
@@ -229,7 +237,7 @@ export async function ensureRepository(
 		return failed('The SoloCrew folder isn’t there', 'folder');
 	}
 	// Every file in the home folder would be in its work tree, for a later commit to take.
-	if (await holdsHome(folder, homedir).catch(() => false)) {
+	if (await holds(folder, homedir).catch(() => false)) {
 		return failed(
 			'The SoloCrew folder is, or holds, your home folder, which SoloCrew doesn’t keep a history of',
 			'home',
@@ -242,8 +250,16 @@ export async function ensureRepository(
 			'git',
 		);
 	}
+	// Nor its own folder (picked by mistake, or SOLOCREW_HOME inside it): the history would be in its work
+	// tree. Made first, so it is there to compare; it is SoloCrew's anyway.
+	await fs.mkdir(home, {recursive: true, mode: 0o700}).catch(() => undefined);
+	if (await holds(folder, home).catch(() => false)) {
+		return failed('The SoloCrew folder is, or holds, the folder where SoloCrew keeps its history', 'home');
+	}
 	const history = path.join(home, HISTORY);
-	if (await isThere(history)) {
+	// What is there now, by identity: only that is ever set aside, never one another try put there since.
+	const seen = await fs.lstat(history).catch(() => null);
+	if (seen !== null) {
 		// The work tree git reads in its core.worktree; run from `home`, so one without it names no folder.
 		const top = await run(
 			git,
@@ -265,8 +281,11 @@ export async function ensureRepository(
 		if (kept === 'other') {
 			return failed('The SoloCrew folder’s .gitignore isn’t a plain file, which SoloCrew doesn’t replace', 'gitignore');
 		}
-		if (await isThere(history)) await fs.rename(history, path.join(home, asideName()));
-		await fs.mkdir(home, {recursive: true, mode: 0o700});
+		if (seen !== null) {
+			const now = await fs.lstat(history).catch(() => null);
+			if (now === null || now.dev !== seen.dev || now.ino !== seen.ino) return failed(CHANGED, 'changed');
+			await fs.rename(history, await asidePath(home));
+		}
 		// This try's own: another try, or another SoloCrew build's at the same moment, has its own.
 		// ponytail: a try cut short (the app quit midway) leaves its folder in `home`, outside the SoloCrew
 		// folder; remove stale ones at the next try if they ever pile up.

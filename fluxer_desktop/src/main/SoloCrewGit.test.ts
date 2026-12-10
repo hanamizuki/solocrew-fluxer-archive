@@ -283,13 +283,44 @@ describe.skipIf(GIT === undefined)('keeping the SoloCrew folder’s history outs
 		expect([kept('rev-parse', 'HEAD'), kept('config', '--get', 'core.worktree')]).toEqual([head, first]);
 		expect(history(home, second, 'config', '--get', 'core.worktree')).toBe(second);
 		expect(history(home, second, 'ls-tree', '-r', '--name-only', 'HEAD')).toBe('.gitignore');
-		// Something there git doesn't read as a history is set aside too, never deleted.
+		// Something there git doesn't read as a history is set aside too, never deleted, nor over one set
+		// aside before in the same second.
 		const other = homeFor('other');
 		mkdirSync(other);
 		writeFileSync(path.join(other, HISTORY), 'not a history\n');
-		await expect(ensureRepository(first, gitPath, other)).resolves.toEqual({state: 'repository'});
-		const [file] = readdirSync(other).filter((name) => name !== HISTORY);
-		expect(readFileSync(path.join(other, file as string), 'utf8')).toBe('not a history\n');
+		writeFileSync(path.join(other, 'workspace-20261210-120000.git'), 'set aside before\n');
+		vi.useFakeTimers({toFake: ['Date']});
+		vi.setSystemTime(new Date(2026, 11, 10, 12, 0, 0));
+		try {
+			await expect(ensureRepository(first, gitPath, other)).resolves.toEqual({state: 'repository'});
+		} finally {
+			vi.useRealTimers();
+		}
+		expect(readFileSync(path.join(other, 'workspace-20261210-120000.git'), 'utf8')).toBe('set aside before\n');
+		expect(readFileSync(path.join(other, 'workspace-20261210-120000-2.git'), 'utf8')).toBe('not a history\n');
+	});
+
+	it('never sets aside a history it didn’t read: one another try put there meanwhile stays', async () => {
+		const folder = folderFor('meanwhile');
+		const home = homeFor('meanwhile');
+		const ignore = path.join(folder, '.gitignore');
+		const lstat = fsPromises.lstat.bind(fsPromises);
+		// Another try publishes its history just as this one reads the .gitignore.
+		const reading = vi.spyOn(fsPromises, 'lstat').mockImplementation((async (file: string) => {
+			if (file === ignore && !existsSync(path.join(home, HISTORY))) {
+				execFileSync(gitPath, [`--git-dir=${path.join(home, HISTORY)}`, `--work-tree=${folder}`, 'init', '-q'], {
+					env: gitEnvironment(),
+				});
+			}
+			return lstat(file);
+		}) as typeof fsPromises.lstat);
+		try {
+			await expect(ensureRepository(folder, gitPath, home)).resolves.toEqual(changed);
+		} finally {
+			reading.mockRestore();
+		}
+		expect(readdirSync(home)).toEqual([HISTORY]);
+		await expect(ensureRepository(folder, gitPath, home)).resolves.toEqual({state: 'repository'});
 	});
 
 	it('keeps the lines of a .gitignore that was there, before the rules, which win where they differ', async () => {
@@ -384,6 +415,21 @@ describe.skipIf(GIT === undefined)('keeping the SoloCrew folder’s history outs
 		await expect(ensureRepository(home, gitPath, solocrew, path.join(home, 'someone'))).resolves.toEqual(refused);
 		expect(readdirSync(home)).toEqual(['someone']);
 		expect(existsSync(solocrew)).toBe(false);
+	});
+
+	it('never keeps one of the folder its history is kept in, nor of a folder holding it', async () => {
+		const own = {
+			state: 'failed',
+			reason: 'The SoloCrew folder is, or holds, the folder where SoloCrew keeps its history',
+		};
+		// ~/.solocrew picked as the SoloCrew folder, or SOLOCREW_HOME set inside the SoloCrew folder.
+		const home = homeFor('picked-own');
+		mkdirSync(home);
+		await expect(ensureRepository(home, gitPath, home)).resolves.toEqual(own);
+		expect(readdirSync(home)).toEqual([]);
+		const folder = folderFor('holds-own');
+		await expect(ensureRepository(folder, gitPath, path.join(folder, 'state'))).resolves.toEqual(own);
+		expect(readdirSync(path.join(folder, 'state'))).toEqual([]);
 	});
 
 	it('leaves nothing behind when a step fails, and only removes what it made', async () => {
