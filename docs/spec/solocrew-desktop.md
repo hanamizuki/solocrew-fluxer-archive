@@ -1959,7 +1959,7 @@ and writes the instructions and skills into each config the app manages.
   | Skills folder | `skills/` | `skills/` | `skills/` | `.gemini/config/skills/` |
   | The platform's own folder | `~/.claude` | `~/.codex` | `~/.grok` | `~/.gemini` |
   | Where else its CLI is | | | `~/.grok/bin` | `~/.local/bin` |
-  | Signed in? | `claude auth status` (`check`) | `codex login status`: exit 0 yes, exit 1 with `Not logged in` no | `grok models`, exit 0 either way: `You are not authenticated.` no, `You are logged in with …` yes | `agy login --status`, from agy 1.5.28 on (`agy --version`): exit 0 yes, exit 1 no |
+  | Signed in? | `claude auth status` (`check`) | `codex login status`: exit 0 yes, exit 1 with `Not logged in` no | `grok models`, exit 0 either way: `You are not authenticated.` no, `You are logged in with …` yes | `agy login --status`, from agy 1.5.28 on (`agy --version`): exit 0 yes, exit 1 with `Error: not signed in` no |
   | Signing in | `claude auth login` | `codex login`; on a device `codex login --device-auth` | `grok login --device-auth` | `agy login --no-browser` |
 
   Codex reads `AGENTS.override.md` in its folder instead of `AGENTS.md` when there is one (the app leaves

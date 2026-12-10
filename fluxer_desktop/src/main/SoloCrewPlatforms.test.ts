@@ -283,6 +283,17 @@ describe('reading what a CLI says', () => {
 			signedIn: false,
 			problem: null,
 		});
+		// Any other error, here a saved sign-in it can't read, exits 1 too but doesn't say it is signed out.
+		expect(
+			readCheck(
+				'antigravity',
+				said(0, '1.5.28\n'),
+				said(
+					1,
+					'Error: failed to load saved credentials: failed to read token from file: open /x/.gemini/antigravity-cli/antigravity-oauth-token: not a directory\n',
+				),
+			),
+		).toEqual({version: '1.5.28', signedIn: null, problem: 'unknown'});
 		expect(readCheck('antigravity', said(0, '1.10.0\n'), said(0, ''))).toEqual({
 			version: '1.10.0',
 			signedIn: true,

@@ -216,9 +216,10 @@ function readSignedIn(platform: OtherPlatform, {code, output}: CliAnswer): boole
 			return said?.startsWith('You are logged in with') === true ? true : null;
 		}
 		case 'antigravity':
-			// agy 1.5.28: exit 0 signed in, exit 1 not (`Error: not signed in; …`).
+			// agy 1.5.28 exits 0 signed in, and exits 1 both signed out (`Error: not signed in; …`) and when it
+			// can't read its saved sign-in (`Error: failed to load saved credentials: …`), which isn't an answer.
 			if (code === 0) return true;
-			return code === 1 ? false : null;
+			return code === 1 && /^Error: not signed in/m.test(output) ? false : null;
 	}
 }
 
