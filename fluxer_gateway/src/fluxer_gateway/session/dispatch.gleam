@@ -53,8 +53,10 @@ pub fn incoming(
       let #(state, payload) = bot_guild_event(state, event, payload, facts)
       case withheld {
         True -> track_relations(state, event, facts)
-        False ->
+        False -> {
+          let payload = body.discord_message(payload, event, state.version)
           route(announce(state, event, facts), source, event, payload, facts)
+        }
       }
     }
   }

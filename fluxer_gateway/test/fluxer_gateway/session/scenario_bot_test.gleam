@@ -155,6 +155,49 @@ pub fn only_discord_bots_get_sticker_tags_as_a_string_test() {
   fake_guild.crash(a)
 }
 
+fn delivered_message_create(message: String, api_version: Int) -> Dynamic {
+  use <- h.with_api(h.session_api(h.session_data(h.unique_user(), True, [])))
+  let socket = h.fake_socket()
+  let assert Ok(ref) =
+    h.start_session_asking(
+      h.identify("tok-bot-reactions-v" <> int.to_string(api_version)),
+      socket,
+      api_version,
+    )
+  let assert Ok(Frame(_, "READY", _)) = h.await_event(socket, "READY", 8000)
+  session.send(
+    ref,
+    session.Dispatch("MESSAGE_CREATE", raw_json.wrap(<<message:utf8>>)),
+  )
+  let assert Ok(Frame(_, "MESSAGE_CREATE", created)) =
+    h.await_event(socket, "MESSAGE_CREATE", 2000)
+  h.terminate(ref)
+  created
+}
+
+pub fn only_discord_bots_get_discord_reaction_fields_test() {
+  // A thread's starter message refers to its source message, reactions and all.
+  let starter =
+    "{\"id\":\"9\",\"type\":21,\"referenced_message\":{\"id\":\"8\",\"reactions\":[{\"emoji\":{\"name\":\"eyes\"},\"count\":1}]}}"
+  // A Fluxer bot (v=1) gets the message as it was sent; a Discord client library (v=10) gets
+  // Discord's reaction fields.
+  json.parse(starter, decode.dynamic)
+  |> should.equal(Ok(delivered_message_create(starter, 1)))
+  decode.run(
+    delivered_message_create(starter, session.discord_api_version),
+    decode.at(
+      ["referenced_message", "reactions"],
+      decode.list({
+        use normal <- decode.subfield(["count_details", "normal"], decode.int)
+        use me <- decode.field("me", decode.bool)
+        use me_burst <- decode.field("me_burst", decode.bool)
+        decode.success(#(normal, me, me_burst))
+      }),
+    ),
+  )
+  |> should.equal(Ok([#(1, False, False)]))
+}
+
 pub fn bot_guild_creates_carry_discord_guild_fields_test() {
   let first = h.unique_user()
   let a = fake_guild.start(first, fake_guild.Accept)
