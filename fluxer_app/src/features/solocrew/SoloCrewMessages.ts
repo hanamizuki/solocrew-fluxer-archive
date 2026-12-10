@@ -2,6 +2,7 @@
 
 // fork: strings for SoloCrew's settings window.
 
+import type {MessageDescriptor} from '@lingui/core';
 import {msg} from '@lingui/core/macro';
 
 export const SOLOCREW_SETTINGS_DESCRIPTOR = msg({
@@ -1531,7 +1532,7 @@ export const USED_BY_STEWARD_DESCRIPTOR = msg({
 });
 export const CONFIG_NOT_MANAGED_DESCRIPTOR = msg({
 	message:
-		'SoloCrew doesn’t change files in this folder: only the configs in the SoloCrew folder’s harness/ share instructions and skills.',
+		'SoloCrew doesn’t change files in this folder: only the configs in the SoloCrew folder’s harness/ share instructions, skills and connectors.',
 	comment:
 		'On the page of a config SoloCrew doesn’t manage on the Configs tab, such as ~/.claude. Keep harness/ as it is: it is a folder’s name.',
 });
@@ -1591,6 +1592,381 @@ export const NEW_THIS_MAC_CONFIG_DESCRIPTION_DESCRIPTOR = msg({
 	comment:
 		'In the dialog that makes a Claude config on this Mac, above the name field. Keep harness/claude as it is: it is a folder’s path.',
 });
+export const CONNECTORS_DESCRIPTOR = msg({
+	message: 'Connectors',
+	comment:
+		'Heading on a config’s page on the Configs tab of SoloCrew settings, above the MCP servers (connectors, such as Figma) its agents reach.',
+});
+export const CONNECTORS_DESCRIPTION_DESCRIPTOR = msg({
+	message:
+		'The MCP servers its agents reach, such as Figma. Every config of this name gets the same list, on every Mac, and Claude Code signs in to each itself.',
+	comment:
+		'Under the Connectors heading on a config’s page on the Configs tab of SoloCrew settings. Claude Code is a product name; keep it as it is.',
+});
+export const CONNECTORS_READ_FAILED_DESCRIPTOR = msg({
+	message: 'Couldn’t read the connectors on {mac}: {reason}',
+	comment:
+		'Shown on a config’s page on the Configs tab of SoloCrew settings when a Mac’s connectors couldn’t be read; Check again follows. {mac} is This Mac or a device’s name; {reason} is the error, in English.',
+});
+export const NO_CONNECTORS_DESCRIPTOR = msg({
+	message: 'No connectors yet.',
+	comment:
+		'Shown on a config’s page on the Configs tab of SoloCrew settings under a Mac whose config reaches no MCP server.',
+});
+export const CONNECTOR_SOURCE_USER_DESCRIPTOR = msg({
+	message: 'Yours',
+	comment:
+		'Where a connector on a config’s page on the Configs tab of SoloCrew settings comes from: the user added it to this config themselves, not through SoloCrew.',
+});
+export const CONNECTOR_SOURCE_PLUGIN_DESCRIPTOR = msg({
+	message: 'Plugin {plugin}',
+	comment:
+		'Where a connector on a config’s page on the Configs tab of SoloCrew settings comes from: a Claude Code plugin. {plugin} is the plugin’s name.',
+});
+export const CONNECTOR_CONNECTED_DESCRIPTOR = msg({
+	message: 'Connected',
+	context: 'solocrew-connector',
+	comment: 'A connector’s state on a config’s page on the Configs tab of SoloCrew settings: Claude Code reaches it.',
+});
+export const CONNECTOR_NEEDS_SIGN_IN_DESCRIPTOR = msg({
+	message: 'Needs sign-in',
+	comment:
+		'A connector’s state on a config’s page on the Configs tab of SoloCrew settings: Claude Code has to sign in to it first; a Sign in button follows.',
+});
+export const CONNECTOR_FAILED_DESCRIPTOR = msg({
+	message: 'Failed: {reason}',
+	context: 'solocrew-connector',
+	comment:
+		'A connector’s state on a config’s page on the Configs tab of SoloCrew settings: Claude Code couldn’t reach it. {reason} is why, in English.',
+});
+export const CONNECTOR_FAILED_NO_REASON_DESCRIPTOR = msg({
+	message: 'Failed',
+	context: 'solocrew-connector',
+	comment:
+		'A connector’s state on a config’s page on the Configs tab of SoloCrew settings: Claude Code couldn’t reach it, without saying why.',
+});
+export const CONNECTOR_NOT_CHECKED_DESCRIPTOR = msg({
+	message: 'Not checked: it’s checked when an agent starts with this config',
+	comment:
+		'A connector’s state on a config’s page on the Configs tab of SoloCrew settings: a program Claude Code starts, which it checks only when an agent starts with this config.',
+});
+export const CONNECTOR_PENDING_APPROVAL_DESCRIPTOR = msg({
+	message: 'Pending approval',
+	context: 'solocrew-connector',
+	comment:
+		'A connector’s state on a config’s page on the Configs tab of SoloCrew settings: it waits for the user to approve it in Claude Code.',
+});
+export const CONNECTOR_MISSING_DESCRIPTOR = msg({
+	message: 'Not written into the config on {mac} yet',
+	comment:
+		'A connector of SoloCrew’s list on a config’s page on the Configs tab of SoloCrew settings that isn’t in that Mac’s config yet; Apply, which writes it, follows. {mac} is This Mac or a device’s name.',
+});
+export const CONNECTOR_CONFLICT_DESCRIPTOR = msg({
+	message: 'The config on {mac} has its own server by this name, which SoloCrew left as it is',
+	comment:
+		'A connector of SoloCrew’s list on a config’s page on the Configs tab of SoloCrew settings whose name the user already gave a server of their own in that Mac’s config. {mac} is This Mac or a device’s name.',
+});
+export const CONNECTOR_REMOVED_DESCRIPTOR = msg({
+	message: 'Taken off the list: Apply removes it from the config on {mac}',
+	comment:
+		'A connector SoloCrew wrote into that Mac’s config and its list no longer has, on a config’s page on the Configs tab of SoloCrew settings; Apply, which removes it, follows. {mac} is This Mac or a device’s name.',
+});
+export const LET_SOLOCREW_MANAGE_DESCRIPTOR = msg({
+	message: 'Let SoloCrew manage',
+	comment:
+		'Button on a config’s page on the Configs tab of SoloCrew settings under a connector the user added to the config themselves: SoloCrew puts it on the config’s list, so every config of that name gets it.',
+});
+export const REMOVE_CONNECTOR_DESCRIPTOR = msg({
+	message: 'Remove',
+	comment:
+		'Button on a config’s page on the Configs tab of SoloCrew settings that takes a connector off SoloCrew’s list, and its confirming button.',
+});
+export const REMOVE_CONNECTOR_TITLE_DESCRIPTOR = msg({
+	message: 'Remove {name}?',
+	comment: 'Title of the question asked before a connector comes off a config’s list. {name} is the connector’s name.',
+});
+export const REMOVE_CONNECTOR_DESCRIPTION_DESCRIPTOR = msg({
+	message:
+		'It goes from every config named {config}, on every Mac. A Mac that can’t be reached now loses it when SoloCrew next starts an agent that uses that config there.',
+	comment: 'In the question asked before a connector comes off a config’s list. {config} is the config’s name.',
+});
+export const REMOVING_CONNECTOR_DESCRIPTOR = msg({
+	message: 'Removing {name} from each config of this name…',
+	comment:
+		'Shown on a config’s page on the Configs tab of SoloCrew settings while a connector comes off its list and out of each config of that name. {name} is the connector’s name.',
+});
+export const ADOPTING_CONNECTOR_DESCRIPTOR = msg({
+	message: 'Putting {name} on SoloCrew’s list…',
+	comment:
+		'Shown on a config’s page on the Configs tab of SoloCrew settings after Let SoloCrew manage, while the connector goes onto the config’s list. {name} is the connector’s name.',
+});
+export const REMOVE_CONNECTOR_FAILED_DESCRIPTOR = msg({
+	message: 'Couldn’t remove {name}: {reason}',
+	comment:
+		'Shown on a config’s page on the Configs tab of SoloCrew settings when a connector couldn’t come off its list. {name} is the connector’s name; {reason} says why, in English.',
+});
+export const ADOPT_CONNECTOR_FAILED_DESCRIPTOR = msg({
+	message: 'SoloCrew couldn’t take over {name}: {reason}',
+	comment:
+		'Shown on a config’s page on the Configs tab of SoloCrew settings when Let SoloCrew manage was refused, say for a key written into the connector. {name} is the connector’s name; {reason} says why, in English.',
+});
+export const CONNECTOR_APPLY_UNREACHABLE_DESCRIPTOR = msg({
+	message:
+		'Couldn’t reach {mac} ({reason}): its config gets the change when SoloCrew next starts an agent that uses it there.',
+	comment:
+		'Shown on a config’s page on the Configs tab of SoloCrew settings after its connectors changed, for a Mac this one couldn’t reach. {mac} is that Mac’s name; {reason} is the error, in English.',
+});
+export const CONNECTOR_APPLY_FAILED_DESCRIPTOR = msg({
+	message: 'Couldn’t write the change into the config on {mac}: {reason}',
+	comment:
+		'Shown on a config’s page on the Configs tab of SoloCrew settings after its connectors changed, when writing them into a Mac’s config failed. {mac} is This Mac or a device’s name; {reason} is the error, in English.',
+});
+export const CONNECTOR_LIST_PROBLEM_DESCRIPTOR = msg({
+	message: 'In the list: {problem}',
+	comment:
+		'Shown on a config’s page on the Configs tab of SoloCrew settings, one line each, for what of the config’s list of connectors SoloCrew skipped or couldn’t read. {problem} says what, in English.',
+});
+export const ADD_CONNECTOR_DESCRIPTOR = msg({
+	message: 'Add a connector',
+	comment:
+		'Button on a config’s page on the Configs tab of SoloCrew settings that opens adding a connector to the config’s list, and that page’s heading.',
+});
+export const FROM_THE_LIST_DESCRIPTOR = msg({
+	message: 'From the list',
+	comment: 'On the page that adds a connector to a config: choose one of the connectors SoloCrew offers.',
+});
+export const CUSTOM_CONNECTOR_DESCRIPTOR = msg({
+	message: 'Custom',
+	comment: 'On the page that adds a connector to a config: paste a server SoloCrew doesn’t offer.',
+});
+export const CONNECTOR_ADD_DESCRIPTOR = msg({
+	message: 'Add',
+	comment: 'Button that adds the connector chosen or pasted to the config’s list.',
+});
+export const ADDING_CONNECTOR_DESCRIPTOR = msg({
+	message: 'Adding it and writing it into each config of this name…',
+	comment:
+		'Shown on the page that adds a connector while it goes onto the config’s list and into each config of that name.',
+});
+export const ADD_CONNECTOR_FAILED_DESCRIPTOR = msg({
+	message: 'Couldn’t add it: {reason}',
+	comment:
+		'Shown on the page that adds a connector when it was refused, say for a name the list has already. {reason} says why, in English.',
+});
+export const CATALOG_CODING_DESCRIPTOR = msg({
+	message: 'Coding',
+	comment: 'A group of connectors on the page that adds one: for writing and running code.',
+});
+export const CATALOG_MONITORING_DESCRIPTOR = msg({
+	message: 'Monitoring',
+	comment: 'A group of connectors on the page that adds one: errors, logs and analytics.',
+});
+export const CATALOG_DOCS_DESCRIPTOR = msg({
+	message: 'Docs and tasks',
+	comment: 'A group of connectors on the page that adds one: documents, notes and task lists.',
+});
+export const CATALOG_DESIGN_DESCRIPTOR = msg({
+	message: 'Design',
+	comment: 'A group of connectors on the page that adds one: design tools.',
+});
+export const CATALOG_SALES_DESCRIPTOR = msg({
+	message: 'Sales and support',
+	comment: 'A group of connectors on the page that adds one: payments and customer support.',
+});
+export const CATALOG_MAIL_DESCRIPTOR = msg({
+	message: 'Mail and meetings',
+	comment: 'A group of connectors on the page that adds one: mail and meeting notes.',
+});
+export const ON_THE_LIST_DESCRIPTOR = msg({
+	message: '{line} (on the list already)',
+	comment: 'A connector on the page that adds one, which the config’s list has already. {line} says what it does.',
+});
+export const CATALOG_SITE_DESCRIPTOR = msg({
+	message: 'Your {name} site',
+	comment:
+		'Above the sites a connector can be added at, such as Datadog’s US1 or EU, on the page that adds one. {name} is the vendor, such as Datadog.',
+});
+export const CATALOG_HOST_DESCRIPTOR = msg({
+	message: '{name} address (optional)',
+	comment:
+		'Label of the field for a self-managed instance’s address, on the page that adds a connector. {name} is the vendor, such as GitLab.',
+});
+export const CATALOG_HOST_HINT_DESCRIPTOR = msg({
+	message: 'For a self-managed or Dedicated {name}. Leave it empty for {host}.',
+	comment:
+		'Under the address field of a connector such as GitLab, on the page that adds one. {name} is the vendor; {host} is its own site, such as gitlab.com.',
+});
+export const CATALOG_HOST_INVALID_DESCRIPTOR = msg({
+	message: 'Give a host such as {example}, with its port if it needs one.',
+	comment:
+		'Under the address field of a connector such as GitLab when what is typed isn’t a host. {example} is an example host.',
+});
+export const CUSTOM_CONNECTOR_LABEL_DESCRIPTOR = msg({
+	message: 'A server’s address, its JSON entry, or a claude mcp add line',
+	comment:
+		'Label of the field on the page that adds a connector, where a server is pasted. Keep claude mcp add as it is: it is a command.',
+});
+export const CONNECTOR_PREVIEW_REFUSED_DESCRIPTOR = msg({
+	message: 'SoloCrew can’t add this: {reason}',
+	comment:
+		'Under the field on the page that adds a connector, when what is pasted can’t be added, say for a key written into it. {reason} says why, in English.',
+});
+export const CONNECTOR_PREVIEW_DESCRIPTOR = msg({
+	message: 'Adds {name}, reached over {transport} at {host}.',
+	comment:
+		'On the page that adds a connector, what SoloCrew understood of the server pasted. {name} is its name; {transport} is HTTP or SSE; {host} is its address’s host.',
+});
+export const CONNECTOR_PREVIEW_PROGRAM_DESCRIPTOR = msg({
+	message: 'Adds {name}, a program Claude Code starts: {command}.',
+	comment:
+		'On the page that adds a connector, what SoloCrew understood of the server pasted, one Claude Code runs as a program. {name} is its name; {command} is the program.',
+});
+export const CONNECTOR_PREVIEW_KEYS_DESCRIPTOR = msg({
+	message: 'Keys it needs: {keys}',
+	comment:
+		'On the page that adds a connector, under what SoloCrew understood of the server pasted: the names of the keys it needs. {keys} is a list of names.',
+});
+export const SIGN_IN_STARTING_DESCRIPTOR = msg({
+	message: 'Starting the sign-in to {server}…',
+	comment:
+		'Shown on a config’s page on the Configs tab of SoloCrew settings after Sign in, while Claude Code gets ready. {server} is the connector’s name.',
+});
+export const SIGN_IN_WAITING_DESCRIPTOR = msg({
+	message: 'Finish signing in to {server} in your browser.',
+	comment:
+		'Shown on a config’s page on the Configs tab of SoloCrew settings while a connector’s sign-in waits for the browser; Cancel follows. {server} is the connector’s name.',
+});
+export const SIGN_IN_PASTE_DESCRIPTOR = msg({
+	message:
+		'After you authorize, the browser goes to an address that starts with http://localhost:{port}/callback, whose page may not load, which is fine. Copy that whole address from the browser and paste it here.',
+	comment:
+		'Shown on a config’s page while a connector’s sign-in for another Mac waits for the address the browser goes to after authorizing. {port} is a number; keep http://localhost: and /callback as they are.',
+});
+export const SIGN_IN_PASTE_LABEL_DESCRIPTOR = msg({
+	message: 'The address after authorizing',
+	comment:
+		'Label of the field where the address the browser goes to after authorizing is pasted, for a connector’s sign-in.',
+});
+export const SIGN_IN_SEND_DESCRIPTOR = msg({
+	message: 'Send',
+	comment: 'Button that hands a connector’s sign-in the address pasted.',
+});
+export const SIGNED_IN_TO_DESCRIPTOR = msg({
+	message: 'Signed in to {server}.',
+	comment:
+		'Shown on a config’s page on the Configs tab of SoloCrew settings once a connector’s sign-in finished. {server} is the connector’s name.',
+});
+export const SIGN_IN_FAILED_DESCRIPTOR = msg({
+	message: 'Couldn’t sign in to {server}: {reason}',
+	comment:
+		'Shown on a config’s page on the Configs tab of SoloCrew settings when a connector’s sign-in failed; Try again follows. {server} is the connector’s name; {reason} says why, in English.',
+});
+export const SIGN_IN_EXPIRED_DESCRIPTOR = msg({
+	message: 'Signing in to {server} took too long.',
+	comment:
+		'Shown on a config’s page on the Configs tab of SoloCrew settings when a connector’s sign-in wasn’t finished in 10 minutes; Try again follows. {server} is the connector’s name.',
+});
+/** Each catalog connector's line, by its ID: what it lets an agent do. */
+export const CATALOG_LINES: Readonly<Record<string, MessageDescriptor>> = {
+	vercel: msg({
+		message: 'Check deployments and read their logs',
+		comment:
+			'What the Vercel connector lets an agent do, under its name on the page that adds a connector to a config.',
+	}),
+	sentry: msg({
+		message: 'Look into errors and the events behind them',
+		comment:
+			'What the Sentry connector lets an agent do, under its name on the page that adds a connector to a config.',
+	}),
+	datadog: msg({
+		message: 'Search logs, metrics and monitors',
+		comment:
+			'What the Datadog connector lets an agent do, under its name on the page that adds a connector to a config.',
+	}),
+	posthog: msg({
+		message: 'Query product analytics and feature flags',
+		comment:
+			'What the PostHog connector lets an agent do, under its name on the page that adds a connector to a config.',
+	}),
+	cloudflare: msg({
+		message: 'Manage Workers, DNS and the rest of an account',
+		comment:
+			'What the Cloudflare connector lets an agent do, under its name on the page that adds a connector to a config.',
+	}),
+	supabase: msg({
+		message: 'Query databases and manage projects',
+		comment:
+			'What the Supabase connector lets an agent do, under its name on the page that adds a connector to a config.',
+	}),
+	neon: msg({
+		message: 'Run SQL and manage Postgres branches',
+		comment: 'What the Neon connector lets an agent do, under its name on the page that adds a connector to a config.',
+	}),
+	netlify: msg({
+		message: 'Deploy sites and check their builds',
+		comment:
+			'What the Netlify connector lets an agent do, under its name on the page that adds a connector to a config.',
+	}),
+	gitlab: msg({
+		message: 'Read and update issues and merge requests',
+		comment:
+			'What the GitLab connector lets an agent do, under its name on the page that adds a connector to a config.',
+	}),
+	context7: msg({
+		message: 'Current docs and examples for code libraries',
+		comment:
+			'What the Context7 connector lets an agent do, under its name on the page that adds a connector to a config.',
+	}),
+	atlassian: msg({
+		message: 'Jira issues and Confluence pages',
+		comment:
+			'What the Atlassian connector lets an agent do, under its name on the page that adds a connector to a config.',
+	}),
+	notion: msg({
+		message: 'Search, read and edit pages',
+		comment:
+			'What the Notion connector lets an agent do, under its name on the page that adds a connector to a config.',
+	}),
+	stripe: msg({
+		message: 'Look up payments, customers and subscriptions',
+		comment:
+			'What the Stripe connector lets an agent do, under its name on the page that adds a connector to a config.',
+	}),
+	clickup: msg({
+		message: 'Manage tasks, lists and docs',
+		comment:
+			'What the ClickUp connector lets an agent do, under its name on the page that adds a connector to a config.',
+	}),
+	airtable: msg({
+		message: 'Query and edit bases, tables and records',
+		comment:
+			'What the Airtable connector lets an agent do, under its name on the page that adds a connector to a config.',
+	}),
+	todoist: msg({
+		message: 'Add, sort and complete tasks',
+		comment:
+			'What the Todoist connector lets an agent do, under its name on the page that adds a connector to a config.',
+	}),
+	zapier: msg({
+		message: 'Run actions in the apps you set up in Zapier',
+		comment:
+			'What the Zapier connector lets an agent do, under its name on the page that adds a connector to a config.',
+	}),
+	granola: msg({
+		message: 'Search meeting notes and transcripts',
+		comment:
+			'What the Granola connector lets an agent do, under its name on the page that adds a connector to a config.',
+	}),
+	intercom: msg({
+		message: 'Search conversations, contacts and articles',
+		comment:
+			'What the Intercom connector lets an agent do, under its name on the page that adds a connector to a config.',
+	}),
+	figma: msg({
+		message: 'Read designs, components and variables',
+		comment: 'What the Figma connector lets an agent do, under its name on the page that adds a connector to a config.',
+	}),
+};
 export const DEVICE_MAIN_FOLDER_DESCRIPTION_DESCRIPTOR = msg({
 	message:
 		'The agent works in this folder, inside ~/SoloCrew/workspace/ on {device}. An existing folder keeps what’s in it.',

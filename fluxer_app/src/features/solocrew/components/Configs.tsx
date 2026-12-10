@@ -38,6 +38,7 @@ import {
 	withApplied,
 } from '@app/features/solocrew/ConfigsTab';
 import {Command} from '@app/features/solocrew/components/Command';
+import {ConnectorsSection} from '@app/features/solocrew/components/Connectors';
 // ponytail: CreateAgentForm imports SoloCrewSettingsModal, which imports this file. Nothing here uses their exports
 // before render (nothing at the top level of the module), so the cycle is safe, as the settings window's others are.
 import {DeviceField} from '@app/features/solocrew/components/CreateAgentForm';
@@ -964,6 +965,29 @@ const NamedConfigPage = observer(function NamedConfigPage(props: NamedConfigPage
 					</p>
 				))
 			)}
+			<ConnectorsSection
+				desktop={desktop}
+				// Claude Code's connectors, in each of its configs of this name that is there (one listed before its folder is
+				// gets them at its first apply).
+				configs={page.macs.flatMap(({device, entries}) =>
+					entries
+						.filter((entry) => entry.platform === 'claude' && entry.exists)
+						.map((entry) => ({device, path: entry.path})),
+				)}
+				label={label}
+				managed={{
+					name,
+					macs,
+					onApplied,
+					onApply: (device) => void apply(device, false),
+					applying,
+					// A change of the list applies on every Mac: a Configs tab that opens before it ends reads each again.
+					track: (change) => {
+						for (const device of macs) void track(device, change, () => ({}));
+					},
+				}}
+				data-flx="solocrew.configs.named-config-page.connectors-section"
+			/>
 			<UsedBy users={page.usedBy} label={label} data-flx="solocrew.configs.named-config-page.used-by" />
 		</section>
 	);
@@ -971,6 +995,7 @@ const NamedConfigPage = observer(function NamedConfigPage(props: NamedConfigPage
 
 /** An unmanaged config's page (~/.claude, a folder added from elsewhere): its path, sign-in and who uses it. */
 function UnmanagedConfigPage({
+	desktop,
 	device,
 	path,
 	label,
@@ -1018,6 +1043,15 @@ function UnmanagedConfigPage({
 			<p className={styles.description} data-flx="solocrew.configs.unmanaged-config-page.not-managed">
 				{i18n._(M.CONFIG_NOT_MANAGED_DESCRIPTOR)}
 			</p>
+			{/* Its connectors as Claude Code sees them there, read-only: SoloCrew changes nothing in this folder. */}
+			{entry?.exists === true && (
+				<ConnectorsSection
+					desktop={desktop}
+					configs={[{device, path}]}
+					label={label}
+					data-flx="solocrew.configs.unmanaged-config-page.connectors-section"
+				/>
+			)}
 			{missing === null && (
 				<UsedBy
 					users={(entry?.usedBy ?? []).map((user) => ({device, user}))}

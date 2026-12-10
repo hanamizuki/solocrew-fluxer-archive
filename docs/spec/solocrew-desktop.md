@@ -3023,11 +3023,52 @@ Back.
     folder syncs there; that Mac has its own skill by that name, or a skills folder that is a link or a file,
     which SoloCrew left; not linked yet, which Apply does), or, with none, that skills go in
     `configs/<name>/skills/` in the SoloCrew folder, where the Steward can make them.
-  - Used by: each agent and Steward using a config of that name, with its Mac, or nothing yet.
+  - Connectors (see Connectors), under Skills: for each Mac's Claude config of that name that is there (one
+    listed before its folder is gets them at its first apply), the servers Claude Code reaches there, from
+    `connectors`, each Mac read on its own when the page lists it, Checking… until it answers, or why it couldn't
+    be read, with Check again, which a Mac read again keeps busy while its earlier servers stay shown. Each
+    server shows its name (a plugin's server without `plugin:<plugin>:`, a claude.ai connector's own), where it
+    comes from (SoloCrew, Yours, Plugin <name>, claude.ai), its host (an `https` server's host alone, a local
+    one's with `http://`, a program's command's file name) and what Claude Code says of it: Connected, Needs
+    sign-in, Failed with its reason, Not checked (checked when an agent starts with that config: a program, in a
+    folder Claude Code doesn't trust), Pending approval. A list entry not written there yet, or written as the
+    list had it before, says so with Apply, as does SoloCrew's server the list no longer has (Apply removes it);
+    one whose name a server of the user's own has there says SoloCrew left that server as it is. What of the list
+    was skipped, or that it can't be read, is said once. The page never shows a whole address, a header or a
+    variable's value. Then, on each server's line:
+    - Sign in, for one that needs it, whatever its source, starts Claude Code's sign-in (`startConnectorLogin`)
+      and opens its address in the browser (`openConnectorLogin`: the page never shows or opens it itself), then
+      says to finish signing in there, with Cancel, and asks `connectorLoginStatus` every two seconds: signed in
+      reads that config's connectors again and says so; failed says why, and taking too long says that, each with
+      Try again. For a device whose redirect this Mac couldn't listen for (`needsPaste`), the page also asks for
+      the address the browser goes to after authorizing (`http://localhost:<port>/callback…`, whose page may not
+      load), kept out of the page's DOM, and sends it (`pasteConnectorLogin`), saying why one isn't taken. One
+      sign-in at a time per config and Mac: one cancelled before it answered is cancelled once it does, and holds
+      the config's Sign in until then. Leaving the page (Back, Edit shared, another tab, settings closed) cancels a
+      sign-in still under way.
+    - Let SoloCrew manage, for a server of the user's own, adopts it (`adoptConnector`); a refusal says why, and
+      every config is read again either way, as a refused adoption may have its entry on the list already.
+    - Remove, for SoloCrew's (a list entry), asks first, naming it and saying it goes from every config of that
+      name on every Mac, one that can't be reached now losing it when SoloCrew next starts an agent that uses it
+      there, then takes it off the list (`removeConnector`).
+    A change of the list runs one at a time and says what it came to: why it was refused, or each Mac whose apply
+    didn't apply, out of reach or failed; once saved, its applies update the tab's configs as the page's other
+    applies do, and every config is read again. The page's own Apply and Use SoloCrew's read that Mac's connectors
+    again once they end, as an apply writes them too. Add a connector, under the Macs, waits for each config's
+    first reading (an add is checked against the list as read and the addresses its configs reach as last read),
+    then puts a page in the section's place, with Back: From the list, the catalog by category (coding,
+    monitoring, docs and tasks, design, sales and support, mail and meetings), each with its name and line, one on
+    the list already not offered; Datadog's and Intercom's site picked from theirs (by name and domain), GitLab's
+    host typed, empty for GitLab.com; or Custom, one field taking a server's address, a JSON entry or a `claude
+    mcp add` line, which the Mac app reads as typing rests (`previewConnector`), saying what it understood (its
+    name, transport and host or command, and the keys it needs) or why it wouldn't add it, under the field, and
+    Add takes only what it understood. Add (`addConnector`) says a refusal under the field, and once saved
+    returns to the list, which reads every config again.
 - An unmanaged config's page (`~/.claude`, a folder added from elsewhere): its path, its Mac, its sign-in and
   who uses it, and a line saying SoloCrew doesn't change files in that folder: only the configs in the SoloCrew
-  folder's `harness/` share instructions and skills. While its Mac's configs are first read, or when they
-  couldn't be, the page says so (with Check again) in place of its sign-in and users.
+  folder's `harness/` share instructions, skills and connectors. While its Mac's configs are first read, or when
+  they couldn't be, the page says so (with Check again) in place of its sign-in and users. Once its folder is
+  there, its Connectors are listed as on a managed config's page, read-only: no sign-in, change or Add.
 - Editing a part, the shared one or a name's own: Save, once the text differs, sends it with the revision the
   editor opened with; a text the Mac app wouldn't save (over 256 KB, or with a NUL) is said under the field.
   When the file changed since (an agent, or another Mac's sync), the page says so and shows what it holds now
@@ -3292,6 +3333,9 @@ as Figma lets only known clients like Claude Code sign in. Only Claude Code's us
   ignored; a value of its own in a header or variable; and one whose keys would make the list's more than a
   start takes (1 KB of `NAME=NAME` pairs). Then the
   list is saved and that name's configs applied on every Mac, as after its instructions are saved.
+  `previewConnector(name, input)` says what such an add would add, refused as it is refused and in the same
+  order, with nothing written and outside the list's turn: the connector's name, transport, host (as a
+  reading's) and keys, never its whole address or a value.
   `removeConnector(name, connector)` takes it off the list, by its name ignoring case (an entry skipped for
   breaking a rule too), and applies the name: the app's server goes from
   each config it reaches, and one it can't reach loses it at its next apply. `adoptConnector(device,
@@ -3400,7 +3444,7 @@ its agents there still get, at login and at every start from this Mac (a start c
 device is missing), until the key is removed again while that device can be reached; an agent that runs
 has the values it started with until it starts again. An agent's model provider can't be chosen in the
 form yet, and an agent on a cloud provider doesn't start until its start is handed the provider's key. Connectors are written into Claude Code alone,
-in its user scope: not other harnesses, nor project or local scopes (`.mcp.json`); the window has no
-Connectors section yet, and nothing signs a server out. An agent on a device that starts at login there
+in its user scope: not other harnesses, nor project or local scopes (`.mcp.json`); nothing signs a server out,
+and an unmanaged config's are listed, never signed in to or changed, from the window. An agent on a device that starts at login there
 keeps the keys of its last start from the app: a connector key added since reaches it at its next start
 from the app.

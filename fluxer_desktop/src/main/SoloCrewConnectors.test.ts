@@ -42,6 +42,7 @@ import {
 	parseMcpList,
 	pasteLogin,
 	planConnectors,
+	previewConnector,
 	readAuthorization,
 	readConnectorInput,
 	readList,
@@ -1399,6 +1400,53 @@ describe('changing a list', () => {
 		await expect(addConnector(another, 'builder', {catalog: 'figma'}, apply, HERE)).resolves.toMatchObject({
 			outcome: 'saved',
 		});
+	});
+
+	it('previews what an add would add, refused as an add refuses it, with nothing written', async () => {
+		const file = list('preview', [FIGMA]);
+		const before = readFileSync(file, 'utf8');
+		const line = `claude mcp add --transport http sentry https://mcp.sentry.dev/mcp?org=one -H "Authorization: Bearer ${key('SENTRY_TOKEN')}"`;
+		// Its host and key names, never the whole address nor a header's value.
+		await expect(previewConnector(soloCrew, 'preview', {text: line}, HERE)).resolves.toEqual({
+			outcome: 'understood',
+			name: 'sentry',
+			transport: 'http',
+			host: 'https://mcp.sentry.dev',
+			keys: ['SENTRY_TOKEN'],
+		});
+		await expect(
+			previewConnector(soloCrew, 'preview', {text: JSON.stringify({files: claudeForm(FILES as Connector)})}, HERE),
+		).resolves.toEqual({outcome: 'understood', name: 'files', transport: 'stdio', host: 'npx', keys: ['FILES_KEY']});
+		// A name the list has, ignoring case, as an add says it.
+		await expect(
+			previewConnector(soloCrew, 'preview', {text: 'https://mcp.figma.com/mcp', name: 'FIGMA'}, HERE),
+		).resolves.toEqual({
+			outcome: 'refused',
+			reason: 'The list has FIGMA already',
+		});
+		await expect(
+			previewConnector(soloCrew, 'preview', {text: 'claude mcp add x -e K=literal -- npx x'}, HERE),
+		).resolves.toMatchObject({outcome: 'refused', reason: expect.stringMatching(/needs a key/)});
+		// An address a config of that name reaches from a plugin, as last read.
+		const folder = config('preview');
+		writeFileSync(
+			path.join(folder, 'test-mcp-extra.json'),
+			JSON.stringify(['plugin:notion:notion: https://mcp.notion.com/mcp (HTTP) - ✔ Connected']),
+		);
+		await connectorsHere(paths, soloCrew, folder, 'preview');
+		await expect(previewConnector(soloCrew, 'preview', {catalog: 'notion'}, HERE)).resolves.toEqual({
+			outcome: 'refused',
+			reason: 'A config named preview reaches that server already, from the plugin notion',
+		});
+		writeFileSync(file, 'not json');
+		await expect(previewConnector(soloCrew, 'preview', {catalog: 'context7'}, HERE)).resolves.toEqual({
+			outcome: 'refused',
+			reason: 'configs/preview/connectors.json isn’t a list SoloCrew can read; fix it or take it away first',
+		});
+		writeFileSync(file, before);
+		await previewConnector(soloCrew, 'preview', {catalog: 'context7'}, HERE);
+		expect(readFileSync(file, 'utf8')).toBe(before);
+		expect(applied).toEqual([]);
 	});
 
 	it('lets SoloCrew manage a server of the user’s own: into the list as it is, then recorded as the app’s', async () => {

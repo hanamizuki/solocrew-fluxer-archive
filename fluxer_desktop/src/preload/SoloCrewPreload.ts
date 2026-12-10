@@ -20,6 +20,7 @@ import {
 	type SoloCrewConnectorInput,
 	type SoloCrewConnectorLogin,
 	type SoloCrewConnectorLoginStatus,
+	type SoloCrewConnectorPreview,
 	type SoloCrewConnectors,
 	type SoloCrewCrewJoin,
 	type SoloCrewDesktopAPI,
@@ -167,6 +168,8 @@ export function createSoloCrewPreloadAPI(
 				renderer.invoke(SOLOCREW_CHANNELS.connectors, device, config) as Promise<SoloCrewConnectors>,
 			addConnector: (name: string, input: SoloCrewConnectorInput) =>
 				change(SOLOCREW_CHANNELS.addConnector, name, input),
+			previewConnector: (name: string, input: SoloCrewConnectorInput) =>
+				renderer.invoke(SOLOCREW_CHANNELS.previewConnector, name, input) as Promise<SoloCrewConnectorPreview>,
 			removeConnector: (name: string, connector: string) => change(SOLOCREW_CHANNELS.removeConnector, name, connector),
 			// Three values in one: the main process takes two after the event.
 			adoptConnector: (device: SoloCrewDevice, config: string, server: string) =>

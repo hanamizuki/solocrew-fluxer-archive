@@ -72,6 +72,7 @@ export const SOLOCREW_CHANNELS = {
 	connectWorkspace: 'solocrew:connect-workspace',
 	connectors: 'solocrew:connectors',
 	addConnector: 'solocrew:add-connector',
+	previewConnector: 'solocrew:preview-connector',
 	removeConnector: 'solocrew:remove-connector',
 	adoptConnector: 'solocrew:adopt-connector',
 	startConnectorLogin: 'solocrew:start-connector-login',
@@ -1049,6 +1050,21 @@ export type SoloCrewConnectorChange =
 	| {readonly outcome: 'saved'; readonly applied: ReadonlyArray<SoloCrewConfigApplied>}
 	| {readonly outcome: 'refused'; readonly reason: string};
 
+/**
+ * What adding an input would add to a config name's list, as the window may show it before Add: its name, transport,
+ * host (as SoloCrewConnectorServer's) and the keys it needs, never its whole address or a value; or why the add would
+ * be refused.
+ */
+export type SoloCrewConnectorPreview =
+	| {
+			readonly outcome: 'understood';
+			readonly name: string;
+			readonly transport: SoloCrewConnectorTransport;
+			readonly host: string;
+			readonly keys: ReadonlyArray<string>;
+	  }
+	| {readonly outcome: 'refused'; readonly reason: string};
+
 /** A sign-in begun: the address to open in the browser, and the port its redirect comes back to. */
 export interface SoloCrewConnectorLogin {
 	readonly loginId: string;
@@ -1271,6 +1287,8 @@ export interface SoloCrewDesktopAPI {
 	connectors(device: SoloCrewDevice, config: string): Promise<SoloCrewConnectors>;
 	/** Adds a connector to a config name's list, then applies the name's configs. */
 	addConnector(name: string, input: SoloCrewConnectorInput): Promise<SoloCrewConnectorChange>;
+	/** What addConnector would make of `input`, checked as it checks it, with nothing written. */
+	previewConnector(name: string, input: SoloCrewConnectorInput): Promise<SoloCrewConnectorPreview>;
 	/** Takes a connector off a config name's list, then applies the name's configs, so it goes from each. */
 	removeConnector(name: string, connector: string): Promise<SoloCrewConnectorChange>;
 	/** Puts a server of the user's own in a managed config into its name's list, recorded as the app's there. */

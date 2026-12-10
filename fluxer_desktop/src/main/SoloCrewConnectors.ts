@@ -53,6 +53,7 @@ import {
 	type SoloCrewConnectorInput,
 	type SoloCrewConnectorLogin,
 	type SoloCrewConnectorLoginStatus,
+	type SoloCrewConnectorPreview,
 	type SoloCrewConnectorServer,
 	type SoloCrewConnectorSource,
 	type SoloCrewConnectorStatus,
@@ -1363,6 +1364,8 @@ export async function connectorsOnDevice(
 // --- Changing a list ---
 
 const refused = (reason: string): SoloCrewConnectorChange => ({outcome: 'refused', reason});
+// Why no change of a name's list is made while its file can't be read.
+const cantChange = (name: string) => `${unreadable(name)}; fix it or take it away first`;
 
 /** Applies the configs of a name (the IPC's apply on every Mac). */
 type Apply = (name: string) => Promise<ReadonlyArray<SoloCrewConfigApplied>>;
@@ -1380,7 +1383,7 @@ async function changeList(
 	recorded?: () => Promise<void>,
 ): Promise<SoloCrewConnectorChange> {
 	const {list, revision} = await readListFile(soloCrewFolder, name);
-	if (list === null) return refused(`${unreadable(name)}; fix it or take it away first`);
+	if (list === null) return refused(cantChange(name));
 	const entries = edit(list);
 	if (typeof entries === 'string') return refused(entries);
 	const raw = {...list.raw, version: list.raw.version ?? 1, connectors: entries};
@@ -1656,6 +1659,12 @@ function reachedAlready(
 	return null;
 }
 
+/** Why a connector added can't join a list as read: a name an entry has (one the list skips too), or too many keys. */
+function joinProblem(list: List, connector: Connector): string | null {
+	if (hasName(list, connector.name)) return `The list has ${connector.name} already`;
+	return overBudget([...list.connectors, connector]) ? TOO_MANY_KEYS : null;
+}
+
 /**
  * Adds a connector to a name's list, then applies the name's configs; refused as SoloCrewConnectorChange says.
  * `macs`: this Mac's and its paired devices' ids.
@@ -1675,13 +1684,38 @@ export function addConnector(
 		return changeList(
 			soloCrewFolder,
 			name,
-			(list) => {
-				if (hasName(list, connector.name)) return `The list has ${connector.name} already`;
-				return overBudget([...list.connectors, connector]) ? TOO_MANY_KEYS : [...list.entries, connector];
-			},
+			(list) => joinProblem(list, connector) ?? [...list.entries, connector],
 			apply,
 		);
 	});
+}
+
+/**
+ * What addConnector would add for `input`, refused as it refuses it and in the same order (what can't be read, an
+ * address a config of that name reaches already, a list that can't be read, then the list's own reasons), with
+ * nothing written: for the window to show before Add, so never the whole address or a value. Outside the list's
+ * turn: it only reads.
+ */
+export async function previewConnector(
+	soloCrewFolder: string,
+	name: string,
+	input: SoloCrewConnectorInput,
+	macs: ReadonlyArray<string>,
+): Promise<SoloCrewConnectorPreview> {
+	const connector = parseConnectorInput(input);
+	if (typeof connector === 'string') return {outcome: 'refused', reason: connector};
+	const {list} = await readListFile(soloCrewFolder, name);
+	const reason =
+		reachedAlready(soloCrewFolder, macs, name, connector) ??
+		(list === null ? cantChange(name) : joinProblem(list, connector));
+	if (reason !== null) return {outcome: 'refused', reason};
+	return {
+		outcome: 'understood',
+		name: connector.name,
+		transport: connector.transport,
+		host: hostOf(connector),
+		keys: keysOf(connector),
+	};
 }
 
 /** Takes a connector off a name's list, then applies the name's configs, so the app's server goes from each. */
