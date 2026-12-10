@@ -892,6 +892,7 @@ const writer: SoloCrewAgent = {
 	extraFolders: ['/Users/someone/Notes'],
 	device: 'local',
 	chatMode: 'direct',
+	provider: null,
 	model: null,
 	effort: 'max',
 	applicationId: '200',
@@ -961,6 +962,7 @@ describe('needsRestart', () => {
 			{extraFolders: []},
 			{extraFolders: ['/Users/someone/Notes', '/Users/someone/Docs']},
 			{chatMode: 'thread'},
+			{provider: 'lmstudio'},
 			{model: 'sonnet'},
 			{effort: 'high'},
 		];

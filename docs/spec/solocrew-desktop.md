@@ -49,7 +49,8 @@ local half.
   Mac app gave it when it was first saved, its name, harness (`claude`, or `codex`, `grok` or
   `antigravity` for one through OpenAB; see Agents through OpenAB), config folder, conversations
   at once (`maxSessions`, for one through OpenAB), main folder, extra folders, device (`local` for
-  this Mac, else a paired device's ID; see Agents on devices), chat mode, model, effort, bot
+  this Mac, else a paired device's ID; see Agents on devices), chat mode, model provider, model,
+  effort, bot
   application and user IDs, crew, channel, owner, the server's API address and whether it
   asks before each action, the paired devices (under `devices`; see Devices), the Stewards on
   them (under `stewards`), which Steward is resident (under `resident`; see Stewards on
@@ -413,11 +414,15 @@ through Claude's official Discord channel plugin.
   runs anywhere else, and runs
   `claude --allowedTools mcp__plugin_discord_discord --channels plugin:discord@claude-plugins-official`,
   followed by one `--add-dir` for each extra folder an agent has (the Steward has none),
-  then an agent's model and chat-mode instructions (see Agents),
+  then an agent's model and chat-mode instructions (see Agents), after the environment and
+  the LM Studio step of an agent on a model provider (`SOLOCREW_PROVIDER_ENV`,
+  `SOLOCREW_LMSTUDIO_MODEL` and `SOLOCREW_LMSTUDIO_STEP`, empty for every other agent and
+  the Steward; see Model providers under Agents),
   with `DISCORD_STATE_DIR` set to the state folder and `CLAUDE_CONFIG_DIR` set to the chosen
   config, except for
   `~/.claude`, where it stays unset because Claude Code keeps that config's sign-in under
-  the unset name. Before claude runs, the script hands it the start's keys (see Keys):
+  the unset name. Last before claude runs, after a model provider's environment and step, the
+  script hands it the start's keys (see Keys):
   `SOLOCREW_KEY_DIR` names the keys folder and `SOLOCREW_KEYS` holds the start's pairs as
   `env=key`, separated by spaces, both set even when empty and holding names only; for each pair
   it unsets `env`, whatever the tmux server or a startup file set, and, while
@@ -636,7 +641,8 @@ Agent and listed on the Agents tab, both through the settings API.
   model it uses and how hard it thinks. The chat mode is `direct`, `thread` (a thread for
   each message in its channel) or `forum` (its channel is a forum); the model is one of
   Claude Code's aliases `opus`, `sonnet`, `haiku` or `fable`, which follow the latest
-  version, or none, for the Claude config's own model; the effort is `low`, `medium`, `high`,
+  version, or none, for the Claude config's own model (with a model provider, that provider's;
+  see Model providers); the effort is `low`, `medium`, `high`,
   `xhigh` or `max`. A save takes only these values. An agent record without these settings,
   or with a value the app doesn't know, reads as `direct`, no model and `max`, and
   so does a new agent whose first save names none of them. A channel is a text channel or a
@@ -707,6 +713,168 @@ Agent and listed on the Agents tab, both through the settings API.
   another. It says neither why an earlier start failed, nor an earlier window's last lines,
   nor that its name is taken by its own new window before the app marks it. A start asked for
   with a value that isn't an agent's ID is refused at once.
+- Model providers: an agent's Claude Code can send its model requests to another provider's
+  Anthropic-compatible endpoint, or to a model LM Studio serves on the agent's Mac, while everything else
+  stays its own: the Claude config (instructions, skills, memory, sign-in), the Discord plugin, the
+  channel and the window. Claude Code does this through environment variables. The Steward and the
+  Stewards on devices have no provider.
+  - The list, fixed and shared by the Mac app and the window (`SoloCrewProviders.ts` in
+    `packages/desktop_ipc`), gives each provider its ID, its name, whether it bills per token, the key
+    store's name for its API key and its models, the default first: `kimi` (Kimi, `KIMI_API_KEY`:
+    `k3.1-pro` Kimi K3.1 Pro), `qwen` (Qwen, `QWEN_API_KEY`: `qwen3.8-max[1m]` Qwen3.8 Max,
+    `qwen3.8-flash[1m]` Qwen3.8 Flash), `glm` (GLM, `GLM_API_KEY`: `glm-5.3[1m]` GLM-5.3,
+    `glm-5.3-flash[1m]` GLM-5.3 Flash), `minimax` (MiniMax, `MINIMAX_API_KEY`: `MiniMax-M4[1m]`
+    MiniMax-M4, `MiniMax-M3.1-Flash[1m]` MiniMax-M3.1 Flash), `deepseek` (DeepSeek, `DEEPSEEK_API_KEY`, the
+    only one billed per token: `deepseek-flash[1m]` DeepSeek V4.1 Flash, `deepseek-v4-pro[1m]` DeepSeek V4
+    Pro) and `lmstudio` (LM Studio, no key: the LLMs LM Studio has downloaded on that Mac). `[1m]` is
+    Claude Code's own context marker, which it strips before a request. The cloud providers can be
+    recorded but don't start yet: their endpoints and environment come in a later change, which hands each
+    its key from the key store (see Keys).
+  - Records and saves: an agent records its `provider`, one of those IDs, or none for the Claude config's
+    own account (every agent before model providers, and a record without the field). An ID this build
+    doesn't know is kept as it is, so the agent never quietly falls back to the Claude account: it can be
+    edited but not started; a record whose provider is neither a string nor none isn't read, as one whose
+    device isn't a string. With no provider the model is as above (an alias or none); with a cloud
+    provider, one of its models, or none for its default; with LM Studio, a model key as LM Studio names
+    it, 1 to 200 ASCII letters, digits and `. _ - / @ :`, not starting with `-`, which a start needs. A
+    save takes a known ID or none as the provider, and as the model none, an LM Studio key or one of the
+    listed models; a first save, and any save that changes the provider or the model, is refused when the
+    record it leaves has a model that doesn't fit its provider, saying what fits. Omitting a field keeps
+    it, none clears it. A record read with a model that doesn't fit keeps it, so an edit of other fields
+    still saves, the form's too, which sends back the model it shows, and starting it is refused until a
+    model that fits is saved. Like the model, the
+    provider can be saved while the agent runs, and its next start uses it; for an agent on a device it is
+    among what takes the agent off its device's login list (see Agents on devices).
+  - The check of a Claude config, here and on a device, also says whether that Mac has LM Studio
+    (`lmStudio`: its `~/.lmstudio/bin/lms` is an executable file; nothing is run for it, so a check never
+    starts LM Studio) and `providerChannelsBlockedBy`: the managed settings there that would keep an agent
+    on another provider from its channel, or none (below). `lmStudioModels(device)`, for the form once LM
+    Studio is chosen, lists the LLMs `lms ls --llm --json` lists on that Mac, each with its key
+    (`modelKey`) and name (`displayName`, else its key), in its order; those LM Link shares from another
+    machine (their `deviceIdentifier` names it) are left out, as is a key a save wouldn't take. It waits 15
+    seconds for `lms`, answers an empty list with a reason when `lms` fails or doesn't answer in time, and
+    says when the Mac has no LM Studio. On a device it is a script of its own, so a slow `lms` never holds
+    up the device's other reads, and the watchdog that ends `lms` there holds nothing of the connection.
+  - Channels: on a Mac whose Claude Code managed settings are there but don't set `channelsEnabled: true`,
+    a session authenticated with a key (`ANTHROPIC_AUTH_TOKEN` or `ANTHROPIC_API_KEY`) shows `--channels
+    blocked by org policy`: the plugin's server still runs, so the agent looks fine, but no message arrives
+    (Claude Code's channels docs, "Enterprise controls"; a Claude account's agent there is unaffected, as
+    Pro, Max and Ultra accounts skip that check). The managed settings that count are `MANAGED_SETTINGS`
+    and each `*.json` in the `managed-settings.d` folder beside it (hidden ones left out), merged as Claude
+    Code merges them: the file first, then the folder's files in name order, a later one winning a key.
+    Channels are allowed when none of these is there, or when the merged `channelsEnabled` is `true`;
+    otherwise the check names the file whose value decided (the last that set `channelsEnabled`, else
+    `managed-settings.json`, else the folder). An empty file counts as `{}`, as Claude Code counts it; one
+    that doesn't parse, or a file or folder that can't be read, blocks them and is named (Claude Code
+    refuses to start on one that doesn't parse; what one that can't be read sets can't be told). A
+    device's scripts report each of these as its text or unreadable, the names in base64, leave out what
+    isn't there, and this Mac merges them. MDM profiles and server-managed settings aren't read.
+  - Starting: an agent with a provider starts as any agent does (the window checks, the sign-in check,
+    `bun`, the plugin and its patch, the state file, the window and a device's login list), with these
+    additions. Its config must stay signed in to claude.ai: in one that isn't, `--channels` is ignored
+    ("Channels are not currently available") whatever key is set, so the sign-in check stays as it is. At
+    the point where that check refuses (after the window checks, so a running or waiting agent's start
+    still just answers its status, and before `bun` and the plugin), the start is refused, kept as the
+    agent's start problem as any other: for a provider this build doesn't know (`start-error`, "The
+    agent’s model provider <id> isn’t one this version of SoloCrew knows"); for a cloud provider
+    (`provider-key-missing`, "The <name> API key isn’t set"; the later change hands the key over from the
+    key store, and refuses only when it lacks it); for LM Studio without a model that fits (`start-error`, "No LM Studio model is
+    chosen for the agent") or on a Mac without LM Studio (`start-error`, "LM Studio isn’t installed on
+    <This Mac or the device's name>"); while channels are blocked there (`channels-blocked`, naming the file
+    and saying that `"channelsEnabled": true` there would allow them; for every provider, LM Studio
+    included, as its placeholder token is a key to Claude Code); and when a settings file the agent's
+    claude reads (those the plugin-folder check reads: the config's `settings.json`, the managed settings
+    file, the main folder's and its checkout's project settings, and besides them the managed settings'
+    drop-ins, read the same way here and from a device's inspection) sets in its `env`
+    `ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`,
+    `ANTHROPIC_CUSTOM_HEADERS` (headers sent with every request, which may carry another credential),
+    `ANTHROPIC_UNIX_SOCKET`, one of the `CLAUDE_CODE_USE_*` switches (`_BEDROCK`, `_VERTEX`, `_FOUNDRY`,
+    `_GATEWAY`, `_ANTHROPIC_AWS`, `_ANTHROPIC_GOOGLE_CLOUD`, `_MANTLE`),
+    `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`, `CLAUDE_CODE_DISABLE_FEATURE_FLAGS`, `DISABLE_GROWTHBOOK`,
+    `DISABLE_TELEMETRY` or `DO_NOT_TRACK` (`start-error`, naming the file and the variable): Claude
+    Code applies a settings file's `env` over the window's environment, and only command-line flags
+    outrank it, so the window can't override them. Restart stops the agent first, as always, and a
+    refused start leaves it stopped with the problem shown, as an expired sign-in does.
+  - The window: the provider's environment reaches the window script as `NAME=value` entries separated by
+    tabs (no value of the list, nor an LM Studio key, has a tab or a newline). The script first unsets
+    what could send claude elsewhere, pick another credential or turn channels off (`ANTHROPIC_API_KEY`,
+    `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL`, `ANTHROPIC_MODEL`, `ANTHROPIC_SMALL_FAST_MODEL`, the
+    `ANTHROPIC_DEFAULT_*_MODEL` slots, `ANTHROPIC_CUSTOM_HEADERS`, `ANTHROPIC_PROFILE`,
+    `ANTHROPIC_FEDERATION_RULE_ID`, `CLAUDE_CODE_OAUTH_TOKEN`, `CLAUDE_CODE_SUBAGENT_MODEL`, the
+    `CLAUDE_CODE_USE_*` switches, `ANTHROPIC_UNIX_SOCKET`, `CLAUDE_CODE_MAX_CONTEXT_TOKENS`,
+    `CLAUDE_CODE_AUTO_COMPACT_WINDOW`, `CLAUDE_CODE_MAX_OUTPUT_TOKENS`,
+    `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`, `CLAUDE_CODE_DISABLE_FEATURE_FLAGS`, `DISABLE_GROWTHBOOK`,
+    `DISABLE_TELEMETRY`, `DO_NOT_TRACK`, `API_TIMEOUT_MS` and
+    `LMS_SERVER_HOST`), whatever the tmux server or the user's startup files set, then exports each entry,
+    with globbing off as the extra folders are read, then runs the LM Studio step; the start's keys come
+    after all of it, so a key in a variable the unset names is never cleared again and the step never sees
+    one. A cloud provider's key goes in `ANTHROPIC_AUTH_TOKEN`: `ANTHROPIC_API_KEY` makes an interactive
+    Claude Code ask once whether to use the key, stopping the window at a prompt, while
+    `ANTHROPIC_AUTH_TOKEN` outranks a claude.ai sign-in and
+    doesn't ask (Claude Code's authentication docs, "Authentication precedence"), and every listed
+    provider's own Claude Code guide uses it. The model goes with `--model`, as always (for LM Studio, its
+    key). No provider's environment ever has `ANTHROPIC_MODEL`, `CLAUDE_CODE_EFFORT_LEVEL` (the agent's
+    effort applies, as always) or one of the variables that skip the feature flags Claude Code fetches
+    (`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`, `CLAUDE_CODE_DISABLE_FEATURE_FLAGS`, its older name
+    `DISABLE_GROWTHBOOK`, `DISABLE_TELEMETRY` and `DO_NOT_TRACK`; Claude Code's env-vars docs, "Features
+    that need feature-flag fetching"): without those flags the channels switch defaults to off, and some
+    providers' guides set one. An agent without a provider, and the Steward, get none of this: their
+    environment and arguments are as before, but for the three variables, empty.
+  - LM Studio's environment: every model slot (`ANTHROPIC_DEFAULT_FABLE_MODEL`, `_OPUS_`, `_SONNET_` and
+    `_HAIKU_MODEL`) and `CLAUDE_CODE_SUBAGENT_MODEL` are the agent's model, so subagents and background
+    work stay on that Mac; `ANTHROPIC_AUTH_TOKEN=lmstudio`, a fixed placeholder LM Studio doesn't check and
+    no secret, so Claude Code never sends the config's claude.ai token to LM Studio instead;
+    `CLAUDE_CODE_MAX_OUTPUT_TOKENS=16000`; `CLAUDE_CODE_TOTAL_TOKENS_REMINDER=off` and
+    `CLAUDE_CODE_ATTRIBUTION_HEADER=0`, which keep LM Studio's prompt cache valid from turn to turn;
+    `API_TIMEOUT_MS=3600000`, `API_FORCE_IDLE_TIMEOUT=0` and `CLAUDE_STREAM_IDLE_TIMEOUT_MS=1800000`, as LM
+    Studio sends nothing until a tool call is complete. `ANTHROPIC_BASE_URL` and
+    `CLAUDE_CODE_MAX_CONTEXT_TOKENS` come from the step, and `127.0.0.1` joins `NO_PROXY` and `no_proxy`, so
+    a proxy the login shell exports stays for claude.ai but never comes between claude and LM Studio.
+  - The LM Studio step, fixed text with no secret beside the window script, reaches the window in a
+    variable of its own, so a device's login list replays it and an LM Studio agent started there at login
+    loads its model the same way. The window runs it under a lock beside the agents' state folders
+    (`lockf`, 10 minutes at most), so two agents' steps on one Mac never load a model twice, and with
+    nothing on its standard input, so a question `lms` asked fails the step at once rather than waiting
+    unseen. LM Studio needs the model loaded with a long enough context first: one it loads on the first
+    request gets 8,192 tokens, and Claude Code's first request fails. So the step, with LM Studio's
+    `~/.lmstudio/bin/lms`:
+    fails when it isn't there; reads `lms server status --json` and, while the server isn't running,
+    starts it with `--bind 127.0.0.1` (this Mac only, whatever `LMS_SERVER_HOST` says) and reads it again;
+    reads `lms ps --json` for the model loaded under its key as the identifier, keeping one loaded with at
+    least 65,536 tokens of context and failing for one loaded with less (never unloaded here, as another
+    program may use it: the message asks to unload it in LM Studio); when it isn't loaded, takes its
+    `maxContextLength` from `lms ls --llm --json` by its exact key (failing when LM Studio has no such
+    model, or its context is under 65,536) and loads it with `--local`, `--identifier` its key, `-c` the
+    smaller of 131,072 and that, and `-y`, with no TTL, so LM Studio keeps it; a failed load fails with
+    LM Studio's last line; then it reads the context it loaded with. Only this Mac's own models count,
+    loaded or not, never one LM Link shares from another machine. It then checks that Claude Code can talk
+    to the server: a local GET of `/v1/models` with the placeholder token (no model request), where 401 or
+    403 says to turn off Serve on Local Network, then Require Authentication, in LM Studio's server
+    settings (so a server it leaves without a token answers this Mac alone) and no answer or another
+    error says the server doesn't answer. It prints `<port> <context>`, which the window takes apart and
+    checks, exporting `ANTHROPIC_BASE_URL=http://127.0.0.1:<port>` and `CLAUDE_CODE_MAX_CONTEXT_TOKENS` of
+    5/3 of the context: LM Studio reports cached tokens in both `input_tokens` and
+    `cache_read_input_tokens`, which Claude Code adds up, so compaction starts at about half the real
+    context, leaving room for 16,000 output tokens. Only that line goes to standard output; every message
+    goes to standard error, and `lms`'s own output is kept out but for a failed load's last line. A failed
+    step stops the script before claude: what it said stays in the window, the login shell takes over and
+    the status is Failed with those last lines, as for any agent whose claude exited, on this Mac and on a
+    device. JSON is read with `/usr/bin/plutil` from a temporary file the step removes, as a Mac needn't
+    have `jq`. The step stays under 2 KB, so the window's tmux command, with 4 KB of extra folders, the
+    longest chat-mode instructions, a 200-character model key and 1 KB of key pairs, stays under 14 KB, on this Mac and as a
+    device's login list replays it; tmux refuses a command over about 16 KB. Efforts above medium make a
+    local model think for minutes per turn.
+  - Problems: `provider-key-missing` (a cloud provider's API key isn't there) and `channels-blocked`
+    (managed settings there turn channels off for an agent on another provider; the reason names the
+    file). The window shows both with the start-error copy and their reason for now.
+  - Known limits: a device's login script doesn't check the provider again, so an agent started at login
+    after its Mac's managed settings changed starts anyway, as an expired sign-in isn't checked there
+    either; the next start from the app refuses it. Model slots a config's settings pin
+    (`ANTHROPIC_DEFAULT_*_MODEL` in its `env`) outrank the provider's; only the main model is safe, through
+    `--model`. A build before model providers reads an agent on one as an agent on its Claude config's own
+    account and starts it there; when it saves SoloCrew's config it keeps the provider but clears a model
+    that isn't one of Claude Code's aliases, so an LM Studio agent then waits for its model to be chosen
+    again.
 
 ### Agents through OpenAB
 
@@ -732,10 +900,10 @@ there); and it answers its owner's direct messages too. For now it runs on this 
   use the account the Mac's keychain holds. `maxSessions` is how many conversations OpenAB runs at
   once (`[pool] max_sessions`): Antigravity 1 or 2, 1 by default (Google suspended accounts that
   ran 4 to 8 at once), Codex and Grok 1 to 5, 3 by default, and null for a Claude agent; a record
-  with another value reads as its harness's default. Such an agent has no model or effort of its
-  own (each CLI uses its own; its `model` is saved null), no extra folders, and never asks before
-  acting: OpenAB allows every tool request, so its `skipPermissions` is saved true whatever is
-  sent. Its chat mode works as a Claude agent's, a channel being a text channel or a forum for
+  with another value reads as its harness's default. Such an agent has no model provider, model or
+  effort of its own (each CLI uses its own; its `provider` and `model` are saved null), no extra
+  folders, and never asks before acting: OpenAB allows every tool request, so its
+  `skipPermissions` is saved true whatever is sent. Its chat mode works as a Claude agent's, a channel being a text channel or a forum for
   good: `direct` answers in its channel, `thread` in a thread for each message, and for `forum` its
   forum is its home channel, whose posts are its threads.
 - Saving refuses an agent through OpenAB on a paired device (a later version adds them), on a Mac
@@ -829,7 +997,9 @@ dialog's menu.
 
 1. Device: This Mac, then each paired device, checked when the form opens (Checking… until it
    answers, and Check again for one that can't be reached). Only a device this Mac reaches now
-   can be chosen; another says why it is unavailable. The agent's Claude config, main folder and
+   can be chosen; another says why it is unavailable: one that didn't answer at all says it is
+   offline (it may be asleep, shut down or not connected to Tailscale, with when Tailscale last
+   saw it) or that Tailscale isn't connected on this Mac, never ssh's words. The agent's Claude config, main folder and
    extra folders are that device's, so choosing another device starts them afresh (see Agents
    on devices). Once a try has made the agent's channel, the device can't change, and the field
    says so.
@@ -898,8 +1068,11 @@ dialog's menu.
    checked as for the Steward, with the same list, folder picker,
    missing tools and sign-in command; the plugin is turned on for the agent's main folder
    only. On a device the list is that device's configs, with New config on <device>… in place of
-   the folder picker, and the check runs there (see Agents on devices). On This Mac, New config on
-   This Mac… joins the folder picker: the same dialog, which makes
+   the folder picker, and the check runs there (see Agents on devices). When the device's
+   configs can't be read, or the check or a typed extra folder's can't run there, because the
+   device didn't answer, the field says why as the Device field does (Try again reads the configs
+   again; Check again and Add folder ask again); any other failure keeps the Mac app's reason. On
+   This Mac, New config on This Mac… joins the folder picker: the same dialog, which makes
    `<SoloCrew folder>/harness/claude/<name>` (see Configs). Under the list, each name the app knows
    (`configNames`) that the Mac doesn't have yet, ignoring case and never `steward`, is a button
    saying where the window knows it from (`builder — from Studio`: This Mac's own configs, and those
@@ -953,7 +1126,8 @@ dialog's menu.
    offer while the search names another. When the list for what is typed holds nothing and
    that can't be a new folder, the field says no folder in `workspace/` matches. The folder's
    full path, as it is saved, shows beside the field once the list gives `workspace/`'s;
-   Create waits for that list, and one the Mac app couldn't give says so, with Try again. An
+   Create waits for that list, and one the Mac app couldn't give says so, with Try again (on a
+   device that didn't answer, it says why as the Device field does). An
    existing folder, a new one included, keeps what is in it. When the Mac app then refuses the
    agent's first save, the very folders that try made for the new folder go again, the
    deepest first, each while no agent has it (even spelled in another case), it is still that
@@ -1276,8 +1450,9 @@ the user can't see.
 - The macOS app validates every value the window sends: IDs are digits, the API address is
   `https`, or `http` to this Mac, and ends in `/v<n>`, the token has only token characters,
   folders are absolute paths without control characters, names have none either, the
-  permission and created-community choices are booleans, an agent's chat mode, model and
-  effort come from fixed lists, and the Claude config is one it offered. A config name is 1 to 40
+  permission and created-community choices are booleans, an agent's chat mode, model provider
+  and effort come from fixed lists, its model from a fixed list or, with LM Studio, the shape of
+  an LM Studio model key, and the Claude config is one it offered. A config name is 1 to 40
   ASCII letters, digits, `-` and `_`, not starting with `-`; a part of the instructions is UTF-8,
   256 KB at most, without NUL, and its revision a SHA-256 in hex (see Configs); a key's name and
   value are checked as Keys says, and an error never repeats the value. Agent IDs are ones
@@ -1317,9 +1492,10 @@ the user can't see.
   The same holds for a Steward on a device, whose IDs the Mac app makes too, whose config is one
   its device offers, and whose instructions are fixed text with the device's name as pairing
   recorded it.
-- The password for installing Homebrew on a device: the window asks for it in a `type=password`
-  field kept only in that dialog's state, which Install clears as it hands the password over (to the
-  macOS app, not to what the window keeps of the device's installs), and
+- The password for installing Homebrew on a device, or for keeping it awake: the window asks for it
+  in a `type=password` field kept only in that dialog's state, which Install (or Keep it awake)
+  clears as it hands the password over (to the macOS app, not to what the window keeps of the
+  device's installs or of its row), and
   the macOS app takes it as pairing's (1,023 bytes at most, without a line break or NUL). It reaches
   the device only inside the script on ssh's standard input, as one of its single-quoted values, so
   it is in neither Mac's process arguments; the app doesn't log or keep it, and masks it in what
@@ -1327,9 +1503,13 @@ the user can't see.
   put only in the environment of `sudo -A -k -v` and of `lockf` running Homebrew's installer, and so
   of what the installer starts (processes of the account whose password it is), whose sudo runs the
   askpass helper: a script made for that install, mode 0700, in a new `mktemp -d` folder that a trap
-  removes on every exit, which prints the password from its environment and holds none of it. The
-  login shell's PATH probe, `dseditgroup`, the installer's download and `brew install tmux` don't get
-  it, and nothing writes it to a file.
+  removes on every exit, which holds none of the password: it takes it out of its own environment
+  first, so the `rm` it runs doesn't get it, then prints it. The login shell's PATH probe,
+  `dseditgroup`, the installer's download and `brew install tmux` don't get it, and nothing writes
+  it to a file. Keeping a device awake takes the same path, with one
+  difference: the password goes only into the environment of the one `sudo -A -k` that runs
+  `pmset -c sleep 0`, which `env -u` starts without it (and without the helper's variables),
+  whatever sudoers keeps.
 - Claimed agents: a scan is a fixed script, on this Mac as on a device, whose values (launchctl's
   path and the program it runs) are its arguments. It only reads files and asks `launchctl list`
   about the labels it found, and keeps launchctl's answer there but for the PID. Its program reads
@@ -1400,12 +1580,12 @@ tab).
   that error instead, and the key pair can stay in `ssh/`), and the outcome says why:
   `remote-login-off` (the connection was refused), `denied` (wrong account or password:
   ssh's own refusal for that account and the host it was given, not the same words from
-  the account's shell files), `offline` (the Mac isn't reachable, or Tailscale isn't up on this Mac),
-  `key-refused`, `host-key-changed` or `failed`, with ssh's or the script's last error line
-  as its reason. A paired outcome carries the device's record; once the record is written, the
+  the account's shell files), `offline` (the Mac isn't reachable), `tailscale-off` (Tailscale
+  isn't up on this Mac), `key-refused`, `host-key-changed` or `failed`, with ssh's or the
+  script's last error line as its reason. A paired outcome carries the device's record; once the record is written, the
   app starts the device's SoloCrew folder's history with its key, in the background (see
   The SoloCrew folder's history). While Tailscale isn't connected on this Mac, a request fails
-  as `offline` before anything is made or sent. When the address now belongs to another
+  as `tailscale-off`, without a reason, before anything is made or sent. When the address now belongs to another
   node than the one named (another Mac took that name since discovery), it fails as
   `failed`, also before anything is made or sent; looking for Macs again shows the Mac that
   has the address now. So does a request whose address Tailscale doesn't list now (the Mac
@@ -1500,8 +1680,63 @@ tab).
   record naming it, and its line on the device.
 - Status: a key-only login with a 5-second connect timeout says whether the device is
   reachable now, offline, has Remote Login off, no longer takes this Mac's key, or doesn't
-  show the host key recorded at pairing (another one, or none recorded any more). A device
-  that can't be reached stays listed.
+  show the host key recorded at pairing (another one, or none recorded any more); a name that
+  doesn't resolve while Tailscale is connected on this Mac is a check that failed, not an offline
+  device (see Out of reach). A device that can't be reached stays listed.
+- Out of reach: when a login gets no answer at all (ssh's connection timed out or failed, or
+  this Mac's own time limit for the call ran out), and only then, the app asks this Mac's
+  Tailscale why, with `tailscale status --json` as discovery runs it, but giving each CLI 5
+  seconds, as this follows every failed call: `tailscale-off` when Tailscale isn't there, or
+  its CLI says it isn't connected on this Mac (a status that isn't Running, or that it can't
+  reach a local Tailscale service), else `offline`, with when Tailscale last saw the device
+  when it lists it as offline (its `LastSeen`; an online peer's is Go's zero time and says
+  nothing, and a time ahead of this Mac's clock is said as now). The device is matched by the
+  address it was paired under, as discovery builds it, or by its Tailscale IP, which a device
+  paired while the tailnet had no MagicDNS is recorded under. Anything else a CLI says (another
+  error, or something that isn't a status), or no answer in time, leaves ssh's diagnosis:
+  `offline`, without a time. A device Tailscale lists as online that
+  still didn't answer is `offline` without a time. What Tailscale says never skips or shortens
+  a login: each one tries ssh first. The status check returns that (`reach` and
+  `lastSeen`); the calls that read a device for the forms and the Devices tab (its configs, a
+  config's check, its folders, its SoloCrew folder's history, its sleep), which otherwise reject
+  with `Couldn’t reach <name>: <ssh's reason>`, reject with a marker the contract's
+  `outOfReachOf` reads back, so the window says why in its own words, never ssh's; an agent's or
+  a Steward on a device's `unreachable` status carries it as `outOfReach`, and so does a Restart
+  refused because its device didn't answer. The status check always says why a login got no
+  answer, unless its name didn't resolve (below); the other calls say it only where Tailscale
+  explains it, and otherwise keep their reason. A login this Mac's own time limit ended got
+  through (the connect timeout covers the connection and its handshake), so it says why only
+  when Tailscale says the device went offline, with a time, or isn't connected here; else it
+  says No answer in time. And unless Tailscale says it isn't connected here, a name that
+  doesn't resolve isn't a device asleep, as Tailscale's MagicDNS answers for an offline one too
+  (this Mac isn't using Tailscale's DNS, or the device was renamed since pairing): the status
+  check says it failed (`failed`), not `offline`, whatever Tailscale lists, and the other calls
+  keep ssh's reason. Making a config there, installs and the claimed agents' scan keep ssh's
+  reason.
+- Sleep and login: once the Devices tab shows a device as reachable, it asks the Mac app what
+  could keep its agents from answering, read there without an administrator: after how many
+  minutes without use it goes to sleep by itself on power (`sleep` in the AC Power part of
+  `pmset -g custom`, a desktop Mac's only part; a laptop's Battery Power part is left out; 0 is
+  never), whether the account this Mac uses there logs in by itself after a restart
+  (`defaults read /Library/Preferences/com.apple.loginwindow autoLoginUser` names that account;
+  no such key is nobody, and a preference it can't read is unknown: `defaults` fails the same way
+  for both, so the key is missing only when its error names the key), and whether FileVault is
+  on (`fdesetup status`), which keeps any account from logging in by itself. What a tool doesn't
+  say cleanly is unknown, never a problem.
+- Keep it awake: `pmset -c sleep 0` as root there, with the password of the account this Mac
+  uses there, so the device no longer goes to sleep by itself while it's on power (a laptop on
+  battery still does). One `sudo -A -k` runs `pmset` itself, once `dseditgroup` says the
+  account is an administrator there, with the askpass helper Homebrew's install uses (see
+  Security); `-k` leaves no cached credential behind, so one sudo does it all. The outcome is
+  `done`, `wrong-password` (sudo counted a wrong one, tried once), `not-admin` (before anything
+  is asked), `unreachable` (ssh turned the login away before the script ran, so nothing
+  changed; said only when ssh's own words show it: Remote Login off, this Mac's key refused,
+  another host key, or no connection made, as ssh words a connect that timed out or found no
+  route, or a name it couldn't resolve), `unconfirmed` (any other way ssh failed, as the script
+  may have run there although its answer didn't come back: this Mac's own time limit ended a
+  login that got through, as the connect timeout covers the connection and its handshake; a
+  session that timed out or dropped later, while it ran; or ssh failing in no known way) or
+  `failed` with the last lines of sudo's or `pmset`'s error output.
 - Removing: the app takes exactly its line off the device's `authorized_keys` when the
   device answers (the file without it is written beside it and moved over it, so it ends up
   0600; a link is followed to its file, through eight links at most, and that file is
@@ -1532,11 +1767,48 @@ fingerprint under the label Host key (copyable, for reference: nothing asks the 
 and whether this Mac reaches it now: the tab asks the Mac app's status check once for each device it shows, says
 Checking… until that answers (a check that fails counts as failed), and keeps a device it can't
 reach listed. Reachable and offline are said beside the address; anything else (Remote Login off,
-this Mac's key refused, another host key) on a line of its own with what to do, and a device that
-isn't reachable has Check again. Once a device is reachable, the tab asks the Mac app to make its
+this Mac's key refused, another host key, Tailscale not connected on this Mac) on a line of its own
+with what to do, and a device that isn't reachable has Check again. An offline device also says,
+on a line of its own, that it may be asleep, shut down or not connected to Tailscale, with when
+Tailscale last saw it (how long ago, as the app says times, kept up as time passes while the row
+shows) when Tailscale says; a device that
+stops answering while its history or sleep is read is said the same way. Once a device is reachable, the tab asks the Mac app to make its
 SoloCrew folder's history unless it is there, and says on a line of its own when git isn't
 installed there (creating an agent or a Steward there offers to install it) or why the folder has
-no history, with Check again. Add a Device is there, also while there are none, and in the Add a
+no history, with Check again; a history read that fails while the device answers is said as the
+history's failure, and the device still shows as reachable, but the row asks the Mac app's status
+check once more, so a device that has turned this Mac away since (Remote Login off, this Mac's key
+refused, another host key), or stopped answering, shows that instead. Only a check that finds such a
+problem replaces what the row shows: one that finds the device reachable, or that fails, changes
+nothing, and the row keeps the history's failure and what its sleep read says. It also
+reads the device's sleep and login (see Devices) and,
+under what the device shows, warns when it goes to sleep after some minutes without use, since its
+agents don't answer while it sleeps, with Keep it awake; reminds, when the account this Mac uses
+there doesn't log in by itself after a restart and FileVault is off, that its agents come back only
+once that account logs in, and to turn on automatic login for it in System Settings → Users &
+Groups; and, with FileVault on, that the device can't log in by itself, so that account has to log
+in there after a restart. Both name the account, as the agents start with its login: another account
+logging in doesn't bring them back. With automatic login on, or what it can't tell, it says nothing;
+it never turns automatic login on. A read of the sleep and login that fails while the device answers
+says nothing either, but asks the status check once more, as the history read does.
+Keep it awake asks for the password of the account there in a dialog, as installing Homebrew does,
+and shows the button working until the Mac app answers, even when Check again is pressed meanwhile,
+so no second try starts: done says the device no longer goes to sleep by itself while
+it's plugged in, and the sleep is read again, which takes the warning away; a wrong password opens
+the dialog again saying so, and the row says so too until the next try; an account that isn't an
+administrator there, or anything else that failed, says why. A login refused before it ran changed
+nothing there: the row says so, that it couldn't reach the device and to try again, while it checks
+the device again, which says why; that stays until Check again, as the other outcomes do, so a
+device that answers by then still says the setting didn't change. Only an answer that may have been
+lost, as `pmset` may have run there all the same, makes the row say it couldn't confirm the change,
+with Check again, and check the device again, which says why. That stays until a read of the sleep says
+whether it took: done when the device no longer goes to sleep by itself; otherwise the warning,
+with its button, offers another try; a sleep it can't tell leaves it unconfirmed. Leaving the tab,
+or opening Add a Device, while Keep it awake runs doesn't stop it: the device's row shown again
+meanwhile shows it running and says its outcome when it ends, as the row that started it would but
+without opening the dialog again after a wrong password, and done reads the sleep again there too.
+One that ends while no row shows it isn't said; the row shown next reads the device afresh.
+Add a Device is there, also while there are none, and in the Add a
 crew dialog next to Create an Agent (an instance in single-community mode hides that dialog, so
 there only the tab offers it); both open the same form.
 
@@ -1708,7 +1980,8 @@ here, with the same window, values and plugin patch.
 - At login: a start also writes the agent's entry, `~/.solocrew/autostart/<agent ID>` (the claude,
   tool folders and main folder its check of the plugin runs with, the folder where that start trusted
   the main folder for Claude Code, and the window's values, the start's key pairs among them, by name,
-  so a start at login exports its keys the same way; 0600),
+  so a start at login exports its keys the same way, and for an agent on LM Studio its model, the step and
+  LM Studio's placeholder token, no secret; 0600),
   `~/.solocrew/start-agents.sh`, and the LaunchAgent
   `~/Library/LaunchAgents/tw.hanamizuki.solocrew.agents.plist`, the last only when it changed;
   launchd loads it at the next login, with SessionCreate, so it sees the keychain locked as SSH does.
@@ -1732,7 +2005,7 @@ here, with the same window, values and plugin patch.
   entry again, so a start or stop meanwhile is never undone, and opens the window unless the agent
   has one. Stop takes the agent off the list, and fails when it can't, since the agent would start
   again. So does a save that changes what the agent starts with there (its name, bot, channel, Claude
-  config, folders, permission choice, model, effort or chat mode), before it is saved, so the next
+  config, folders, permission choice, model provider, model, effort or chat mode), before it is saved, so the next
   login doesn't start it with the old values, and puts it back as it was when the save is refused;
   while the device can't be reached, such a save is refused, as it is while a start of the agent is
   under way, until that start ends. The agent's next start puts it back with the new values. macOS lists the LaunchAgent in
@@ -1743,7 +2016,11 @@ here, with the same window, values and plugin patch.
   removed, the agent's status is Device unreachable, and it can't be renamed or given another bot,
   since it may be running there; nor can it while a start of it is under way. A restart that can't
   reach the device to stop the agent fails instead of starting it, as the old window may run there
-  still.
+  still. When the device didn't answer at all, the status, and a Restart refused for it, say why as
+  the Devices tab does (offline, with when Tailscale last saw it, or Tailscale not connected on this
+  Mac), never ssh's words; the status asks again every few seconds, so it needs no Check again, and
+  a Restart refused that way stops saying so once the next status comes, which says how the device
+  is then.
 - Waiting: the settings API's calls take turns in one queue, which a device's SSH would hold up for
   seconds or minutes. So a save asks the device before its turn, about the config and folders it
   sends and, when it renames the agent or gives it another bot, about its window (a start asked
@@ -2448,7 +2725,7 @@ when it starts. A vendor can issue a key again: when every Mac is lost, the user
   runs as before. `env` is 1 to 128 capital letters, digits and `_`, not starting with a digit, and never one
   the window script manages itself (`CLAUDE_CONFIG_DIR`, `DISCORD_STATE_DIR`, `DISCORD_BOT_TOKEN`,
   `DISCORD_ACCESS_MODE`, `CLAUDE_CODE_EFFORT_LEVEL`, `IFS`, anything starting with `SOLOCREW_` or
-  `CLAUDE_CODE_PLUGIN_`, and `PWD` and `OLDPWD`, which its `cd` sets after exporting the keys), nor `PATH`,
+  `CLAUDE_CODE_PLUGIN_`, and `PWD` and `OLDPWD`, which its `cd` sets), nor `PATH`,
   `HOME`, `SHELL`, `USER`, `LOGNAME`, `TMPDIR`, `TMUX`, `TERM`, `LANG`, `NODE_OPTIONS`, `ENV`, `ZDOTDIR`,
   `SHELLOPTS`, `BASHOPTS`, `CLAUDE_ENV_FILE` or `CLAUDE_CODE_SHELL_PREFIX`,
   nor anything starting with `BUN_`, `BASH_`, `TMUX_`, `DYLD_`, `LC_` or `GIT_`: those would change how the
@@ -2459,8 +2736,9 @@ when it starts. A vendor can issue a key again: when every Mac is lost, the user
   adds flags to every bun run, `TMUX_TMPDIR` moves the tmux server an agent's own tmux commands reach). An
   `ANTHROPIC_` variable is allowed, for the code that
   means to set one. A pair outside these rules, one variable given two keys (the window would keep whichever
-  came last, or none), or pairs longer together than 4 KB, which one tmux command couldn't hold with the
-  window's other values, are a source's mistake: they fail the start, with a reason that repeats neither the
+  came last, or none), or pairs longer together than 1 KB, which one tmux command couldn't hold with the
+  window's other values (4 KB of extra folders and an LM Studio agent's model and step; see Model providers),
+  are a source's mistake: they fail the start, with a reason that repeats neither the
   pairs nor a value.
 - The window: the start's pairs reach the window script, by name, in `SOLOCREW_KEYS`, and the keys folder in
   `SOLOCREW_KEY_DIR` (see Running the Steward). Values never pass through tmux's arguments, `ps`, an
@@ -2505,4 +2783,5 @@ nothing in the window sets them yet. A device that can't be reached when a key i
 value until the key is set again, and one that can't be reached when a key is removed keeps the key, which
 its agents there still get, at login and at every start from this Mac (a start copies only the keys a
 device is missing), until the key is removed again while that device can be reached; an agent that runs
-has the values it started with until it starts again.
+has the values it started with until it starts again. An agent's model provider can't be chosen in the
+form yet, and an agent on a cloud provider doesn't start until its start is handed the provider's key.

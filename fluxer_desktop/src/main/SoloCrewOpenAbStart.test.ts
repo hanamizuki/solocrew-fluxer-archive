@@ -63,6 +63,7 @@ function agentIn(harness: OpenAbHarness): {paths: SoloCrewPaths; start: OpenAbSt
 		ownerId: '5',
 		channelId: '4',
 		skipPermissions: true,
+		provider: null,
 		model: null,
 		effort: null,
 		instructions: '',

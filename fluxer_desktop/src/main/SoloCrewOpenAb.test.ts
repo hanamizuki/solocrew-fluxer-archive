@@ -50,6 +50,7 @@ const AGENT: SoloCrewAgentRecord = {
 	extraFolders: [],
 	device: 'local',
 	chatMode: 'direct',
+	provider: null,
 	model: null,
 	effort: 'max',
 	applicationId: '1',
@@ -71,6 +72,8 @@ describe('records', () => {
 
 	it('holds an OpenAB agent to this Mac with Apple silicon, no extra folders, a server it reaches and its range', () => {
 		expect(openAbRecord(AGENT, null, {})).toEqual(AGENT);
+		// A model provider is Claude Code's: one kept from a Claude agent goes with its model.
+		expect(openAbRecord({...AGENT, provider: 'lmstudio', model: 'qwen3-coder'}, null, {})).toEqual(AGENT);
 		expect(() => openAbRecord({...AGENT, device: AGENT.id}, null, {})).toThrow(/on this Mac only/);
 		expect(() => openAbRecord(AGENT, null, {}, 'x64')).toThrow(/Apple silicon/);
 		expect(() => openAbRecord({...AGENT, extraFolders: ['/Users/someone/notes']}, null, {})).toThrow(

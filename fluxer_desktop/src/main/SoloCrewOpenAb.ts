@@ -135,7 +135,8 @@ const UNREACHABLE_SERVER =
  * The record a save writes, once merged (`agent`) from `current` and `update`: a Claude Code agent has no
  * conversations at once; one that runs through OpenAB is on this Mac with Apple silicon, on a server OpenAB
  * can reach, with no extra folders and its conversations at once in its harness's range, and it has no model
- * of its own and never asks before acting, since OpenAB allows every tool it asks for. Throws why not.
+ * or model provider of its own (both are Claude Code's) and never asks before acting, since OpenAB allows
+ * every tool it asks for. Throws why not.
  */
 export function openAbRecord(
 	agent: SoloCrewAgentRecord,
@@ -166,7 +167,7 @@ export function openAbRecord(
 	if (agent.apiUrl !== null && openAbBaseUrl(agent.apiUrl) === null) throw new Error(UNREACHABLE_SERVER);
 	const kept = current?.harness === harness ? current.maxSessions : null;
 	const maxSessions = update.maxSessions ?? kept ?? defaultMaxSessions(harness);
-	return {...agent, maxSessions, model: null, skipPermissions: true};
+	return {...agent, maxSessions, provider: null, model: null, skipPermissions: true};
 }
 
 /**

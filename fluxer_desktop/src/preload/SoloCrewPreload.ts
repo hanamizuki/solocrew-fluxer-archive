@@ -16,8 +16,9 @@ import {
 	type SoloCrewConfigs,
 	type SoloCrewDesktopAPI,
 	type SoloCrewDevice,
-	type SoloCrewDeviceReach,
+	type SoloCrewDeviceCheck,
 	type SoloCrewDeviceRecord,
+	type SoloCrewDeviceSleep,
 	type SoloCrewDeviceSteward,
 	type SoloCrewDeviceStewardUpdate,
 	type SoloCrewDeviceTool,
@@ -28,8 +29,10 @@ import {
 	type SoloCrewInstructions,
 	type SoloCrewInstructionsSave,
 	type SoloCrewInstructionsSaved,
+	type SoloCrewKeepAwake,
 	type SoloCrewKeyChange,
 	type SoloCrewKeysOn,
+	type SoloCrewLmStudioModels,
 	type SoloCrewNewConfig,
 	type SoloCrewPairing,
 	type SoloCrewPairRequest,
@@ -85,7 +88,7 @@ export function createSoloCrewPreloadAPI(
 			discoverDevices: () => renderer.invoke(SOLOCREW_CHANNELS.discoverDevices) as Promise<SoloCrewDiscovery>,
 			pairDevice: (request: SoloCrewPairRequest) =>
 				renderer.invoke(SOLOCREW_CHANNELS.pairDevice, request) as Promise<SoloCrewPairing>,
-			checkDevice: (id: string) => renderer.invoke(SOLOCREW_CHANNELS.checkDevice, id) as Promise<SoloCrewDeviceReach>,
+			checkDevice: (id: string) => renderer.invoke(SOLOCREW_CHANNELS.checkDevice, id) as Promise<SoloCrewDeviceCheck>,
 			removeDevice: (id: string) => renderer.invoke(SOLOCREW_CHANNELS.removeDevice, id) as Promise<SoloCrewRemoval>,
 			deviceClaudeConfigs: (device: string) =>
 				renderer.invoke(SOLOCREW_CHANNELS.deviceClaudeConfigs, device) as Promise<ReadonlyArray<string>>,
@@ -115,6 +118,10 @@ export function createSoloCrewPreloadAPI(
 			unclaimAgent: (id: string) => state(SOLOCREW_CHANNELS.unclaimAgent, id),
 			installGit: () => renderer.invoke(SOLOCREW_CHANNELS.installGit) as Promise<void>,
 			deviceGit: (device: string) => renderer.invoke(SOLOCREW_CHANNELS.deviceGit, device) as Promise<SoloCrewGit>,
+			deviceSleep: (device: string) =>
+				renderer.invoke(SOLOCREW_CHANNELS.deviceSleep, device) as Promise<SoloCrewDeviceSleep>,
+			keepDeviceAwake: (device: string, password: string) =>
+				renderer.invoke(SOLOCREW_CHANNELS.keepDeviceAwake, device, password) as Promise<SoloCrewKeepAwake>,
 			configs: (device: SoloCrewDevice) =>
 				renderer.invoke(SOLOCREW_CHANNELS.configs, device) as Promise<SoloCrewConfigs>,
 			configNames: () => renderer.invoke(SOLOCREW_CHANNELS.configNames) as Promise<ReadonlyArray<SoloCrewConfigName>>,
@@ -133,6 +140,8 @@ export function createSoloCrewPreloadAPI(
 				renderer.invoke(SOLOCREW_CHANNELS.keysOn, device, keys) as Promise<SoloCrewKeysOn>,
 			checkConfig: (platform: Exclude<SoloCrewPlatform, 'claude'>, path: string, device?: SoloCrewDevice) =>
 				renderer.invoke(SOLOCREW_CHANNELS.checkConfig, platform, path, device) as Promise<SoloCrewConfigCheck>,
+			lmStudioModels: (device: SoloCrewDevice) =>
+				renderer.invoke(SOLOCREW_CHANNELS.lmStudioModels, device) as Promise<SoloCrewLmStudioModels>,
 		}),
 	});
 }

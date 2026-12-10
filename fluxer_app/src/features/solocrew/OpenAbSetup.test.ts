@@ -143,6 +143,7 @@ describe('an OpenAB agent’s fields and saves', () => {
 			extraFolders: [],
 			device: 'local',
 			chatMode: 'forum',
+			provider: null,
 			model: null,
 			effort: 'max',
 			applicationId: '1',

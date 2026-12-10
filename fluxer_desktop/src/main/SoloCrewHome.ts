@@ -32,6 +32,7 @@ import {
 	THIS_MAC,
 } from '@fluxer/desktop_ipc/src/SoloCrewContract';
 import {defaultMaxSessions, isMaxSessions} from '@fluxer/desktop_ipc/src/SoloCrewHarnesses';
+import {isAgentModel, isProviderId} from '@fluxer/desktop_ipc/src/SoloCrewProviders';
 import {isRecord} from '@fluxer/record_utils/src/RecordGuards';
 
 export interface SoloCrewPaths {
@@ -238,7 +239,9 @@ const AGENT_UPDATE_CHECKS: Readonly<Record<keyof SoloCrewAgentUpdate, Check>> = 
 	mainFolder: isAbsolutePathValue,
 	extraFolders: isExtraFolders,
 	chatMode: isChatMode,
-	model: (value) => value === null || isModel(value),
+	// A provider this build knows, or none, and a model of any of them: the IPC handler checks they fit.
+	provider: (value) => value === null || isProviderId(value),
+	model: (value) => value === null || isAgentModel(value),
 	effort: isEffort,
 	// This Mac, or a device's ID; the IPC handler checks that device is paired.
 	device: (value) => value === THIS_MAC || isAgentId(value),
@@ -347,11 +350,15 @@ function readAgentRecord(record: unknown): SoloCrewAgentRecord | null {
 	if (!isRecord(record)) return null;
 	// Records before devices have none, later ones `local`. Any other string names a device, which may be
 	// gone (removed since) or never paired: the agent stays there, unreachable, never this Mac's.
-	const {id, name, claudeConfig, mainFolder, device = THIS_MAC} = record;
+	const {id, name, claudeConfig, mainFolder, device = THIS_MAC, provider = null} = record;
 	if (!isAgentId(id) || !isSpriteName(name) || !isAbsolutePathValue(claudeConfig) || !isAbsolutePathValue(mainFolder)) {
 		return null;
 	}
 	if (typeof device !== 'string') return null;
+	// Records before model providers have none: the config's own account. Any string is kept as it is, one a
+	// later build knows included, so the agent never quietly falls back to the config's account: it can't
+	// start here. Anything else isn't a record this build can read, as a device that isn't a string.
+	if (provider !== null && typeof provider !== 'string') return null;
 	const extraFolders = Array.isArray(record.extraFolders) ? record.extraFolders.filter(isAbsolutePathValue) : [];
 	// fork: a record without a harness, or with one this build doesn't know, is Claude Code's, as before; its
 	// conversations at once, when it runs through OpenAB, its harness's default unless in range.
@@ -369,7 +376,10 @@ function readAgentRecord(record: unknown): SoloCrewAgentRecord | null {
 		// instructions and the config's own model, and gets max effort rather than whatever the
 		// environment it starts in would give it.
 		chatMode: optional(record.chatMode, isChatMode) ?? 'direct',
-		model: optional(record.model, isModel),
+		provider,
+		// With a provider, a model is kept as read even when it doesn't fit that provider: an edit of other
+		// fields still saves it, and the agent's start is refused until one that fits is saved.
+		model: provider === null ? optional(record.model, isModel) : optional(record.model, isAgentModel),
 		effort: optional(record.effort, isEffort) ?? 'max',
 		...botFields(record),
 	};

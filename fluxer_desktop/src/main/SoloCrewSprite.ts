@@ -20,16 +20,23 @@ import {type KeyPair, keysOnHere, keysVariable} from '@electron/main/SoloCrewKey
 import {PLATFORMS} from '@electron/main/SoloCrewPlatforms';
 import {patchDiscordPluginSource} from '@electron/main/SoloCrewPluginPatch';
 import type {
+	SoloCrewAgentModel,
 	SoloCrewAgentRecord,
 	SoloCrewCheck,
 	SoloCrewEffort,
-	SoloCrewModel,
+	SoloCrewLmStudioModels,
 	SoloCrewPlatform,
 	SoloCrewProblem,
 	SoloCrewSpriteState,
 	SoloCrewStatus,
 	SoloCrewTool,
 } from '@fluxer/desktop_ipc/src/SoloCrewContract';
+import {
+	isLmStudioModel,
+	LMSTUDIO,
+	lmStudioEnvironment,
+	soloCrewProvider,
+} from '@fluxer/desktop_ipc/src/SoloCrewProviders';
 
 const logger = createChildLogger('SoloCrewSprite');
 
@@ -49,6 +56,55 @@ export const CLAUDE_SETTINGS_FILE = 'claude-settings.json';
 export const CLAUDE_SETTINGS_TEXT = `${JSON.stringify({skipDangerousModePermissionPrompt: true}, null, 2)}\n`;
 const CLAUDE = `claude --allowedTools ${CHANNEL_TOOLS} --channels plugin:${DISCORD_PLUGIN}`;
 const CLAUDE_WITHOUT_ASKING = `claude --dangerously-skip-permissions --settings "$SOLOCREW_DISCORD_STATE_DIR/${CLAUDE_SETTINGS_FILE}" --allowedTools ${CHANNEL_TOOLS} --channels plugin:${DISCORD_PLUGIN}`;
+// fork: what a settings file's env or the window's environment may set that sends claude's requests
+// elsewhere, picks another credential or turns channels off (code.claude.com/docs/en/env-vars). Claude
+// Code applies a settings file's env over the window's environment, and only command-line flags outrank
+// it, so the window can't override these for an agent on a model provider: providerRefusal refuses its
+// start when one of its settings files sets one.
+const PROVIDER_ROUTING = [
+	'ANTHROPIC_BASE_URL',
+	'ANTHROPIC_AUTH_TOKEN',
+	'ANTHROPIC_API_KEY',
+	'CLAUDE_CODE_OAUTH_TOKEN',
+	// Headers claude sends with every request, which may carry another credential.
+	'ANTHROPIC_CUSTOM_HEADERS',
+	'CLAUDE_CODE_USE_BEDROCK',
+	'CLAUDE_CODE_USE_VERTEX',
+	'CLAUDE_CODE_USE_FOUNDRY',
+	'CLAUDE_CODE_USE_GATEWAY',
+	'CLAUDE_CODE_USE_ANTHROPIC_AWS',
+	'CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD',
+	'CLAUDE_CODE_USE_MANTLE',
+	// Sends claude's requests through a socket instead (claude ssh).
+	'ANTHROPIC_UNIX_SOCKET',
+	// Each skips the feature flags Claude Code fetches, and the channels switch is off without them; some
+	// providers' guides set one.
+	'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC',
+	'CLAUDE_CODE_DISABLE_FEATURE_FLAGS',
+	'DISABLE_GROWTHBOOK',
+	'DISABLE_TELEMETRY',
+	'DO_NOT_TRACK',
+];
+// For an agent on a model provider, PROVIDER_ROUTING and the rest of what Claude Code reads for its model
+// requests, and LMS_SERVER_HOST, whatever the tmux server or the user's startup files set; the provider's
+// own environment then sets what it needs.
+const PROVIDER_UNSET = [
+	...PROVIDER_ROUTING,
+	'ANTHROPIC_MODEL',
+	'ANTHROPIC_SMALL_FAST_MODEL',
+	'ANTHROPIC_DEFAULT_FABLE_MODEL',
+	'ANTHROPIC_DEFAULT_OPUS_MODEL',
+	'ANTHROPIC_DEFAULT_SONNET_MODEL',
+	'ANTHROPIC_DEFAULT_HAIKU_MODEL',
+	'ANTHROPIC_PROFILE',
+	'ANTHROPIC_FEDERATION_RULE_ID',
+	'CLAUDE_CODE_SUBAGENT_MODEL',
+	'CLAUDE_CODE_MAX_CONTEXT_TOKENS',
+	'CLAUDE_CODE_AUTO_COMPACT_WINDOW',
+	'CLAUDE_CODE_MAX_OUTPUT_TOKENS',
+	'API_TIMEOUT_MS',
+	'LMS_SERVER_HOST',
+];
 // Runs in /bin/sh once the user's login shell has set PATH, so neither the tmux server's environment
 // nor the user's startup files decide the Sprite's token, config or state folder, nor where claude
 // finds plugins: those variables would let it load a copy of the plugin SoloCrew never patched, which
@@ -75,10 +131,30 @@ const LAUNCH_SCRIPT = [
 	'[ -n "$SOLOCREW_EFFORT" ] && export CLAUDE_CODE_EFFORT_LEVEL="$SOLOCREW_EFFORT"',
 	'[ -n "$SOLOCREW_MODEL" ] && set -- "$@" --model "$SOLOCREW_MODEL"',
 	'[ -n "$SOLOCREW_INSTRUCTIONS" ] && set -- "$@" --append-system-prompt "$SOLOCREW_INSTRUCTIONS"',
-	// fork: the start's keys (SoloCrewKeys), as names only, `env=key` pairs separated by spaces: each env is
-	// unset, whatever the tmux server or a startup file set, then exported with the content of the keys
-	// folder's file named key once that file is read, so one that can't be read leaves env unset: an empty one
-	// could stand in for a fallback of the program that reads it. Each value goes through solocrew_value,
+	// tmux opens the window in the home folder when its folder is gone, and a startup file may cd
+	// elsewhere: claude runs in its own folder or not at all.
+	'cd "$SOLOCREW_WORKSPACE" || exit 1',
+	// fork: an agent on a model provider. First PROVIDER_UNSET, then the provider's environment, entries
+	// separated by tabs (a model key or a value of the list has none, nor a newline), exported with globbing
+	// off as the folders are read. With none (an agent on its config's own account, the Steward) the loop
+	// has nothing to export, so their environment is as it always was. The start's keys come after it all.
+	`[ -n "$SOLOCREW_PROVIDER_ENV" ] && unset ${PROVIDER_UNSET.join(' ')}`,
+	'set -f; IFS="\t"; for entry in $SOLOCREW_PROVIDER_ENV; do export "$entry"; done; unset IFS; set +f',
+	// An LM Studio agent's step (LMSTUDIO_STEP), one at a time on a Mac so no two load a model twice, the lock
+	// beside the agents' state folders, which are there by now: when it fails, what it said stays in the
+	// window and claude never runs; else it prints LM Studio's port and the model's context, which tell claude
+	// where LM Studio is and how much context to plan for, 5/3 of the loaded one, as Claude Code adds up the
+	// cached tokens LM Studio reports twice. Taken apart by parameter expansion: set -- would drop the
+	// arguments built so far. A proxy the login shell exports is kept for claude.ai, but never between claude
+	// and LM Studio, as the step's check of the server goes without one.
+	// biome-ignore lint/suspicious/noTemplateCurlyInString: a shell script, not a template
+	'[ -n "$SOLOCREW_LMSTUDIO_MODEL" ] && { out=$(/usr/bin/lockf -k -t 600 "$SOLOCREW_DISCORD_STATE_DIR/../.lmstudio-lock" /bin/sh -c "$SOLOCREW_LMSTUDIO_STEP" solocrew-lmstudio "$SOLOCREW_LMSTUDIO_MODEL") || exit 1; port=${out%% *}; context=${out##* }; case $port in "" | *[!0-9]*) exit 1 ;; esac; case $context in "" | *[!0-9]*) exit 1 ;; esac; export ANTHROPIC_BASE_URL="http://127.0.0.1:$port" CLAUDE_CODE_MAX_CONTEXT_TOKENS=$((context * 5 / 3)) NO_PROXY="${NO_PROXY:+$NO_PROXY,}127.0.0.1" no_proxy="${no_proxy:+$no_proxy,}127.0.0.1"; }',
+	// fork: the start's keys (SoloCrewKeys), last before claude, so a key in a variable the model provider's
+	// unset names (its ANTHROPIC_AUTH_TOKEN) is never cleared again and the LM Studio step never sees one.
+	// As names only, `env=key` pairs separated by spaces: each env is unset, whatever the tmux server or a
+	// startup file set, then exported with the content of the keys folder's file named key once that file is
+	// read, so one that can't be read leaves env unset: an empty one could stand in for a fallback of the
+	// program that reads it. Each value goes through solocrew_value,
 	// lowercase as no pair's env is, which is never exported: xtrace and allexport go off first (bash as
 	// /bin/sh turns on the options SHELLOPTS in its environment names, and xtrace would also print the value
 	// in the window's last lines), and it is unset before the loop, since one the environment gave keeps its
@@ -88,15 +164,68 @@ const LAUNCH_SCRIPT = [
 	// value, or part of it, in the window's last lines. tmux expands no format in a window's command.
 	// biome-ignore lint/suspicious/noTemplateCurlyInString: a shell script, not a template
 	'set +ax; unset solocrew_value; set -f; for pair in $SOLOCREW_KEYS; do command unset "${pair%%=*}"; [ -f "$SOLOCREW_KEY_DIR/${pair#*=}" ] && solocrew_value=$(/bin/cat "$SOLOCREW_KEY_DIR/${pair#*=}") && command export "${pair%%=*}=$solocrew_value" 2>/dev/null; done; unset solocrew_value; set +f',
-	// tmux opens the window in the home folder when its folder is gone, and a startup file may cd
-	// elsewhere: claude runs in its own folder or not at all.
-	'cd "$SOLOCREW_WORKSPACE" || exit 1',
 	`[ "$SOLOCREW_SKIP_PERMISSIONS" = 1 ] && exec ${CLAUDE_WITHOUT_ASKING} "$@"`,
 	`exec ${CLAUDE} "$@"`,
 ].join('; ');
 // One quoted word in sh, bash, zsh and fish alike: LAUNCH_SCRIPT has no single quote or backslash.
 // When claude exits the login shell takes over, so the window stays.
 export const WINDOW_SCRIPT = `/bin/sh -c '${LAUNCH_SCRIPT}'; exec "$SHELL" -l`;
+
+/**
+ * fork: the LM Studio step, which the window script runs before claude for an agent on LM Studio, with the
+ * model key as $1. Fixed text with no secret, it reaches the window in a variable of its own, so a device's
+ * login list replays it and an agent started at login loads its model the same way. It makes sure LM
+ * Studio's server runs, bound to this Mac alone whatever LMS_SERVER_HOST says, and that the model is loaded
+ * under its key with at least 65,536 tokens of context: one LM Studio loads on the first request gets 8,192,
+ * and Claude Code's first request fails. One loaded with less is never unloaded here, as another program may
+ * use it; one not loaded is loaded with as much as it takes up to 131,072, and no TTL, so LM Studio keeps
+ * it. Only this Mac's own models count, loaded or not, never one LM Link shares from another machine (its
+ * deviceIdentifier names that machine; --local, added with LM Link, keeps the load here too). Then it checks
+ * Claude Code can talk to the server with the placeholder token (a local GET, no model request) and prints
+ * `<port> <context>`, the only thing on standard output: every message goes to standard error, which stays in
+ * the window, with printf, as sh's echo would read a backslash in lms's last line, and lms's own output is
+ * kept out but for a failed load's last line. It runs with nothing on its standard input, so a question lms
+ * asked fails the step at once rather than waiting unseen. JSON is read with plutil, as a Mac needn't have
+ * jq, from a temporary file the step removes. Under 2 KB: it goes in the same tmux command as the window
+ * script, the chat-mode instructions and up to 4 KB of extra folders.
+ */
+export const LMSTUDIO_STEP = String.raw`exec </dev/null
+lms=$HOME/.lmstudio/bin/lms m=$1 port= c=
+f() { printf '%s\n' "$1" >&2; exit 1; }
+[ -f "$lms" ] && [ -x "$lms" ] || f "LM Studio isn’t installed on this Mac"
+j=$(mktemp) || exit 1
+trap 'rm -f "$j"' EXIT
+v() { /usr/bin/plutil -extract "$1" raw -expect "$2" -o - "$j" 2>/dev/null; }
+here() { ! v $1.deviceIdentifier string >/dev/null; }
+up() { "$lms" server status --json >"$j" 2>/dev/null && [ "$(v running bool)" = true ] && port=$(v port integer); }
+up || { "$lms" server start --bind 127.0.0.1 >/dev/null 2>&1; up; } || f "LM Studio’s server didn’t start; open LM Studio and start the agent again"
+pick() {
+	i=0
+	while k=$(v $i.$1 string); do
+		[ "$k" = "$m" ] && here $i && { v $i.$2 integer; return; }
+		i=$((i + 1))
+	done
+	return 1
+}
+ctx() { "$lms" ps --json >"$j" 2>/dev/null && pick identifier contextLength; }
+if c=$(ctx); then
+	[ "$c" -ge 65536 ] || f "LM Studio has $m loaded with only $c tokens of context, too few for Claude Code; unload it in LM Studio and start the agent again"
+else
+	"$lms" ls --llm --json >"$j" 2>/dev/null
+	max=$(pick modelKey maxContextLength)
+	[ -n "$max" ] || f "LM Studio has no model $m"
+	[ "$max" -ge 65536 ] || f "$m’s context is too short for Claude Code"
+	[ "$max" -le 131072 ] || max=131072
+	o=$("$lms" load "$m" --local --identifier "$m" -c "$max" -y 2>&1) || f "LM Studio couldn’t load $m: $(printf '%s\n' "$o" | tail -n 1)"
+	c=$(ctx) && [ "$c" -ge 65536 ] || f "LM Studio didn’t load $m with enough context for Claude Code"
+fi
+h=$(/usr/bin/curl --disable --noproxy '*' -s -m 5 -o /dev/null -w '%{http_code}' -H 'Authorization: Bearer lmstudio' "http://127.0.0.1:$port/v1/models")
+case $h in
+	2??) ;;
+	401 | 403) f "LM Studio’s server asks for an API token; turn off Serve on Local Network, then Require Authentication, in LM Studio’s server settings and start the agent again" ;;
+	*) f "LM Studio’s server doesn’t answer on 127.0.0.1:$port" ;;
+esac
+echo "$port $c"`;
 const LAST_LINES = 12;
 // Set on the windows the app opens; a window without it is never treated as the Sprite or closed.
 const OWNER_OPTION = '@solocrew_steward';
@@ -203,8 +332,10 @@ export interface SpriteLaunch {
 	/** Passed to claude with --add-dir, one each. */
 	readonly extraFolders: ReadonlyArray<string>;
 	readonly skipPermissions: boolean;
-	/** Passed with --model; null: the config's own. */
-	readonly model: SoloCrewModel | null;
+	/** An agent's model provider (one whose start providerRefusal lets through), null for its config's own account. */
+	readonly provider: string | null;
+	/** Passed with --model; null: the config's own. With LM Studio, its model key. */
+	readonly model: SoloCrewAgentModel | null;
 	/** Set as CLAUDE_CODE_EFFORT_LEVEL; null: whatever the window inherits (the Steward). */
 	readonly effort: SoloCrewEffort | null;
 	/** Passed with --append-system-prompt; '': none. */
@@ -213,6 +344,21 @@ export interface SpriteLaunch {
 	readonly keyDir: string;
 	/** fork: the start's keys, exported in the window from their files; their names alone reach tmux. */
 	readonly keys: ReadonlyArray<KeyPair>;
+}
+
+/**
+ * The window's SOLOCREW_PROVIDER_ENV: the provider's environment, tab-separated NAME=value entries; '' for an
+ * agent on its config's own account and the Steward. Only LM Studio starts in this build (providerRefusal):
+ * any other provider here would run on the config's own account, so it throws instead.
+ */
+function providerEnvironment(provider: string | null, model: SoloCrewAgentModel | null): string {
+	if (provider === null) return '';
+	if (provider !== LMSTUDIO || !isLmStudioModel(model)) {
+		throw new Error(`The agent’s model provider ${provider} can’t start in this version of SoloCrew`);
+	}
+	return Object.entries(lmStudioEnvironment(model))
+		.map(([name, value]) => `${name}=${value}`)
+		.join('\t');
 }
 
 /**
@@ -239,6 +385,7 @@ export function spriteWindowArgs(
  * window script. An agent on a device gets these too, made with its device's shell and home.
  */
 export function windowArgs(launch: SpriteLaunch, homedir: string = os.homedir()): Array<string> {
+	const lmStudioModel = launch.provider === LMSTUDIO ? (launch.model ?? '') : '';
 	const environment = {
 		SOLOCREW_CLAUDE_CONFIG_DIR: claudeEnvironment(launch.claudeConfig, homedir).CLAUDE_CONFIG_DIR ?? '',
 		SOLOCREW_DISCORD_STATE_DIR: launch.stateDir,
@@ -254,6 +401,11 @@ export function windowArgs(launch: SpriteLaunch, homedir: string = os.homedir())
 		// fork: likewise even when empty, the keys folder and the start's pairs: names, never a value.
 		SOLOCREW_KEY_DIR: launch.keyDir,
 		SOLOCREW_KEYS: keysVariable(launch.keys),
+		// fork: likewise for an agent on a model provider: its environment, and for LM Studio the model key
+		// and the step that loads it.
+		SOLOCREW_PROVIDER_ENV: providerEnvironment(launch.provider, launch.model),
+		SOLOCREW_LMSTUDIO_MODEL: lmStudioModel,
+		SOLOCREW_LMSTUDIO_STEP: lmStudioModel === '' ? '' : LMSTUDIO_STEP,
 	};
 	return [
 		'-P',
@@ -600,20 +752,32 @@ export function loginCommand(claudeConfig: string, homedir: string = os.homedir(
 	return `CLAUDE_CONFIG_DIR='${claudeConfig.replaceAll("'", "'\\''")}' claude auth login`;
 }
 
-export async function checkSprite(claudeConfig: string, binDir: string): Promise<SoloCrewCheck> {
+export async function checkSprite(
+	claudeConfig: string,
+	binDir: string,
+	homedir: string = os.homedir(),
+	managed: string = MANAGED_SETTINGS,
+): Promise<SoloCrewCheck> {
 	const toolchain = await resolveToolchain();
 	const missing = TOOLS.filter((tool) => toolchain.tools[tool] === null);
 	const claude = toolchain.tools.claude;
-	const login = loginCommand(claudeConfig);
-	if (claude === null) return {missing, loggedIn: null, subscription: null, pluginInstalled: null, loginCommand: login};
+	const login = loginCommand(claudeConfig, homedir);
+	// fork: what an agent on a model provider needs of this Mac; LM Studio is only looked for, never run.
+	const here = {
+		lmStudio: (await lmStudioTool(homedir)) !== null,
+		providerChannelsBlockedBy: channelsBlockedBy(managed, await managedSettingsHere(managed)),
+	};
+	if (claude === null) {
+		return {missing, loggedIn: null, subscription: null, pluginInstalled: null, loginCommand: login, ...here};
+	}
 	// claude creates a config folder that isn't there yet, so asking would make it. Signing in
 	// from Terminal makes it instead, and the next check finds it.
 	if (!(await isDirectory(claudeConfig))) {
-		return {missing, loggedIn: false, subscription: null, pluginInstalled: false, loginCommand: login};
+		return {missing, loggedIn: false, subscription: null, pluginInstalled: false, loginCommand: login, ...here};
 	}
-	const env = toolEnvironment(toolchain, claudeConfig, binDir);
+	const env = toolEnvironment(toolchain, claudeConfig, binDir, homedir);
 	const [auth, plugin] = await Promise.all([claudeAuth(claude, env), installedDiscordPlugin(claude, env)]);
-	return {...auth, missing, pluginInstalled: plugin !== null, loginCommand: login};
+	return {...auth, missing, pluginInstalled: plugin !== null, loginCommand: login, ...here};
 }
 
 export function lastLines(text: string): string {
@@ -852,15 +1016,23 @@ export const PROJECT_SETTINGS = ['.claude/settings.json', '.claude/settings.loca
 // send the bot token to Discord. A moved plugin cache is listed, and patched where it is.
 const PLUGIN_FOLDER_VARIABLES = ['CLAUDE_CODE_PLUGIN_SEED_DIR', 'CLAUDE_CODE_PLUGIN_DIRS'];
 
-/** Whether a settings file's `env` sets other plugin folders; one that isn't JSON counts when it names one. */
-export function settingsAddPluginFolders(text: string): boolean {
+/**
+ * The first of `names` a settings file's `env` sets, or null; one that isn't JSON counts when it names one,
+ * as Claude Code can't be shown to leave it alone.
+ */
+function settingsEnvSets(text: string, names: ReadonlyArray<string>): string | null {
 	let env: unknown;
 	try {
 		env = (JSON.parse(text) as {env?: unknown} | null)?.env;
 	} catch {
-		return PLUGIN_FOLDER_VARIABLES.some((name) => text.includes(name));
+		return names.find((name) => text.includes(name)) ?? null;
 	}
-	return typeof env === 'object' && env !== null && PLUGIN_FOLDER_VARIABLES.some((name) => name in env);
+	return typeof env === 'object' && env !== null ? (names.find((name) => name in env) ?? null) : null;
+}
+
+/** Whether a settings file's `env` sets other plugin folders; one that isn't JSON counts when it names one. */
+export function settingsAddPluginFolders(text: string): boolean {
+	return settingsEnvSets(text, PLUGIN_FOLDER_VARIABLES) !== null;
 }
 
 /** Why a config's sessions can't be started with a patched plugin for sure, if they can't. */
@@ -869,22 +1041,184 @@ export function pluginFoldersProblem(settingsFile: string): string {
 }
 
 /**
- * The settings file that sets other plugin folders for `claudeConfig`'s sessions in `workspace`: the
- * config's, the Mac's managed settings, the workspace's own, or its checkout's when it is in one (a
- * product's clone in workspace/, say), where Claude Code keeps the local scope of the folders in it;
- * null when none does.
+ * The settings files whose `env` reaches `claudeConfig`'s sessions in `workspace`, with their text ('' for
+ * one that isn't there or can't be read): the config's, the Mac's managed settings, the workspace's own, and
+ * its checkout's when it is in one (a product's clone in workspace/, say), where Claude Code keeps the local
+ * scope of the folders in it.
  */
-async function pluginFoldersSetting(claudeConfig: string, workspace: string): Promise<string | null> {
+async function settingsTexts(
+	claudeConfig: string,
+	workspace: string,
+	managed: string,
+): Promise<Array<{readonly path: string; readonly text: string}>> {
 	const checkout = (await checkoutOf(workspace))?.root ?? workspace;
 	const files = [
 		path.join(claudeConfig, 'settings.json'),
-		MANAGED_SETTINGS,
+		managed,
 		...[...new Set([workspace, checkout])].flatMap((folder) => PROJECT_SETTINGS.map((file) => path.join(folder, file))),
 	];
+	return Promise.all(files.map(async (file) => ({path: file, text: await fs.readFile(file, 'utf8').catch(() => '')})));
+}
+
+/** The settings file that sets other plugin folders for `claudeConfig`'s sessions in `workspace`, or null. */
+async function pluginFoldersSetting(claudeConfig: string, workspace: string, managed: string): Promise<string | null> {
+	const files = await settingsTexts(claudeConfig, workspace, managed);
+	return files.find((file) => settingsAddPluginFolders(file.text))?.path ?? null;
+}
+
+/** A settings file as Claude Code would read it: its text, or null for one that is there but can't be read. */
+export interface SettingsText {
+	readonly path: string;
+	readonly text: string | null;
+}
+
+/**
+ * The managed settings that keep an agent on another model provider from its channel, or null when they
+ * allow it. With a key, which is how such an agent's claude authenticates (LM Studio's placeholder token
+ * too), Claude Code allows channels unless managed settings are there, then only with `channelsEnabled:
+ * true` (its channels docs, "Enterprise controls"); blocked, `--channels` is refused while the plugin's
+ * server still runs, so the agent looks fine but no message arrives. A Claude account's agent there is
+ * unaffected: Pro, Max and Ultra accounts skip that check. `files` are the managed settings file and then
+ * each *.json in the managed-settings.d folder beside it, in name order, which Claude Code merges in that
+ * order, a later one winning a key. An empty one counts as `{}`, as Claude Code counts it. One that isn't a
+ * JSON object is named (Claude Code refuses to start on one), and so is one that can't be read, as what it
+ * sets can't be told; else the last that sets `channelsEnabled`, else the managed settings file or,
+ * without it, the folder.
+ * ponytail: MDM profiles and server-managed settings aren't read; add them when someone runs SoloCrew on a
+ * Mac that has them.
+ */
+export function channelsBlockedBy(managed: string, files: ReadonlyArray<SettingsText>): string | null {
+	let decided: string | null = null;
+	let enabled: unknown;
 	for (const file of files) {
-		if (settingsAddPluginFolders(await fs.readFile(file, 'utf8').catch(() => ''))) return file;
+		let settings: unknown = null;
+		try {
+			settings = file.text === null ? null : JSON.parse(file.text || '{}');
+		} catch {}
+		if (!isPlainObject(settings)) return file.path;
+		if (Object.hasOwn(settings, 'channelsEnabled')) {
+			decided = file.path;
+			enabled = settings.channelsEnabled;
+		}
+	}
+	const [first] = files;
+	if (first === undefined || enabled === true) return null;
+	return decided ?? (first.path === managed ? managed : path.dirname(first.path));
+}
+
+/**
+ * The managed settings file and the *.json in managed-settings.d beside it on this Mac, hidden ones left
+ * out as Claude Code leaves them, in name order; a folder that is there but can't be listed counts as one
+ * that can't be read.
+ */
+async function managedSettingsHere(managed: string): Promise<Array<SettingsText>> {
+	const read = (file: string): Promise<SettingsText | null> =>
+		fs.readFile(file, 'utf8').then(
+			(text) => ({path: file, text}),
+			(error: NodeJS.ErrnoException) => (error.code === 'ENOENT' ? null : {path: file, text: null}),
+		);
+	const folder = path.join(path.dirname(managed), 'managed-settings.d');
+	const files = [await read(managed)];
+	try {
+		const names = (await fs.readdir(folder)).filter((name) => name.endsWith('.json') && !name.startsWith('.')).sort();
+		for (const name of names) files.push(await read(path.join(folder, name)));
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code !== 'ENOENT') files.push({path: folder, text: null});
+	}
+	return files.filter((file) => file !== null);
+}
+
+/** LM Studio's command-line tool on a Mac whose home is `homedir`; LM Studio puts it there. */
+function lmStudioTool(homedir: string): Promise<string | null> {
+	return findOnPath('lms', path.join(homedir, '.lmstudio', 'bin'));
+}
+
+/** What a start of an agent on a model provider knows of the Mac it runs on, here or on a device. */
+interface ProviderFacts {
+	/** This Mac, or the device's name, as a refusal names it. */
+	readonly mac: string;
+	readonly lmStudio: boolean;
+	readonly channelsBlockedBy: string | null;
+	/**
+	 * The settings files claude reads for the agent there: those the plugin-folder check reads, and the managed
+	 * settings' drop-ins, whose env outranks the window's as much.
+	 */
+	readonly settings: ReadonlyArray<SettingsText>;
+}
+
+/**
+ * Why an agent on `provider` can't start there, or null when it can, and for one on its config's own
+ * account: a problem kept as the agent's start problem as any other.
+ */
+export function providerRefusal(
+	provider: string | null,
+	model: SoloCrewAgentModel | null,
+	facts: ProviderFacts,
+): {readonly problem: SoloCrewProblem; readonly reason: string} | null {
+	if (provider === null) return null;
+	const known = soloCrewProvider(provider);
+	// Never on the config's own account in its stead: the agent waits for a build that knows it.
+	if (known === undefined) {
+		return {
+			problem: 'start-error',
+			reason: `The agent’s model provider ${provider} isn’t one this version of SoloCrew knows`,
+		};
+	}
+	// ponytail: every cloud provider is refused here until the key store hands it its key.
+	if (known.keyName !== null) return {problem: 'provider-key-missing', reason: `The ${known.name} API key isn’t set`};
+	if (!isLmStudioModel(model)) return {problem: 'start-error', reason: 'No LM Studio model is chosen for the agent'};
+	if (!facts.lmStudio) return {problem: 'start-error', reason: `LM Studio isn’t installed on ${facts.mac}`};
+	if (facts.channelsBlockedBy !== null) {
+		return {
+			problem: 'channels-blocked',
+			reason: `${facts.channelsBlockedBy} turns channels off for an agent on another model provider; "channelsEnabled": true there would allow them`,
+		};
+	}
+	for (const file of facts.settings) {
+		// One that can't be read already blocks channels, above.
+		const name = file.text === null ? null : settingsEnvSets(file.text, PROVIDER_ROUTING);
+		if (name !== null) {
+			return {
+				problem: 'start-error',
+				reason: `${file.path} sets ${name} in its env, which outranks what SoloCrew sets for the agent’s model provider`,
+			};
+		}
 	}
 	return null;
+}
+
+// How long the form waits for LM Studio's list.
+export const LMSTUDIO_LIST_MS = 15_000;
+
+/**
+ * The LLMs `lms ls --llm --json` listed, from what it printed: in its order, each with its key and name,
+ * those LM Link shares from another machine left out (their deviceIdentifier names it; a local one's is
+ * null), and any whose key a save wouldn't take. `code` null: it didn't answer in time.
+ */
+export function readLmStudioList(code: number | null, stdout: string, stderr: string): SoloCrewLmStudioModels {
+	const failed = (reason: string) => ({installed: true, models: [], reason});
+	if (code === null) return failed('LM Studio didn’t list its models in time');
+	const said = (text: string) => text.trim().split('\n').at(-1)?.trim().slice(0, 300) ?? '';
+	if (code !== 0) return failed(said(stderr) || said(stdout) || `lms ls failed (${code})`);
+	let entries: unknown;
+	try {
+		entries = JSON.parse(stdout.trim().split('\n').at(-1) ?? '');
+	} catch {}
+	if (!Array.isArray(entries)) return failed('LM Studio’s list of models couldn’t be read');
+	const models = entries.flatMap((entry: unknown) => {
+		if (!isPlainObject(entry) || !isLmStudioModel(entry.modelKey) || entry.deviceIdentifier != null) return [];
+		const name = entry.displayName;
+		return [{key: entry.modelKey, name: typeof name === 'string' && name.trim() !== '' ? name : entry.modelKey}];
+	});
+	return {installed: true, models, reason: null};
+}
+
+/** The LLMs LM Studio has on this Mac, for an agent here; lms gets 15 seconds. */
+export async function lmStudioModelsHere(homedir: string = os.homedir()): Promise<SoloCrewLmStudioModels> {
+	const lms = await lmStudioTool(homedir);
+	if (lms === null) return {installed: false, models: [], reason: null};
+	const listed = await run(lms, ['ls', '--llm', '--json'], process.env, LMSTUDIO_LIST_MS);
+	return readLmStudioList(listed.code, listed.stdout, listed.stderr);
 }
 
 /** A new config doesn't know the marketplace the plugin comes from, so it is added first. */
@@ -1312,13 +1646,16 @@ export interface SpriteStart {
 	readonly channelId: string;
 	readonly skipPermissions: boolean;
 	/**
-	 * The agent's model, effort and chat-mode instructions: null, null and '' for this Mac's Steward, and
-	 * null, null and its own instructions for a Steward on a device.
+	 * The agent's model provider, model, effort and chat-mode instructions: null, null, null and '' for this
+	 * Mac's Steward, and null, null, null and its own instructions for a Steward on a device.
 	 */
-	readonly model: SoloCrewModel | null;
+	readonly provider: string | null;
+	readonly model: SoloCrewAgentModel | null;
 	readonly effort: SoloCrewEffort | null;
 	readonly instructions: string;
 	readonly homedir?: string;
+	/** The Mac's managed settings file; tests point it elsewhere. */
+	readonly managedSettings?: string;
 	/**
 	 * fork: writes the config's instructions and skills into it (SoloCrewConfigs) when the app manages it,
 	 * right before Claude's state file is prepared, here or on the device.
@@ -1344,6 +1681,7 @@ export async function applyConfigFirst(start: Pick<SpriteStart, 'applyConfig'>):
 
 export async function startSprite(target: TmuxTarget, start: SpriteStart, owner: WindowOwner): Promise<SoloCrewStatus> {
 	const homedir = start.homedir ?? os.homedir();
+	const managed = start.managedSettings ?? MANAGED_SETTINGS;
 	const toolchain = await resolveToolchain();
 	const claude = toolchain.tools.claude;
 	if (claude === null || TOOLS.some((tool) => toolchain.tools[tool] === null)) {
@@ -1354,16 +1692,29 @@ export async function startSprite(target: TmuxTarget, start: SpriteStart, owner:
 	const current = await readStatus(toolchain, target, owner, window);
 	if (current.state === 'running' || current.state === 'waiting') return current;
 	const env = toolEnvironment(toolchain, start.claudeConfig, start.paths.binDir, homedir);
+	// An agent on a model provider too: in a config that isn't signed in to claude.ai, Claude Code ignores
+	// --channels whatever key is set.
 	if (!(await claudeAuth(claude, env)).loggedIn) {
 		const notLoggedIn = status(target, owner, 'failed', 'not-logged-in');
 		return {...notLoggedIn, loginCommand: loginCommand(start.claudeConfig, homedir)};
+	}
+	// fork: what an agent on a model provider can't start without, here before bun and the plugin.
+	if (start.provider !== null) {
+		const managedFiles = await managedSettingsHere(managed);
+		const refused = providerRefusal(start.provider, start.model, {
+			mac: 'This Mac',
+			lmStudio: (await lmStudioTool(homedir)) !== null,
+			channelsBlockedBy: channelsBlockedBy(managed, managedFiles),
+			settings: [...(await settingsTexts(start.claudeConfig, start.workspace, managed)), ...managedFiles],
+		});
+		if (refused !== null) return {...status(target, owner, 'failed', refused.problem), reason: refused.reason};
 	}
 	if ((await ensureBun(toolchain, start.paths)) === null) return status(target, owner, 'failed', 'bun-install-failed');
 	// The Steward's folder is made when missing. An agent's main folder was there when its start
 	// began, and one made again here would be empty, so it has to still be there.
 	if (owner.option === OWNER_OPTION) await fs.mkdir(start.workspace, {recursive: true});
 	else if (!(await isDirectory(start.workspace))) throw new Error(`The main folder ${start.workspace} isn’t there`);
-	const pluginFolders = await pluginFoldersSetting(start.claudeConfig, start.workspace);
+	const pluginFolders = await pluginFoldersSetting(start.claudeConfig, start.workspace, managed);
 	if (pluginFolders !== null) throw new Error(pluginFoldersProblem(pluginFolders));
 	const problem = await ensurePatchedPlugin(claude, env, start.workspace);
 	if (problem !== null) return status(target, owner, 'failed', problem);
@@ -1390,6 +1741,7 @@ export async function startSprite(target: TmuxTarget, start: SpriteStart, owner:
 		workspace: start.workspace,
 		extraFolders: start.extraFolders,
 		skipPermissions: start.skipPermissions,
+		provider: start.provider,
 		model: start.model,
 		effort: start.effort,
 		instructions: start.instructions,

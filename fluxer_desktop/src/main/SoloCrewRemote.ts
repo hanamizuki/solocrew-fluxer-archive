@@ -14,12 +14,14 @@
 
 import {createChildLogger} from '@electron/common/Logger';
 import {
+	type DeviceOutput,
 	type DeviceTools,
 	DONE,
 	deviceKey,
 	MAX_REASON_LENGTH,
 	NO_ANSWER,
 	NOT_RUN,
+	outOfReach,
 	runOnDevice,
 	sshArgs,
 } from '@electron/main/SoloCrewDevices';
@@ -40,12 +42,14 @@ import {
 	applyConfigFirst,
 	BUN_DOWNLOADS,
 	CLAUDE_SETTINGS_TEXT,
+	channelsBlockedBy,
 	classifySprite,
 	DISCORD_PLUGIN,
 	discordPluginEntries,
 	findSpriteWindow,
 	HOMEBREW_FOLDERS,
 	isDefaultClaudeConfig,
+	LMSTUDIO_LIST_MS,
 	lastLines,
 	MANAGED_SETTINGS,
 	mergeClaudeStateData,
@@ -54,9 +58,12 @@ import {
 	PROJECT_SETTINGS,
 	parseProcessTable,
 	pluginFoldersProblem,
+	providerRefusal,
 	readAuthStatus,
+	readLmStudioList,
 	run,
 	runsWithoutAsking,
+	type SettingsText,
 	type SpriteStart,
 	settingsAddPluginFolders,
 	TOOLS,
@@ -66,19 +73,24 @@ import {
 	type WindowOwner,
 	windowArgs,
 } from '@electron/main/SoloCrewSprite';
-import type {
-	SoloCrewCheck,
-	SoloCrewDeviceRecord,
-	SoloCrewDeviceTool,
-	SoloCrewFolders,
-	SoloCrewGit,
-	SoloCrewHomebrewInstall,
-	SoloCrewKeyChange,
-	SoloCrewKeysOn,
-	SoloCrewNewConfig,
-	SoloCrewPlatform,
-	SoloCrewProblem,
-	SoloCrewStatus,
+import {
+	outOfReachError,
+	type SoloCrewCheck,
+	type SoloCrewDeviceRecord,
+	type SoloCrewDeviceSleep,
+	type SoloCrewDeviceTool,
+	type SoloCrewFolders,
+	type SoloCrewGit,
+	type SoloCrewHomebrewInstall,
+	type SoloCrewKeepAwake,
+	type SoloCrewKeyChange,
+	type SoloCrewKeysOn,
+	type SoloCrewLmStudioModels,
+	type SoloCrewNewConfig,
+	type SoloCrewOutOfReach,
+	type SoloCrewPlatform,
+	type SoloCrewProblem,
+	type SoloCrewStatus,
 } from '@fluxer/desktop_ipc/src/SoloCrewContract';
 
 const logger = createChildLogger('SoloCrewRemote');
@@ -354,6 +366,27 @@ copy_lines() {
 	done
 }
 copies() { section copies; copy_lines "$config"/plugins/cache/claude-plugins-official/discord/*/server.ts; }
+# The managed settings file $1 and each *.json in the managed-settings.d folder beside it (hidden ones left
+# out, in name order), for this Mac to merge as Claude Code does (SoloCrewSprite's channelsBlockedBy): each on
+# a line of its own, file, its path and its text, or unreadable and its path, in base64; the folder as
+# unreadable when it is there but can't be listed. What isn't there isn't said.
+managed_settings() {
+	section managed
+	ms_d="${'$'}{1%/*}/managed-settings.d"
+	[ -e "$1" ] && managed_file "$1"
+	if [ -d "$ms_d" ] && ls "$ms_d" >/dev/null 2>&1; then
+		for ms_f in "$ms_d"/*.json; do [ -e "$ms_f" ] && managed_file "$ms_f"; done
+	elif [ -e "$ms_d" ]; then
+		printf 'unreadable\t%s\n' "$(printf '%s' "$ms_d" | /usr/bin/base64)"
+	fi
+}
+managed_file() {
+	ms_n=$(printf '%s' "$1" | /usr/bin/base64)
+	if [ -f "$1" ] && ms_t=$(/usr/bin/base64 2>/dev/null < "$1"); then printf 'file\t%s\t%s\n' "$ms_n" "$ms_t"
+	else printf 'unreadable\t%s\n' "$ms_n"; fi
+}
+# Whether LM Studio is there: its lms is an executable file, looked at and never run.
+lmstudio() { [ -f "$HOME/.lmstudio/bin/lms" ] && [ -x "$HOME/.lmstudio/bin/lms" ]; }
 state_path() {
 	if [ "$config" = "$HOME/.claude" ]; then state="$HOME/.claude.json"; else state="$config/.claude.json"; fi
 	# A legacy .config.json in the config folder that Claude Code still uses, picked as this Mac's start
@@ -444,10 +477,11 @@ else
 fi
 finish`;
 
-// A config's check, for one the device offers or one of its agents uses (the values after the fourth).
+// A config's check, for one the device offers or one of its agents uses (the values after the fifth).
 // claude would make a config folder that isn't there yet, so it is asked only about one that is. It also
-// says whether git is there, which nothing waits for.
-const CHECK = `config=$1 probe=$2 brew_dirs=$3 xcode_select=$4; shift 4
+// says whether git is there, which nothing waits for, and what an agent on a model provider needs there:
+// LM Studio, and the managed settings.
+const CHECK = `config=$1 probe=$2 brew_dirs=$3 xcode_select=$4 managed=$5; shift 5
 h="$HOME/SoloCrew/harness/claude"
 known=0
 for c in "$@"; do [ "$c" = "$config" ] && known=1; done
@@ -460,11 +494,33 @@ say home "$HOME"
 search=$(tools_path)
 tmux=$(find_tool tmux); claude=$(find_tool claude); brew=$(find_tool brew)
 say tmux "$tmux"; say claude "$claude"; say brew "$brew"; say git_path "$(find_git)"
+lmstudio && say lmstudio 1
 if [ -n "$claude" ] && [ -d "$config" ]; then
 	say folder 1
 	section auth; claude_run auth status 2>/dev/null
 	section plugins; claude_run plugin list --json 2>/dev/null
 fi
+managed_settings "$managed"
+finish`;
+
+// The LLMs LM Studio has there, for the form once LM Studio is chosen: a script of its own, so a slow lms never
+// holds up the device's other reads. lms runs in the background, ended after $1 seconds by a watchdog whose
+// output goes nowhere (so the connection never waits for it); then its code, its list and its error's last
+// lines, the two in base64.
+const LMSTUDIO_MODELS = `seconds=$1 lms="$HOME/.lmstudio/bin/lms"
+section values
+lmstudio || { say missing 1; finish; }
+o=$(mktemp) && e=$(mktemp) || exit 3
+"$lms" ls --llm --json > "$o" 2> "$e" &
+p=$!
+( sleep "$seconds"; kill "$p" ) > /dev/null 2>&1 &
+k=$!
+wait "$p"; r=$?
+kill "$k" 2> /dev/null
+say code "$r"
+section list; /usr/bin/base64 < "$o"
+section error; tail -n 3 "$e" | /usr/bin/base64
+rm -f "$o" "$e"
 finish`;
 
 // What Homebrew's installer and every brew install there run under: one at a time on a device, from this
@@ -510,45 +566,58 @@ say git "$git_state"
 say git_reason "$git_reason"
 finish`;
 
-// Homebrew with its official installer, fetched to a file first, then tmux with it, when the account is
-// an administrator there; with Homebrew there already, only brew install tmux. The installer asks sudo
-// with -A, so SUDO_ASKPASS names a helper made for this install, in a folder of its own (0700) that a
-// trap removes on every exit; the helper holds no password, it prints the one in its environment. The
-// password, the last value, stays a variable of this shell, put only in the environment of sudo -k -v
-// and of lockf and the installer, and so of what the installer starts, whose sudo runs the helper: never
-// an argument, never in a file, nor in the environment of the login shell's probe, dseditgroup, curl or
-// brew install. sudo -k -v asks for it afresh, never trusting a cached sudo, and once (the helper answers
-// once while SOLOCREW_SUDO_ONCE names a file), so a wrong one fails once, before the installer runs. The
-// installer and brew install run under HOMEBREW_LOCK. What each step prints on its error output is kept
-// in memory, never in a file, as the installer's could hold anything; its last lines tell why one failed.
-// dseditgroup answers 67 for an account that isn't in admin, 64 when it can't look the account up.
-const HOMEBREW = `probe=$1 brew_dirs=$2 installer=$3 sudo=$4 groups=$5 password=$6; set --
-search=$(tools_path)
-w=$(mktemp -d) || exit 3
+// What HOMEBREW and KEEP_AWAKE share, each with sudo, groups (dseditgroup) and password among its values.
+// First a folder of the script's own (0700, from mktemp -d) for the askpass helper, which a trap removes on
+// every exit, running sudo -k first once sudo was asked, and how the script says how it ended. What each
+// step prints on its error output is kept in memory, never in a file, as an installer's could hold
+// anything; its last lines tell why one failed.
+const SUDO_SETUP = `w=$(mktemp -d) || exit 3
 asked=
 trap '[ -z "$asked" ] || "$sudo" -k 2>/dev/null; rm -rf "$w"' EXIT
 # A connection that closed shows when the script next writes: SIGPIPE, then the EXIT trap.
 trap 'exit 3' HUP INT TERM PIPE
 e=
 outcome() { section values; say outcome "$1"; }
-failed() { [ -z "$1" ] || e=$1; outcome failed; section error; printf '%s\\n' "$e" | tail -n 15 | /usr/bin/base64; finish; }
+failed() { [ -z "$1" ] || e=$1; outcome failed; section error; printf '%s\\n' "$e" | tail -n 15 | /usr/bin/base64; finish; }`;
+
+/**
+ * Then sudo -A -k with `args` (shell words), once the account is an administrator there: dseditgroup answers
+ * 67 for an account that isn't in admin, 64 when it can't look the account up. SUDO_ASKPASS names a helper
+ * made in the script's folder; the helper holds no password: it prints the one in its environment, which
+ * the password, the script's last value, reaches only in front of sudo, and takes it out of that
+ * environment first, so the rm it runs doesn't get it. sudo -k asks for it afresh, never trusting a cached
+ * sudo, and once (the helper answers once while SOLOCREW_SUDO_ONCE names a file), so a wrong one fails once.
+ */
+const sudoOnce = (args: string) => `e=$("$groups" -o checkmember -m "$USER" admin 2>&1)
+case $? in 0) ;; 67) outcome not-admin; finish ;; *) failed ;; esac
+h="$w/askpass"
+printf '%s\\n' '#!/bin/sh' 'p=$SOLOCREW_SUDO_PASSWORD; unset SOLOCREW_SUDO_PASSWORD' \\
+	'[ -z "$SOLOCREW_SUDO_ONCE" ] || /bin/rm "$SOLOCREW_SUDO_ONCE" 2>/dev/null || exit 1' \\
+	'printf "%s\\n" "$p"' > "$h" && chmod 700 "$h" && : > "$w/once" || exit 3
+asked=1
+# The password goes in front of a program alone: before a function or a special builtin, a POSIX
+# shell would keep it exported afterwards.
+e=$(SOLOCREW_SUDO_ONCE="$w/once" SOLOCREW_SUDO_PASSWORD=$password SUDO_ASKPASS=$h "$sudo" -A -k ${args} 2>&1) || {
+	# Only sudo's own count of a wrong one (in English: no locale reaches it) is a wrong password; any
+	# other refusal, before asking or after a right one (sudoers, an expired password), says why.
+	case $e in *'incorrect password attempt'*) outcome wrong-password; finish ;; esac
+	failed
+}`;
+
+// Homebrew with its official installer, fetched to a file first, then tmux with it, when the account is
+// an administrator there; with Homebrew there already, only brew install tmux. sudo -A -k -v (sudoOnce)
+// checks the password before the installer runs, so a wrong one fails once; the installer asks sudo with -A
+// too, through the same helper. The password, the last value, stays a variable of this shell, put only in
+// the environment of sudo -k -v and of lockf and the installer, and so of what the installer starts, whose
+// sudo runs the helper: never an argument, never in a file, nor in the environment of the login shell's
+// probe, dseditgroup, curl or brew install. The installer and brew install run under HOMEBREW_LOCK.
+const HOMEBREW = `probe=$1 brew_dirs=$2 installer=$3 sudo=$4 groups=$5 password=$6; set --
+search=$(tools_path)
+${SUDO_SETUP}
 locked() { case $1 in 0) ;; 75) outcome busy; finish ;; *) failed ;; esac; }
 mkdir -p "$HOME/.solocrew" || exit 3
 if ! brew=$(find_tool brew); then
-	e=$("$groups" -o checkmember -m "$USER" admin 2>&1)
-	case $? in 0) ;; 67) outcome not-admin; finish ;; *) failed ;; esac
-	h="$w/askpass"
-	printf '%s\\n' '#!/bin/sh' '[ -z "$SOLOCREW_SUDO_ONCE" ] || /bin/rm "$SOLOCREW_SUDO_ONCE" 2>/dev/null || exit 1' \\
-		'printf "%s\\n" "$SOLOCREW_SUDO_PASSWORD"' > "$h" && chmod 700 "$h" && : > "$w/once" || exit 3
-	asked=1
-	# The password goes in front of a program alone: before a function or a special builtin, a POSIX
-	# shell would keep it exported afterwards.
-	e=$(SOLOCREW_SUDO_ONCE="$w/once" SOLOCREW_SUDO_PASSWORD=$password SUDO_ASKPASS=$h "$sudo" -A -k -v 2>&1) || {
-		# Only sudo's own count of a wrong one (in English: no locale reaches it) is a wrong password; any
-		# other refusal, before asking or after a right one (sudoers, an expired password), says why.
-		case $e in *'incorrect password attempt'*) outcome wrong-password; finish ;; esac
-		failed
-	}
+${sudoOnce('-v')}
 	umask 022
 	e=$(/usr/bin/curl --disable -fsSL --max-time 120 -o "$w/install.sh" "$installer" 2>&1) || failed
 	e=$(NONINTERACTIVE=1 SOLOCREW_SUDO_PASSWORD=$password SUDO_ASKPASS=$h \\
@@ -562,6 +631,36 @@ e=$(PATH=$search ${HOMEBREW_LOCK} "$brew" install tmux 2>&1 > /dev/null)
 locked $?
 outcome installed
 say path "$(find_tool tmux)"
+finish`;
+
+// Keeps the device from going to sleep by itself on power: pmset -c sleep 0 as root, the AC Power setting
+// (a desktop Mac's only one; a laptop on battery still goes to sleep), when the account is an administrator
+// there. The one sudo -A -k (sudoOnce) runs pmset itself: -k keeps no credential, so checking with -v first
+// would leave a second sudo to ask again. The password, the last value, goes only into that sudo's
+// environment: never an argument, never in a file, nor in dseditgroup's or pmset's, which env -u starts
+// without it whatever sudoers keeps.
+const KEEP_AWAKE = `sudo=$1 groups=$2 pmset=$3 password=$4; set --
+${SUDO_SETUP}
+${sudoOnce('/usr/bin/env -u SOLOCREW_SUDO_PASSWORD -u SOLOCREW_SUDO_ONCE -u SUDO_ASKPASS "$pmset" -c sleep 0')}
+outcome done
+finish`;
+
+// What keeps the device from answering by itself, read without an administrator: pmset's custom settings
+// (sleepMinutes reads their AC Power part), the account that logs in by itself after a restart, if any, and
+// FileVault's state, which keeps any from doing so. defaults fails with 1 both while the key isn't there
+// (none does) and for a preference it can't read, so the key is missing only when its message names the key
+// ("Could not find key 'autoLoginUser' in domain …", or on older macOS "The domain/default pair of (…,
+// autoLoginUser) does not exist"); the value is said only when it read. A tool that is missing, or answers
+// otherwise, leaves its part unknown (sleepFrom).
+const SLEEP = `pmset=$1 defaults=$2 fdesetup=$3
+a=$("$defaults" read /Library/Preferences/com.apple.loginwindow autoLoginUser 2>&1); s=$?
+case $s:$a in 1:*autoLoginUser*) s=missing ;; esac
+section values
+say user "$USER"
+say auto_login_status "$s"
+if [ "$s" = 0 ]; then say auto_login "$a"; fi
+section pmset; "$pmset" -g custom 2>/dev/null
+section filevault; "$fdesetup" status 2>/dev/null
 finish`;
 
 // The folders under ~/SoloCrew/workspace, hidden ones and what is under them left out and links never
@@ -678,7 +777,8 @@ finish`;
 // checkout's main checkout, for a linked worktree whose gitdir leads back to it, as this Mac's start
 // finds it), the settings files whose \`env\`
 // reaches its sessions there (the config's, the Mac's managed settings, the main folder's own and its
-// checkout's), and Claude's state file (links followed, eight at most). A Steward's folder comes empty:
+// checkout's), and Claude's state file (links followed, eight at most), with what an agent on a model
+// provider needs there: LM Studio, and the managed settings. A Steward's folder comes empty:
 // it runs in the SoloCrew folder there, made when missing, as this Mac makes its own, and said as
 // `workspace`. First of all, as part of every start, the SoloCrew folder's history there is made
 // (`repository`); whether that worked is said, and the start goes on.
@@ -704,6 +804,7 @@ say tmux "$tmux"; say claude "$claude"; say bun "$bun"
 [ -d "$config" ] && say folder 1
 say git "$git_state"; say git_reason "$git_reason"
 say main_checkout "$(main_of "$main_root")"
+lmstudio && say lmstudio 1
 if [ -n "$list" ] && pl=$(mktemp); then
 	printf '%s' "$list" > "$pl"
 	i=0
@@ -724,6 +825,7 @@ copies
 for f in "$config/settings.json" "$managed" ${projectSettingsIn('$main', '$main_root')}; do
 	[ -f "$f" ] && { section "settings:$f"; /usr/bin/base64 < "$f"; }
 done
+managed_settings "$managed"
 state_body
 finish`;
 
@@ -975,8 +1077,20 @@ const first = (answer: Answer, name: string): string => answer.values.get(name)?
 
 export type DeviceAnswer =
 	| ({readonly ok: true} & Answer)
-	/** `unreachable`: ssh itself failed (exit 255) or timed out; else the script failed, saying why. */
-	| {readonly ok: false; readonly unreachable: boolean; readonly reason: string};
+	/**
+	 * `unreachable`: ssh itself failed (exit 255) or timed out; else the script failed, saying why. `problem`: how
+	 * runOnDevice read the failure (sshProblem), which says how ssh failed when `unreachable` (`failed`: in no
+	 * known way); null on this Mac (askHere) and for a script that ended well without saying so (NOT_RUN).
+	 * `outOfReach`: why no answer came at all, as Tailscale on this Mac said right then (whyOutOfReach); null
+	 * otherwise.
+	 */
+	| {
+			readonly ok: false;
+			readonly unreachable: boolean;
+			readonly problem: DeviceOutput['problem'];
+			readonly outOfReach: SoloCrewOutOfReach | null;
+			readonly reason: string;
+	  };
 
 /** Runs one of the scripts on the device over its key-only login. */
 export async function askDevice(
@@ -993,10 +1107,43 @@ export async function askDevice(
 	if (result.problem !== null) {
 		// ssh exits with 255 for its own errors, and a timeout kills it (or ssh never ran); any other code is the script's.
 		const unreachable = result.code === null || result.code === 255;
-		return {ok: false, unreachable, reason: result.reason ?? result.problem};
+		const why = await whyOutOfReach(tools, device, result);
+		return {ok: false, unreachable, problem: result.problem, outOfReach: why, reason: result.reason ?? result.problem};
 	}
 	const answer = readAnswer(result.stdout);
-	return answer === null ? {ok: false, unreachable: false, reason: NOT_RUN} : {ok: true, ...answer};
+	return answer === null
+		? {ok: false, unreachable: false, problem: null, outOfReach: null, reason: NOT_RUN}
+		: {ok: true, ...answer};
+}
+
+/**
+ * Why the device didn't answer at all, asked of Tailscale on this Mac (outOfReach) only once ssh has failed;
+ * null for any other failure. Tailscale not connected here is why, whatever ssh said. With it connected, two
+ * failures keep their own reason: a name that doesn't resolve isn't a device asleep, as MagicDNS answers for
+ * an offline one too (this Mac doesn't use Tailscale's DNS, or the device was renamed since pairing); and a
+ * login this Mac's own time limit ended got through (ssh's ConnectTimeout covers the connection and its
+ * handshake), so it says why only when Tailscale says when it last saw the device, offline.
+ */
+async function whyOutOfReach(
+	tools: DeviceTools,
+	device: SoloCrewDeviceRecord,
+	result: DeviceOutput,
+): Promise<SoloCrewOutOfReach | null> {
+	if (result.problem !== 'offline') return null;
+	const why = await outOfReach(tools, device.address);
+	if (why.reach === 'tailscale-off') return why;
+	if (result.reason?.includes('Could not resolve hostname')) return null;
+	return result.reason === NO_ANSWER && why.lastSeen === null ? null : why;
+}
+
+/**
+ * What a device call that got no answer rejects with: why the device is out of reach (outOfReachError), for
+ * the window to say in its own words, or ssh's or the script's reason.
+ */
+function notReached(device: SoloCrewDeviceRecord, answer: Extract<DeviceAnswer, {ok: false}>): Error {
+	return answer.outOfReach === null
+		? new Error(`Couldn’t reach ${device.name}: ${answer.reason}`)
+		: outOfReachError(answer.outOfReach);
 }
 
 /**
@@ -1017,6 +1164,8 @@ export async function askHere(
 	return {
 		ok: false,
 		unreachable: false,
+		problem: null,
+		outOfReach: null,
 		reason: result.code === null ? NO_ANSWER : said || 'The scan stopped before its end',
 	};
 }
@@ -1095,6 +1244,14 @@ export interface DeviceSetting {
 	readonly launchctl: string;
 	/** What says where Apple's Command Line Tools are there, whose git the /usr/bin/git stub runs. */
 	readonly xcodeSelect: string;
+	/** Claude Code's managed settings file there, beside its managed-settings.d folder. */
+	readonly managedSettings: string;
+	/** What reads and sets when the device goes to sleep by itself. */
+	readonly pmset: string;
+	/** What reads which account logs in there by itself after a restart. */
+	readonly defaults: string;
+	/** What says whether FileVault is on there. */
+	readonly fdesetup: string;
 }
 
 export const DEVICE_SETTING: DeviceSetting = {
@@ -1110,6 +1267,10 @@ export const DEVICE_SETTING: DeviceSetting = {
 	dseditgroup: '/usr/sbin/dseditgroup',
 	launchctl: '/bin/launchctl',
 	xcodeSelect: GIT_SETTING.xcodeSelect,
+	managedSettings: MANAGED_SETTINGS,
+	pmset: '/usr/bin/pmset',
+	defaults: '/usr/bin/defaults',
+	fdesetup: '/usr/bin/fdesetup',
 };
 
 export const DEVICE_REMOVED = 'This device was removed from this Mac';
@@ -1126,8 +1287,9 @@ function failedStatus(problem: SoloCrewProblem | null, lines: string | null = nu
 	};
 }
 
-function unreachable(reason: string): SoloCrewStatus {
-	return {...failedStatus('device-unreachable'), state: 'unreachable', reason};
+/** An agent whose device can't be reached, or is no longer paired; why, when the device didn't answer at all. */
+function unreachable(reason: string, why: SoloCrewOutOfReach | null = null): SoloCrewStatus {
+	return {...failedStatus('device-unreachable'), state: 'unreachable', reason, ...(why !== null && {outOfReach: why})};
 }
 
 /** The agent's status from what a script printed of tmux and ps there, as SoloCrewSprite reads them here. */
@@ -1180,7 +1342,7 @@ function statusFrom(
 
 /** What a failed answer means for an agent: its device out of reach, or a step that failed there. */
 function notAnswered(answer: Extract<DeviceAnswer, {ok: false}>): SoloCrewStatus {
-	if (answer.unreachable) return unreachable(answer.reason);
+	if (answer.unreachable) return unreachable(answer.reason, answer.outOfReach);
 	throw new Error(answer.reason);
 }
 
@@ -1197,7 +1359,9 @@ export async function deviceAgentStatus(
 	const values = [knownTmux(device), PROBE_SCRIPT, setting.brewDirs, socket, session, owner.value, PANE_FORMAT];
 	const answer = await askDevice(tools, paths, device, STATUS, values);
 	if (!answer.ok)
-		return answer.unreachable ? unreachable(answer.reason) : {...failedStatus('start-error'), reason: answer.reason};
+		return answer.unreachable
+			? unreachable(answer.reason, answer.outOfReach)
+			: {...failedStatus('start-error'), reason: answer.reason};
 	remember(device, answer);
 	return statusFrom(tools, paths, device, owner, answer);
 }
@@ -1405,7 +1569,7 @@ export async function startOnDevice(
 			PANE_FORMAT,
 			claudeConfig,
 			folder,
-			MANAGED_SETTINGS,
+			setting.managedSettings,
 			setting.xcodeSelect,
 			GIT_RULES,
 			START_AGENTS_SCRIPT,
@@ -1419,12 +1583,14 @@ export async function startOnDevice(
 		logger.warn('SoloCrew keeps no history of a device’s SoloCrew folder', {state: git.state});
 	// Where claude runs: an agent's main folder, or a Steward's, the SoloCrew folder there as the device said it.
 	const main = folder === '' ? first(inspected, 'workspace') : folder;
-	for (const [name, encoded] of inspected.sections) {
-		const file = name.startsWith('settings:') ? name.slice('settings:'.length) : null;
-		if (file !== null && settingsAddPluginFolders(Buffer.from(encoded, 'base64').toString('utf8'))) {
-			throw new Error(pluginFoldersProblem(file));
-		}
-	}
+	// The settings files whose env reaches claude there, in the order this Mac reads its own.
+	const settings = [...inspected.sections].flatMap(([name, encoded]) =>
+		name.startsWith('settings:')
+			? [{path: name.slice('settings:'.length), text: Buffer.from(encoded, 'base64').toString('utf8')}]
+			: [],
+	);
+	const pluginFolders = settings.find((file) => settingsAddPluginFolders(file.text));
+	if (pluginFolders !== undefined) throw new Error(pluginFoldersProblem(pluginFolders.path));
 	remember(device, inspected);
 	const current = statusFrom(tools, paths, device, owner, inspected);
 	if (current.problem === 'window-taken') return {...current, state: 'failed'};
@@ -1436,6 +1602,15 @@ export async function startOnDevice(
 		const loginCommand = deviceLoginCommand(tools, paths, device, home, claudeConfig, claude);
 		return {...failedStatus('not-logged-in'), loginCommand};
 	}
+	// fork: what an agent on a model provider can't start without there, as this Mac's start checks its own.
+	const managedFiles = managedSettingsFrom(inspected);
+	const refused = providerRefusal(start.provider, start.model, {
+		mac: device.name,
+		lmStudio: first(inspected, 'lmstudio') === '1',
+		channelsBlockedBy: channelsBlockedBy(setting.managedSettings, managedFiles),
+		settings: [...settings, ...managedFiles],
+	});
+	if (refused !== null) return {...failedStatus(refused.problem), reason: refused.reason};
 	// Made again here, it would be empty, and the agent would run there. A Steward's the device made.
 	const realMain = first(inspected, 'main').normalize('NFC');
 	if (realMain === '' && folder === '') throw new Error(`The SoloCrew folder ${main} couldn’t be made`);
@@ -1493,6 +1668,9 @@ export async function startOnDevice(
 			workspace: main,
 			extraFolders: start.extraFolders,
 			skipPermissions: start.skipPermissions,
+			// With LM Studio, its step too: an agent its login list starts loads its model the same way. The
+			// entry holds no secret, as LM Studio's token is a placeholder.
+			provider: start.provider,
 			model: start.model,
 			effort: start.effort,
 			instructions: start.instructions,
@@ -1550,7 +1728,7 @@ export async function deviceClaudeConfigs(
 	recorded: ReadonlyArray<string>,
 ): Promise<Array<string>> {
 	const answer = await askDevice(tools, paths, device, CONFIGS, []);
-	if (!answer.ok) throw new Error(`Couldn’t reach ${device.name}: ${answer.reason}`);
+	if (!answer.ok) throw notReached(device, answer);
 	return offeredConfigs(answer, recorded);
 }
 
@@ -1597,16 +1775,22 @@ export async function checkOnDevice(
 		PROBE_SCRIPT,
 		setting.brewDirs,
 		setting.xcodeSelect,
+		setting.managedSettings,
 		...recorded,
 	]);
-	if (!answer.ok) throw new Error(`Couldn’t reach ${device.name}: ${answer.reason}`);
+	if (!answer.ok) throw notReached(device, answer);
 	if (answer.values.has('unknown')) throw new Error('Unknown Claude config');
 	remember(device, answer);
 	const claude = first(answer, 'claude');
 	const missing = TOOLS.filter((tool) => first(answer, tool) === '');
 	const loginCommand = deviceLoginCommand(tools, paths, device, first(answer, 'home'), claudeConfig, claude);
-	// Said apart from `missing`: nothing waits for git.
-	const there = {homebrew: first(answer, 'brew') !== '', git: first(answer, 'git_path') !== ''};
+	// Said apart from `missing`: nothing waits for git, nor for what an agent on a model provider needs there.
+	const there = {
+		homebrew: first(answer, 'brew') !== '',
+		git: first(answer, 'git_path') !== '',
+		lmStudio: first(answer, 'lmstudio') === '1',
+		providerChannelsBlockedBy: channelsBlockedBy(setting.managedSettings, managedSettingsFrom(answer)),
+	};
 	if (claude === '')
 		return {missing, loggedIn: null, subscription: null, pluginInstalled: null, loginCommand, ...there};
 	if (first(answer, 'folder') !== '1') {
@@ -1615,6 +1799,38 @@ export async function checkOnDevice(
 	const auth = readAuthStatus(answer.sections.get('auth') ?? '');
 	const pluginInstalled = (discordPluginEntries(answer.sections.get('plugins') ?? '') ?? []).length > 0;
 	return {...auth, missing, pluginInstalled, loginCommand, ...there};
+}
+
+/** The managed settings a script's managed_settings reported, in its order, for channelsBlockedBy. */
+function managedSettingsFrom(answer: Answer): Array<SettingsText> {
+	return (answer.sections.get('managed') ?? '').split('\n').flatMap((line): Array<SettingsText> => {
+		const [kind, name, text] = line.split('\t');
+		if (name === undefined || name === '') return [];
+		const file = Buffer.from(name, 'base64').toString('utf8');
+		if (kind === 'unreadable') return [{path: file, text: null}];
+		// An empty file's line ends in its tab, which the answer loses when that line is the section's last.
+		return kind === 'file' ? [{path: file, text: Buffer.from(text ?? '', 'base64').toString('utf8')}] : [];
+	});
+}
+
+/**
+ * The LLMs LM Studio has on the device, as lmStudioModelsHere lists this Mac's (LMSTUDIO_MODELS); `seconds`
+ * is how long lms gets there.
+ */
+export async function lmStudioModelsOnDevice(
+	tools: DeviceTools,
+	paths: SoloCrewPaths,
+	device: SoloCrewDeviceRecord,
+	seconds = LMSTUDIO_LIST_MS / 1000,
+): Promise<SoloCrewLmStudioModels> {
+	const answer = await askDevice(tools, paths, device, LMSTUDIO_MODELS, [String(seconds)]);
+	if (!answer.ok) throw new Error(`Couldn’t reach ${device.name}: ${answer.reason}`);
+	if (answer.values.has('missing')) return {installed: false, models: [], reason: null};
+	const decoded = (section: string) => Buffer.from(answer.sections.get(section) ?? '', 'base64').toString('utf8');
+	const code = Number(first(answer, 'code'));
+	// Ended by the script's watchdog (SIGTERM): no answer in time, as this Mac's own run says.
+	// ponytail: an lms that ends with 143 by itself reads as that too.
+	return readLmStudioList(code === 143 ? null : code, decoded('list'), decoded('error'));
 }
 
 /**
@@ -1629,7 +1845,7 @@ export async function repositoryOnDevice(
 ): Promise<SoloCrewGit> {
 	const values = [PROBE_SCRIPT, setting.brewDirs, setting.xcodeSelect, GIT_RULES, START_AGENTS_SCRIPT];
 	const answer = await askDevice(tools, paths, device, REPOSITORY, values);
-	if (!answer.ok) throw new Error(`Couldn’t reach ${device.name}: ${answer.reason}`);
+	if (!answer.ok) throw notReached(device, answer);
 	return gitFrom(answer);
 }
 
@@ -1664,6 +1880,20 @@ export async function installOnDevice(
 	if (first(answer, 'path') === '') throw new Error(`No ${tool} was found after installing it`);
 }
 
+// Nothing there prints the password, but what comes back is shown: it never holds it.
+const hidden = (text: string, password: string) => text.replaceAll(password, '…');
+
+/**
+ * Why a script with SUDO_SETUP failed, from its error section: the last lines of what the step that failed
+ * printed on its error output, the password hidden before they are trimmed, as one may start or end with a
+ * space.
+ */
+function sudoFailure(answer: Answer, password: string): string {
+	const error = Buffer.from(answer.sections.get('error') ?? '', 'base64').toString('utf8');
+	const lines = lastLines(hidden(error, password));
+	return lines === '' ? 'It printed nothing on its error output' : lines;
+}
+
 /**
  * Installs Homebrew, then tmux, on the device (HOMEBREW) with the password of its account there, which
  * goes there only in the script on ssh's standard input and isn't kept once the call ends.
@@ -1680,21 +1910,97 @@ export async function installHomebrewOnDevice(
 	const answer = await oneInstallOn(device, () =>
 		askDevice(tools, paths, device, HOMEBREW, [...values, password], timeoutMs),
 	);
-	// Nothing there prints it, but what comes back is shown: it never holds the password.
-	const hidden = (text: string) => text.replaceAll(password, '…');
 	if (!answer.ok) {
 		if (answer.reason === NO_ANSWER) return {outcome: 'timeout', reason: null};
-		return {outcome: answer.unreachable ? 'unreachable' : 'failed', reason: hidden(answer.reason)};
+		return {outcome: answer.unreachable ? 'unreachable' : 'failed', reason: hidden(answer.reason, password)};
 	}
 	const outcome = first(answer, 'outcome');
 	if (outcome === 'not-admin' || outcome === 'wrong-password' || outcome === 'busy') return {outcome, reason: null};
-	if (outcome === 'failed') {
-		// Hidden before trimming: a password may start or end with a space.
-		const lines = lastLines(hidden(Buffer.from(answer.sections.get('error') ?? '', 'base64').toString('utf8')));
-		return {outcome, reason: lines === '' ? 'It printed nothing on its error output' : lines};
-	}
+	if (outcome === 'failed') return {outcome, reason: sudoFailure(answer, password)};
 	if (outcome === 'installed' && first(answer, 'path') !== '') return {outcome, reason: null};
 	return {outcome: 'failed', reason: 'No tmux was found after installing it'};
+}
+
+/**
+ * Keeps the device from going to sleep by itself on power (KEEP_AWAKE) with the password of its account
+ * there, which goes there only in the script on ssh's standard input and isn't kept once the call ends.
+ */
+export async function keepAwakeOnDevice(
+	tools: DeviceTools,
+	paths: SoloCrewPaths,
+	device: SoloCrewDeviceRecord,
+	password: string,
+	setting: DeviceSetting = DEVICE_SETTING,
+): Promise<SoloCrewKeepAwake> {
+	const values = [setting.sudo, setting.dseditgroup, setting.pmset, password];
+	const answer = await askDevice(tools, paths, device, KEEP_AWAKE, values);
+	if (!answer.ok) {
+		const reason = hidden(answer.reason, password);
+		if (!answer.unreachable) return {outcome: 'failed', reason};
+		// Nothing changed only when ssh turned the login away before the script ran: Remote Login off, the key
+		// refused, another host key, or a connection it never made, as its own words show: "ssh: connect to host
+		// <host> port 22: <why>" (timed out, no route, a network it can't reach) or a name it couldn't resolve.
+		// Any other way it failed, pmset may have run there: a login this Mac's own time limit ended got through
+		// (ssh's ConnectTimeout bounds the connection and its handshake), and a session that timed out later,
+		// which sshProblem reads as offline too ("packet_write_wait: Connection to <host> port 22: Operation
+		// timed out", say), one that dropped, or an ssh failure of no known kind can come while the script runs.
+		const turnedAway =
+			answer.problem === 'remote-login-off' ||
+			answer.problem === 'denied' ||
+			answer.problem === 'host-key-changed' ||
+			(answer.problem === 'offline' && /connect to host|Could not resolve hostname/.test(answer.reason));
+		return {outcome: turnedAway ? 'unreachable' : 'unconfirmed', reason};
+	}
+	const outcome = first(answer, 'outcome');
+	if (outcome === 'done' || outcome === 'wrong-password' || outcome === 'not-admin') return {outcome, reason: null};
+	return {outcome: 'failed', reason: sudoFailure(answer, password)};
+}
+
+/**
+ * After how many minutes without use a Mac goes to sleep by itself on power, from what `pmset -g custom`
+ * prints: the `sleep` of its AC Power part (a desktop Mac's only one; a laptop's Battery Power part is left
+ * out), 0 for never; null when it says none.
+ */
+export function sleepMinutes(custom: string): number | null {
+	let ac = false;
+	for (const line of custom.split('\n')) {
+		// A part's name starts its line, and its settings are indented under it; "Sleep On Power Button" isn't one.
+		if (!/^\s/.test(line)) ac = line.trim() === 'AC Power:';
+		const sleep = ac ? /^\s+sleep\s+(\d+)(\s|$)/.exec(line) : null;
+		if (sleep?.[1] !== undefined) return Number(sleep[1]);
+	}
+	return null;
+}
+
+/** What SLEEP found there, each part unknown (null) unless it read cleanly. */
+function sleepFrom(answer: Answer): SoloCrewDeviceSleep {
+	const status = first(answer, 'auto_login_status');
+	let autoLogin: boolean | null = null;
+	// No such key there: nobody logs in by itself. Any other failure, a preference defaults can't read, is unknown.
+	if (status === 'missing') autoLogin = false;
+	// Compared with the account's name as sshd gave it to the login, as the login window keeps it.
+	else if (status === '0' && first(answer, 'user') !== '')
+		autoLogin = first(answer, 'auto_login') === first(answer, 'user');
+	const fileVault = (answer.sections.get('filevault') ?? '').split('\n')[0];
+	let on: boolean | null = null;
+	if (fileVault === 'FileVault is On.') on = true;
+	else if (fileVault === 'FileVault is Off.') on = false;
+	return {sleepMinutes: sleepMinutes(answer.sections.get('pmset') ?? ''), autoLogin, fileVault: on};
+}
+
+/**
+ * When the device goes to sleep by itself, whether the account this Mac uses there logs in by itself after a
+ * restart, and whether FileVault is on (SLEEP): read-only, without an administrator.
+ */
+export async function sleepOnDevice(
+	tools: DeviceTools,
+	paths: SoloCrewPaths,
+	device: SoloCrewDeviceRecord,
+	setting: DeviceSetting = DEVICE_SETTING,
+): Promise<SoloCrewDeviceSleep> {
+	const answer = await askDevice(tools, paths, device, SLEEP, [setting.pmset, setting.defaults, setting.fdesetup]);
+	if (!answer.ok) throw notReached(device, answer);
+	return sleepFrom(answer);
 }
 
 // Each device's last folder listing, so each pause in typing a filter doesn't log in there again.
@@ -1705,7 +2011,7 @@ function folderListing(tools: DeviceTools, paths: SoloCrewPaths, device: SoloCre
 	const kept = folderListings.get(device.id);
 	if (kept !== undefined && Date.now() - kept.at < 30_000) return kept.listing;
 	const listing = askDevice(tools, paths, device, FOLDERS, []).then((answer) => {
-		if (!answer.ok) throw new Error(`Couldn’t reach ${device.name}: ${answer.reason}`);
+		if (!answer.ok) throw notReached(device, answer);
 		return answer;
 	});
 	folderListings.set(device.id, {at: Date.now(), listing});
@@ -1759,8 +2065,7 @@ export async function createDeviceFolder(
 	const answer = await askDevice(tools, paths, device, CREATE_FOLDER, [name]).finally(() =>
 		folderListings.delete(device.id),
 	);
-	if (!answer.ok)
-		throw new Error(answer.unreachable ? `Couldn’t reach ${device.name}: ${answer.reason}` : answer.reason);
+	if (!answer.ok) throw answer.unreachable ? notReached(device, answer) : new Error(answer.reason);
 	// No more than the path's own folders, the most it can have made: only these are ever taken back.
 	const made = (answer.values.get('made') ?? []).slice(0, name.split('/').length);
 	return {folder: first(answer, 'folder'), made};
@@ -1796,7 +2101,7 @@ export async function devicePaths(
 	readonly unreadable: ReadonlySet<string>;
 }> {
 	const answer = await askDevice(tools, paths, device, PATHS, [main, ...folders]);
-	if (!answer.ok) throw new Error(`Couldn’t reach ${device.name}: ${answer.reason}`);
+	if (!answer.ok) throw notReached(device, answer);
 	return {
 		main: answer.values.get('main')?.[0] ?? null,
 		folders: new Set(answer.values.get('folder') ?? []),

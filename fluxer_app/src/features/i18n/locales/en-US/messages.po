@@ -24,6 +24,11 @@ msgstr "--{name} isn't a Fluxer variable and isn't set anywhere in your CSS."
 msgid "... turn dense mode on. Nice!"
 msgstr "... turn dense mode on. Nice!"
 
+#. On the Devices tab once another Mac no longer goes to sleep by itself after a while without use when it’s on power. It still sleeps on battery, and a laptop still sleeps when its lid is closed. {device} is that Mac’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "{device} no longer goes to sleep by itself while it’s plugged in."
+msgstr "{device} no longer goes to sleep by itself while it’s plugged in."
+
 #. Shown on the Agents tab when the signed-in account isn’t the agent’s owner. {name} is the agent’s name, {owner} an account name, {server} a host name.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "{name} belongs to {owner} on {server} and only listens to that account."
@@ -33,6 +38,21 @@ msgstr "{name} belongs to {owner} on {server} and only listens to that account."
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "{name} couldn’t start: {reason}"
 msgstr "{name} couldn’t start: {reason}"
+
+#. On the Devices tab, under a Mac that goes to sleep by itself while it’s on power. {name} is that Mac’s name; {minutes} is a number of minutes.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "{name} goes to sleep after {minutes, plural, one {# minute} other {# minutes}} without use. While it sleeps, its agents don’t answer."
+msgstr "{name} goes to sleep after {minutes, plural, one {# minute} other {# minutes}} without use. While it sleeps, its agents don’t answer."
+
+#. Why this Mac can’t reach another Mac, on the Devices tab, in the Device field and wherever SoloCrew says why, when Tailscale on this Mac doesn’t say when it last saw it. {name} is that Mac’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "{name} is offline right now: it may be asleep, shut down or not connected to Tailscale."
+msgstr "{name} is offline right now: it may be asleep, shut down or not connected to Tailscale."
+
+#. As the message without “Last seen”, when Tailscale on this Mac says when it last saw that Mac. {name} is that Mac’s name; {time} says when, such as 5 minutes ago.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "{name} is offline right now: it may be asleep, shut down or not connected to Tailscale. Last seen {time}."
+msgstr "{name} is offline right now: it may be asleep, shut down or not connected to Tailscale. Last seen {time}."
 
 #. Shown when Create an Agent has finished, above the agent’s status and the button that opens its channel. {name} is the agent’s name.
 #: src/features/solocrew/SoloCrewMessages.ts
@@ -74,6 +94,11 @@ msgstr "Add a config folder…"
 msgid "Add a folder…"
 msgstr "Add a folder…"
 
+#. Reminder on the Devices tab under a Mac where the account this Mac uses there doesn’t log in by itself after a restart. {name} is that Mac’s name, {user} that account, the one its agents run as, so another account logging in doesn’t bring them back; the path names the macOS settings; use the names macOS shows in your language.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "After a restart, {name}’s agents come back once {user} logs in there. To have them come back by themselves, turn on automatic login for {user} in System Settings → Users & Groups."
+msgstr "After a restart, {name}’s agents come back once {user} logs in there. To have them come back by themselves, turn on automatic login for {user} in System Settings → Users & Groups."
+
 #. Label of the name field in Create an Agent.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "Agent name"
@@ -88,6 +113,31 @@ msgstr "Agents"
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "Change…"
 msgstr "Change…"
+
+#. On the Devices tab when keeping another Mac from going to sleep by itself may have worked there but its answer was lost on the way, until its setting is read again; the Check again button it names follows. {device} is that Mac’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Couldn’t confirm that {device} took the change: its answer didn’t come back. Check again to read its setting."
+msgstr "Couldn’t confirm that {device} took the change: its answer didn’t come back. Check again to read its setting."
+
+#. On the Devices tab when keeping another Mac from going to sleep by itself failed. {device} is that Mac’s name; {reason} is the error, in English.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Couldn’t keep {device} awake: {reason}"
+msgstr "Couldn’t keep {device} awake: {reason}"
+
+#. On the Devices tab when keeping another Mac from going to sleep by itself didn’t run there, as this Mac couldn’t reach that Mac or sign in to it, so its setting is as it was; SoloCrew checks that Mac again meanwhile and says why. {device} is that Mac’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Couldn’t reach {device}, so nothing changed there. Try again."
+msgstr "Couldn’t reach {device}, so nothing changed there. Try again."
+
+#. Body of the dialog that asks for the password before keeping another Mac from going to sleep by itself; the password field follows. {device} is that Mac’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Enter the password of the account this Mac uses on {device}: only an administrator can change when it goes to sleep. It’s used for this change only and isn’t kept."
+msgstr "Enter the password of the account this Mac uses on {device}: only an administrator can change when it goes to sleep. It’s used for this change only and isn’t kept."
+
+#. Reminder on the Devices tab under a Mac with FileVault on, which keeps its account from logging in by itself after a restart. {name} is that Mac’s name, {user} the account this Mac uses there, the one its agents run as; FileVault is macOS’s disk encryption, named as macOS names it.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "FileVault is on, so {name} can’t log in by itself: after a restart, {user} has to log in there before its agents come back."
+msgstr "FileVault is on, so {name} can’t log in by itself: after a restart, {user} has to log in there before its agents come back."
 
 #. Said under the SoloCrew folder on the Folder tab of SoloCrew settings when SoloCrew keeps its git history. Keep the path as it is.
 #: src/features/solocrew/SoloCrewMessages.ts
@@ -118,6 +168,26 @@ msgstr "Apple’s installer opened in a window of its own. It takes a few minute
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "Couldn’t open Apple’s installer: {reason}"
 msgstr "Couldn’t open Apple’s installer: {reason}"
+
+#. Title of the dialog that asks for the password before keeping another Mac from going to sleep by itself. {device} is that Mac’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Keep {device} awake?"
+msgstr "Keep {device} awake?"
+
+#. Button on the Devices tab under a Mac that goes to sleep by itself, and in the dialog it opens: it keeps that Mac from going to sleep by itself while it’s on power.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Keep it awake"
+msgstr "Keep it awake"
+
+#. Why this Mac can’t reach another Mac, or add one, while Tailscale isn’t running or connected here; on the Devices tab, in Add a Device, in the Device field and wherever SoloCrew says why a Mac is out of reach.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Tailscale isn’t connected on this Mac. Connect it, then try again."
+msgstr "Tailscale isn’t connected on this Mac. Connect it, then try again."
+
+#. On the Devices tab when keeping another Mac awake stopped, before asking anything, because the account isn’t an administrator there. {device} is that Mac’s name; the path names the macOS settings; use the names macOS shows in your language.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "The account this Mac uses on {device} isn’t an administrator there, so it can’t keep {device} awake. Make it one in System Settings → Users & Groups on {device}, then try again."
+msgstr "The account this Mac uses on {device} isn’t an administrator there, so it can’t keep {device} awake. Make it one in System Settings → Users & Groups on {device}, then try again."
 
 #. Under the community field of Create an Agent, when the user lost the permissions to add the bot or make its channel in the community a failed try used. {permissions} lists the permissions’ names as the permission settings show them.
 #: src/features/solocrew/SoloCrewMessages.ts
@@ -667,7 +737,7 @@ msgstr "Every other Mac on your tailnet is already added. To add another, instal
 msgid "It doesn’t show the host key recorded when it was added, so this Mac won’t connect. That happens when macOS was reinstalled on it, or when its Tailscale name now belongs to another Mac. Only if you know why, remove it and add it again."
 msgstr "It doesn’t show the host key recorded when it was added, so this Mac won’t connect. That happens when macOS was reinstalled on it, or when its Tailscale name now belongs to another Mac. Only if you know why, remove it and add it again."
 
-#. Label of the password field in Add a Device, and in the dialog before installing Homebrew on another Mac: the password of that account on the other Mac. {name} is the Mac’s name.
+#. Label of the password field in Add a Device, and in the dialog before installing Homebrew on, or keeping awake, another Mac: the password of that account on the other Mac. {name} is the Mac’s name.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "Password on {name}"
 msgstr "Password on {name}"
@@ -945,7 +1015,7 @@ msgstr "Install Homebrew and tmux on {device}?"
 msgid "Enter the password of the account this Mac uses on {device}, for the steps that need an administrator. It’s used for this install only and isn’t kept."
 msgstr "Enter the password of the account this Mac uses on {device}, for the steps that need an administrator. It’s used for this install only and isn’t kept."
 
-#. In the dialog that asks for the password before installing Homebrew and tmux on another Mac, when the password typed last didn’t work there, and under the install button until the next try. {device} is that Mac’s name.
+#. In the dialog that asks for the password before installing Homebrew and tmux on another Mac, or before keeping it awake, when the password typed last didn’t work there, and under the install button, or on the Devices tab, until the next try. {device} is that Mac’s name.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "{device} didn’t take that password. Try again."
 msgstr "{device} didn’t take that password. Try again."

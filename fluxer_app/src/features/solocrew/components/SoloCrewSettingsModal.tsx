@@ -37,7 +37,14 @@ import {
 	useUsernameField,
 } from '@app/features/solocrew/components/CreateAgentForm';
 import {DeviceStewardForm} from '@app/features/solocrew/components/DeviceStewardForm';
-import {DevicesPage, deviceLabel, useDevices} from '@app/features/solocrew/components/Devices';
+import {
+	DevicePasswordModal,
+	DevicesPage,
+	deviceFailureText,
+	deviceLabel,
+	outOfReachText,
+	useDevices,
+} from '@app/features/solocrew/components/Devices';
 import {OPENAB_PROBLEMS, OpenAbNote} from '@app/features/solocrew/components/OpenAbFields';
 import styles from '@app/features/solocrew/components/SoloCrewSettingsModal.module.css';
 import {
@@ -47,6 +54,7 @@ import {
 	type InstallFailure,
 	stillMissing,
 } from '@app/features/solocrew/DeviceInstalls';
+import {type DeviceFailure, deviceFailure} from '@app/features/solocrew/DeviceReach';
 import {deviceStewardSetup, residentMark} from '@app/features/solocrew/DeviceStewardSetup';
 import {forumConversion, oldChannelName} from '@app/features/solocrew/ForumConversion';
 import {newBots} from '@app/features/solocrew/NewBots';
@@ -89,6 +97,7 @@ import {
 	type SoloCrewDeviceRecord,
 	type SoloCrewDeviceSteward,
 	type SoloCrewDeviceTool,
+	type SoloCrewOutOfReach,
 	type SoloCrewProblem,
 	type SoloCrewSprite,
 	type SoloCrewSpriteState,
@@ -188,6 +197,9 @@ const PROBLEMS: Readonly<Record<SoloCrewProblem, MessageDescriptor>> = {
 	'window-taken': M.PROBLEM_WINDOW_TAKEN_DESCRIPTOR,
 	'start-error': M.PROBLEM_START_ERROR_DESCRIPTOR,
 	'device-unreachable': M.PROBLEM_DEVICE_UNREACHABLE_DESCRIPTOR,
+	// fork: an agent on a model provider's; their reason says what, until they get copy of their own.
+	'provider-key-missing': M.PROBLEM_START_ERROR_DESCRIPTOR,
+	'channels-blocked': M.PROBLEM_START_ERROR_DESCRIPTOR,
 };
 
 /** The Steward's problems, with the agent's name where they name the Steward. */
@@ -198,6 +210,8 @@ const AGENT_PROBLEMS: Readonly<Record<SoloCrewProblem, MessageDescriptor>> = {
 	'tmux-failed': M.AGENT_PROBLEM_TMUX_DESCRIPTOR,
 	'window-taken': M.AGENT_PROBLEM_WINDOW_TAKEN_DESCRIPTOR,
 	'start-error': M.AGENT_PROBLEM_START_ERROR_DESCRIPTOR,
+	'provider-key-missing': M.AGENT_PROBLEM_START_ERROR_DESCRIPTOR,
+	'channels-blocked': M.AGENT_PROBLEM_START_ERROR_DESCRIPTOR,
 };
 
 /**
@@ -322,7 +336,7 @@ export function SkipPermissionsChoice({
 interface FolderCheck {
 	readonly key: string;
 	readonly result: SoloCrewCheck | null;
-	readonly error: string | null;
+	readonly error: DeviceFailure | null;
 }
 
 /**
@@ -350,7 +364,7 @@ export function useClaudeConfigCheck(
 			try {
 				result = {key: `${device}\n${folder}`, result: await desktop.check(folder, device), error: null};
 			} catch (error) {
-				result = {key: `${device}\n${folder}`, result: null, error: errorReason(error)};
+				result = {key: `${device}\n${folder}`, result: null, error: deviceFailure(error)};
 			}
 			if (latest.current === run) {
 				setCheck(result);
@@ -374,88 +388,6 @@ export function useClaudeConfigCheck(
 export interface AgentDevice {
 	readonly id: string;
 	readonly name: string;
-}
-
-/**
- * Asks for the password of the account on a device, for installing Homebrew and tmux there. It lives in
- * this dialog's state alone: Install hands it over and closes the dialog, and Cancel just closes it.
- * After a wrong one, the form opens it again saying so.
- */
-function HomebrewPasswordModal({
-	device,
-	retry,
-	onInstall,
-}: {
-	device: AgentDevice;
-	retry: boolean;
-	onInstall: (password: string) => void;
-}) {
-	const {i18n} = useLingui();
-	const [password, setPassword] = useState('');
-	const field = useRef<HTMLInputElement>(null);
-	// This dialog, not whatever is on top: a second click while it slides out closes nothing else.
-	const popSelf = usePopOwningModal();
-	const close = () => {
-		setPassword('');
-		popSelf();
-	};
-	const install = () => {
-		if (password === '') return;
-		close();
-		onInstall(password);
-	};
-	return (
-		<Modal.Root
-			size="small"
-			centered
-			initialFocusRef={field}
-			data-flx="solocrew.solo-crew-settings-modal.homebrew-password-modal.modal-root"
-		>
-			<Modal.Header
-				title={i18n._(M.INSTALL_HOMEBREW_TITLE_DESCRIPTOR, {device: device.name})}
-				data-flx="solocrew.solo-crew-settings-modal.homebrew-password-modal.modal-header"
-			/>
-			<Modal.Content data-flx="solocrew.solo-crew-settings-modal.homebrew-password-modal.modal-content">
-				<Modal.ContentLayout data-flx="solocrew.solo-crew-settings-modal.homebrew-password-modal.modal-content-layout">
-					<Modal.Description data-flx="solocrew.solo-crew-settings-modal.homebrew-password-modal.description">
-						{i18n._(M.HOMEBREW_PASSWORD_DESCRIPTOR, {device: device.name})}
-					</Modal.Description>
-					<Input
-						ref={field}
-						type="password"
-						label={i18n._(M.DEVICE_PASSWORD_DESCRIPTOR, {name: device.name})}
-						error={retry ? i18n._(M.HOMEBREW_WRONG_PASSWORD_DESCRIPTOR, {device: device.name}) : null}
-						value={password}
-						autoComplete="off"
-						// Shown as text, it must not go to the spelling checker.
-						spellCheck={false}
-						onChange={(event: React.ChangeEvent<HTMLInputElement>) => setPassword(event.target.value)}
-						// Return installs, unless it only ends an input method's composition.
-						onKeyDown={(event: React.KeyboardEvent<HTMLInputElement>) => {
-							if (event.key === 'Enter' && !isIMEComposing(event)) install();
-						}}
-						data-flx="solocrew.solo-crew-settings-modal.homebrew-password-modal.input.password"
-					/>
-				</Modal.ContentLayout>
-			</Modal.Content>
-			<Modal.Footer data-flx="solocrew.solo-crew-settings-modal.homebrew-password-modal.footer">
-				<Button
-					variant="secondary"
-					onClick={close}
-					data-flx="solocrew.solo-crew-settings-modal.homebrew-password-modal.button.cancel"
-				>
-					{i18n._(CANCEL_DESCRIPTOR)}
-				</Button>
-				<Button
-					disabled={password === ''}
-					onClick={install}
-					data-flx="solocrew.solo-crew-settings-modal.homebrew-password-modal.button.install"
-				>
-					{i18n._(M.INSTALL_DESCRIPTOR)}
-				</Button>
-			</Modal.Footer>
-		</Modal.Root>
-	);
 }
 
 /**
@@ -681,10 +613,13 @@ export const ClaudeConfigChoice = observer(function ClaudeConfigChoice({
 	const installHomebrew = (target: AgentDevice, retry = false) =>
 		ModalCommands.push(
 			ModalCommands.modal(() => (
-				<HomebrewPasswordModal
+				<DevicePasswordModal
 					device={target}
 					retry={retry}
-					onInstall={(password) => {
+					title={M.INSTALL_HOMEBREW_TITLE_DESCRIPTOR}
+					description={M.HOMEBREW_PASSWORD_DESCRIPTOR}
+					action={M.INSTALL_DESCRIPTOR}
+					onSubmit={(password) => {
 						void deviceInstalls(target.id)
 							.installHomebrew(desktop, password)
 							.then((outcome) => {
@@ -867,7 +802,7 @@ export const ClaudeConfigChoice = observer(function ClaudeConfigChoice({
 			)}
 			{checked === null && claudeConfig !== null && checkingFolder === null && error !== null && device !== null && (
 				<p className={styles.problem} data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.check-failed">
-					{i18n._(M.DEVICE_CONFIG_CHECK_FAILED_DESCRIPTOR, {device: device.name, reason: error})}
+					{deviceFailureText(i18n, device.name, error, M.DEVICE_CONFIG_CHECK_FAILED_DESCRIPTOR)}
 				</p>
 			)}
 			{checked !== null && checked.missing.length > 0 && device === null && (
@@ -1125,6 +1060,8 @@ interface BotStatusProps {
 	readonly hideOpenChannel?: boolean;
 	/** More at the end of its controls: a Steward's resident mark. */
 	readonly extraActions?: React.ReactNode;
+	/** The Mac it runs on, as the user knows it, which says why that Mac is out of reach; none on this Mac. */
+	readonly deviceName?: string;
 }
 
 /** The Steward's, an agent's or a device Steward's status, problem, controls, channel, window and permission choice. */
@@ -1141,6 +1078,7 @@ const BotStatusView = observer((props: BotStatusProps) => {
 		place,
 		hideOpenChannel,
 		extraActions,
+		deviceName,
 	} = props;
 	const {i18n} = useLingui();
 	const [status, setStatus] = useState<SoloCrewStatus | null>(null);
@@ -1148,21 +1086,34 @@ const BotStatusView = observer((props: BotStatusProps) => {
 	// Stop stays usable while a Start or Restart is under way: the Mac app runs it after them.
 	const [stopping, setStopping] = useState(false);
 	// Why the last Start, Stop, Restart or permission change was refused, such as an agent the Mac
-	// app no longer has.
-	const [refused, setRefused] = useState<string | null>(null);
+	// app no longer has, or its device out of reach.
+	const [refused, setRefused] = useState<DeviceFailure | null>(null);
 	// The choice a save under way makes, shown until the save ends, as the Mac app may hold it behind
 	// another start for a while. Start and Restart wait for it, so they start with what is shown, and
 	// so does Edit, whose form would open on the choice before it.
 	const [saving, setSaving] = useState<boolean | null>(null);
 	const elsewhere = belongsElsewhere(record, Authentication.currentUserId, currentApiUrl());
-	useEffect(() => pollSequentially(actions.status, setStatus, STATUS_POLL_MS), [actions]);
+	// A refusal because its device didn't answer goes once the next status comes, which says how the device is
+	// now: still out of reach, its problem says why; back, there is nothing left to say.
+	useEffect(
+		() =>
+			pollSequentially(
+				actions.status,
+				(next) => {
+					setStatus(next);
+					setRefused((current) => (current?.outOfReach != null ? null : current));
+				},
+				STATUS_POLL_MS,
+			),
+		[actions],
+	);
 	const run = async (action: () => Promise<SoloCrewStatus>, pending = setBusy) => {
 		pending(true);
 		setRefused(null);
 		try {
 			setStatus(await action());
 		} catch (error) {
-			setRefused(errorReason(error));
+			setRefused(deviceFailure(error));
 		} finally {
 			pending(false);
 		}
@@ -1173,7 +1124,7 @@ const BotStatusView = observer((props: BotStatusProps) => {
 		try {
 			await onSkipPermissions?.(skipPermissions);
 		} catch (error) {
-			setRefused(errorReason(error));
+			setRefused(deviceFailure(error));
 		} finally {
 			setSaving(null);
 		}
@@ -1202,6 +1153,9 @@ const BotStatusView = observer((props: BotStatusProps) => {
 					// Only a window with claude in it has requests to answer; without one, the command above
 					// may open another window (an agent's opens just the session), or none.
 					.filter((note) => note !== 'answer-in-window' || live);
+	// Its device out of reach: why, in the window's own words, rather than ssh's.
+	const outOfReach = (why: SoloCrewOutOfReach | null | undefined) =>
+		why === null || why === undefined || deviceName === undefined ? null : outOfReachText(i18n, deviceName, why);
 	// An edit saved while its window was open or on its way, which that window may not run with. Said
 	// once: when the permission choice changed too, its own note already says to restart.
 	const restartNote =
@@ -1239,12 +1193,12 @@ const BotStatusView = observer((props: BotStatusProps) => {
 			{place}
 			{problem !== null && (
 				<p className={styles.problem} data-flx="solocrew.solo-crew-settings-modal.bot-status-view.problem">
-					{i18n._(problems[problem], {reason: status.reason ?? '', name: record.name})}
+					{outOfReach(status.outOfReach) ?? i18n._(problems[problem], {reason: status.reason ?? '', name: record.name})}
 				</p>
 			)}
 			{refused !== null && (
 				<p className={styles.problem} data-flx="solocrew.solo-crew-settings-modal.bot-status-view.problem">
-					{refused}
+					{outOfReach(refused.outOfReach) ?? refused.reason}
 				</p>
 			)}
 			{status.loginCommand !== null && (
@@ -1420,6 +1374,7 @@ export function DeviceStewardStatusView({
 	onSaved?: (steward: SoloCrewDeviceSteward) => void;
 	extraActions?: React.ReactNode;
 }) {
+	const {i18n} = useLingui();
 	const devices = useDevices(desktop);
 	// Polled by its status, which asks again whenever these change.
 	const actions = useMemo<BotActions>(
@@ -1450,6 +1405,7 @@ export function DeviceStewardStatusView({
 				/>
 			}
 			extraActions={extraActions}
+			deviceName={deviceLabel(i18n, devices, steward.device)}
 			data-flx="solocrew.solo-crew-settings-modal.device-steward-status-view.bot-status-view"
 		/>
 	);
@@ -1473,6 +1429,7 @@ export function AgentStatusView({
 	onEdit?: () => void;
 	hideOpenChannel?: boolean;
 }) {
+	const {i18n} = useLingui();
 	const devices = useDevices(desktop);
 	const actions = useMemo<BotActions>(() => {
 		// A window that starts now reads what is saved, and one seen down starts with it next time, so
@@ -1507,6 +1464,7 @@ export function AgentStatusView({
 			}
 			onEdit={onEdit}
 			hideOpenChannel={hideOpenChannel}
+			deviceName={agent.device === THIS_MAC ? undefined : deviceLabel(i18n, devices, agent.device)}
 			place={
 				<DeviceLine
 					device={agent.device}

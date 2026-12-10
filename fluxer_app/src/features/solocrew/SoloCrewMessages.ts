@@ -675,6 +675,82 @@ export const DEVICE_GIT_FAILED_DESCRIPTOR = msg({
 	comment:
 		'Shown for a device on the Devices tab when SoloCrew couldn’t keep its SoloCrew folder’s git history. {name} is the Mac’s name; {reason} is why, in English.',
 });
+export const DEVICE_OFFLINE_DESCRIPTOR = msg({
+	message: '{name} is offline right now: it may be asleep, shut down or not connected to Tailscale.',
+	comment:
+		'Why this Mac can’t reach another Mac, on the Devices tab, in the Device field and wherever SoloCrew says why, when Tailscale on this Mac doesn’t say when it last saw it. {name} is that Mac’s name.',
+});
+export const DEVICE_OFFLINE_SEEN_DESCRIPTOR = msg({
+	message: '{name} is offline right now: it may be asleep, shut down or not connected to Tailscale. Last seen {time}.',
+	comment:
+		'As the message without “Last seen”, when Tailscale on this Mac says when it last saw that Mac. {name} is that Mac’s name; {time} says when, such as 5 minutes ago.',
+});
+export const DEVICE_TAILSCALE_OFF_DESCRIPTOR = msg({
+	message: 'Tailscale isn’t connected on this Mac. Connect it, then try again.',
+	comment:
+		'Why this Mac can’t reach another Mac, or add one, while Tailscale isn’t running or connected here; on the Devices tab, in Add a Device, in the Device field and wherever SoloCrew says why a Mac is out of reach.',
+});
+export const DEVICE_SLEEPS_DESCRIPTOR = msg({
+	message:
+		'{name} goes to sleep after {minutes, plural, one {# minute} other {# minutes}} without use. While it sleeps, its agents don’t answer.',
+	comment:
+		'On the Devices tab, under a Mac that goes to sleep by itself while it’s on power. {name} is that Mac’s name; {minutes} is a number of minutes.',
+});
+export const KEEP_AWAKE_DESCRIPTOR = msg({
+	message: 'Keep it awake',
+	comment:
+		'Button on the Devices tab under a Mac that goes to sleep by itself, and in the dialog it opens: it keeps that Mac from going to sleep by itself while it’s on power.',
+});
+export const KEEP_AWAKE_TITLE_DESCRIPTOR = msg({
+	message: 'Keep {device} awake?',
+	comment:
+		'Title of the dialog that asks for the password before keeping another Mac from going to sleep by itself. {device} is that Mac’s name.',
+});
+export const KEEP_AWAKE_PASSWORD_DESCRIPTOR = msg({
+	message:
+		'Enter the password of the account this Mac uses on {device}: only an administrator can change when it goes to sleep. It’s used for this change only and isn’t kept.',
+	comment:
+		'Body of the dialog that asks for the password before keeping another Mac from going to sleep by itself; the password field follows. {device} is that Mac’s name.',
+});
+export const KEEP_AWAKE_DONE_DESCRIPTOR = msg({
+	message: '{device} no longer goes to sleep by itself while it’s plugged in.',
+	comment:
+		'On the Devices tab once another Mac no longer goes to sleep by itself after a while without use when it’s on power. It still sleeps on battery, and a laptop still sleeps when its lid is closed. {device} is that Mac’s name.',
+});
+export const KEEP_AWAKE_NOT_ADMIN_DESCRIPTOR = msg({
+	message:
+		'The account this Mac uses on {device} isn’t an administrator there, so it can’t keep {device} awake. Make it one in System Settings → Users & Groups on {device}, then try again.',
+	comment:
+		'On the Devices tab when keeping another Mac awake stopped, before asking anything, because the account isn’t an administrator there. {device} is that Mac’s name; the path names the macOS settings; use the names macOS shows in your language.',
+});
+export const KEEP_AWAKE_FAILED_DESCRIPTOR = msg({
+	message: 'Couldn’t keep {device} awake: {reason}',
+	comment:
+		'On the Devices tab when keeping another Mac from going to sleep by itself failed. {device} is that Mac’s name; {reason} is the error, in English.',
+});
+export const KEEP_AWAKE_UNCONFIRMED_DESCRIPTOR = msg({
+	message:
+		'Couldn’t confirm that {device} took the change: its answer didn’t come back. Check again to read its setting.',
+	comment:
+		'On the Devices tab when keeping another Mac from going to sleep by itself may have worked there but its answer was lost on the way, until its setting is read again; the Check again button it names follows. {device} is that Mac’s name.',
+});
+export const KEEP_AWAKE_UNREACHABLE_DESCRIPTOR = msg({
+	message: 'Couldn’t reach {device}, so nothing changed there. Try again.',
+	comment:
+		'On the Devices tab when keeping another Mac from going to sleep by itself didn’t run there, as this Mac couldn’t reach that Mac or sign in to it, so its setting is as it was; SoloCrew checks that Mac again meanwhile and says why. {device} is that Mac’s name.',
+});
+export const DEVICE_AUTO_LOGIN_OFF_DESCRIPTOR = msg({
+	message:
+		'After a restart, {name}’s agents come back once {user} logs in there. To have them come back by themselves, turn on automatic login for {user} in System Settings → Users & Groups.',
+	comment:
+		'Reminder on the Devices tab under a Mac where the account this Mac uses there doesn’t log in by itself after a restart. {name} is that Mac’s name, {user} that account, the one its agents run as, so another account logging in doesn’t bring them back; the path names the macOS settings; use the names macOS shows in your language.',
+});
+export const DEVICE_FILEVAULT_DESCRIPTOR = msg({
+	message:
+		'FileVault is on, so {name} can’t log in by itself: after a restart, {user} has to log in there before its agents come back.',
+	comment:
+		'Reminder on the Devices tab under a Mac with FileVault on, which keeps its account from logging in by itself after a restart. {name} is that Mac’s name, {user} the account this Mac uses there, the one its agents run as; FileVault is macOS’s disk encryption, named as macOS names it.',
+});
 export const DEVICE_HOST_KEY_DESCRIPTOR = msg({
 	message: 'Host key',
 	comment:
@@ -823,7 +899,7 @@ export const ADDING_DEVICE_DESCRIPTOR = msg({
 export const DEVICE_PASSWORD_DESCRIPTOR = msg({
 	message: 'Password on {name}',
 	comment:
-		'Label of the password field in Add a Device, and in the dialog before installing Homebrew on another Mac: the password of that account on the other Mac. {name} is the Mac’s name.',
+		'Label of the password field in Add a Device, and in the dialog before installing Homebrew on, or keeping awake, another Mac: the password of that account on the other Mac. {name} is the Mac’s name.',
 });
 export const ALL_MACS_ADDED_DESCRIPTOR = msg({
 	message:
@@ -947,7 +1023,7 @@ export const HOMEBREW_PASSWORD_DESCRIPTOR = msg({
 export const HOMEBREW_WRONG_PASSWORD_DESCRIPTOR = msg({
 	message: '{device} didn’t take that password. Try again.',
 	comment:
-		'In the dialog that asks for the password before installing Homebrew and tmux on another Mac, when the password typed last didn’t work there, and under the install button until the next try. {device} is that Mac’s name.',
+		'In the dialog that asks for the password before installing Homebrew and tmux on another Mac, or before keeping it awake, when the password typed last didn’t work there, and under the install button, or on the Devices tab, until the next try. {device} is that Mac’s name.',
 });
 export const INSTALLING_HOMEBREW_ON_DEVICE_DESCRIPTOR = msg({
 	message: 'Installing Homebrew and tmux on {device}… This can take several minutes.',
