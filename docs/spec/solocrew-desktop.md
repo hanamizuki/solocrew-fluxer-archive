@@ -839,7 +839,8 @@ Agent and listed on the Agents tab, both through the settings API.
     LM Studio's last line; then it reads the context it loaded with. Only this Mac's own models count,
     loaded or not, never one LM Link shares from another machine. It then checks that Claude Code can talk
     to the server: a local GET of `/v1/models` with the placeholder token (no model request), where 401 or
-    403 says to turn off Require Authentication in LM Studio's server settings and no answer or another
+    403 says to turn off Serve on Local Network, then Require Authentication, in LM Studio's server
+    settings (so a server it leaves without a token answers this Mac alone) and no answer or another
     error says the server doesn't answer. It prints `<port> <context>`, which the window takes apart and
     checks, exporting `ANTHROPIC_BASE_URL=http://127.0.0.1:<port>` and `CLAUDE_CODE_MAX_CONTEXT_TOKENS` of
     5/3 of the context: LM Studio reports cached tokens in both `input_tokens` and

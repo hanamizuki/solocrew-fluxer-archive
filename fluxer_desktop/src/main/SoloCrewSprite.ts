@@ -221,7 +221,7 @@ fi
 h=$(/usr/bin/curl --disable --noproxy '*' -s -m 5 -o /dev/null -w '%{http_code}' -H 'Authorization: Bearer lmstudio' "http://127.0.0.1:$port/v1/models")
 case $h in
 	2??) ;;
-	401 | 403) f "LM Studio’s server asks for an API token; turn off Require Authentication in LM Studio’s server settings" ;;
+	401 | 403) f "LM Studio’s server asks for an API token; turn off Serve on Local Network, then Require Authentication, in LM Studio’s server settings and start the agent again" ;;
 	*) f "LM Studio’s server doesn’t answer on 127.0.0.1:$port" ;;
 esac
 echo "$port $c"`;

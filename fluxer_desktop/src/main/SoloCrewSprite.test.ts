@@ -1130,12 +1130,12 @@ esac
 		[
 			'whose server asks for a token',
 			() => writeFileSync(path.join(home, 'curl-code'), '401'),
-			'LM Studio’s server asks for an API token; turn off Require Authentication in LM Studio’s server settings',
+			'LM Studio’s server asks for an API token; turn off Serve on Local Network, then Require Authentication, in LM Studio’s server settings and start the agent again',
 		],
 		[
 			'whose server refuses the token',
 			() => writeFileSync(path.join(home, 'curl-code'), '403'),
-			'LM Studio’s server asks for an API token; turn off Require Authentication in LM Studio’s server settings',
+			'LM Studio’s server asks for an API token; turn off Serve on Local Network, then Require Authentication, in LM Studio’s server settings and start the agent again',
 		],
 		[
 			'whose server doesn’t answer',
