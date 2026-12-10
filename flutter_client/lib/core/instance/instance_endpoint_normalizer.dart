@@ -102,6 +102,16 @@ class InstanceEndpointNormalizer {
   }
 }
 
+// fork: the instance a build opens on (InstanceConstants.buildDefaultApiBaseUrl,
+// our server in builds from fork/ios-ota.sh) as one types it into the instance
+// field, its host (chat.example.com); null in a build without one.
+final String? buildDefaultInstanceInput =
+    InstanceConstants.buildDefaultApiBaseUrl.isEmpty
+    ? null
+    : const InstanceEndpointNormalizer().describeApiEndpoint(
+        InstanceConstants.buildDefaultApiBaseUrl,
+      );
+
 bool passkeysSupportedFor(String apiBaseUrl) {
   return defaultTargetPlatform != TargetPlatform.iOS ||
       const InstanceEndpointNormalizer().isOfficialInstanceInput(apiBaseUrl);

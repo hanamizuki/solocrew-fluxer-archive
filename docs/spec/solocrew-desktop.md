@@ -11,9 +11,23 @@ setup. Signing into an existing server account opens its existing conversations.
 Subsequent SoloCrew installs reuse the profile. Portable launches keep the
 profile beside the bundle under `data/SoloCrew/`.
 
-The Help menu links to the build’s source revision. Signed builds and the
-previous installable bundle are staged under the private staging directory’s
-`solocrew/` subdirectory. See the [fork guide](../../fork/README.md) for commands.
+Sign-in opens on the server the build was made for: ours, in builds from
+`fork/desktop-mac.sh`. A new profile goes through the desktop setup (welcome,
+language and theme, macOS permissions) and then signs in there. Choosing another
+server goes through the instance picker, which suggests the build's server, by
+its product name once the app has reached it, and never lists Fluxer's hosted
+instance; any server's address can still be typed, and fluxer.com is then
+called Fluxer. Until the app has reached the server once, an unreachable server
+makes sign-in offer to try again or to choose a different instance; after that,
+the app opens on the server details it remembered and refreshes them in the
+background. A build without a server of its own starts at the instance picker,
+as upstream.
+
+The Help menu links to the build’s source revision, and the macOS About panel and
+the client information at the foot of settings show its short commit, as in
+`2026.1128.359 (abc1234)`. Signed builds and the previous installable bundle are
+staged under the private staging directory’s `solocrew/` subdirectory. See the
+[fork guide](../../fork/README.md) for commands.
 
 ## SoloCrew settings
 

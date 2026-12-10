@@ -976,6 +976,7 @@ export default () => {
 				'import.meta.env.PROD': JSON.stringify(isProduction),
 				'import.meta.env.MODE': JSON.stringify(mode),
 				'import.meta.env.SOLOCREW_SOURCE_URL': JSON.stringify(process.env.SOLOCREW_SOURCE_URL || ''),
+				'import.meta.env.SOLOCREW_INSTANCE_URL': JSON.stringify(process.env.SOLOCREW_INSTANCE_URL || ''),
 				'import.meta.env.BUILD_VERSION': JSON.stringify(buildInfo.version),
 				'import.meta.env.BUILD_CHANNEL': JSON.stringify(buildInfo.channel),
 			}),

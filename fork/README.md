@@ -41,11 +41,15 @@ upstream merges stay clean. Today they are:
   offer Fluxer's downloads or Android app, and the sign-in instance picker doesn't list
   Fluxer's hosted instance; and the client information credits Fluxer next to the source
   link.
-  - The picker's official row is hidden only until SoloCrew runs its own hosted server;
-    then it offers ours, never Fluxer's. Before turning it on (`OFFERS_OFFICIAL_INSTANCE`
-    in `InstancePickerRows.tsx`), make the official instance in
-    `@fluxer/instance_bootstrap/src/OfficialInstance` SoloCrew's hosted server; today it
-    is Fluxer's.
+  - The picker's official row stays hidden (`OFFERS_OFFICIAL_INSTANCE` in
+    `InstancePickerRows.tsx`).
+- Our server and the build's commit on the Mac (`fork: open our builds on our server, and
+  show the build's commit`): `SOLOCREW_INSTANCE_URL`, compiled into the shell
+  (`fluxer_desktop/scripts/build.mjs`) and the web app (`fluxer_app/rspack.config.mjs`),
+  is where sign-in opens (`desktopRuntimeInitialInput`) and the picker's pinned row
+  (`resolveLocalDevelopmentInstance`); a new profile still gets the desktop setup first
+  (`AuthLoginLayout.tsx`). The About panel and the client information show the short
+  commit that ends `SOLOCREW_SOURCE_URL`.
 - Discord client compatibility ([specification](../docs/spec/discord-compat.md)):
   discord.py, Serenity and discord.js bots connect when pointed at the server's
   address. The gateway takes `v=10`, the API answers under `/v10` and at
@@ -101,7 +105,8 @@ upstream merges stay clean. Today they are:
     called Fluxer until its branding loads, so its sign-in form never says
     SoloCrew; signing out of the last account and the instance picker's reset
     going back to the build's default instance (`FLUXER_BASE_URL`, our server in
-    builds from `fork/ios-ota.sh`); messages that hardcode Fluxer as the app's
+    builds from `fork/ios-ota.sh`), and the instance field suggesting it where
+    upstream suggests fluxer.com; messages that hardcode Fluxer as the app's
     name, rebranded where they load (`lib/l10n/solocrew_localizations.dart`);
     the app icon picker hidden, since its icons are Fluxer artwork, and an
     alternate icon a phone still shows replaced on start
@@ -389,6 +394,19 @@ replaces `/Applications/SoloCrew.app` and opens it. Copied this way the app
 isn't quarantined, so Gatekeeper opens it without notarization; downloaded
 with a browser, it would be blocked. The Mac that uses the app has to reach
 the build Mac over ssh, not the other way round.
+
+The app opens on our server. The script reads its https origin,
+`FLUXER_PUBLIC_URL`, from the private env file (`FLUXER_FORK_ENV`, as for the
+phone), with and without `--no-stage`, and stops before building without it. It
+compiles `<origin>/api`, the API address our instance announces, into the app
+(`SOLOCREW_INSTANCE_URL`): a new profile goes through the desktop setup and then
+signs in on that server, and the sign-in instance picker suggests it, never
+Fluxer's hosted instance; any other server's address can still be typed.
+Staging also needs `FLUXER_DESKTOP_DIR` and `FLUXER_DESKTOP_SSH` from that file.
+
+The macOS About panel and the client information at the foot of settings show
+the commit the app was built from, as in `2026.1128.359 (abc1234)`; the
+script's last line prints it too.
 
 The build needs Node 26, pnpm (the `packageManager` version), rustup with the
 `rust-toolchain.toml` toolchain and its `wasm32-unknown-unknown` target,

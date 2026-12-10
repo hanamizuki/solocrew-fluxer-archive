@@ -95,6 +95,7 @@ import {
 import * as RouterUtils from '@app/features/navigation/utils/RouterUtils';
 import {useLocation} from '@app/features/platform/components/router/RouterReact';
 import type {Account} from '@app/features/platform/state/AuthSession';
+import {SOLOCREW_INSTANCE_URL} from '@app/features/platform/types/Env';
 import {Button, ButtonVariant} from '@app/features/ui/button/Button';
 import * as ToastCommands from '@app/features/ui/commands/ToastCommands';
 import {SteppedCarousel} from '@app/features/ui/stepped_carousel/SteppedCarousel';
@@ -275,7 +276,9 @@ function resolveShouldUseDesktopClientSetup({
 	if (hasInitialIdentifier(initialIdentifier)) {
 		return false;
 	}
-	if (initialInstanceSelected) {
+	// fork: a build that opens on its own server (SOLOCREW_INSTANCE_URL) selects it on every launch, so a new
+	// profile still gets the desktop setup before signing in there.
+	if (initialInstanceSelected && SOLOCREW_INSTANCE_URL == null) {
 		return false;
 	}
 	return !hasStoredAccounts;

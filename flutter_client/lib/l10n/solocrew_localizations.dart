@@ -13,6 +13,7 @@
 import 'package:flutter/foundation.dart' show SynchronousFuture;
 import 'package:flutter/widgets.dart' show Locale, LocalizationsDelegate;
 import 'package:fluxer_app/core/instance/instance_constants.dart';
+import 'package:fluxer_app/core/instance/instance_endpoint_normalizer.dart';
 import 'package:fluxer_app/l10n/generated/fluxer_localizations.dart';
 import 'package:fluxer_app/l10n/generated/fluxer_localizations_ar.dart';
 import 'package:fluxer_app/l10n/generated/fluxer_localizations_art.dart';
@@ -213,6 +214,16 @@ mixin SoloCrewProductName on FluxerLocalizations {
       ? super.resetToDefaultInstance
       : _rebrand(super.resetToDefaultInstance);
 
+  // The instance field suggests our server, not fluxer.com, in a build that
+  // opens on it.
+  @override
+  String get instanceUrlPlaceholder =>
+      _suggestBuildDefaultInstance(super.instanceUrlPlaceholder);
+
+  @override
+  String get instanceUrlHelper =>
+      _suggestBuildDefaultInstance(super.instanceUrlHelper);
+
   @override
   String audioAndVideoExternalProcessorWarning(String processor) =>
       _rebrandAround(super.audioAndVideoExternalProcessorWarning, processor);
@@ -244,6 +255,13 @@ mixin SoloCrewProductName on FluxerLocalizations {
 
 String _rebrand(String message) =>
     message.replaceAll('Fluxer', InstanceConstants.defaultProductName);
+
+// Every translation of those two messages suggests fluxer.com as written; a
+// build without a default instance keeps it.
+String _suggestBuildDefaultInstance(String message) => message.replaceAll(
+  InstanceConstants.defaultInstanceInputUrl,
+  buildDefaultInstanceInput ?? InstanceConstants.defaultInstanceInputUrl,
+);
 
 // Rebrands a message without touching the value put into it, so an instance
 // called "Fluxer Community" keeps its name.
