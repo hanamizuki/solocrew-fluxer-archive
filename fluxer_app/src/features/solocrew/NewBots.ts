@@ -23,7 +23,7 @@ class NewBots {
 	/** By the same key, the ones a try has yet to finish once their channel exists (its username given). */
 	botsToFinish: ReadonlyArray<string> = [];
 	/** By the same key, the username typed for each one's bot, until a try finishes its setup. */
-	typedUsernames: Readonly<Record<string, string>> = {};
+	typedUsernames: Readonly<Partial<Record<string, string>>> = {};
 
 	constructor() {
 		makeAutoObservable(this, {}, {autoBind: true, deep: false});
