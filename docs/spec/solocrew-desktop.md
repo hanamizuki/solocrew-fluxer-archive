@@ -221,7 +221,9 @@ behaves as it would without it. To look at the history by hand:
   deleted, and a new history starts for the new folder. It is set aside only once the new one is made,
   right before that is moved in, so a switch that fails leaves it in use; only what was there when it
   was read is set aside, never a history another try put there since; when git gives no answer,
-  nothing is set aside.
+  nothing is set aside. A history is set aside only while the app holds its lock (`solocrew.lock`, as
+  the sync and the task tool take it, with `"by": "solocrew"`), which goes aside with it, so no run is at
+  work in it meanwhile; held for 30 seconds by another, the switch fails and says to try again.
 - Agents never see it: agent and Steward windows start with `GIT_DIR` and `GIT_WORK_TREE` removed from
   their environment, on this Mac and on devices, as does the device's login script, and the claude
   this Mac runs to list and install the plugin. An agent's own `git` in `workspace/<name>/` answers
@@ -320,7 +322,8 @@ come later.
   user turned off. The app needn't be open for it to run. Only the account's own SoloCrew home
   (`~/.solocrew`) gets the job: one with another `SOLOCREW_HOME` gets the script, for the app's own runs.
   To stop it by hand: `launchctl bootout gui/$(id -u)/tw.hanamizuki.solocrew.workspace-sync`, then remove
-  the plist.
+  the plist. When the app can't write or load them, it puts why in the status file (`The sync couldn’t
+  start: …`), over what the folder's last run wrote, so the Folder tab says so.
 - **Each run** takes the SoloCrew folder's lock (`solocrew.lock` in the history, as the task tool takes
   it: `mkdir`, an `owner` with its process, host, start and a random ID, here with `"by":
   "workspace-sync"`; stale when its process is gone on this host or it is over 10 minutes old, except
@@ -339,7 +342,8 @@ come later.
   1. **Fetch** `origin`, when there is one, before committing, pruning what it no longer has (a repository
      deleted and made again gets this Mac's history pushed into it).
   2. **What stays on this Mac.** Left out, and listed in the status file: a folder holding a `.git` (a
-     repository of its own); a new or changed file over 100 MB (GitHub's limit); a file named as keys are
+     repository of its own; one this history tracks that became one since, `git init` there, stays at its
+     last committed version, as a kept file does); a new or changed file over 100 MB (GitHub's limit); a file named as keys are
      (`id_ecdsa*`, `id_dsa*`, `.netrc`, `.git-credentials`, `.npmrc`, `.pypirc`, `*.jks`, `*.keystore`,
      `*.pfx`); each Claude config the app knows inside the folder other than right in `harness/claude/`
      (whose allowlist takes only instructions, settings and skills), the whole folder; a config that is the
@@ -386,10 +390,12 @@ come later.
      that died left is finished at the next run's start, before anything is committed.
   7. **Push** `origin main` when this side is ahead, the lock still the run's.
 - **The status file**, `~/.solocrew/workspace-sync.json`, written at the end of every run that took the
-  lock: `lastRun`, `lastSuccess` (kept from before when a run fails), `lastError` (one line: ssh's refusal
-  or git's error first, with the files a refusal names), `keyRefused` (GitHub turned this Mac's key away),
-  `leftOut` (`repository`, `large`, `key`, `config`, `secret`, `rule`), `held` (`inTheWay`, `kept`,
-  `locked`) and `conflicts` (the copies the last switch that made any made).
+  lock: `folder` (the work tree it ran in), `lastRun`, `lastSuccess` (kept from before when a run fails),
+  `lastError` (one line: ssh's refusal or git's error first, with the files a refusal names), `keyRefused`
+  (GitHub turned this Mac's key away), `leftOut` (`repository`, `large`, `key`, `config`, `secret`,
+  `rule`), `held` (`inTheWay`, `kept`, `locked`) and `conflicts` (the copies the last switch that made any
+  made). Nothing is kept from a status of another folder, and the app shows one only for the SoloCrew
+  folder it has now.
 - **What it can't keep from GitHub**: commits made by hand with git outside SoloCrew go as they are,
   with their history. A file a dropped rule left out, made while the switch runs, follows the new
   rules, and an agent's save that lands while git itself writes the folder can be overwritten. The task
@@ -408,7 +414,8 @@ come later.
   how far it got: `repository`, `key`, `connected`) before the next, so trying again continues; a name
   given while one is recorded is refused, and a recorded repository deleted on GitHub since is made again:
   1. The repository `<account>/<name>`: an empty private one is used; one with anything in it, or a
-     public one, is refused; a missing one is made private.
+     public one, is refused; a missing one is made private (one GitHub made for another account, the
+     GitHub CLI's since it was asked, fails the connect).
   2. This Mac's key for that repository (GitHub takes a deploy key for one repository only):
      `~/.solocrew/ssh/workspace/<owner>/<name>/id_ed25519` (0700/0600), made unless it is there, added as
      a deploy key that may push, titled `SoloCrew <this Mac's name>`, unless the repository has it.
@@ -423,9 +430,10 @@ come later.
   GitHub deletes a deploy key when the OAuth token that added it is revoked, and it revokes one by itself
   once an account has more than ten GitHub CLI tokens with the same scopes. The sync then fails with
   ssh's "Permission denied", and the Folder tab offers to add the key again. Pointed at another SoloCrew
-  folder (not while a connect runs), the app drops `workspaceRemote` and takes the remote off the current
-  history, so nothing of the old folder is pushed even while the new one can't have a history yet; the new
-  folder's history has no remote.
+  folder (not while a connect runs, nor once one began while its dialog was open), the app drops
+  `workspaceRemote` and takes the remote off the current history, checking that it is gone (else the
+  choice isn't saved), so nothing of the old folder is pushed even while the new one can't have a history
+  yet; the new folder's history has no remote.
 - **Where it shows**: the Folder tab says whether the folder syncs with GitHub (which repository) or only
   this Mac has it, when it last synced, that the sync hasn't run for 15 minutes (with where to allow it in
   Login Items), why the last sync failed, Add this Mac's key again after GitHub turned it away, what stays

@@ -236,6 +236,11 @@ describe('registerSoloCrewHandlers', () => {
 		await expect(handlers.get(SOLOCREW_CHANNELS.state)?.({trusted: true})).resolves.toMatchObject({
 			git: {state: 'repository'},
 		});
+		// And the Folder tab says why the sync isn't running.
+		await expect(handlers.get(SOLOCREW_CHANNELS.workspaceSync)?.({trusted: true})).resolves.toMatchObject({
+			status: {lastError: 'The sync couldn’t start: launchctl'},
+		});
+		rmSync(path.join(soloCrewPaths().home, 'workspace-sync.json'));
 	});
 
 	it('connects the folder to GitHub, saving each step, and drops the connection when the folder changes', async () => {
@@ -279,6 +284,30 @@ describe('registerSoloCrewHandlers', () => {
 		await expect(handlers.get(SOLOCREW_CHANNELS.chooseWorkspace)?.({trusted: true})).rejects.toThrow(/being connected/);
 		release();
 		await running;
+		// Nor by a choice made in a dialog opened before a connect began.
+		let choose: (value: {canceled: boolean; filePaths: Array<string>}) => void = () => {};
+		vi.mocked(dialog.showOpenDialog).mockImplementationOnce(
+			() =>
+				new Promise((resolve) => {
+					choose = resolve;
+				}),
+		);
+		const picking = handlers.get(SOLOCREW_CHANNELS.chooseWorkspace)?.({trusted: true});
+		await vi.waitFor(() => expect(dialog.showOpenDialog).toHaveBeenCalled());
+		let finish: () => void = () => {};
+		vi.mocked(connectWorkspace).mockImplementationOnce(
+			() =>
+				new Promise((resolve) => {
+					finish = () => resolve({outcome: 'connected'});
+				}),
+		);
+		const connectingNow = handlers.get(SOLOCREW_CHANNELS.connectWorkspace)?.({trusted: true});
+		choose({canceled: false, filePaths: [path.join(home, 'Picked', 'Meanwhile')]});
+		await expect(picking).rejects.toThrow(/being connected/);
+		await vi.waitFor(() => expect(connectWorkspace).toHaveBeenCalledTimes(calls + 2));
+		finish();
+		await connectingNow;
+		expect(path.basename((await readSoloCrewConfig(soloCrewPaths())).workspace)).not.toBe('Meanwhile');
 		// Another folder's history has no remote, and this one's history loses its own, so its job pushes no more.
 		vi.mocked(disconnectHistory).mockClear();
 		const picked = path.join(home, 'Picked', 'Synced');

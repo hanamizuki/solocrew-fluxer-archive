@@ -31,6 +31,8 @@ import {
 	disconnectHistory,
 	githubAccount,
 	machineName,
+	readSync,
+	recordSyncFailure,
 	SYNC_LABEL,
 	type SyncSetting,
 	startSync,
@@ -601,6 +603,63 @@ describe.skipIf(GIT === undefined)('syncing with the other Macs', () => {
 	);
 
 	it(
+		'keeps a tracked folder that became a repository of its own at its last commit, and holds what the other Macs change in it',
+		async () => {
+			const {mac, remote, other} = await connected('became');
+			write(path.join(mac.folder, 'proj', 'x.md'), 'one\n');
+			expect(sync(mac)).toBe(0);
+			git(path.join(mac.folder, 'proj'), 'init', '-q');
+			write(path.join(mac.folder, 'proj', 'x.md'), 'two\n');
+			write(path.join(mac.folder, 'proj', 'y.md'), 'new\n');
+			expect(sync(mac)).toBe(0);
+			expect(git(remote, 'show', 'main:proj/x.md')).toBe('one');
+			expect(git(remote, 'ls-tree', '-r', '--name-only', 'main')).not.toContain('proj/y.md');
+			expect(status(mac).leftOut.repository).toEqual(['proj/']);
+			git(other, 'pull', '-q', '--rebase');
+			write(path.join(other, 'proj', 'x.md'), 'theirs\n');
+			git(other, 'commit', '-q', '-am', 'other: x');
+			git(other, 'push', '-q', 'origin', 'main');
+			expect(sync(mac)).toBe(1);
+			expect(readFileSync(path.join(mac.folder, 'proj', 'x.md'), 'utf8')).toBe('two\n');
+			expect(status(mac).held.kept).toEqual(['proj/x.md']);
+		},
+		SLOW,
+	);
+
+	it(
+		'shows a status only for its own folder, and carries nothing over from another folder’s',
+		async () => {
+			const {mac} = await connected('own');
+			expect(sync(mac)).toBe(0);
+			const file = path.join(mac.paths.home, 'workspace-sync.json');
+			expect(JSON.parse(readFileSync(file, 'utf8')).folder).toBe(realpathSync(mac.folder));
+			await expect(readSync(mac.paths, mac.folder)).resolves.not.toBeNull();
+			await expect(readSync(mac.paths, folderFor('own-elsewhere'))).resolves.toBeNull();
+			// A failed run after another folder's: none of that one's success or conflict copies.
+			writeFileSync(
+				file,
+				JSON.stringify({
+					lastRun: '2026-01-01T00:00:00Z',
+					lastSuccess: '2026-01-01T00:00:00Z',
+					folder: '/elsewhere',
+					conflicts: ['x (conflict).md'],
+				}),
+			);
+			mkdirSync(path.join(mac.paths.home, 'workspace.git', 'rebase-merge'));
+			expect(sync(mac)).toBe(1);
+			rmSync(path.join(mac.paths.home, 'workspace.git', 'rebase-merge'), {recursive: true});
+			const failed = await readSync(mac.paths, mac.folder);
+			expect([failed?.lastSuccess, failed?.conflicts]).toEqual([null, []]);
+			// Why the job couldn't start, over what its folder's last run wrote, and shown.
+			await recordSyncFailure(mac.paths, mac.folder, 'launchctl said no');
+			const now = await readSync(mac.paths, mac.folder);
+			expect(now?.lastError).toBe('The sync couldn’t start: launchctl said no');
+			expect(now?.leftOut).toEqual(failed?.leftOut);
+		},
+		SLOW,
+	);
+
+	it(
 		'holds the merge back while a file the other Macs changed is locked here',
 		async () => {
 			const {mac, remote, other, commit} = await connected('locked');
@@ -954,7 +1013,8 @@ if (route === 'graphql') {
 	done({data: {repository: {nameWithOwner: found[0], isEmpty: found[1].isEmpty, isPrivate: found[1].isPrivate}}});
 }
 if (route === 'user/repos') {
-	const full = world.auth.login + '/' + field('name');
+	// switchTo: the CLI signed in as another account since it was asked who it is.
+	const full = (world.switchTo ?? world.auth.login) + '/' + field('name');
 	world.repos[full] = {isEmpty: true, isPrivate: true};
 	done({full_name: full, private: true});
 }
@@ -980,6 +1040,7 @@ interface World {
 	hostKeys: Array<string>;
 	calls: Array<Array<string>>;
 	env?: {GH_TOKEN: string | null; GH_HOST: string | null};
+	switchTo?: string;
 }
 
 function fakeGitHub(name: string, world: Partial<World> = {}) {
@@ -1079,6 +1140,19 @@ describe.skipIf(GIT === undefined)('connecting the SoloCrew folder to GitHub', (
 			);
 		return {github, mac, connect, saved, recorded: () => recorded};
 	}
+
+	it(
+		'saves nothing of a repository GitHub made for another account, the CLI’s since it was asked',
+		async () => {
+			const {connect, saved} = await connecting('switched', {switchTo: 'other'});
+			await expect(connect()).resolves.toEqual({
+				outcome: 'failed',
+				reason: 'The GitHub CLI’s account changed meanwhile, so other/solocrew-workspace was made; check again',
+			});
+			expect(saved).toEqual([]);
+		},
+		SLOW,
+	);
 
 	it(
 		'makes a private repository, adds this Mac’s key, GitHub’s host keys and the remote, and pushes',
@@ -1199,6 +1273,11 @@ describe.skipIf(GIT === undefined)('connecting the SoloCrew folder to GitHub', (
 		async () => {
 			const {github, mac, connect} = await connecting('disconnect');
 			await expect(connect()).resolves.toEqual({outcome: 'connected'});
+			// One git can't write (its config held): the change fails, and the remote stays as it is.
+			const held = path.join(mac.paths.home, 'workspace.git', 'config.lock');
+			write(held, '');
+			await expect(disconnectHistory(mac.paths, mac.setting)).rejects.toThrow(/couldn’t take the GitHub remote off/);
+			rmSync(held);
 			await disconnectHistory(mac.paths, mac.setting);
 			for (const key of ['remote.origin.url', 'remote.origin.fetch', 'branch.main.merge', 'core.sshCommand']) {
 				expect(() => mac.history('config', '--get', key)).toThrow();

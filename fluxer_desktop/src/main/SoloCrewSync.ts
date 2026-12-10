@@ -14,7 +14,7 @@ import path from 'node:path';
 import {errorMessage} from '@electron/common/ErrorMessage';
 import {writeFileAtomically} from '@electron/main/AtomicFile';
 import {SSH_UNSAFE_PATH} from '@electron/main/SoloCrewDevices';
-import {findGit, GIT_RULES, gitEnvironment, HISTORY, ONE_OFF} from '@electron/main/SoloCrewGit';
+import {findGit, GIT_RULES, gitEnvironment, HISTORY, ONE_OFF, sameFolder} from '@electron/main/SoloCrewGit';
 import {relativeInside, type SoloCrewPaths} from '@electron/main/SoloCrewHome';
 import {shellWord} from '@electron/main/SoloCrewRemote';
 import {findOnPath, type RunResult, recentPath, run} from '@electron/main/SoloCrewSprite';
@@ -290,6 +290,14 @@ stayed)
 there)
 	shift 2
 	for p; do [ ! -e "./$p" ] && [ ! -L "./$p" ] || printf '%s\0' "$p"; done; exit 0 ;;
+nested)
+	# Of the tracked folders given (parents first), those holding a .git, each with its slash; none inside
+	# one of those in the same call.
+	shift 2; in=
+	for p; do
+		[ -z "$in" ] || case $p in "$in"*) continue ;; esac
+		[ ! -e "./$p/.git" ] || { in=$p/; printf '%s/\0' "$p"; }
+	done; exit 0 ;;
 lined)
 	# The paths given that hold a line end, which no list of lines can carry: held as they are.
 	shift 2
@@ -366,7 +374,7 @@ status=$home/workspace-sync.json
 # What a rule change from the other Macs stopped leaving out, kept on this Mac (step 3).
 kept=$dir/info/solocrew-kept
 now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
-started=$(now) why= refused=
+started=$(now) why= refused= tree=
 
 # The SoloCrew folder's lock, taken as the task tool takes it: the folder solocrew.lock in the history,
 # made with mkdir, holding an owner with this process, this host, when and a random ID, and here "by":
@@ -462,14 +470,18 @@ write_status() {
 	put() { plutil -insert "$@" "$s" 2> /dev/null; }
 	list() { k=$1; shift; put "$k" -array; cat "$@" 2> /dev/null | sort -zu | xargs -0 -n 1 -J % plutil -insert "$k" -string % -append "$s" 2> /dev/null; }
 	put lastRun -string "$started"
+	# The folder it was about: what a run of another folder's history wrote isn't carried over, and the app
+	# shows a status only with its own folder.
+	[ -z "$tree" ] || put folder -string "$tree"
+	ours=; [ -z "$tree" ] || [ "$(plutil -extract folder raw -o - "$status" 2> /dev/null)" != "$tree" ] || ours=1
 	if [ -z "$why" ]; then put lastSuccess -string "$(now)"
 	else
-		last=$(plutil -extract lastSuccess raw -o - "$status" 2> /dev/null) && put lastSuccess -string "$last"
+		[ -z "$ours" ] || { last=$(plutil -extract lastSuccess raw -o - "$status" 2> /dev/null) && put lastSuccess -string "$last"; }
 		put lastError -string "$why"
 	fi
 	if [ -n "$refused" ]; then put keyRefused -bool true; else put keyRefused -bool false; fi
 	put leftOut -dictionary
-	list leftOut.repository "$t.repository"
+	list leftOut.repository "$t.repository" "$t.trackedrepo"
 	list leftOut.large "$t.large" "$t.tracked"
 	list leftOut.key "$t.key"
 	list leftOut.config "$t.config"
@@ -480,7 +492,8 @@ write_status() {
 	list held.kept "$t.heldkept"
 	list held.locked "$t.locked"
 	if [ -s "$t.copies" ]; then list conflicts "$t.copies"
-	else old=$(plutil -extract conflicts json -o - "$status" 2> /dev/null) && put conflicts -json "$old" || put conflicts -array; fi
+	elif [ -n "$ours" ] && old=$(plutil -extract conflicts json -o - "$status" 2> /dev/null); then put conflicts -json "$old"
+	else put conflicts -array; fi
 	plutil -convert json -o "$status.new" "$s" 2> /dev/null && mv -f "$status.new" "$status"
 }
 finish() {
@@ -544,6 +557,13 @@ above() { [ ! -f "$dir/info/exclude" ] || sed "/^$mark/,\$d" "$dir/info/exclude"
 { above; cat "$dir/info/solocrew-exclude"; } > "$t.scan"
 g ls-files -z -o --exclude-per-directory=.gitignore --exclude-from="$t.scan" > "$t.untracked" 2> "$t.err" || fail "$(err)"
 xargs -0 -n 500 /bin/sh "$self" "$home" scan < "$t.untracked" 3> "$t.repository" 4> "$t.key" > "$t.large"
+# A folder this history tracks that became a repository of its own since (git init there, a clone in its
+# place): git still takes what's in it, new files too, so it stays at its last committed version, as a
+# kept file does, and is listed with the others.
+: > "$t.trackedrepo"
+if g rev-parse -q --verify HEAD > /dev/null; then
+	g ls-tree -r -d -z --name-only HEAD | xargs -0 -n 500 /bin/sh "$self" "$home" nested > "$t.trackedrepo"
+fi
 # A tracked file that grew over 100 MB stays at its last committed version.
 : > "$t.tracked"
 if g rev-parse -q --verify HEAD > /dev/null; then
@@ -586,7 +606,7 @@ cat "$t.rule" "$t.repository" > "$t.keepers"
 # folder isn't in add's list: the rules leave it out already, and add fails when told about an ignored
 # path, even to leave it out; reset takes out what of it is tracked.
 printf '.\0' > "$t.add"
-cat "$t.tracked" "$t.secret" "$t.odd" "$t.loose" | xargs -0 /bin/sh "$self" "$home" spec ':(exclude,literal,top)' >> "$t.add"
+cat "$t.tracked" "$t.secret" "$t.odd" "$t.loose" "$t.trackedrepo" | xargs -0 /bin/sh "$self" "$home" spec ':(exclude,literal,top)' >> "$t.add"
 g add -A --pathspec-from-file="$t.add" --pathspec-file-nul 2> "$t.err" || fail "$(err)"
 g diff --cached -z --name-only --no-renames --diff-filter=AM | xargs -0 -n 500 /bin/sh "$self" "$home" staged >> "$t.tracked" 3>> "$t.secret"
 # The Claude configs the app named that are there now, by their paths (one made since the scan too).
@@ -603,7 +623,7 @@ if [ -s "$t.new" ]; then
 	awk 'FILENAME == ARGV[1] { hit[$0] = 1; next } ($0 in hit) { printf "%s%c", $0, 0 }' "$t.hits" "$t.new" > "$t.late"
 	if [ -s "$t.late" ]; then cat "$t.late" >> "$t.rule"; sort -zu "$t.rule" > "$kept"; fi
 fi
-cat "$t.tracked" "$t.secret" "$t.config" "$t.late" "$t.trackedrule" > "$t.kept"
+cat "$t.tracked" "$t.secret" "$t.config" "$t.late" "$t.trackedrule" "$t.trackedrepo" > "$t.kept"
 xargs -0 /bin/sh "$self" "$home" spec ':(literal,top)' < "$t.kept" > "$t.keep"
 # Only with something in it: reset takes an empty list for everything.
 if [ -s "$t.keep" ] && g rev-parse -q --verify HEAD > /dev/null; then
@@ -832,12 +852,16 @@ export async function startSync(
 
 /**
  * Takes the GitHub remote off the folder's history, when another SoloCrew folder is chosen: that one gets a
- * history of its own, and until it has, the job doesn't push this one's anywhere.
+ * history of its own, and until it has, the job doesn't push this one's anywhere. Fails unless the remote
+ * is gone for sure (a config git couldn't write, say), so the choice isn't saved.
  */
 export async function disconnectHistory(paths: SoloCrewPaths, setting: SyncSetting = syncSetting()): Promise<void> {
+	const history = path.join(paths.home, HISTORY);
+	if ((await fs.lstat(history).catch(() => null)) === null) return;
 	const git = await setting.git();
 	if (git === null) return;
-	const history = path.join(paths.home, HISTORY);
+	const config = (...step: Array<string>) =>
+		run(git, [...ONE_OFF, `--git-dir=${history}`, 'config', ...step], gitEnvironment(), 15_000);
 	// Each may be absent already, which git config says with a failure that changes nothing.
 	for (const step of [
 		['--remove-section', 'remote.origin'],
@@ -845,8 +869,26 @@ export async function disconnectHistory(paths: SoloCrewPaths, setting: SyncSetti
 		['--unset', 'branch.main.merge'],
 		['--unset', 'core.sshCommand'],
 	]) {
-		await run(git, [...ONE_OFF, `--git-dir=${history}`, 'config', ...step], gitEnvironment(), 15_000);
+		await config(...step);
 	}
+	// 1: no such key.
+	if ((await config('--get', 'remote.origin.url')).code !== 1) {
+		throw new Error('SoloCrew couldn’t take the GitHub remote off the SoloCrew folder’s history');
+	}
+}
+
+/**
+ * Puts why the sync couldn't start (launchd wouldn't load its job, say) in its status file, as a run that
+ * failed would, so the Folder tab says so: what the last run of the same folder wrote stays.
+ */
+export async function recordSyncFailure(paths: SoloCrewPaths, workspace: string, reason: string): Promise<void> {
+	const file = path.join(paths.home, SYNC_STATUS);
+	const folder = await fs.realpath(workspace).catch(() => workspace);
+	const last: unknown = await fs.readFile(file, 'utf8').then(JSON.parse, () => null);
+	const kept = isRecord(last) && last.folder === folder ? last : {};
+	const at = new Date().toISOString().replace(/\.\d+Z$/, 'Z');
+	const status = {...kept, folder, lastRun: at, lastError: `The sync couldn’t start: ${reason}`};
+	await writeFileAtomically(file, JSON.stringify(status), 0o600);
 }
 
 /** Runs the sync once now, waiting a minute at most for the folder's lock. */
@@ -865,7 +907,7 @@ const time = (value: unknown): string | null =>
 	typeof value === 'string' && TIME.test(value) && !Number.isNaN(Date.parse(value)) ? value : null;
 
 /** What the last sync did, from its status file; null before the first, or while it doesn't read. */
-export async function readSync(paths: SoloCrewPaths): Promise<SoloCrewSyncStatus | null> {
+export async function readSync(paths: SoloCrewPaths, workspace?: string): Promise<SoloCrewSyncStatus | null> {
 	let value: unknown;
 	try {
 		value = JSON.parse(await fs.readFile(path.join(paths.home, SYNC_STATUS), 'utf8'));
@@ -873,6 +915,15 @@ export async function readSync(paths: SoloCrewPaths): Promise<SoloCrewSyncStatus
 		return null;
 	}
 	if (!isRecord(value)) return null;
+	// Another folder's (the one chosen before, whose job may run still): none for this one yet.
+	if (
+		workspace !== undefined &&
+		typeof value.folder === 'string' &&
+		value.folder !== workspace &&
+		!(await sameFolder(value.folder, workspace).catch(() => false))
+	) {
+		return null;
+	}
 	const lastRun = time(value.lastRun);
 	if (lastRun === null) return null;
 	const left = isRecord(value.leftOut) ? value.leftOut : {};
@@ -1146,6 +1197,10 @@ export async function connectWorkspace(
 				isRecord(made) && typeof made.full_name === 'string' && FULL_NAME.test(made.full_name) ? made.full_name : '';
 			if (repository === '' || !isRecord(made) || made.private !== true)
 				return failed('GitHub didn’t make a private repository');
+			// The GitHub CLI signed in as someone else since it was asked: made there, which nothing here uses.
+			if (fold(repository.split('/')[0] ?? '') !== fold(github.account)) {
+				return failed(`The GitHub CLI’s account changed meanwhile, so ${repository} was made; check again`);
+			}
 		} else if (!found.private) {
 			return {outcome: 'public', repository: found.repository};
 		} else if (remote === null && !found.empty) {
