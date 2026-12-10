@@ -120,6 +120,7 @@ import {
 	disconnectHistory,
 	githubAccount,
 	readSync,
+	reconnectHistory,
 	recordSyncFailure,
 	startSync,
 } from '@electron/main/SoloCrewSync';
@@ -1259,6 +1260,14 @@ export function registerSoloCrewHandlers(): void {
 				workspace,
 				sprite,
 				agents,
+			}).catch(async (error: unknown) => {
+				// Not saved: the folder still chosen gets its remote back, and syncs on.
+				if (!same && workspaceRemote !== undefined) {
+					await reconnectHistory(paths, workspaceRemote).catch((reason: unknown) =>
+						logger.warn('Could not put the SoloCrew folder’s GitHub remote back', {reason: errorMessage(reason)}),
+					);
+				}
+				throw error;
 			});
 			// Where each runs, and maybe its config and folders, moved, which may fix why its last start
 			// failed; a sign-in command kept from before may name the old config.

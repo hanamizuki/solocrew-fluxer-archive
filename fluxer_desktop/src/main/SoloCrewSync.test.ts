@@ -32,6 +32,7 @@ import {
 	githubAccount,
 	machineName,
 	readSync,
+	reconnectHistory,
 	recordSyncFailure,
 	SYNC_LABEL,
 	type SyncSetting,
@@ -558,6 +559,17 @@ describe.skipIf(GIT === undefined)('syncing with the other Macs', () => {
 			const pushed = git(remote, 'ls-tree', '-r', '--name-only', 'main').split('\n');
 			expect(pushed).not.toContain('proj/secrets.txt');
 			expect(pushed).not.toContain('secrets/api.txt');
+			// A .gitignore named by another case is one too, to the disk and to git: a rule dropped from it
+			// leaves what it left out here.
+			write(at('odd', '.GitIgnore'), 'private.txt\n');
+			write(at('odd', 'private.txt'), 'mine\n');
+			expect(sync(mac)).toBe(0);
+			git(other, 'pull', '-q', '--rebase');
+			commit('odd/.GitIgnore', '');
+			expect(sync(mac)).toBe(0);
+			expect(sync(mac)).toBe(0);
+			expect(git(remote, 'ls-tree', '-r', '--name-only', 'main').split('\n')).not.toContain('odd/private.txt');
+			expect(status(mac).leftOut.rule).toContain('odd/private.txt');
 		},
 		SLOW,
 	);
@@ -596,6 +608,18 @@ describe.skipIf(GIT === undefined)('syncing with the other Macs', () => {
 			expect(sync(mac)).toBe(0);
 			expect(mac.history('ls-files')).toContain('Notes.md');
 			expect(readdirSync(mac.folder)).toContain('Notes.md');
+			expect(mac.history('rev-parse', 'HEAD')).toBe(git(remote, 'rev-parse', 'main'));
+			// By Unicode case too, which git folds not: the same file here, under its new name.
+			write(path.join(mac.folder, 'Ébauche.md'), 'draft\n');
+			expect(sync(mac)).toBe(0);
+			git(other, 'pull', '-q', '--rebase');
+			git(other, 'mv', 'Ébauche.md', 'step.md');
+			git(other, 'mv', 'step.md', 'ébauche.md');
+			git(other, 'commit', '-q', '-m', 'other: renamed by Unicode case');
+			git(other, 'push', '-q', 'origin', 'main');
+			expect(sync(mac)).toBe(0);
+			expect(readdirSync(mac.folder)).toContain('ébauche.md');
+			expect(readFileSync(path.join(mac.folder, 'ébauche.md'), 'utf8')).toBe('draft\n');
 			expect(mac.history('rev-parse', 'HEAD')).toBe(git(remote, 'rev-parse', 'main'));
 			// A clone with no commit yet, which a tracked rule lets in: still left out, and the sync goes on.
 			write(path.join(mac.folder, 'tools', 'lib', 'x.txt'), 'x\n');
@@ -1306,8 +1330,14 @@ describe.skipIf(GIT === undefined)('connecting the SoloCrew folder to GitHub', (
 			await expect(disconnectHistory(mac.paths, mac.setting)).resolves.toBeUndefined();
 			const noGit = {...mac.setting, git: async () => null};
 			await expect(disconnectHistory(mac.paths, noGit)).resolves.toBeUndefined();
+			// A change that couldn't be saved puts it back as the connect left it, and the job pushes again.
+			const remote = {account: 'someone', repository: 'someone/solocrew-workspace', state: 'connected'} as const;
+			await reconnectHistory(mac.paths, remote, mac.setting);
+			expect(mac.history('config', '--get', 'remote.origin.url')).toBe(github.remote);
+			expect(mac.history('config', '--get', 'core.sshCommand')).toContain('IdentitiesOnly=yes');
+			expect(sync(mac)).toBe(0);
+			expect(git(github.remote, 'rev-parse', 'main')).toBe(mac.history('rev-parse', 'HEAD'));
 			// Without git, a remote there fails the change: the job would push once git is back.
-			mac.history('config', 'remote.origin.url', github.remote);
 			await expect(disconnectHistory(mac.paths, noGit)).rejects.toThrow(/git isn’t installed/);
 		},
 		SLOW,

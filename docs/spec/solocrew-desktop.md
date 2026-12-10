@@ -368,7 +368,8 @@ come later.
      its agents is committed already.
   4. **Merge**, when both sides moved: in an index of its own, so nothing in the folder changes meanwhile
      and no merge is ever left in progress: git's three-way merge of whole files, then each file both
-     sides changed: a text file through git's line merge (a `.gitignore` keeps both sides' lines);
+     sides changed: a text file through git's line merge (a `.gitignore`, by any case, keeps both sides'
+     lines);
      otherwise, like Dropbox, the other Macs' version stays and this Mac's goes beside it as
      `<name> (conflict <this Mac's name> <YYYY-MM-DD HHMM>)<.ext>` (`… 2`, `… 3` while the name is taken;
      where a folder above it is a file on the other Macs, the folder takes the name). One merge commit
@@ -377,22 +378,28 @@ come later.
      the status file, when the merge would overwrite, delete or write into something this Mac keeps to
      itself: a path the other Macs added where something here isn't tracked (a file, a clone of its own,
      a folder the rules leave out, a folder inside a repository of its own whatever a tracked
-     `.gitignore` says; not the same file renamed only by case), a path this Mac keeps at its
+     `.gitignore` says; not a path that is, on this disk, the same file as one the merge deletes: that
+     file renamed by case or Unicode form), a path this Mac keeps at its
      committed version that they changed, or
      a file it can't write (locked in Finder, in a folder it can't write). The next round tries again,
      once one of them is renamed or unlocked. A file the merge changes that was written in the last
      5 seconds (an agent at work) makes the switch wait a round too.
-  6. **Switch**: when it changes a `.gitignore`, what the rules leave out is listed first, each by the rule
+  6. **Switch**: when it changes a `.gitignore` (by any case: the disk and git find `.GitIgnore` for it),
+     what the rules leave out is listed first, each by the rule
      it matches (a folder a rule leaves out as one, else each file), into `<history>/info/solocrew-kept.pending`,
      and the round stops when that can't be written. With the lock and its commit still the run's, `git
-     checkout --no-overwrite-ignore -B main <merge>` (git refuses, changing nothing, when a file it would
+     checkout --no-overwrite-ignore -B main <merge>`, after removing the old name of a file renamed as
+     above when it is as this Mac committed it (git folds only ASCII case, so it would take one renamed by
+     Unicode case for an untracked file in its way) (git refuses, changing nothing, when a file it would
      change was edited since the commit or an untracked file is in the way; the next round commits the
      edit and tries again). A file it said it switched and didn't write, or deleted and didn't, takes the
      folder back to this Mac's commit, the round held. However the run ends (also after a checkout that
      stopped once it wrote the folder), what the old rules left out and the new ones don't stays out on
      this Mac, on the keep list (`<history>/info/solocrew-kept`), listed as left out; a pending list a run
      that died left is finished at the next run's start, before anything is committed.
-  7. **Push** `origin main` when this side is ahead, the lock still the run's.
+  7. **Push** `origin main` when this side is ahead, the lock still the run's, unless the repository is
+     public now: its GitHub page answers signed out (a private one's isn't found), and the run fails
+     saying so, this Mac's commits kept here; no answer proves nothing, and the push goes.
 - **The status file**, `~/.solocrew/workspace-sync.json`, written at the end of every run that took the
   lock: `folder` (the work tree it ran in), `lastRun`, `lastSuccess` (kept from before when a run fails),
   `lastError` (one line: ssh's refusal or git's error first, with the files a refusal names), `keyRefused`
@@ -437,7 +444,8 @@ come later.
   ssh's "Permission denied", and the Folder tab offers to add the key again. Pointed at another SoloCrew
   folder (not while a connect runs, nor once one began while its dialog was open), the app drops
   `workspaceRemote` and takes the remote off the current history, checking that it is gone (else the
-  choice isn't saved; without git, one in the history's config fails it too), so nothing of the old folder is pushed even while the new one can't have a history
+  choice isn't saved; without git, one in the history's config fails it too; a choice that can't be
+  saved puts a connected remote back), so nothing of the old folder is pushed even while the new one can't have a history
   yet; the new folder's history has no remote.
 - **Where it shows**: the Folder tab says whether the folder syncs with GitHub (which repository) or only
   this Mac has it, when it last synced, that the sync hasn't run for 15 minutes (with where to allow it in

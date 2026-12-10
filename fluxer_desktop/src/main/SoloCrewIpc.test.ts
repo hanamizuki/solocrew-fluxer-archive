@@ -49,7 +49,7 @@ import {
 	startSprite,
 	stopSprite,
 } from '@electron/main/SoloCrewSprite';
-import {connectWorkspace, disconnectHistory, startSync} from '@electron/main/SoloCrewSync';
+import {connectWorkspace, disconnectHistory, reconnectHistory, startSync} from '@electron/main/SoloCrewSync';
 import {
 	SOLOCREW_CHANNELS,
 	type SoloCrewAgent,
@@ -150,6 +150,7 @@ vi.mock('@electron/main/SoloCrewSync', async (importOriginal) => ({
 	githubAccount: vi.fn(async () => ({state: 'signed-out'})),
 	connectWorkspace: vi.fn(),
 	disconnectHistory: vi.fn(async () => undefined),
+	reconnectHistory: vi.fn(async () => undefined),
 }));
 
 // The pairs the code that hands keys to starts would give, and the starts it was told of: no pair but in the
@@ -308,6 +309,20 @@ describe('registerSoloCrewHandlers', () => {
 		finish();
 		await connectingNow;
 		expect(path.basename((await readSoloCrewConfig(soloCrewPaths())).workspace)).not.toBe('Meanwhile');
+		// A change that can't be saved puts the remote it took off back.
+		const connectedRemote = {...remote, state: 'connected'} as const;
+		chmodSync(soloCrewPaths().home, 0o500);
+		vi.mocked(dialog.showOpenDialog).mockResolvedValueOnce({
+			canceled: false,
+			filePaths: [path.join(home, 'Picked', 'Unsaved')],
+		});
+		try {
+			await expect(handlers.get(SOLOCREW_CHANNELS.chooseWorkspace)?.({trusted: true})).rejects.toThrow();
+		} finally {
+			chmodSync(soloCrewPaths().home, 0o700);
+		}
+		expect(reconnectHistory).toHaveBeenCalledWith(soloCrewPaths(), connectedRemote);
+		expect((await readSoloCrewConfig(soloCrewPaths())).workspaceRemote).toEqual(connectedRemote);
 		// Another folder's history has no remote, and this one's history loses its own, so its job pushes no more.
 		vi.mocked(disconnectHistory).mockClear();
 		const picked = path.join(home, 'Picked', 'Synced');

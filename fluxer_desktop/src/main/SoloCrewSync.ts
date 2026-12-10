@@ -292,6 +292,28 @@ stayed)
 there)
 	shift 2
 	for p; do [ ! -e "./$p" ] && [ ! -L "./$p" ] || printf '%s\0' "$p"; done; exit 0 ;;
+ident)
+	# The identity (device and inode) of each path given that is there, one a line: a name the disk finds
+	# for another (by case, by Unicode form) has that one's.
+	shift 2
+	for p; do stat -f '%d:%i' "./$p" 2> /dev/null; done; exit 0 ;;
+unrenamed)
+	# The paths given after the identities file $1 that aren't, by identity, one of those: what another
+	# name of the same file (a rename by case, say) doesn't explain.
+	shift 2; ids=$1; shift
+	for p; do
+		i=$(stat -f '%d:%i' "./$p" 2> /dev/null) && grep -qxF "$i" "$ids" && continue
+		printf '%s\0' "$p"
+	done; exit 0 ;;
+renamed)
+	# Each path given after the identities file $1 that is, here, the same file as one of those (a name the
+	# switch adds) and as this Mac's commit $2 has it: removed, for git to write it under the new name. git
+	# folds only ASCII case, so it would take one renamed by Unicode case for an untracked file in its way.
+	shift 2; ids=$1 c=$2; shift 2
+	for p; do
+		i=$(stat -f '%d:%i' "./$p" 2> /dev/null) && grep -qxF "$i" "$ids" || continue
+		[ "$(g hash-object -- "./$p" 2> /dev/null)" = "$(g rev-parse -q --verify "$c:$p" 2> /dev/null)" ] && rm -f "./$p"
+	done; exit 0 ;;
 nested)
 	# Of the tracked folders given (parents first), those holding a .git, each with its slash; none inside
 	# one of those in the same call.
@@ -344,7 +366,7 @@ resolve)
 	# .gitignore keeps both sides' lines (a union), so neither Mac's rules go, also when both added one.
 	if [ -n "$o2" ] && [ -n "$o3" ] && [ "$m2" = "$m3" ] && { [ "$m2" = 100644 ] || [ "$m2" = 100755 ]; }; then
 		union=
-		case /$p in */.gitignore) union=--union ;; esac
+		case /$p in */[.][Gg][Ii][Tt][Ii][Gg][Nn][Oo][Rr][Ee]) union=--union ;; esac
 		if [ -n "$o1" ] || [ -n "$union" ]; then
 			if [ -n "$o1" ]; then g cat-file blob "$o1" > "$t.base"; else : > "$t.base"; fi &&
 				g cat-file blob "$o2" > "$t.ours" && g cat-file blob "$o3" > "$t.theirs" || { : > "$t.failed"; exit 1; }
@@ -457,6 +479,14 @@ fold_pending() {
 	{ not_ignored "$kept.pending"; xargs -0 /bin/sh "$self" "$home" lined < "$kept.pending"; } | xargs -0 /bin/sh "$self" "$home" there > "$t.unkept" &&
 		cat "$t.rule" "$t.unkept" | sort -zu > "$t.newkept" && mv -f "$t.newkept" "$kept" && cp "$kept" "$t.rule" &&
 		rm -f "$kept.pending"
+}
+# Whether the remote is a public repository on GitHub, made so since the connect: its page answers anyone
+# signed out (a private one's is not found). No answer (offline, a limit) proves nothing, and the push goes.
+public() {
+	u=$(g config --get remote.origin.url) || return 1
+	case $u in git@github.com:?*/?*) ;; *) return 1 ;; esac
+	r=${'$'}{u#git@github.com:}; r=${'$'}{r%.git}
+	[ "$(curl -q -s -o /dev/null -I -L -w '%{http_code}' --max-time 15 "https://github.com/$r" 2> /dev/null)" = 200 ]
 }
 # Whether GitHub turned this Mac's key away (git's words in $1): it drops a deploy key when the sign-in that
 # added it is revoked.
@@ -689,16 +719,12 @@ if [ "$new" != "$old" ]; then
 	awk 'NR % 3 == 2' "$t.deep" | sed "s|^|$old:|" | g cat-file --batch-check='%(objecttype)' > "$t.types"
 	awk 'NR % 3 == 1 { k = $0 } NR % 3 == 2 && k == "D"' "$t.deep" | sort -u | tr '\n' '\0' |
 		g check-ignore --no-index -z --stdin | tr '\0' '\n' > "$t.ruled"
-	# A path the merge deletes that differs from an added one only by case is that file renamed (a disk
-	# that doesn't tell case apart finds the one for the other): it isn't in the way.
-	tr '\0' '\n' < "$t.deleted" > "$t.gone"
 	# And a folder inside a repository of its own here is in the way, whatever a tracked .gitignore says.
 	cat "$t.repository" "$t.trackedrepo" | tr '\0' '\n' | sed 's|/$||' > "$t.repos"
 	awk '
 		FILENAME == ARGV[1] { ruled[$0] = 1; next }
 		FILENAME == ARGV[2] { type[++n] = $0; next }
-		FILENAME == ARGV[3] { gone[tolower($0)] = 1; next }
-		FILENAME == ARGV[4] { repo[++m] = $0; next }
+		FILENAME == ARGV[3] { repo[++m] = $0; next }
 		{
 			r = (FNR - 1) % 3
 			if (r == 0) k = $0
@@ -707,9 +733,15 @@ if [ "$new" != "$old" ]; then
 				t = type[++i]
 				own = 0
 				if (k == "D") for (j = 1; j <= m; j++) if (q == repo[j] || index(q, repo[j] "/") == 1) own = 1
-				if ((k == "X" && t != "tree" && !(tolower($0) in gone)) || (k == "F" && t != "blob") || (k == "D" && (own || (q in ruled)) && t != "tree")) printf "%s%c", $0, 0
+				if ((k == "X" && t != "tree") || (k == "F" && t != "blob") || (k == "D" && (own || (q in ruled)) && t != "tree")) printf "%s%c", $0, 0
 			}
-		}' "$t.ruled" "$t.types" "$t.gone" "$t.repos" "$t.deep" >> "$t.inway"
+		}' "$t.ruled" "$t.types" "$t.repos" "$t.deep" >> "$t.inway"
+	# A path the merge deletes that is, here, the same file as one it adds is that file renamed (a disk
+	# that doesn't tell case or Unicode forms apart finds the one for the other): it isn't in the way.
+	xargs -0 /bin/sh "$self" "$home" ident < "$t.deleted" > "$t.goneid"
+	if [ -s "$t.goneid" ] && [ -s "$t.inway" ]; then
+		xargs -0 /bin/sh "$self" "$home" unrenamed "$t.goneid" < "$t.inway" > "$t.inway2" && mv -f "$t.inway2" "$t.inway"
+	fi
 	: > "$t.heldkept"
 	[ ! -s "$t.keep" ] || xargs -0 "$git" -c core.fsmonitor=false --git-dir="$dir" --work-tree=. diff-tree -r -z --no-renames --name-only "$old" "$new" -- < "$t.keep" > "$t.heldkept"
 	[ ! -s "$t.inway" ] && [ ! -s "$t.heldkept" ] || fail 'The other Macs have files where this Mac keeps its own; this Mac’s changes wait until one of them is renamed'
@@ -725,7 +757,8 @@ if [ "$new" != "$old" ]; then
 	# now goes in the keep list's pending file first, finished once the switch is done (in finish, else at
 	# the next run's start), so that whatever happens meanwhile, nothing of it goes in. The round stops
 	# when that can't be written.
-	if tr '\0' '\n' < "$t.changes" | grep -q -E '(^|/)\.gitignore$'; then
+	# (By any case: a Mac's disk finds .GitIgnore for it, and so does git.)
+	if tr '\0' '\n' < "$t.changes" | grep -q -i -E '(^|/)\.gitignore$'; then
 		# Each by the rule it matches (a folder a rule leaves out as one, else each file in it a rule leaves
 		# out): a folder whose files are all left out by rules of their own isn't one that is.
 		g status --porcelain=v1 -z --ignored=matching --untracked-files=normal > "$t.status" 2> "$t.err" || fail "$(err)"
@@ -741,15 +774,17 @@ if [ "$new" != "$old" ]; then
 	# edited since this run's commit (an agent writing), or an untracked file is in its way: the next round
 	# commits the edit and tries again. (One that stops after writing the folder, a branch's lock left over
 	# say, leaves the next round to commit what it wrote; the keep list is finished all the same.)
+	xargs -0 /bin/sh "$self" "$home" ident < "$t.added" > "$t.cameid"
+	[ ! -s "$t.cameid" ] || xargs -0 /bin/sh "$self" "$home" renamed "$t.cameid" "$old" < "$t.deleted"
 	g checkout --no-overwrite-ignore -q -B main "$new" 2> "$t.err" || fail "$(err)"
 	# What it didn't write all the same (a file locked meanwhile, a full disk): back to this Mac's commit,
 	# with those files as they are, so no later commit takes them for this Mac's change.
 	xargs -0 /bin/sh "$self" "$home" spec ':(literal,top)' < "$t.changes" > "$t.changespec"
 	: > "$t.unwritten"
 	[ ! -s "$t.changespec" ] || xargs -0 "$git" -c core.fsmonitor=false --git-dir="$dir" --work-tree=. diff --name-only -z -- < "$t.changespec" > "$t.unwritten"
-	# (A deleted path renamed only by case is there as the new one.)
-	tr '\0' '\n' < "$t.added" | awk 'FILENAME == ARGV[1] { came[tolower($0)] = 1; next } !(tolower($0) in came) { printf "%s%c", $0, 0 }' - "$t.gone" |
-		xargs -0 /bin/sh "$self" "$home" stayed >> "$t.unwritten"
+	# (A deleted path that is, here, the same file as an added one is there as that one.)
+	xargs -0 /bin/sh "$self" "$home" ident < "$t.added" > "$t.cameid"
+	xargs -0 /bin/sh "$self" "$home" unrenamed "$t.cameid" < "$t.deleted" | xargs -0 /bin/sh "$self" "$home" stayed >> "$t.unwritten"
 	if [ -s "$t.unwritten" ]; then
 		xargs -0 "$git" --git-dir="$dir" --work-tree=. update-index --force-remove -- < "$t.unwritten"
 		xargs -0 "$git" --git-dir="$dir" ls-tree -r -z "$old" -- < "$t.unwritten" | g update-index -z --index-info
@@ -762,6 +797,7 @@ if [ "$new" != "$old" ]; then
 fi
 if [ "$new" != "$up" ]; then
 	mine || fail 'The task tool took the folder meanwhile; this round stops'
+	! public || fail 'The SoloCrew folder’s GitHub repository is public now, so this Mac keeps its changes here; make it private on GitHub again'
 	g push -q origin main 2> "$t.err" || { turned_away "$t.err"; fail "$(err)"; }
 fi
 exit 0
@@ -896,6 +932,27 @@ export async function disconnectHistory(paths: SoloCrewPaths, setting: SyncSetti
 	if ((await config('--get', 'remote.origin.url')).code !== 1) {
 		throw new Error('SoloCrew couldn’t take the GitHub remote off the SoloCrew folder’s history');
 	}
+}
+
+/**
+ * Puts the GitHub remote back on the folder's history, as the connect left it, when a folder change that
+ * took it off couldn't be saved: the folder still chosen syncs on.
+ */
+export async function reconnectHistory(
+	paths: SoloCrewPaths,
+	remote: SoloCrewWorkspaceRemote,
+	setting: SyncSetting = syncSetting(),
+): Promise<void> {
+	const git = await setting.git();
+	if (git === null || remote.state !== 'connected') return;
+	const knownHosts = path.join(paths.home, 'ssh', 'github_known_hosts');
+	await connectHistory(
+		paths,
+		git,
+		setting.remoteUrl(remote.repository),
+		workspaceKeyFile(paths, remote.repository),
+		knownHosts,
+	);
 }
 
 /**
