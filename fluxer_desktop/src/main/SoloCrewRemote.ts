@@ -154,6 +154,20 @@ const CHECKOUT = `checkout() (
 	cd -P "${'$'}{c:-/}" 2>/dev/null && /bin/pwd -P
 )`;
 
+// Shared by the scripts and the login script: where Claude Code keys the trust of a folder in the
+// checkout $1 (as checkout prints it): for a linked worktree whose gitdir leads back to it, its main
+// checkout (the folder its common .git is in), else $1, as this Mac's start finds it.
+const MAIN_OF = `main_of() (
+	w=$(sed -n 's/^gitdir: *//p' "$1/.git" 2>/dev/null) && [ -n "$w" ] || { printf '%s' "$1"; exit; }
+	case $w in /*) ;; *) w="$1/$w" ;; esac
+	b=$(cat "$w/gitdir" 2>/dev/null) && c=$(cat "$w/commondir" 2>/dev/null) || { printf '%s' "$1"; exit; }
+	case $b in /*) ;; *) b="$w/$b" ;; esac
+	case $c in /*) ;; *) c="$w/$c" ;; esac
+	[ "$b" -ef "$1/.git" ] && c=$(cd -P "$c" 2>/dev/null && /bin/pwd -P) || { printf '%s' "$1"; exit; }
+	case $c in */.git) c=${'$'}{c%/.git} ;; esac
+	printf '%s' "$c"
+)`;
+
 // The settings files of the folders given (shell words) that claude reads there: each one's own.
 const projectSettingsIn = (...folders: ReadonlyArray<string>) =>
 	folders.flatMap((folder) => PROJECT_SETTINGS.map((file) => `"${folder}/${file}"`)).join(' ');
@@ -193,6 +207,7 @@ find_git() (
 # the one command, never exported: the tmux server a start opens, and the agents in it, keep them.
 plain_git() { GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 "$@"; }
 ${CHECKOUT}
+${MAIN_OF}
 # Whether git reads ~/SoloCrew as the top of its own work tree: the same folder, whatever its spelling.
 repo_top() { repo_t=$(plain_git "$repo_g" -C "$repo_d" rev-parse --show-toplevel 2>/dev/null) && [ -n "$repo_t" ] && [ "$repo_t" -ef "$repo_d" ]; }
 # ~/SoloCrew made a git repository unless it is the top of one already, which is left as it is. It is
@@ -600,16 +615,6 @@ bun=$(find_tool bun) && "$bun" --version >/dev/null 2>&1 || bun=
 list=
 [ -n "$claude" ] && [ -d "$config" ] && [ -d "$main" ] && list=$(cd "$main" && claude_run plugin list --json 2>/dev/null)
 main_root=$(checkout "$main")
-main_of() (
-	w=$(sed -n 's/^gitdir: *//p' "$1/.git" 2>/dev/null) && [ -n "$w" ] || { printf '%s' "$1"; exit; }
-	case $w in /*) ;; *) w="$1/$w" ;; esac
-	b=$(cat "$w/gitdir" 2>/dev/null) && c=$(cat "$w/commondir" 2>/dev/null) || { printf '%s' "$1"; exit; }
-	case $b in /*) ;; *) b="$w/$b" ;; esac
-	case $c in /*) ;; *) c="$w/$c" ;; esac
-	[ "$b" -ef "$1/.git" ] && c=$(cd -P "$c" 2>/dev/null && /bin/pwd -P) || { printf '%s' "$1"; exit; }
-	case $c in */.git) c=${'$'}{c%/.git} ;; esac
-	printf '%s' "$c"
-)
 state_path
 section values
 say home "$HOME"
@@ -759,15 +764,21 @@ umask 077
 log="$HOME/.solocrew/autostart.log"
 windows='${WINDOWS}'
 ${CHECKOUT}
-# Whether the agent's plugin is as the app's start left it: no settings file (the config's, the Mac's
+${MAIN_OF}
+# Whether the agent is as the app's start left it: Claude Code keys its trust where that start trusted it
+# (a folder that is in a repository since, the SoloCrew folder's say, would stop at the trust dialog; an
+# entry an older app wrote trusted the main folder itself), no settings file (the config's, the Mac's
 # managed settings, the main folder's own and its checkout's) names a folder claude loads plugins from,
 # and every copy claude lists for the main folder, or keeps in the config's cache, has the patch. Says
 # why not in the log.
 verified() (
+	trusted=
 	. "$1"
 	window=$5 config=$6
 	skip() { echo "$(date): $window not started: $1; start it from the SoloCrew app" >> "$log"; exit 1; }
 	root=$(checkout "$main")
+	t=$(main_of "$root")
+	[ "$t" = "${'$'}{trusted:-$(cd -P "$main" 2>/dev/null && /bin/pwd -P)}" ] || skip "Claude Code would ask to trust $t first"
 	for f in "$config/settings.json" "${MANAGED_SETTINGS}" ${projectSettingsIn('$main', '$root')}; do
 		if grep -Eqs 'CLAUDE_CODE_PLUGIN_(DIRS|SEED_DIR|CACHE_DIR)' "$f"; then skip "$f names a folder Claude Code loads plugins from"; fi
 	done
@@ -1356,9 +1367,10 @@ export async function startOnDevice(
 		},
 		home,
 	).map(tmuxArgument);
-	// What the login script reads back with /bin/sh: what its check of the plugin runs claude with, then
-	// the window's values as arguments.
-	const check = `claude=${shellWord(claude)} search=${shellWord(first(inspected, 'search'))} main=${shellWord(main)}`;
+	// What the login script reads back with /bin/sh: what its check of the plugin runs claude with, and
+	// where this start trusted the main folder for Claude Code, then the window's values as arguments.
+	const trusted = first(inspected, 'main_checkout') || realMain;
+	const check = `claude=${shellWord(claude)} search=${shellWord(first(inspected, 'search'))} main=${shellWord(main)} trusted=${shellWord(trusted)}`;
 	const entry = `${check}\nset -- ${[tmux, socket, session, owner.value, window, claudeConfig, ...args].map(shellWord).join(' ')}\n`;
 	const launched = await askDevice(
 		tools,

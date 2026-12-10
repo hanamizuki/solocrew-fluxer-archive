@@ -15,6 +15,7 @@ import {
 	readlinkSync,
 	realpathSync,
 	rmSync,
+	statSync,
 	symlinkSync,
 	writeFileSync,
 } from 'node:fs';
@@ -240,8 +241,15 @@ describe.skipIf(GIT === undefined)('making the SoloCrew folder a repository', ()
 		expect(readFileSync(path.join(latin, '.gitignore'))).toEqual(Buffer.concat([bytes, Buffer.from(`\n${GIT_RULES}`)]));
 		const again = folderFor('kept-again');
 		writeFileSync(path.join(again, '.gitignore'), `mine/\n${GIT_RULES}`);
+		const file = statSync(path.join(again, '.gitignore')).ino;
 		await expect(ensureRepository(again, gitPath)).resolves.toMatchObject({state: 'repository'});
 		expect(readFileSync(path.join(again, '.gitignore'), 'utf8')).toBe(`mine/\n${GIT_RULES}`);
+		expect(statSync(path.join(again, '.gitignore')).ino).toBe(file);
+		// One kept private stays so with the rules after its lines.
+		const private_ = folderFor('kept-private');
+		writeFileSync(path.join(private_, '.gitignore'), 'secret/\n', {mode: 0o600});
+		await expect(ensureRepository(private_, gitPath)).resolves.toMatchObject({state: 'repository'});
+		expect(statSync(path.join(private_, '.gitignore')).mode & 0o777).toBe(0o600);
 	});
 
 	it('never replaces a .gitignore it can’t read, or one that isn’t a plain file', async () => {

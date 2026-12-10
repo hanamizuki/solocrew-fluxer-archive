@@ -237,7 +237,8 @@ export async function ensureRepository(folder: string, git: string, homedir = os
 		// ponytail: a try cut short (the app quit midway) leaves its folder behind, which the repository's
 		// local exclude leaves out; remove stale ones at the next try if they ever pile up.
 		scratch = await fs.mkdtemp(path.join(folder, '.solocrew-git-'));
-		await fs.writeFile(path.join(scratch, '.gitignore'), withRules(kept));
+		const merged = withRules(kept);
+		await fs.writeFile(path.join(scratch, '.gitignore'), merged);
 		const built = await run(git, ['version', '--build-options'], env, 15_000);
 		const steps = [
 			// No template: none of the user's hooks or files.
@@ -277,9 +278,11 @@ export async function ensureRepository(folder: string, git: string, homedir = os
 				},
 			);
 			if (!copied) return failed(CHANGED, 'changed');
-		} else {
+		} else if (merged !== kept) {
+			// Its lines and the rules, as the file it replaces was: the same mode.
 			// ponytail: a save in the moment since the last read is lost; POSIX has no compare-and-swap of
 			// a file's contents. Move the old one aside first and compare it if that ever bites.
+			await fs.chmod(rules, (await fs.stat(ignore)).mode & 0o7777);
 			await fs.rename(rules, ignore);
 		}
 		await fs.rename(path.join(scratch, '.git'), path.join(folder, '.git'));

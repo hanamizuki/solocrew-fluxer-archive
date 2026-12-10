@@ -147,8 +147,8 @@ for git: the Steward and agents run, here and on devices, whether it is there or
   as the folder can hold many thousands of files, and `core.fsmonitor` too when that git's
   `git version --build-options` lists `fsmonitor--daemon` and it is 2.48 or later (before 2.36 the
   setting names a hook to run, which makes an older git miss changes; the daemon's macOS fixes
-  run to 2.48). The `.gitignore` already there is kept byte for byte, and one that holds the rules
-  already is left as it is; one that isn't a plain file (a link, say) or can't be read is never
+  run to 2.48). The `.gitignore` already there is kept byte for byte, with its mode, and one that
+  holds the rules already is left as it is; one that isn't a plain file (a link, say) or can't be read is never
   replaced, and the folder isn't made a repository. It is made in a folder of that try's own inside
   the SoloCrew folder (`.solocrew-git-<random>`) and then moved in, `.gitignore` first and `.git`
   last, so a repository that appears there always has the rules as its first commit; every step
@@ -188,12 +188,13 @@ for git: the Steward and agents run, here and on devices, whether it is there or
   later build changes don't rewrite a device's exclude made earlier; a run that finds another one's
   there says it is one once git reads it so, while a branch it couldn't set stays a failure.
   A `~/SoloCrew` that is, or holds, the home folder (through a link, say) is never made one, by
-  identity (`-ef`) up the home folder's parents. Each run first replaces a login script there (`~/.solocrew/start-agents.sh`) that isn't
-  this build's, repository or not, as this build's checks the settings a repository brings in (see
-  Agents on devices); while it can't be, the folder isn't made a repository. It runs right after
-  pairing (in the background; how it went is logged), at
-  the start of every start of an agent or a Steward there, before the plugin is looked at (a start
-  that can't make it one logs that and goes on), and when the Devices tab shows the device.
+  identity (`-ef`) up the home folder's parents. Each run first replaces a login script there
+  (`~/.solocrew/start-agents.sh`) that isn't this build's, repository or not, as this build's checks
+  the trust and settings a repository brings in (see Agents on devices); while it can't be, the
+  folder isn't made a repository. It runs right after pairing (in the background; how it went is
+  logged), at the start of every start of an agent or a Steward there, before the plugin is looked
+  at (a start that can't make it one logs that and goes on), and when the Devices tab shows the
+  device.
 - A device's check (Create an Agent, the form of a Steward on a device) says whether git is there,
   apart from the tools a start waits for. The form then says git is missing and offers to install
   it: with Homebrew there, `brew install git` over SSH after a confirmation, as tmux is installed;
@@ -1332,11 +1333,16 @@ here, with the same window, values and plugin patch.
   open a window for one agent. The command that opens the agent's window is an ssh command for this
   Mac's Terminal.
 - At login: a start also writes the agent's entry, `~/.solocrew/autostart/<agent ID>` (the claude,
-  tool folders and main folder its check of the plugin runs with, and the window's values, 0600),
+  tool folders and main folder its check of the plugin runs with, the folder where that start trusted
+  the main folder for Claude Code, and the window's values, 0600),
   `~/.solocrew/start-agents.sh`, and the LaunchAgent
   `~/Library/LaunchAgents/tw.hanamizuki.solocrew.agents.plist`, the last only when it changed;
   launchd loads it at the next login, with SessionCreate, so it sees the keychain locked as SSH does.
-  For each entry it checks the plugin as the start left it: no settings file (the config's
+  For each entry it checks that Claude Code keys the main folder's trust where the start trusted it
+  (the main folder's checkout's main checkout, else the folder itself; an entry an older app wrote
+  counts as trusted in the folder itself), so an agent whose folder is in a repository since (the
+  SoloCrew folder's, say) never stops at the trust dialog but waits for a start from the app, which
+  trusts it there. And it checks the plugin as the start left it: no settings file (the config's
   `settings.json`, the Mac's managed settings, the main folder's own and its checkout's) names `CLAUDE_CODE_PLUGIN_DIRS`,
   `CLAUDE_CODE_PLUGIN_SEED_DIR` or `CLAUDE_CODE_PLUGIN_CACHE_DIR`, and every copy claude lists for the
   main folder now, and every one in the config's cache, where an update puts a new version, has the

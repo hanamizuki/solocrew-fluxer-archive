@@ -1665,7 +1665,7 @@ describe.skipIf(!MAC || TMUX === undefined)('an agent on a device', () => {
 			const agent = {...agentOn(device, folder, config), extraFolders: []};
 			const start = () => startOnDevice(fake.tools, paths, device, agentWindow(agent), startOf(agent), SETTING);
 			const installs = path.join(config, 'plugins', 'test-installs.json');
-			return {soloCrew, config, copy, agent, start, installs};
+			return {device, soloCrew, config, copy, agent, start, installs};
 		}
 
 		it('makes it one before the plugin is looked at, and takes the Steward’s copy for an agent in it', async () => {
@@ -1729,6 +1729,43 @@ describe.skipIf(!MAC || TMUX === undefined)('an agent on a device', () => {
 			// Turned on, and none installed.
 			expect(existsSync(path.join(config, 'plugins', 'test-enabled'))).toBe(true);
 			expect(JSON.parse(readFileSync(installs, 'utf8'))).toEqual([]);
+		});
+
+		it('leaves an agent in it to the app at login once its folder is in the repository since its start', async () => {
+			const home = deviceHome();
+			const soloCrew = path.join(home, 'SoloCrew');
+			const {device, start} = agentInRepository([{projectPath: soloCrew, enabled: true}]);
+			const atLogin = () =>
+				new Promise<void>((resolve, reject) =>
+					execFile(
+						'/bin/sh',
+						[path.join(home, '.solocrew', 'start-agents.sh')],
+						{env: {HOME: home, SHELL: path.join(world, 'login-shell'), PATH: '/usr/bin:/bin'}},
+						(error) => (error === null ? resolve() : reject(error)),
+					),
+				);
+			const up = () => spawnSync(TMUX as string, ['-L', SOCKET, 'has-session']).status === 0;
+			// Started before git was there, so before the SoloCrew folder was a repository: trusted in its
+			// own folder.
+			const git = path.join(deviceBin(), 'git');
+			renameSync(git, `${git}-later`);
+			await expect(start()).resolves.toMatchObject({problem: null});
+			await claudeRuns(1);
+			tmux('kill-server');
+			// The folder a repository since, where Claude Code keys trust now: not started at login.
+			renameSync(`${git}-later`, git);
+			await expect(repositoryOnDevice(fake.tools, paths, device, SETTING)).resolves.toEqual({state: 'repository'});
+			await atLogin();
+			expect(up()).toBe(false);
+			expect(readFileSync(path.join(home, '.solocrew', 'autostart.log'), 'utf8')).toContain(
+				`Claude Code would ask to trust ${realpathSync(soloCrew)} first`,
+			);
+			// Started from the app, which trusts it there: started at login again.
+			await expect(start()).resolves.toMatchObject({problem: null});
+			await claudeRuns(2);
+			tmux('kill-server');
+			await atLogin();
+			expect(up()).toBe(true);
 		});
 
 		it('refuses an agent in it at start and at login once the folder’s local settings add plugin folders', async () => {
