@@ -67,8 +67,10 @@ const JXA = String.raw`function run(argv) {
 	// What an OpenClaw gateway's environment is read for (DISCORD_BOT_TOKEN only for whether it is set);
 	// nothing else of it is.
 	const OPENCLAW_ENV = ['OPENCLAW_STATE_DIR', 'OPENCLAW_CONFIG_PATH', 'OPENCLAW_PROFILE', 'OPENCLAW_WORKSPACE_DIR', 'DISCORD_API_URL', 'DISCORD_BOT_TOKEN'];
-	// A channel with one of these keys of its own has OpenClaw's implicit default account.
+	// A channel with one of these keys of its own set has OpenClaw's implicit default account. Set as OpenClaw
+	// counts it: text that isn't blank, or any other value but null (a secret reference, say).
 	const TOKEN_KEYS = ['token', 'botToken', 'appToken', 'tokenFile'];
+	const isSet = (value) => (typeof value === 'string' ? value.trim() !== '' : value !== undefined && value !== null);
 	const has = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
 	const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 	const record = (value) => (isObject(value) ? value : {});
@@ -298,7 +300,7 @@ const JXA = String.raw`function run(argv) {
 			if (!has(channels, channel)) return [];
 			const shared = record(channels[channel]);
 			const ids = Object.keys(record(shared.accounts));
-			const token = TOKEN_KEYS.some((key) => has(shared, key)) || (channel === 'discord' && discordToken);
+			const token = TOKEN_KEYS.some((key) => isSet(shared[key])) || (channel === 'discord' && discordToken);
 			if (token && !ids.includes('default')) ids.push('default');
 			return ids;
 		};

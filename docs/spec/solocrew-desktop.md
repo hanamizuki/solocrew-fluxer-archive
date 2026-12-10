@@ -1428,7 +1428,8 @@ settings API do this; the Agents tab's list for it comes later.
   some of the account's messages, and the owner the rest, so its account is listed under both. With
   no bindings at all, the owner has every account of every channel. Each channel and account is
   listed once. A channel's accounts are the keys of its `accounts`, and `default` when the channel
-  itself has a `token`, `botToken`, `appToken` or `tokenFile`, or, for `discord`, when
+  itself has a non-blank `token`, `botToken`, `appToken` or `tokenFile` (OpenClaw counts any value
+  but blank text or null, so a secret reference too), or, for `discord`, when
   `DISCORD_BOT_TOKEN` is set (not empty once read) in the environment above, the state folder's
   `.env` or `env.vars` (OpenClaw's Discord setup prefers that variable for a gateway a service
   manager starts). A channel the config doesn't have has no accounts. Each platform says its

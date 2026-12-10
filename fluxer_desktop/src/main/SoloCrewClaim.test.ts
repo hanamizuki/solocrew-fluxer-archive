@@ -698,6 +698,31 @@ describe.skipIf(!MAC)('scanning for OpenClaw gateways', () => {
 		});
 	});
 
+	it('counts a channel’s token for its default account only when it is set, as OpenClaw does', async () => {
+		const home = freshHome();
+		// Blank text or null is no token: no default account beside the named ones.
+		openclawGateway(home, 'ai.openclaw.blank', {
+			channels: {
+				telegram: {tokenFile: '', botToken: null, accounts: {t: {botToken: 't'}}},
+				discord: {token: '  ', accounts: {d: {token: 'd'}}},
+			},
+		});
+		// A value that isn't text, such as a secret reference, is one.
+		openclawGateway(home, 'ai.openclaw.reference', {
+			channels: {discord: {token: {source: 'env', provider: 'default', id: 'BOT_TOKEN'}, accounts: {d: {token: 'd'}}}},
+		});
+		const platforms = Object.fromEntries(
+			(await gateways()).map((each) => [
+				each.label,
+				each.agents[0]?.platforms?.map((p) => `${p.platform}/${p.account}`),
+			]),
+		);
+		expect(platforms).toEqual({
+			'ai.openclaw.blank': ['telegram/t', 'discord/d'],
+			'ai.openclaw.reference': ['discord/d', 'discord/default'],
+		});
+	});
+
 	it('takes the roster as OpenClaw does: an explicit empty one has no agent, and IDs are normalized', async () => {
 		const home = freshHome();
 		openclawGateway(home, 'ai.openclaw.empty', {agents: {entries: {}}, channels: {discord: {token: 'x'}}});
