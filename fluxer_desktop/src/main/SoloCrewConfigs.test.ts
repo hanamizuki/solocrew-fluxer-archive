@@ -600,6 +600,14 @@ describe('config names', () => {
 		await expect(managedConfigName(config, path.join(root, 'elsewhere', 'writer'))).resolves.toBeNull();
 	});
 
+	it('names no config reached through a harness/claude/ that is a link, there or not there yet', async () => {
+		// On a volume that minds case, one to a sibling spelled otherwise would fold to the managed path.
+		mkdirSync(path.join(soloCrew, 'harness', 'claude-real', 'writer'), {recursive: true});
+		symlinkSync(path.join(soloCrew, 'harness', 'claude-real'), path.join(soloCrew, 'harness', 'claude'));
+		await expect(managedConfigName(config, harness('writer'))).resolves.toBeNull();
+		await expect(managedConfigName(config, harness('later'))).resolves.toBeNull();
+	});
+
 	it.skipIf(!CASE_INSENSITIVE)('serves a config from configs/<name>/ in another case, as the volume does', async () => {
 		madeConfig('builder');
 		source('Builder/INSTRUCTIONS.md', 'Own.\n');

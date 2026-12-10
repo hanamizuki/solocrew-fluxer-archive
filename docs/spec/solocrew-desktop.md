@@ -2785,8 +2785,9 @@ as Figma lets only known clients like Claude Code sign in. Only Claude Code's us
   fixed or taken away, its name compared ignoring case), and fields the app doesn't know, in an entry or around the list, are kept when it writes the file again. A
   file that isn't a list SoloCrew can read (not JSON, say, one whose `version` isn't 1, one without its
   `connectors` array, which is never read as an empty list, one that isn't a regular file, which is
-  never waited on, or one that is there but can't be read, a link whose target is missing now, or a path
-  that can't be followed, `configs/<name>` a file, say) stops
+  never waited on, or one that is there but can't be read, a link whose target is missing now, a path
+  that can't be followed, `configs/<name>` a file, say, or one behind `configs/` or `configs/<name>/` as a
+  link that doesn't resolve now) stops
   every change of it, and an apply of its name, which reports it; only nothing at all at its path (its
   folder missing too), or `"connectors": []`, is an empty list. It is written beside itself
   and moved over itself, 0644 with `configs/` and `configs/<name>/` made 0755 as needed, only while it is
@@ -2858,7 +2859,8 @@ as Figma lets only known clients like Claude Code sign in. Only Claude Code's us
 - Keys at a start: an agent's start, or a Steward's, this Mac's or a device's, gets the keys its config's
   connectors need from the key store (see Keys), each in the variable of its name, where Claude Code reads
   `${NAME}`: those of the list of the config name the app manages (on this Mac, a config that is that very
-  folder of the SoloCrew folder's `harness/claude/`, never a link, its name compared ignoring case, so a
+  folder of the SoloCrew folder's `harness/claude/`, never a link nor reached through one (`harness/` or
+  `harness/claude/` a link), its name compared ignoring case, so a
   folder a volume that ignores case spells otherwise is that config, and a link by its name isn't, not even
   one to that config spelled otherwise on a volume that minds case; on a device, by the path's shape), and only the variables a start may hand a key in, a
   connector's `${HOME}` being the start's own. A sign-in gets its keys the same way. A list that can't be
@@ -2924,7 +2926,9 @@ as Figma lets only known clients like Claude Code sign in. Only Claude Code's us
   (an address can name its tenant with one; never printed or logged): on this Mac with `/bin/sh` reading a
   fixed script (without the app's exported shell functions and shell settings), on a device as a fixed
   script over a long SSH (which notices a dropped connection within a minute), the keys exported there from
-  the key store's files, never through a link, and only for that very managed folder there. What comes
+  the key store's files, never through a link, and only for that very managed folder there (a child of its
+  `~/SoloCrew/harness/claude/` whose real path is itself: never a link by a managed config's name, nor a
+  config in another SoloCrew folder inside that one). What comes
   on its standard input after the script goes to claude, through a pipe (`script` refuses a socket, and a
   FIFO is one on macOS), and nothing else in the script, or the shell, ever reads it; when it ends, claude
   is ended, and so it is after 10 minutes there whatever happens to the connection (the script's shell
@@ -2932,7 +2936,8 @@ as Figma lets only known clients like Claude Code sign in. Only Claude Code's us
   claude's output, escape sequences taken out, until the address it prints after "Visit this URL to authorize:", an
   `https` one with a `state` and a `redirect_uri` of exactly `http://localhost:<port>/callback`, and answers
   `{loginId, url, port, needsPaste}`; with none in a minute, or another kind, the sign-in fails. One sign-in
-  waits per config per Mac. The window opens the address with `openConnectorLogin(loginId)`: the main process
+  waits per config per Mac (on this Mac per config folder by its real path, so one folder spelled two ways
+  on a volume that ignores case can't have two). The window opens the address with `openConnectorLogin(loginId)`: the main process
   opens only that waiting sign-in's `https` address, with `shell.openExternal`. On this Mac claude listens on
   the port itself. For a device, this Mac listens on `127.0.0.1` and `::1` at that port before answering
   (a Mac without IPv6 has no `::1`); for one `GET /callback` whose `state` is the address's, it answers with
@@ -2941,8 +2946,8 @@ as Figma lets only known clients like Claude Code sign in. Only Claude Code's us
   newline to the device's sign-in, where claude ends it with its own reason when it carries an error, and
   stops listening; any other request gets 404 and changes nothing. When either address
   can't be listened on there, `needsPaste` is true and the window asks for the address the browser shows
-  after authorizing; `pasteConnectorLogin(loginId, url)` writes it after the same checks (`http`, that port,
-  `/callback`, that state, no control character). `connectorLoginStatus(loginId)` says `waiting`,
+  after authorizing; `pasteConnectorLogin(loginId, url)` writes it after the same checks (`http://localhost`,
+  as claude gave it, that port, `/callback`, that state, no control character). `connectorLoginStatus(loginId)` says `waiting`,
   `signed-in` (claude ended well; the window then reads the connectors again), `failed` (claude's last
   line, cleaned as a reason is, the keys it was given taken out too, on a device those this Mac holds: an
   old value the device still holds of a key changed while it slept isn't; or ssh's), `cancelled` or `expired` (10 minutes);

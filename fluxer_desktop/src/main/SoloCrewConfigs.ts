@@ -598,13 +598,17 @@ export async function changeHere(changes: ReadonlyArray<ConfigChange>): Promise<
 /**
  * The name of the Claude config this Mac manages in `folder`, or null for one it doesn't: that very folder of
  * the SoloCrew folder's harness/claude/, never a link (to another config, to that one spelled otherwise on a
- * volume that minds case, or out of the SoloCrew folder), its name compared ignoring case, as a volume that
- * ignores case may spell the folder otherwise than the path a config records; one not there yet is, as
- * managedHere says. Writes keep managedHere's exact check.
+ * volume that minds case, or out of the SoloCrew folder), nor reached through one (harness/ or harness/claude/
+ * a link), its name compared ignoring case, as a volume that ignores case may spell the folder otherwise than
+ * the path a config records; one not there yet is, as managedHere says. Writes keep managedHere's exact check.
  */
 export async function managedConfigName(config: SoloCrewConfig, folder: string): Promise<string | null> {
 	const shaped = managedName(config.workspace, folder);
 	if (shaped === null) return null;
+	// On a volume that minds case, harness/claude/ a link to a sibling spelled otherwise would fold to the path.
+	for (const above of [path.join(config.workspace, 'harness'), harnessFolder(config.workspace, 'claude')]) {
+		if ((await fs.lstat(above).catch(() => null))?.isSymbolicLink()) return null;
+	}
 	const stats = await fs.lstat(folder).catch(() => null);
 	if (stats === null) return shaped;
 	if (stats.isSymbolicLink()) return null;

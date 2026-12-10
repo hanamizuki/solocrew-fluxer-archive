@@ -4011,6 +4011,28 @@ describe.skipIf(!MAC)('connectors on a device', () => {
 		expect(fake.logs.join('\n')).not.toMatch(/the-sentry-value|the-figma-value/);
 	});
 
+	it('signs in with no keys a config shaped like a managed one in another SoloCrew folder inside that device’s', async () => {
+		const device = setDevice();
+		await paired(device);
+		await storeKeys();
+		const nested = path.join(deviceHome(), 'SoloCrew', 'x', 'SoloCrew', 'harness', 'claude', 'builder');
+		mkdirSync(nested, {recursive: true});
+		writeFileSync(path.join(nested, 'test-mcp-env.json'), JSON.stringify(['SENTRY_TOKEN']));
+		writeFileSync(path.join(nested, 'test-login.json'), JSON.stringify({port: await freePort()}));
+		// One of its agents' configs, so it is signed in there, with the keys of the name its path's shape gives.
+		const started = await startLoginOnDevice(fake.tools, paths, device, nested, 'figma', [nested], ['SENTRY_TOKEN']);
+		expect(readFileSync(path.join(nested, 'test-mcp-env-seen.jsonl'), 'utf8')).toBe(seen({SENTRY_TOKEN: false}));
+		const pid = Number(readFileSync(path.join(nested, 'test-login.pid'), 'utf8'));
+		cancelLogin(started.loginId);
+		await vi.waitFor(
+			() =>
+				expect(() => {
+					process.kill(pid, 0);
+				}).toThrow(),
+			{timeout: 10_000, interval: 100},
+		);
+	});
+
 	it('answers a redirect that carries an error, or no code, as a sign-in that didn’t finish, and claude ends it', async () => {
 		const device = setDevice();
 		await paired(device);

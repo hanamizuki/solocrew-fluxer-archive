@@ -115,9 +115,11 @@ function inTurn<T>(key: string, task: () => Promise<T>): Promise<T> {
 }
 
 const listTurn = (name: string) => `list:${fold(name)}`;
-// By its real path (realpath gives each name the case the disk has), so `steward` and `Steward`, one folder on a
-// volume that ignores case, take one turn; a folder that isn't there yet, by the path as given.
-const hereTurn = async (folder: string) => `here:${await fs.realpath(folder).catch(() => folder)}`;
+// A folder's real path (realpath gives each name the case the disk has), so `steward` and `Steward`, one folder on
+// a volume that ignores case, are one; a folder that isn't there yet, the path as given.
+const realFolder = (folder: string) => fs.realpath(folder).catch(() => folder);
+// By its real path, so one folder spelled two ways takes one turn.
+const hereTurn = async (folder: string) => `here:${await realFolder(folder)}`;
 const deviceTurn = (device: SoloCrewDeviceRecord) => `device:${device.id}`;
 
 /** A connector of a list, as it is checked: what is written into Claude Code comes from these fields alone. */
@@ -290,9 +292,9 @@ function listFile(soloCrewFolder: string, name: string): string {
 
 /**
  * A name's list in this Mac's SoloCrew folder, and the text read (null while it is missing). Only nothing there
- * (its folder missing too) is no list: one that isn't a file, a link whose target is missing now, or a path
- * that can't be followed (configs/<name> a file, say), is a list SoloCrew can't read, so an apply never takes
- * it for one emptied.
+ * (its folder missing too) is no list: one that isn't a file, a link whose target is missing now, a path that
+ * can't be followed (configs/<name> a file, say), or one behind configs/ or configs/<name>/ as a link that
+ * doesn't resolve now, is a list SoloCrew can't read, so an apply never takes it for one emptied.
  */
 async function readListFile(
 	soloCrewFolder: string,
@@ -304,10 +306,19 @@ async function readListFile(
 		text === null &&
 		(await fs.lstat(file).then(
 			() => true,
-			(error: unknown) => (error as NodeJS.ErrnoException).code !== 'ENOENT',
+			(error: unknown) => (error as NodeJS.ErrnoException).code !== 'ENOENT' || behindBrokenLink(soloCrewFolder, name),
 		));
 	if (text === undefined || there) return {list: null, revision: null};
 	return {list: readList(text), revision: text};
+}
+
+/** Whether configs/ or configs/<name>/ is a link that doesn't resolve now: lstat finds it, stat doesn't. */
+async function behindBrokenLink(soloCrewFolder: string, name: string): Promise<boolean> {
+	for (const folder of [path.join(soloCrewFolder, 'configs'), path.join(soloCrewFolder, 'configs', name)]) {
+		const found = (await fs.lstat(folder).catch(() => null)) !== null;
+		if (found && (await fs.stat(folder).catch(() => null)) === null) return true;
+	}
+	return false;
 }
 
 /** Writes a list beside its file and moves it over it while the file is what was read; false when it changed. */
@@ -1794,10 +1805,11 @@ export function readAuthorization(output: string): Authorization | 'invalid' | n
 	}
 }
 
-/** Whether `url` is the sign-in's redirect: http, that port, /callback, that state. */
+/** Whether `url` is the sign-in's redirect, as claude gave it: http://localhost, that port, /callback, that state. */
 export function isCallback(url: URL, authorization: Authorization): boolean {
 	return (
 		url.protocol === 'http:' &&
+		url.hostname === 'localhost' &&
 		Number(url.port) === authorization.port &&
 		url.pathname === '/callback' &&
 		url.searchParams.get('state') === authorization.state
@@ -1814,7 +1826,8 @@ export function isCallback(url: URL, authorization: Authorization): boolean {
 // redirect line of over 1024 bytes would wait there for good. With the keys its config's connectors need, as
 // an agent's start has them (an address can name its tenant with one): on this Mac in the environment it is
 // given, on a device from the key store's files there ($keys, their names), never printed, and only for that
-// very managed folder there (PRELUDE's inside: a link by a managed config's name gets none). Values: the config,
+// very managed folder there, a child of its harness/claude whose real path is itself (PRELUDE's inside: a link
+// by a managed config's name, or a config in another SoloCrew folder inside that one, gets none). Values: the config,
 // the server, the nonce, then on this Mac its claude, PATH and neutral folder (empty on a device, which finds
 // them as its other scripts do), the tool search's, the keys' names, and the configs its agents use.
 const LOGIN = String.raw`config=$1 name=$2 nonce=$3 claude=$4 search=$5 d=$6 probe=$7 brew_dirs=$8 keys=$9; shift 9
@@ -1827,8 +1840,9 @@ const LOGIN = String.raw`config=$1 name=$2 nonce=$3 claude=$4 search=$5 d=$6 pro
 		search=$(tools_path); claude=$(find_tool claude) || { echo 'Claude Code isn’t installed there' >&2; exit 3; }
 	fi
 	[ -n "$d" ] || { ${NEUTRAL}; }
-	# inside sets r, f and kept, all set again before they are read.
-	inside "$config" && [ "$kept" = "$config" ] && for k in $keys; do
+	# Only that very managed folder: a child of this device's harness/claude, its real path itself. inside sets
+	# r, f and kept, all set again before they are read.
+	[ "${'$'}{config%/*}" = "$h" ] && inside "$config" && [ "$kept" = "$config" ] && for k in $keys; do
 		f="$HOME/.solocrew/data/keys/$k"
 		[ -f "$f" ] && [ ! -L "$f" ] && v=$(cat "$f") && export "$k=$v"
 	done
@@ -2053,7 +2067,8 @@ export async function startLoginHere(
 	);
 	const held = await keysHere(paths, keys);
 	return begin(
-		`${THIS_MAC}\n${config}`,
+		// By its real path, so `steward` and `Steward`, one folder on a volume that ignores case, can't start two.
+		`${THIS_MAC}\n${await realFolder(config)}`,
 		false,
 		() => spawn('/bin/sh', ['-s'], {env: withKeys(scriptEnv, keys, held), stdio: 'pipe'}),
 		(nonce) => [config, server, nonce, claude, env.PATH ?? '', neutral, '', '', '', config],

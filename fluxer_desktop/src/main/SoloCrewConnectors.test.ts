@@ -1026,6 +1026,10 @@ describe('writing connectors into a config this Mac manages', () => {
 		rmSync(path.dirname(file), {recursive: true});
 		writeFileSync(path.dirname(file), 'not a folder');
 		await expect(applyConnectorsHere(soloCrew, folder, 'builder')).rejects.toThrow(/isn’t a list SoloCrew can read/);
+		// Nor one behind configs/builder as a link whose folder is gone for now.
+		rmSync(path.dirname(file));
+		symlinkSync(path.join(root, 'gone-for-now'), path.dirname(file));
+		await expect(applyConnectorsHere(soloCrew, folder, 'builder')).rejects.toThrow(/isn’t a list SoloCrew can read/);
 		expect(Object.keys(serversOf(folder))).toEqual(['figma']);
 		expect(recordOf(folder)).toEqual(['figma']);
 		expect(callsOf(folder)).toEqual([]);
@@ -1450,6 +1454,10 @@ describe.skipIf(!MAC)('signing in on this Mac', () => {
 			/isn’t the address/,
 		);
 		expect(() => pasteLogin(started.loginId, 'http://localhost:45556/callback?code=c&state=state-1')).toThrow();
+		// Claude's redirect is localhost's: another host with that port, path and state isn't it.
+		expect(() => pasteLogin(started.loginId, 'http://elsewhere.example:45555/callback?code=c&state=state-1')).toThrow(
+			/isn’t the address/,
+		);
 		expect(pasteLogin(started.loginId, 'http://localhost:45555/callback?code=the-code&state=state-1')).toEqual({
 			state: 'waiting',
 			reason: null,
@@ -1502,6 +1510,28 @@ describe.skipIf(!MAC)('signing in on this Mac', () => {
 		});
 		expect(() => cancelLogin('nope')).toThrow('Unknown sign-in');
 	}, 30_000);
+
+	// A volume that ignores case (macOS's own, as a rule) spells one folder either way.
+	it.skipIf(!existsSync(root.toUpperCase()))(
+		'starts one sign-in for a config folder however it is spelled',
+		async () => {
+			const folder = config('builder');
+			const started = await startLoginHere(paths, folder, 'figma');
+			const pid = Number(readFileSync(path.join(folder, 'test-login.pid'), 'utf8'));
+			await expect(startLoginHere(paths, path.join(path.dirname(folder), 'BUILDER'), 'figma')).rejects.toThrow(
+				/under way/,
+			);
+			cancelLogin(started.loginId);
+			await vi.waitFor(
+				() =>
+					expect(() => {
+						process.kill(pid, 0);
+					}).toThrow(),
+				{timeout: 10_000, interval: 100},
+			);
+		},
+		30_000,
+	);
 
 	it('hands claude a redirect longer than a terminal line takes', async () => {
 		const folder = config('builder');
