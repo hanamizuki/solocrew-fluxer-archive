@@ -6,7 +6,8 @@
 // appends each run (its arguments, the folder it ran in and CLAUDE_CONFIG_DIR) to test-mcp-calls.jsonl in
 // the config folder. Files in the config folder steer it: test-mcp-status.json (a server's status line by
 // name), test-mcp-extra.json (more lines for `list`, as plugin and claude.ai servers print), test-mcp-refuse.json
-// (names `add-json` refuses), test-mcp-refuse-remove.json (names `remove` refuses), test-mcp-env.json
+// (names `add-json` refuses), test-mcp-land-then-fail.json (names `add-json` writes, then fails for),
+// test-mcp-refuse-remove.json (names `remove` refuses), test-mcp-env.json
 // (variables whose presence `list` and `login` note in test-mcp-env-seen.jsonl, never their values), test-mcp-meanwhile.json (what the user changes while a step runs, by the
 // step's server: `{"a": {"b": {…}}}` sets b once a's step is done, null takes b away) and test-login.json (the
 // sign-in's state, port and authorization host, and `fail`, a line it ends with instead of signing in). Each
@@ -99,6 +100,11 @@ function mcp(args) {
 		servers[name] = JSON.parse(json);
 		meanwhile(name);
 		save();
+		// Written, then claude dies: what a timeout that killed it after the write leaves.
+		if (read(path.join(config, 'test-mcp-land-then-fail.json'), []).includes(name)) {
+			process.stderr.write('fake claude: killed after it wrote\n');
+			process.exit(1);
+		}
 		process.stdout.write(`Added ${servers[name].type} MCP server ${name} to user config\n`);
 		process.exit(0);
 	}

@@ -2416,12 +2416,28 @@ describe('connector keys', () => {
 				await expect(startKeys({id: 'local', device: 'local', claudeConfig: own})).resolves.toEqual([pair]);
 			}
 			rmSync(spelled, {recursive: true, force: true});
-			// A config the app doesn't manage gets none of them.
-			await expect(
-				startKeys({id: 'local', device: 'local', claudeConfig: path.join(home, 'other-claude')}),
-			).resolves.toEqual([]);
+			// A config the app doesn't manage gets none of them, nor does a link by a config's name to one.
+			const elsewhere = path.join(home, 'other-claude');
+			mkdirSync(elsewhere, {recursive: true});
+			await expect(startKeys({id: 'local', device: 'local', claudeConfig: elsewhere})).resolves.toEqual([]);
+			mkdirSync(path.join(WORKSPACE, 'configs', 'linked'), {recursive: true});
+			writeFileSync(
+				path.join(WORKSPACE, 'configs', 'linked', 'connectors.json'),
+				JSON.stringify({version: 1, connectors: [sentry]}),
+			);
+			const linked = path.join(WORKSPACE, 'harness', 'claude', 'linked');
+			mkdirSync(path.dirname(linked), {recursive: true});
+			symlinkSync(elsewhere, linked);
+			await expect(startKeys({id: 'local', device: 'local', claudeConfig: linked})).resolves.toEqual([]);
 		} finally {
-			rmSync(folder, {recursive: true, force: true});
+			for (const made of [
+				folder,
+				path.join(WORKSPACE, 'configs', 'linked'),
+				path.join(WORKSPACE, 'harness', 'claude', 'linked'),
+				path.join(home, 'other-claude'),
+			]) {
+				rmSync(made, {recursive: true, force: true});
+			}
 		}
 	});
 });

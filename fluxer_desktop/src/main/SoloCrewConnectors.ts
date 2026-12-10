@@ -26,7 +26,7 @@ import {isPlainRecord} from '@electron/common/PlainRecord';
 import {writeFileAtomically} from '@electron/main/AtomicFile';
 import {type DeviceTools, deviceKey, MAX_REASON_LENGTH, sshArgs} from '@electron/main/SoloCrewDevices';
 import {isDirectory, isPlainText, type SoloCrewPaths, soloCrewPaths} from '@electron/main/SoloCrewHome';
-import {isKeyEnv, type KeyPair, readKeyHere} from '@electron/main/SoloCrewKeys';
+import {isKeyEnv, type KeyPair, keysVariable, MAX_PAIRS_BYTES, readKeyHere} from '@electron/main/SoloCrewKeys';
 import {
 	askDevice,
 	DEVICE_SETTING,
@@ -351,21 +351,43 @@ export function managedNameThere(folder: string): string | null {
 }
 
 /**
- * The keys a start's connectors need, for the key store (SoloCrewKeys' addStartKeys): each `${NAME}` of its
- * config name's list, in the variable of that name, which is where Claude Code reads it, and only one a start
- * may hand a key in (isKeyEnv): a connector's `${HOME}` is the start's own. Never an ANTHROPIC_ one, which
- * the key store keeps for the code that sets a start's model provider: one variable given two keys would
- * fail the start. None without a name, or for a list that can't be read: a start never fails for it.
+ * The key pairs connectors need at a start: each `${NAME}` of theirs, in the variable of that name, which is
+ * where Claude Code reads it, and only one a start may hand a key in (isKeyEnv): a connector's `${HOME}` is
+ * the start's own. Never an ANTHROPIC_ one, which the key store keeps for the code that sets a start's model
+ * provider: one variable given two keys would fail the start.
+ */
+function startPairs(connectors: ReadonlyArray<Connector>): Array<KeyPair> {
+	const keys = new Set(connectors.flatMap((connector) => keysOf(connector)));
+	return [...keys]
+		.filter((key) => isKeyEnv(key) && !key.startsWith('ANTHROPIC_'))
+		.sort()
+		.map((key) => ({env: key, key}));
+}
+
+const TOO_MANY_KEYS = 'Its connectors’ keys are too many for an agent’s start, 1 KB of names at most';
+
+/**
+ * Whether connectors' keys go over what a start's window takes (SoloCrewKeys' startKeys refuses more).
+ * ponytail: the whole budget, the connectors being its only source; give them a share when another comes.
+ */
+const overBudget = (connectors: ReadonlyArray<Connector>) =>
+	Buffer.byteLength(keysVariable(startPairs(connectors))) > MAX_PAIRS_BYTES;
+
+/**
+ * The keys a start's connectors need, for the key store (SoloCrewKeys' addStartKeys): startPairs of its config
+ * name's list. None without a name, for a list that can't be read, or for one whose keys go over a start's
+ * budget (which the key store would refuse the start for): a start never fails for them.
  */
 export async function connectorStartKeys(soloCrewFolder: string, name: string | null): Promise<Array<KeyPair>> {
 	if (name === null) return [];
 	try {
 		const {list} = await readListFile(soloCrewFolder, name);
-		const keys = new Set((list?.connectors ?? []).flatMap((connector) => keysOf(connector)));
-		return [...keys]
-			.filter((key) => isKeyEnv(key) && !key.startsWith('ANTHROPIC_'))
-			.sort()
-			.map((key) => ({env: key, key}));
+		const connectors = list?.connectors ?? [];
+		if (overBudget(connectors)) {
+			logger.warn('Left out a config’s connector keys: too many for a start', {config: name});
+			return [];
+		}
+		return startPairs(connectors);
 	} catch (error) {
 		logger.warn('Couldn’t read a config’s connectors for its keys', {config: name, reason: errorMessage(error)});
 		return [];
@@ -553,14 +575,22 @@ export function stripEscapes(text: string): string {
 	return text.replace(ESCAPES, '');
 }
 
-/** A line of claude's for the window or a log: any address and anything after a `?` or `#` taken out, 300 characters at most. */
+/**
+ * A line of claude's for the window or a log: any address, anything after a `?` or `#`, and what looks like a
+ * secret (looksSecret's runs and UUIDs) taken out, 300 characters at most.
+ */
 export function cleanReason(text: string): string {
-	return stripEscapes(text)
-		.replace(/\b[a-z][a-z0-9+.-]*:\/\/\S*/gi, '…')
-		.replace(/[?#].*/s, '')
-		.replace(/\s+/g, ' ')
-		.trim()
-		.slice(0, MAX_REASON_LENGTH);
+	return (
+		stripEscapes(text)
+			.replace(/\b[a-z][a-z0-9+.-]*:\/\/\S*/gi, '…')
+			.replace(/[?#].*/s, '')
+			// What looksSecret calls a secret, as a server's error may echo the token it was given.
+			.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, '…')
+			.replace(/[A-Za-z0-9]{20,}/g, (run) => (/[0-9]/.test(run) && /[A-Za-z]/.test(run) ? '…' : run))
+			.replace(/\s+/g, ' ')
+			.trim()
+			.slice(0, MAX_REASON_LENGTH)
+	);
 }
 
 const lastLine = (text: string) =>
@@ -701,7 +731,9 @@ async function connectorsFrom(
 			keys: keysOf(connector),
 		}),
 	);
-	return {outcome: 'listed', servers: shownServers, connectors, problems: list.problems};
+	// A list that came over by sync may hold more keys than a start takes: its keys then reach none (connectorStartKeys).
+	const problems = overBudget(list.connectors) ? [...list.problems, TOO_MANY_KEYS] : list.problems;
+	return {outcome: 'listed', servers: shownServers, connectors, problems};
 }
 
 // --- On this Mac ---
@@ -825,7 +857,21 @@ async function writeConnectorsHere(soloCrewFolder: string, folder: string, name:
 			const args =
 				step.op === 'add' ? ['add-json', '-s', 'user', step.name, step.json] : ['remove', '-s', 'user', step.name];
 			const result = await mcp(args);
-			if (result.code !== 0) {
+			// An add that failed or timed out may still have landed (claude killed after it wrote): one there with
+			// the add's fingerprint is the app's, the step done.
+			const landed =
+				step.op === 'add' &&
+				result.code !== 0 &&
+				(await serversHere(folder).then(
+					(now) => Object.hasOwn(now, step.name) && fingerprintOf(now[step.name]) === step.fingerprint,
+					() => false,
+				));
+			if (landed)
+				logger.warn('Kept a server claude said it couldn’t add: it is there as written', {
+					config: name,
+					server: step.name,
+				});
+			if (result.code !== 0 && !landed) {
 				failure ??= `${step.name}: ${said(result) || `claude mcp ${step.op} failed`}`;
 				// An add that failed leaves nothing of the app's by that name; a server the app couldn't remove is
 				// still the app's, to remove next time.
@@ -899,12 +945,15 @@ const FILES = `files() {
 	[ "$w" = 1 ] || return 0
 	state_path
 	if [ "$pass" = values ]; then
-		[ -f "$r" ] && [ ! -L "$r" ] && say "record:$1" 1
+		# One it can't read is said so: never taken for no record, which a write would put in its place.
+		if [ -f "$r" ] && [ ! -L "$r" ]; then
+			if [ -r "$r" ]; then say "record:$1" 1; else say "record:$1" unreadable; fi
+		fi
 		if [ ! -e "$state" ] && [ ! -L "$state" ]; then say "state:$1" missing
 		elif [ -f "$s" ] && [ ! -L "$s" ]; then say "state:$1" file
 		else say "state:$1" other; fi
 	else
-		[ -f "$r" ] && [ ! -L "$r" ] && { section "record:$1"; /usr/bin/base64 < "$r"; }
+		[ -f "$r" ] && [ ! -L "$r" ] && [ -r "$r" ] && { section "record:$1"; /usr/bin/base64 < "$r"; }
 		[ -f "$s" ] && [ ! -L "$s" ] && { section "state:$1"; /usr/bin/base64 < "$s"; }
 	fi
 }`;
@@ -944,7 +993,8 @@ finish`;
 // however the script ends.
 // ponytail: a removal runs on what this Mac read moments before (the script can't recompute Claude Code's
 // fingerprint), so a server the user changes there between that read and its removal, seconds apart, is
-// still removed; this Mac's own writes look again first. A fingerprint in sh if that ever bites.
+// still removed; and an add claude reports failed after it wrote (dying then) leaves that server the user's
+// own. This Mac's own writes look again first in both cases. A fingerprint in sh if that ever bites.
 export const WRITE_CONNECTORS = String.raw`probe=$1 brew_dirs=$2; shift 2
 root="$HOME/SoloCrew"
 ${MCP}
@@ -1041,12 +1091,18 @@ const firstOf = (answer: Answered, name: string) => answer.values.get(name)?.[0]
 const decoded = (answer: Answered, section: string) =>
 	Buffer.from(answer.sections.get(section) ?? '', 'base64').toString('utf8');
 
-/** A config's record and servers there as FILES said them; `servers` null when its state file can't be read. */
+/**
+ * A config's record and servers there as FILES said them: `record` null when it is there but can't be read,
+ * `servers` null when its state file can't be read.
+ */
 function filesThere(
 	answer: Answered,
 	index: number,
-): {readonly record: Map<string, string>; readonly servers: Record<string, unknown> | null} {
-	const record = readRecord(answer.values.has(`record:${index}`) ? decoded(answer, `record:${index}`) : null);
+): {readonly record: Map<string, string> | null; readonly servers: Record<string, unknown> | null} {
+	const record =
+		firstOf(answer, `record:${index}`) === 'unreadable'
+			? null
+			: readRecord(answer.values.has(`record:${index}`) ? decoded(answer, `record:${index}`) : null);
 	const kind = firstOf(answer, `state:${index}`);
 	if (kind === 'other') return {record, servers: null};
 	if (kind !== 'file' || !answer.sections.has(`state:${index}`)) return {record, servers: {}};
@@ -1118,6 +1174,10 @@ async function writeConnectorsOnDevice(
 			continue;
 		}
 		const {record, servers} = filesThere(read, index);
+		if (record === null) {
+			reason ??= `${name}: its record can’t be read`;
+			continue;
+		}
 		if (record.size === 0) gaveRecord.delete(recordKey(device, name));
 		if (connectors.length === 0 && record.size === 0) continue;
 		if (servers === null) {
@@ -1172,6 +1232,7 @@ export async function connectorsOnDevice(
 	const managed = firstOf(answer, 'managed');
 	const name = isConfigName(managed) ? managed : null;
 	const {record, servers} = name === null ? {record: new Map<string, string>(), servers: {}} : filesThere(answer, 0);
+	if (record === null) return {outcome: 'failed', reason: 'Its record can’t be read'};
 	if (servers === null) return {outcome: 'failed', reason: 'Its Claude state file can’t be read'};
 	const listed = parseMcpList(output);
 	return connectorsFrom(device.id, folder, soloCrewFolder, name, listed, record, servers);
@@ -1464,8 +1525,10 @@ export function addConnector(
 		return changeList(
 			soloCrewFolder,
 			name,
-			(list) =>
-				hasName(list, connector.name) ? `The list has ${connector.name} already` : [...list.entries, connector],
+			(list) => {
+				if (hasName(list, connector.name)) return `The list has ${connector.name} already`;
+				return overBudget([...list.connectors, connector]) ? TOO_MANY_KEYS : [...list.entries, connector];
+			},
 			apply,
 		);
 	});
@@ -1482,10 +1545,14 @@ export function removeConnector(
 		changeList(
 			soloCrewFolder,
 			name,
-			(list) =>
-				hasName(list, connector)
-					? list.entries.filter((entry) => !(isPlainRecord(entry) && fold(String(entry.name)) === fold(connector)))
-					: 'That connector isn’t in the list',
+			(list) => {
+				// Among the file's entries, so one skipped for breaking a rule (its server held as it is) can go too.
+				const named = (entry: unknown) =>
+					isPlainRecord(entry) && typeof entry.name === 'string' && fold(entry.name) === fold(connector);
+				return list.entries.some(named)
+					? list.entries.filter((entry) => !named(entry))
+					: 'That connector isn’t in the list';
+			},
 			apply,
 		),
 	);
@@ -1548,6 +1615,7 @@ export async function adoptConnector(
 		if (shape !== folder || !read.values.has('managed:0')) return refused('SoloCrew doesn’t manage that config');
 		name = path.basename(folder);
 		const files = filesThere(read, 0);
+		if (files.record === null) return refused('Its record can’t be read');
 		if (files.servers === null) return refused('Its Claude state file can’t be read');
 		servers = files.servers;
 		record = files.record;
@@ -1555,7 +1623,9 @@ export async function adoptConnector(
 			inTurn(deviceTurn(device), async () => {
 				const again = await askDevice(tools, paths, device, READ_CONNECTORS, [folder, '0']);
 				if (!again.ok) throw new Error(again.reason);
-				const written = filesThere(again, 0).record.set(server, fingerprint);
+				const kept = filesThere(again, 0).record;
+				if (kept === null) throw new Error('its record can’t be read');
+				const written = kept.set(server, fingerprint);
 				const values = [PROBE_SCRIPT, DEVICE_SETTING.brewDirs, ...writeValues(folder, written)];
 				const answer = await askDevice(tools, paths, device, WRITE_CONNECTORS, values, WRITE_MS);
 				if (!answer.ok) throw new Error(answer.reason);
@@ -1571,7 +1641,9 @@ export async function adoptConnector(
 			name,
 			(list) => {
 				const same = list.connectors.find((other) => fold(other.name) === fold(server));
-				if (same === undefined) return [...list.entries, connector];
+				if (same === undefined) {
+					return overBudget([...list.connectors, connector]) ? TOO_MANY_KEYS : [...list.entries, connector];
+				}
 				// This very server, by its very name (another case is another server to Claude Code), adopted
 				// before and its record not written then: recorded now.
 				const again = same.name === server && canonical(claudeForm(same)) === form;

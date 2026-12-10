@@ -3628,6 +3628,36 @@ describe.skipIf(!MAC)('connectors on a device', () => {
 		expect(serversThere(folder)).toEqual({});
 	});
 
+	it('changes nothing there for a config whose record can’t be read, and says so', async () => {
+		const device = setDevice();
+		const config = await paired(device);
+		const figma = {type: 'http', url: FIGMA.url};
+		list('builder', [FIGMA, {name: 'notion', transport: 'http', url: 'https://mcp.notion.com/mcp'}]);
+		const folder = configThere('builder', {figma});
+		// Taken for no record, figma would be the user's and the record written over without it.
+		const record = JSON.stringify({version: 1, written: {figma: fingerprintOf(figma)}});
+		writeFileSync(recordFile(folder), record);
+		chmodSync(recordFile(folder), 0o000);
+		try {
+			await expect(applyOnDevice(fake.tools, paths, device, config, named('builder'))).resolves.toMatchObject({
+				outcome: 'failed',
+				reason: 'builder: its record can’t be read',
+			});
+			expect(callsThere(folder)).toEqual([]);
+			await expect(connectorsOnDevice(fake.tools, paths, device, here(), folder, [])).resolves.toEqual({
+				outcome: 'failed',
+				reason: 'Its record can’t be read',
+			});
+			await expect(
+				call(SOLOCREW_CHANNELS.adoptConnector, {device: device.id, config: folder, server: 'figma'}),
+			).resolves.toEqual({outcome: 'refused', reason: 'Its record can’t be read'});
+		} finally {
+			chmodSync(recordFile(folder), 0o600);
+		}
+		expect(readFileSync(recordFile(folder), 'utf8')).toBe(record);
+		expect(serversThere(folder)).toEqual({figma});
+	});
+
 	it('looks at a config this Mac gave a record even when an earlier read there says it has none', async () => {
 		const device = setDevice();
 		await paired(device);

@@ -664,9 +664,15 @@ describe('reading claude mcp list', () => {
 		]);
 	});
 
-	it('takes any address and anything after a ? or # out of a reason, 300 characters at most', () => {
+	it('takes any address, anything after a ? or #, and what looks like a secret out of a reason, 300 characters at most', () => {
 		expect(cleanReason('Error dialing http://localhost:9[redacted]?token=REDACTED')).toBe('Error dialing …');
 		expect(cleanReason('Bad request for /mcp?session=abc and more')).toBe('Bad request for /mcp');
+		// A server's error may echo the token it was given.
+		expect(cleanReason('Unauthorized: token sk1234567890abcdefghijk was rejected')).toBe(
+			'Unauthorized: token … was rejected',
+		);
+		expect(cleanReason('Tenant 123e4567-e89b-12d3-a456-426614174000 unknown')).toBe('Tenant … unknown');
+		expect(cleanReason('internationalization failed')).toBe('internationalization failed');
 		expect(cleanReason('\u001b[31mred\u001b[39m\r\n')).toBe('red');
 		expect(cleanReason('x'.repeat(400))).toHaveLength(300);
 		expect(stripEscapes('\u001b]8;;https://a.example.com\u0007text\u001b]8;;\u0007 \u001b[94mblue\u001b[39m\r')).toBe(
@@ -868,6 +874,22 @@ describe('writing connectors into a config this Mac manages', () => {
 		// Recorded while it ran, taken away once it failed.
 		expect(recordsSeen(folder).at(-1)).toEqual({name: 'sentry', written: ['figma', 'sentry']});
 		expect(recordOf(folder)).toEqual(['figma']);
+	});
+
+	it('keeps an add claude said failed whose server is there as written, and takes one that isn’t off the record', async () => {
+		list('builder', [FIGMA, SENTRY]);
+		const folder = config('builder');
+		// claude writes figma and then fails, as one the timeout kills after its write, and refuses sentry.
+		writeFileSync(path.join(folder, 'test-mcp-land-then-fail.json'), JSON.stringify(['figma']));
+		writeFileSync(path.join(folder, 'test-mcp-refuse.json'), JSON.stringify(['sentry']));
+		await expect(applyConnectorsHere(soloCrew, folder, 'builder')).rejects.toThrow(/^sentry: /);
+		expect(Object.keys(serversOf(folder))).toEqual(['figma']);
+		expect(recordOf(folder)).toEqual(['figma']);
+		// Applied again, figma is the app's as written: only sentry is left to add.
+		rmSync(path.join(folder, 'test-mcp-calls.jsonl'));
+		rmSync(path.join(folder, 'test-mcp-refuse.json'));
+		await applyConnectorsHere(soloCrew, folder, 'builder');
+		expect(callsOf(folder).map((call) => call.args.slice(1, 5))).toEqual([['add-json', '-s', 'user', 'sentry']]);
 	});
 
 	it('keeps a server claude couldn’t remove the app’s, adds no replacement over it, and tries again next time', async () => {
@@ -1113,6 +1135,42 @@ describe('changing a list', () => {
 			reason: expect.stringMatching(/isn’t a list SoloCrew can read; fix it or take it away first/),
 		});
 		expect(readFileSync(file, 'utf8')).toBe('not json');
+	});
+
+	it('refuses a connector whose keys would be more than an agent’s start takes, and says so of a list with them', async () => {
+		// Keys of 64 characters, 129 bytes each as a start hands them on (NAME=NAME, a space between): 7 fit in 1 KB.
+		const long = (i: number) => `K${i}`.padEnd(64, 'X');
+		const keyed = (i: number) => ({
+			name: `s${i}`,
+			transport: 'http',
+			url: `https://s${i}.example.com/mcp`,
+			headers: {Authorization: `Bearer ${key(long(i))}`},
+		});
+		const tooMany = {outcome: 'refused', reason: expect.stringMatching(/too many for an agent’s start/)};
+		list('builder', [1, 2, 3, 4, 5, 6, 7].map(keyed));
+		await expect(connectorStartKeys(soloCrew, 'builder')).resolves.toHaveLength(7);
+		const text = `claude mcp add -t http s8 https://s8.example.com/mcp --header "Authorization: Bearer ${key(long(8))}"`;
+		await expect(addConnector(soloCrew, 'builder', {text}, apply, HERE)).resolves.toEqual(tooMany);
+		const s8 = {type: 'http', url: 'https://s8.example.com/mcp', headers: keyed(8).headers};
+		const folder = config('builder', {s8});
+		await expect(adoptConnector(soloCrew, {device: null, folder, name: 'builder'}, 's8', apply)).resolves.toEqual(
+			tooMany,
+		);
+		expect(applied).toEqual([]);
+		// A list that came with them anyway (synced, or edited by hand) gives a start none, and says why.
+		list('builder', [1, 2, 3, 4, 5, 6, 7, 8].map(keyed));
+		await expect(connectorStartKeys(soloCrew, 'builder')).resolves.toEqual([]);
+		await expect(connectorsHere(paths, soloCrew, folder, 'builder')).resolves.toMatchObject({
+			problems: [expect.stringMatching(/too many for an agent’s start/)],
+		});
+	});
+
+	it('removes an entry the list skips for breaking a rule, by its name in any case', async () => {
+		const leak = {name: 'Leak', transport: 'http', url: SENTRY.url, headers: {Authorization: 'Bearer abc123'}};
+		list('builder', [FIGMA, leak]);
+		await expect(removeConnector(soloCrew, 'builder', 'leak', apply)).resolves.toMatchObject({outcome: 'saved'});
+		expect(listed('builder').connectors).toEqual([FIGMA]);
+		expect(applied).toEqual(['builder']);
 	});
 
 	it('removes a connector from the list, then applies the name', async () => {

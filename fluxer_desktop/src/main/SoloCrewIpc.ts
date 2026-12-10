@@ -29,7 +29,6 @@ import {
 	harnessFolders,
 	logApplied,
 	managedConfigName,
-	managedName,
 	named,
 	newConfigHere,
 	platformFolders,
@@ -1741,11 +1740,13 @@ function registerConnectorHandlers(): void {
 	addStartKeys(async (start) => {
 		try {
 			const config = await readSoloCrewConfig(soloCrewPaths());
-			// By the path's shape on both Macs: a recorded harness/claude/steward whose folder is spelled Steward on
-			// a volume that ignores case is still that config, and its list is found the same way.
+			// This Mac's managed config itself (a case alias of its folder is it; a link to another config isn't);
+			// a device's by its path's shape.
+			// ponytail: a link there by a managed config's name gets that name's keys; telling would cost an SSH
+			// round trip per start.
 			const name =
 				start.device === THIS_MAC
-					? managedName(config.workspace, start.claudeConfig)
+					? await managedConfigName(config, start.claudeConfig)
 					: managedNameThere(start.claudeConfig);
 			return await connectorStartKeys(config.workspace, name);
 		} catch (error) {
@@ -1820,7 +1821,7 @@ function registerConnectorHandlers(): void {
 			const config = await readSoloCrewConfig(paths);
 			const device = deviceNamed(config, pick.device);
 			// With the keys its connectors need, as an agent's start has them (an address can name its tenant with one).
-			const name = device === null ? managedName(config.workspace, pick.config) : managedNameThere(pick.config);
+			const name = device === null ? await managedConfigName(config, pick.config) : managedNameThere(pick.config);
 			const keys = (await connectorStartKeys(config.workspace, name)).map((pair) => pair.key);
 			if (device !== null) {
 				const recorded = configsOn(config, device.id);

@@ -11,8 +11,8 @@
 // changed since the app wrote it, stays as it is unless the user asks for SoloCrew's. On this Mac the app
 // reads and writes the files itself; on a device a fixed script reads them, this Mac decides with the same
 // code, and a second fixed script makes the changes, each only while what it changes is as it was read. A
-// Codex, Grok or Antigravity config is also checked here (checkConfig): Claude's keep their own check. Applying a
-// Claude config also writes its name's connectors into it (SoloCrewConnectors).
+// Codex, Grok or Antigravity config is also checked here (checkConfig): Claude's keep their own check.
+// Applying a Claude config also writes its name's connectors into it (SoloCrewConnectors).
 
 import {createHash, randomBytes} from 'node:crypto';
 import fs, {type FileHandle} from 'node:fs/promises';
@@ -155,11 +155,7 @@ export function skillLink(name: string, skill: string, platform: SoloCrewPlatfor
 }
 
 /** The name of a config the app may manage: a folder of `soloCrewFolder`'s harness/<platform>/ named as configs are. */
-export function managedName(
-	soloCrewFolder: string,
-	folder: string,
-	platform: SoloCrewPlatform = 'claude',
-): string | null {
+function managedName(soloCrewFolder: string, folder: string, platform: SoloCrewPlatform = 'claude'): string | null {
 	const name = path.basename(folder);
 	return path.dirname(folder) === harnessFolder(soloCrewFolder, platform) && isConfigName(name) ? name : null;
 }
@@ -599,10 +595,20 @@ export async function changeHere(changes: ReadonlyArray<ConfigChange>): Promise<
 	}
 }
 
-/** The name of the Claude config this Mac manages in `folder`, or null for one it doesn't. */
+/**
+ * The name of the Claude config this Mac manages in `folder`, or null for one it doesn't: that very folder of
+ * the SoloCrew folder's harness/claude/, links resolved (a link to another config, or out of the SoloCrew
+ * folder, isn't it), its name compared ignoring case, as a volume that ignores case may spell the folder
+ * otherwise than the path a config records; one not there yet is, as managedHere says. Writes keep
+ * managedHere's exact check.
+ */
 export async function managedConfigName(config: SoloCrewConfig, folder: string): Promise<string | null> {
 	const shaped = managedName(config.workspace, folder);
-	return shaped !== null && (await managedHere(config.workspace, folder, shaped, 'claude')) ? shaped : null;
+	if (shaped === null) return null;
+	if ((await fs.lstat(folder).catch(() => null)) === null) return shaped;
+	const inside = await folderInside(config.workspace, folder);
+	const own = path.join(harnessFolder(config.workspace, 'claude'), shaped);
+	return inside !== null && fold(inside) === fold(own) ? shaped : null;
 }
 
 async function entryHere(

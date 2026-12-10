@@ -2816,7 +2816,10 @@ as Figma lets only known clients like Claude Code sign in. Only Claude Code's us
   around every step, so a server is never there without it however the apply ends (the app quitting, a
   device going away): it starts with what is kept and each server about to be removed, a removal that
   worked takes its name away, an add puts its fingerprint in before it runs and takes it out again when
-  it fails (the fingerprint keeps it from claiming a server of the user's by that name), and runs only
+  it fails (the fingerprint keeps it from claiming a server of the user's by that name; on this Mac an
+  add claude says failed, or that timed out, whose server is there after all with that fingerprint, as
+  claude may die after it wrote, is the app's and done; a device's script can't tell, so there such a
+  server is left the user's), and runs only
   once that record is saved (a record that can't be written, a folder in its place say, adds nothing),
   and what couldn't be removed stays the app's, its replacement not added over it (that would fail as a
   duplicate and take its fingerprint away), so the next apply tries again. On this Mac a server is looked at again just before it is removed: one the user changed
@@ -2835,7 +2838,10 @@ as Figma lets only known clients like Claude Code sign in. Only Claude Code's us
   changes and writes the records, with names, JSON and fingerprints only as its values; a record left
   empty is taken away, and a config whose record is a link, or that isn't that very folder of the SoloCrew
   folder there any more when the second script runs, is left as it is, none of its steps run (the apply
-  fails, saying so). Only a config that is that very folder of the SoloCrew folder there is read at all.
+  fails, saying so). A record there that can't be read is never taken for none (a write would then put one
+  without the app's servers in its place): this Mac plans nothing for that config, and the apply, a
+  reading and an adoption fail, saying so. Only a config that is that very folder of the SoloCrew folder
+  there is read at all.
   On this Mac too a record that is a link, or not a file, is never read or written through: the apply, a
   reading and an adoption fail, saying so, before claude runs. A config's writes take
   turns in this Mac: this Mac's by the config folder, a device's by the device (the lists read in that
@@ -2843,9 +2849,13 @@ as Figma lets only known clients like Claude Code sign in. Only Claude Code's us
   in its turn before it adds to it.
 - Keys at a start: an agent's start, or a Steward's, this Mac's or a device's, gets the keys its config's
   connectors need from the key store (see Keys), each in the variable of its name, where Claude Code reads
-  `${NAME}`: those of the list of the config name the app manages (on a device, by the path's shape),
-  and only the variables a start may hand a key in, a connector's `${HOME}` being the start's own. A list
-  that can't be read gives none; a start never fails for it.
+  `${NAME}`: those of the list of the config name the app manages (on this Mac, a config that is that very
+  folder of the SoloCrew folder's `harness/claude/`, links resolved and its name compared ignoring case, so
+  a folder a volume that ignores case spells otherwise is that config and a link by its name to another
+  folder isn't; on a device, by the path's shape), and only the variables a start may hand a key in, a
+  connector's `${HOME}` being the start's own. A sign-in gets its keys the same way. A list that can't be
+  read gives none, and so does one whose keys are more than a start takes (1 KB of `NAME=NAME` pairs, see
+  Keys), which the reading reports among what of the list was skipped; a start never fails for it.
 - Reading (`connectors(device, config)`), for one config a Mac offers, managed or not, from `claude mcp
   list` run as above (90 seconds at most), with the keys its connectors need that Mac holds in the key
   store (see Keys) in claude's environment, as an agent's start has them, so a server that works with its
@@ -2856,7 +2866,8 @@ as Figma lets only known clients like Claude Code sign in. Only Claude Code's us
   `transport`, its `host` (an http or sse
   server's scheme and host alone, a program's command's file name alone: a whole address can hold a token,
   as one claude.ai connector's path does) and its `status` (`connected`, `needs-sign-in`, `failed` with the
-  reason, any address and anything after a `?` or `#` taken out, 300 characters at most, `not-checked` or
+  reason, any address, anything after a `?` or `#`, and what looks like a secret (a UUID, or a run of 20
+  or more letters and digits with both) taken out, 300 characters at most, `not-checked` or
   `pending-approval`; a status SoloCrew doesn't know is `failed`, with it as the reason); for a managed
   config, the list's connectors with their state there, `written`,
   `conflict` or `missing` (not written yet, or written as the list had it before: an apply writes it), and
@@ -2873,15 +2884,17 @@ as Figma lets only known clients like Claude Code sign in. Only Claude Code's us
   setting the list doesn't keep (an `oauth`, say) is refused rather than lost. Refused too: a name the list
   has, ignoring case; an address that a config of that name, in this SoloCrew folder on this Mac or a
   device still paired, reaches already from a plugin or claude.ai, as the app last read it, a trailing `/`
-  ignored; and a value of its own in a header or variable. Then the
+  ignored; a value of its own in a header or variable; and one whose keys would make the list's more than a
+  start takes (1 KB of `NAME=NAME` pairs). Then the
   list is saved and that name's configs applied on every Mac, as after its instructions are saved.
-  `removeConnector(name, connector)` takes it off the list and applies the name: the app's server goes from
+  `removeConnector(name, connector)` takes it off the list, by its name ignoring case (an entry skipped for
+  breaking a rule too), and applies the name: the app's server goes from
   each config it reaches, and one it can't reach loses it at its next apply. `adoptConnector(device,
   config, server)`, "Let SoloCrew manage it", copies a `user` server of a managed config into the list as it
   is, then records it there as the app's, with the fingerprint of what is there, then applies the name;
   refused for a value of its own (synced with the list, it would be a secret in git), for a name the list
-  has with another server, or by that name in another case (another server to Claude Code), and for a
-  server the app manages there already. With this very server by its very name in the list already
+  has with another server, or by that name in another case (another server to Claude Code), for keys that
+  would make the list's more than a start takes, and for a server the app manages there already. With this very server by its very name in the list already
   (adopted before, its record not written then) it is recorded now; a record that can't be
   written answers `refused`, saying so, the list keeping the server, and adopting it again records it. On
   a device nothing of a folder that isn't a managed config's is read. A list's changes go one at a time in this Mac (read, change, write, apply), apart from the
@@ -2948,4 +2961,6 @@ device is missing), until the key is removed again while that device can be reac
 has the values it started with until it starts again. An agent's model provider can't be chosen in the
 form yet, and an agent on a cloud provider doesn't start until its start is handed the provider's key. Connectors are written into Claude Code alone,
 in its user scope: not other harnesses, nor project or local scopes (`.mcp.json`); the window has no
-Connectors section yet, and nothing signs a server out.
+Connectors section yet, and nothing signs a server out. An agent on a device that starts at login there
+keeps the keys of its last start from the app: a connector key added since reaches it at its next start
+from the app.
