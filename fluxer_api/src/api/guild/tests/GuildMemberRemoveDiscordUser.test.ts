@@ -31,8 +31,17 @@ describe('Member removal and ban events for Discord client libraries', () => {
 			.map(([params]) => (params.data as {user: {id: string; username?: string}}).user);
 
 	it('carry the whole public user when a member leaves, is kicked, banned or unbanned', async () => {
-		const {owner, members, guild} = await setupTestGuildWithMembers(harness, 3);
-		const [leaver, kicked, banned] = members as [(typeof members)[0], (typeof members)[0], (typeof members)[0]];
+		const {owner, members, guild} = await setupTestGuildWithMembers(harness, 4);
+		const [leaver, kicked, banned, temporary] = members as [
+			(typeof members)[0],
+			(typeof members)[0],
+			(typeof members)[0],
+			(typeof members)[0],
+		];
+		const guildRepository = new GuildRepository();
+		const guildId = createGuildID(BigInt(guild.id));
+		const row = (await guildRepository.getMember(guildId, createUserID(BigInt(temporary.userId))))!.toRow();
+		await guildRepository.upsertMember({...row, temporary: true}, row);
 		await createBuilder(harness, leaver.token)
 			.delete(`/users/@me/guilds/${guild.id}`)
 			.expect(HTTP_STATUS.NO_CONTENT)
@@ -50,10 +59,15 @@ describe('Member removal and ban events for Discord client libraries', () => {
 			.delete(`/guilds/${guild.id}/bans/${banned.userId}`)
 			.expect(HTTP_STATUS.NO_CONTENT)
 			.execute();
+		await createBuilder(harness, '')
+			.post('/test/rpc-session-init')
+			.body({type: 'kick_temporary_member', user_id: temporary.userId, guild_ids: [guild.id]})
+			.expect(HTTP_STATUS.OK)
+			.execute();
 
 		const named = (user: {id: string}) => ({id: user.id, username: expect.any(String)});
 		expect(usersOf('GUILD_MEMBER_REMOVE')).toEqual(
-			[leaver, kicked, banned].map((member) => expect.objectContaining(named({id: member.userId}))),
+			[leaver, kicked, banned, temporary].map((member) => expect.objectContaining(named({id: member.userId}))),
 		);
 		expect(usersOf('GUILD_BAN_ADD')).toEqual([expect.objectContaining(named({id: banned.userId}))]);
 		expect(usersOf('GUILD_BAN_REMOVE')).toEqual([expect.objectContaining(named({id: banned.userId}))]);
