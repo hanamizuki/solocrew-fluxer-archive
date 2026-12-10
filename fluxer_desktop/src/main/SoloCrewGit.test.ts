@@ -289,7 +289,12 @@ describe.skipIf(GIT === undefined)('keeping the SoloCrew folder’s history outs
 			reason: 'The SoloCrew folder’s history is in use (its sync, say); try again in a moment',
 		});
 		expect(history(home, first, 'rev-parse', 'HEAD')).toBe(head);
-		rmSync(lock, {recursive: true});
+		// One left behind (its process gone on this Mac) is taken over, as the sync does.
+		const gone = spawnSync('/bin/sh', ['-c', 'exit 0']).pid;
+		writeFileSync(
+			path.join(lock, 'owner'),
+			JSON.stringify({pid: gone, host: os.hostname(), started: new Date().toISOString(), id: 'x'}),
+		);
 		await expect(ensureRepository(second, gitPath, home)).resolves.toEqual({state: 'repository'});
 		const aside = readdirSync(home).filter((name) => name !== HISTORY);
 		// Set aside under the lock this took, with its owner.

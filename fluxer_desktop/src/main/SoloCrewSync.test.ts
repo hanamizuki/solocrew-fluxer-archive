@@ -247,6 +247,10 @@ describe.skipIf(GIT === undefined)('what the sync leaves out', () => {
 			);
 			// One that isn't JSON can't be told: it stays out too.
 			write(at('harness', 'claude', 'odd', 'settings.json'), '{"env":\n');
+			// A project's .claude/settings.json, which Claude Code reads as well, the same.
+			write(at('workspace', 'site', '.claude', 'settings.json'), '{"env":{"API_KEY":"k"}}\n');
+			write(at('.claude', 'settings.json'), '{"env":{"API_KEY":"k"}}\n');
+			write(at('workspace', 'docs', '.claude', 'settings.json'), '{"model":null}\n');
 			// No env, or an empty one, goes in.
 			write(at('harness', 'claude', 'bare', 'settings.json'), '{"model":null}\n');
 			write(at('harness', 'claude', 'empty', 'settings.json'), '{"env":{}}\n');
@@ -265,6 +269,7 @@ describe.skipIf(GIT === undefined)('what the sync leaves out', () => {
 				'exactly.bin',
 				'harness/claude/bare/settings.json',
 				'harness/claude/empty/settings.json',
+				'workspace/docs/.claude/settings.json',
 			]);
 			expect(status(mac).leftOut).toEqual({
 				repository: ['workspace/app/'],
@@ -272,11 +277,13 @@ describe.skipIf(GIT === undefined)('what the sync leaves out', () => {
 				key: ['workspace/scout/.npmrc', 'workspace/scout/id_ecdsa'],
 				config: ['workspace/mine/.claude'],
 				secret: [
+					'.claude/settings.json',
 					'harness/claude/headers/Settings.json',
 					'harness/claude/hooked/settings.json',
 					'harness/claude/odd/settings.json',
 					'harness/claude/plain/settings.json',
 					'harness/claude/writer/settings.json',
+					'workspace/site/.claude/settings.json',
 				],
 				rule: [],
 			});
@@ -288,11 +295,13 @@ describe.skipIf(GIT === undefined)('what the sync leaves out', () => {
 			// So git leaves them alone, and the next run finds and lists the same.
 			expect(mac.history('status', '--porcelain', '--untracked-files=all')).toBe(
 				[
+					'?? .claude/settings.json',
 					'?? harness/claude/headers/Settings.json',
 					'?? harness/claude/hooked/settings.json',
 					'?? harness/claude/odd/settings.json',
 					'?? harness/claude/plain/settings.json',
 					'?? harness/claude/writer/settings.json',
+					'?? workspace/site/.claude/settings.json',
 				].join('\n'),
 			);
 			expect(sync(mac)).toBe(0);
@@ -622,6 +631,13 @@ describe.skipIf(GIT === undefined)('syncing with the other Macs', () => {
 			expect(sync(mac)).toBe(1);
 			expect(readFileSync(path.join(mac.folder, 'proj', 'x.md'), 'utf8')).toBe('two\n');
 			expect(status(mac).held.kept).toEqual(['proj/x.md']);
+			// The SoloCrew folder itself made a repository (git init in it): nothing more is synced.
+			git(mac.folder, 'init', '-q');
+			const before = git(remote, 'rev-parse', 'main');
+			write(path.join(mac.folder, 'later.md'), 'later\n');
+			expect(sync(mac)).toBe(1);
+			expect(status(mac).lastError).toMatch(/is a git repository itself/);
+			expect(git(remote, 'rev-parse', 'main')).toBe(before);
 		},
 		SLOW,
 	);
@@ -1286,8 +1302,13 @@ describe.skipIf(GIT === undefined)('connecting the SoloCrew folder to GitHub', (
 			write(path.join(mac.folder, 'later.md'), 'here only\n');
 			expect(sync(mac)).toBe(0);
 			expect(git(github.remote, 'rev-parse', 'main')).toBe(pushed);
-			// Again, with nothing left to take off: nothing fails.
+			// Again, with nothing left to take off: nothing fails, with git or without it.
 			await expect(disconnectHistory(mac.paths, mac.setting)).resolves.toBeUndefined();
+			const noGit = {...mac.setting, git: async () => null};
+			await expect(disconnectHistory(mac.paths, noGit)).resolves.toBeUndefined();
+			// Without git, a remote there fails the change: the job would push once git is back.
+			mac.history('config', 'remote.origin.url', github.remote);
+			await expect(disconnectHistory(mac.paths, noGit)).rejects.toThrow(/git isn’t installed/);
 		},
 		SLOW,
 	);

@@ -19,6 +19,7 @@ import {errorMessage} from '@electron/common/ErrorMessage';
 import {createChildLogger} from '@electron/common/Logger';
 import {findOnPath, recentPath, run} from '@electron/main/SoloCrewSprite';
 import type {SoloCrewGit} from '@fluxer/desktop_ipc/src/SoloCrewContract';
+import {isRecord} from '@fluxer/record_utils/src/RecordGuards';
 
 const logger = createChildLogger('SoloCrewGit');
 
@@ -190,11 +191,42 @@ function withRules(kept: Buffer | null): Buffer {
  * -3… after it when that name is taken (two changes in one second, or a clock set back), so no history
  * set aside earlier is ever replaced.
  */
+const running = (pid: number): boolean => {
+	try {
+		process.kill(pid, 0);
+		return true;
+	} catch (error) {
+		return (error as NodeJS.ErrnoException).code === 'EPERM';
+	}
+};
+
+/**
+ * fork: whether the history's lock was left behind, as the sync tells: its process is gone on this Mac, or
+ * it is over 10 minutes old (by its start, else by the folder's own time), except a run of the sync still
+ * at work on this Mac, which only the task tool takes over.
+ */
+async function staleLock(lock: string): Promise<boolean> {
+	const text = await fs.readFile(path.join(lock, 'owner'), 'utf8').catch(() => null);
+	let owner: unknown = null;
+	try {
+		owner = text === null ? null : JSON.parse(text);
+	} catch {}
+	const record = isRecord(owner) ? owner : {};
+	const here = record.host === os.hostname() && typeof record.pid === 'number';
+	const alive = here && running(record.pid as number);
+	if (here && !alive) return true;
+	if (alive && record.by === 'workspace-sync') return false;
+	const started = typeof record.started === 'string' ? Date.parse(record.started) : Number.NaN;
+	const since = Number.isNaN(started) ? ((await fs.stat(lock).catch(() => null))?.mtimeMs ?? null) : started;
+	return since !== null && Date.now() - since > 600_000;
+}
+
 /**
  * fork: takes the history's lock (`solocrew.lock`, as the folder's sync and the task tool take it: made with
  * mkdir, holding an owner with this process) so nothing is at work in a history while it is set aside: a
- * run at work in it would go on in the new one. Waits `wait` ms at most for one held; false if it stays
- * held. The lock goes aside with the history.
+ * run at work in it would go on in the new one. One left behind is taken over as the sync does (whoever
+ * makes `solocrew.lock.takeover` beside it removes it; one over 30 seconds old was left by a taker that
+ * died). Waits `wait` ms at most for one held; false if it stays held. The lock goes aside with the history.
  */
 async function holdHistory(history: string, wait: number): Promise<boolean> {
 	const lock = path.join(history, 'solocrew.lock');
@@ -219,6 +251,23 @@ async function holdHistory(history: string, wait: number): Promise<boolean> {
 				throw error;
 			});
 			return true;
+		}
+		if (await staleLock(lock)) {
+			const takeover = `${lock}.takeover`;
+			const taking = await fs.mkdir(takeover).then(
+				() => true,
+				() => false,
+			);
+			if (taking) {
+				try {
+					if (await staleLock(lock)) await fs.rm(lock, {recursive: true, force: true});
+				} finally {
+					await fs.rmdir(takeover).catch(() => undefined);
+				}
+				continue;
+			}
+			const left = await fs.stat(takeover).catch(() => null);
+			if (left !== null && Date.now() - left.mtimeMs > 30_000) await fs.rmdir(takeover).catch(() => undefined);
 		}
 		if (Date.now() >= end) return false;
 		await new Promise((resolve) => setTimeout(resolve, 200));

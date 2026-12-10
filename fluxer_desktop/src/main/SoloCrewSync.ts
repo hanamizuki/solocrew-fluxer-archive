@@ -194,10 +194,12 @@ secret() {
 	case $j in *'"headers":{"'*) return 0 ;; esac
 	return 1
 }
-# A config's settings.json, by any case: a Mac's disk finds Settings.json for it, and so does Claude Code.
+# A config's settings.json, or a project's .claude/settings.json (Claude Code reads both), by any case: a
+# Mac's disk finds Settings.json for it, and so does Claude Code.
 settings_json='[Hh][Aa][Rr][Nn][Ee][Ss][Ss]/[Cc][Ll][Aa][Uu][Dd][Ee]/*/[Ss][Ee][Tt][Tt][Ii][Nn][Gg][Ss].[Jj][Ss][Oo][Nn]'
+project_json='[.][Cc][Ll][Aa][Uu][Dd][Ee]/[Ss][Ee][Tt][Tt][Ii][Nn][Gg][Ss].[Jj][Ss][Oo][Nn]'
 config_settings() {
-	case $1 in $settings_json) ;; *) return 1 ;; esac
+	case $1 in $project_json | */$project_json) return 0 ;; $settings_json) ;; *) return 1 ;; esac
 	r=${'$'}{1#*/}; r=${'$'}{r#*/}
 	case $r in */*/*) return 1 ;; esac
 }
@@ -524,6 +526,9 @@ if [ "$git" = /usr/bin/git ]; then
 fi
 # git's own words when it can't run (a new Xcode whose license isn't agreed to yet, say).
 tree=$(g config --get core.worktree 2> "$t.err") && cd "$tree" 2> /dev/null || fail "$(err 'The SoloCrew folder isn’t there')"
+# One that became a repository itself since (git init there) is that one's, as the app says.
+[ ! -e ./.git ] && [ ! -L ./.git ] ||
+	fail 'The SoloCrew folder is a git repository itself (it has a .git), so SoloCrew can’t keep its history while that’s there'
 name=$(head -n 1 "$home/machine-name" 2> /dev/null | tr '/' '-')
 [ -n "$name" ] || fail 'This Mac has no name for its commits yet; open SoloCrew'
 # Written by the app for each history, with the Claude configs it knows in the folder: without it, a
@@ -573,7 +578,7 @@ fi
 { cat "$dir/info/solocrew-rules"; printf '%s\n' 'id_ecdsa*' 'id_dsa*' .netrc .git-credentials .npmrc .pypirc '*.jks' '*.keystore' '*.pfx'; } > "$t.builtin"
 g ls-files -z -c -i --exclude-from="$t.builtin" > "$t.trackedrule" 2> "$t.err" || fail "$(err)"
 # So does a config's settings.json with an env (above): its values stay on this Mac.
-g ls-files -z -c -o --exclude-standard -- ':(icase,glob)harness/claude/*/settings.json' 2> "$t.err" > "$t.settings" || fail "$(err)"
+g ls-files -z -c -o --exclude-standard -- ':(icase,glob)harness/claude/*/settings.json' ':(icase,glob)**/.claude/settings.json' 2> "$t.err" > "$t.settings" || fail "$(err)"
 xargs -0 /bin/sh "$self" "$home" settings < "$t.settings" > "$t.secret"
 # The keep list (step 3): what of it is still there.
 : > "$t.rule"
@@ -616,11 +621,13 @@ done > "$t.config"
 # Nothing new the folder's built-in rules or the key names leave out goes in, even where a tracked
 # .gitignore lets it in (a negation such as !.env, from another Mac say: a .gitignore outranks
 # info/exclude): ls-files reads only those rules here. Out again, and kept out on this Mac from now on.
-: > "$t.late"
-g diff --cached -z --name-only --no-renames --diff-filter=A | tr '\0' '\n' > "$t.new"
+g diff --cached -z --name-only --no-renames --diff-filter=A > "$t.newz"
+# A new one with a line end can't be compared line by line: it stays out too, as one a rule leaves out.
+xargs -0 /bin/sh "$self" "$home" lined < "$t.newz" > "$t.late"
+tr '\0' '\n' < "$t.newz" > "$t.new"
 if [ -s "$t.new" ]; then
 	g ls-files -z -c -i --exclude-from="$t.builtin" | tr '\0' '\n' > "$t.hits"
-	awk 'FILENAME == ARGV[1] { hit[$0] = 1; next } ($0 in hit) { printf "%s%c", $0, 0 }' "$t.hits" "$t.new" > "$t.late"
+	awk 'FILENAME == ARGV[1] { hit[$0] = 1; next } ($0 in hit) { printf "%s%c", $0, 0 }' "$t.hits" "$t.new" >> "$t.late"
 	if [ -s "$t.late" ]; then cat "$t.late" >> "$t.rule"; sort -zu "$t.rule" > "$kept"; fi
 fi
 cat "$t.tracked" "$t.secret" "$t.config" "$t.late" "$t.trackedrule" "$t.trackedrepo" > "$t.kept"
@@ -685,19 +692,24 @@ if [ "$new" != "$old" ]; then
 	# A path the merge deletes that differs from an added one only by case is that file renamed (a disk
 	# that doesn't tell case apart finds the one for the other): it isn't in the way.
 	tr '\0' '\n' < "$t.deleted" > "$t.gone"
+	# And a folder inside a repository of its own here is in the way, whatever a tracked .gitignore says.
+	cat "$t.repository" "$t.trackedrepo" | tr '\0' '\n' | sed 's|/$||' > "$t.repos"
 	awk '
 		FILENAME == ARGV[1] { ruled[$0] = 1; next }
 		FILENAME == ARGV[2] { type[++n] = $0; next }
 		FILENAME == ARGV[3] { gone[tolower($0)] = 1; next }
+		FILENAME == ARGV[4] { repo[++m] = $0; next }
 		{
 			r = (FNR - 1) % 3
 			if (r == 0) k = $0
 			else if (r == 1) q = $0
 			else {
 				t = type[++i]
-				if ((k == "X" && t != "tree" && !(tolower($0) in gone)) || (k == "F" && t != "blob") || (k == "D" && (q in ruled) && t != "tree")) printf "%s%c", $0, 0
+				own = 0
+				if (k == "D") for (j = 1; j <= m; j++) if (q == repo[j] || index(q, repo[j] "/") == 1) own = 1
+				if ((k == "X" && t != "tree" && !(tolower($0) in gone)) || (k == "F" && t != "blob") || (k == "D" && (own || (q in ruled)) && t != "tree")) printf "%s%c", $0, 0
 			}
-		}' "$t.ruled" "$t.types" "$t.gone" "$t.deep" >> "$t.inway"
+		}' "$t.ruled" "$t.types" "$t.gone" "$t.repos" "$t.deep" >> "$t.inway"
 	: > "$t.heldkept"
 	[ ! -s "$t.keep" ] || xargs -0 "$git" -c core.fsmonitor=false --git-dir="$dir" --work-tree=. diff-tree -r -z --no-renames --name-only "$old" "$new" -- < "$t.keep" > "$t.heldkept"
 	[ ! -s "$t.inway" ] && [ ! -s "$t.heldkept" ] || fail 'The other Macs have files where this Mac keeps its own; this Mac’s changes wait until one of them is renamed'
@@ -859,7 +871,16 @@ export async function disconnectHistory(paths: SoloCrewPaths, setting: SyncSetti
 	const history = path.join(paths.home, HISTORY);
 	if ((await fs.lstat(history).catch(() => null)) === null) return;
 	const git = await setting.git();
-	if (git === null) return;
+	if (git === null) {
+		// Without git, its config as git writes it: a remote there would be pushed to once git is back.
+		const text = await fs.readFile(path.join(history, 'config'), 'utf8').catch(() => '');
+		if (/^\s*\[remote "origin"\]/m.test(text)) {
+			throw new Error(
+				'git isn’t installed on this Mac, so SoloCrew can’t take the GitHub remote off the SoloCrew folder’s history',
+			);
+		}
+		return;
+	}
 	const config = (...step: Array<string>) =>
 		run(git, [...ONE_OFF, `--git-dir=${history}`, 'config', ...step], gitEnvironment(), 15_000);
 	// Each may be absent already, which git config says with a failure that changes nothing.
@@ -1129,12 +1150,13 @@ async function connectHistory(
 	const history = path.join(paths.home, HISTORY);
 	const git1 = (...args: Array<string>) =>
 		run(git, [...ONE_OFF, `--git-dir=${history}`, ...args], gitEnvironment(), 30_000);
+	// The URL last: a run of the job sees a remote only once its key and GitHub's host keys are set for it.
 	for (const step of [
-		['config', 'remote.origin.url', url],
+		['config', 'core.sshCommand', ssh],
 		['config', '--replace-all', 'remote.origin.fetch', '+refs/heads/*:refs/remotes/origin/*'],
 		['config', 'branch.main.remote', 'origin'],
 		['config', 'branch.main.merge', 'refs/heads/main'],
-		['config', 'core.sshCommand', ssh],
+		['config', 'remote.origin.url', url],
 	]) {
 		const ran = await git1(...step);
 		if (ran.code !== 0) throw new Error(lastLine(ran.stderr) || 'git config failed');

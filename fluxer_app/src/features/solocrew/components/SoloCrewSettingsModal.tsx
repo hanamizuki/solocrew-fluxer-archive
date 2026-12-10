@@ -989,8 +989,9 @@ const FolderPage = observer(({desktop, state, onState}: PageProps) => {
 				<Button
 					variant="secondary"
 					small
-					// While a connect runs, the folder it connects stays.
-					disabled={workspaceConnect.running}
+					// While a connect runs, the folder it connects stays; and whether the folder is connected, which
+					// is said first, is known before.
+					disabled={workspaceConnect.running || sync === null}
 					onClick={askToChange}
 					data-flx="solocrew.solo-crew-settings-modal.folder-page.button.state"
 				>
