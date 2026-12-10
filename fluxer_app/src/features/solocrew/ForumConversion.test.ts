@@ -91,6 +91,7 @@ function fakeMac(
 			stewards: [],
 			resident: null,
 			claimed: [],
+			git: {state: 'repository'},
 		}),
 		saveAgent: async (update: SoloCrewAgentUpdate): Promise<SoloCrewAgent> => {
 			// The Mac app gets a copy, as IPC makes one; a MobX proxy can't be copied.

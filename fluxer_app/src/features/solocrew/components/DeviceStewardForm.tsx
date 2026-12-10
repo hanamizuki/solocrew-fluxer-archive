@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // fork: Add a Steward on another device, on the Steward tab of SoloCrew settings. On one page, as Create
-// an Agent is, it asks for the paired device, the crew, the name, the device's Claude config and the
-// permission choice, with that form's own fields, then sets the Steward up with the user's sign-in and
-// has the Mac app start it there (DeviceStewardSetup). The setup lives outside the form, so going back,
+// an Agent is, it asks for the paired device, the crew, the name, its bot's username, the device's Claude
+// config and the permission choice, with that form's own fields, then sets the Steward up with the user's
+// sign-in and has the Mac app start it there (DeviceStewardSetup). The setup lives outside the form, so going back,
 // or closing the window, doesn't stop it, and the form opened again shows it.
 
 import Authentication from '@app/features/auth/state/Authentication';
@@ -20,8 +20,11 @@ import {
 	claudeConfigOn,
 	DeviceField,
 	isMine,
+	keepingBotNames,
 	permissionNames,
+	UsernameField,
 	useClaudeConfigs,
+	useUsernameField,
 } from '@app/features/solocrew/components/CreateAgentForm';
 import {deviceLabel, useDevices} from '@app/features/solocrew/components/Devices';
 import {
@@ -127,6 +130,13 @@ export const DeviceStewardForm = observer(({desktop, state, onState, onBack}: De
 	let nameProblem: string | null = null;
 	if (trimmed !== '' && !usableName) nameProblem = i18n._(M.AGENT_NAME_UNUSABLE_DESCRIPTOR);
 	else if (usableName && nameTaken) nameProblem = i18n._(M.STEWARD_NAME_TAKEN_DESCRIPTOR);
+	// A username the server refused is said under its field, which stays open to change for Try again.
+	// The last try's refusal goes with the device it was for.
+	const username = useUsernameField(
+		trimmed,
+		kept,
+		error === null || kept?.device !== device ? null : deviceStewardSetup.setup.failure,
+	);
 	// The device's configs and their check. Until a device is chosen there is no config: hooks run for
 	// this Mac then, without anything to check or show.
 	const claudeConfigs = useClaudeConfigs(desktop, state, device ?? THIS_MAC);
@@ -149,6 +159,7 @@ export const DeviceStewardForm = observer(({desktop, state, onState, onBack}: De
 		// which the server refuses without these permissions.
 		crew: crews.some((guild) => guild.id === crewId),
 		name: trimmed !== '' && usableName && !nameTaken,
+		username: username.valid,
 		config: claudeConfig !== null && check.passed,
 		create: ownerId !== null && device !== null && !making.includes(device),
 	};
@@ -156,11 +167,13 @@ export const DeviceStewardForm = observer(({desktop, state, onState, onBack}: De
 
 	const create = async () => {
 		if (!ready || device === null || claudeConfig === null || ownerId === null || crewId === null) return;
-		await withSignedInPost(ownerId, (post, signedInApiUrl) =>
-			deviceStewardSetup.create(post, desktop, {
+		await withSignedInPost(ownerId, (post, signedInApiUrl, patch, _remove, put) =>
+			deviceStewardSetup.create(post, keepingBotNames(patch), put, desktop, {
 				device,
 				name: trimmed,
 				nameTyped: typedName !== null,
+				username: username.username,
+				usernameTyped: username.typed,
 				claudeConfig,
 				guildId: crewId,
 				ownerId,
@@ -215,11 +228,13 @@ export const DeviceStewardForm = observer(({desktop, state, onState, onBack}: De
 				desktop={desktop}
 				devices={offered}
 				value={device}
-				// The configs and the permission choice are that Mac's, so another device starts them afresh.
+				// The configs, the permission choice and a typed username are that Mac's Steward's, so another
+				// device starts them afresh.
 				onChange={(next) => {
 					setDevice(next);
 					setPicked(null);
 					setSkipChoice(null);
+					username.setTyped(null);
 				}}
 				fixedFor={null}
 				disabled={creating}
@@ -285,6 +300,14 @@ export const DeviceStewardForm = observer(({desktop, state, onState, onBack}: De
 					{nameProblem}
 				</p>
 			)}
+
+			{/* Open to change after a try made the bot, unlike the name: Try again gives it what the field shows. */}
+			<UsernameField
+				field={username}
+				description={M.STEWARD_USERNAME_DESCRIPTION_DESCRIPTOR}
+				disabled={creating}
+				data-flx="solocrew.device-steward-form.username-field"
+			/>
 
 			{target !== null && claudeConfigs.configs === null && claudeConfigs.error === null && (
 				<Spinner data-flx="solocrew.device-steward-form.configs-spinner" />
@@ -355,7 +378,8 @@ export const DeviceStewardForm = observer(({desktop, state, onState, onBack}: De
 					{i18n._(M.CREATING_AGENT_DESCRIPTOR, {name: kept.name})}
 				</p>
 			)}
-			{error !== null && !creating && (
+			{/* A username the server refused is said under its field instead, as in Create an Agent. */}
+			{error !== null && !creating && !username.refused && (
 				<p className={styles.problem} role="alert" data-flx="solocrew.device-steward-form.failed">
 					{i18n._(M.SETUP_FAILED_DESCRIPTOR, {error})}
 				</p>

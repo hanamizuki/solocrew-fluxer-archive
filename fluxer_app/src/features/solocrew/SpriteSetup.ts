@@ -10,6 +10,7 @@
 import {Endpoints} from '@app/features/app/constants/Endpoints';
 import {HttpError} from '@app/features/platform/types/EndpointError';
 import {failureCode, failureMessage, failureValidationErrors} from '@app/features/platform/utils/ResponseInspection';
+import {newBots} from '@app/features/solocrew/NewBots';
 import {APIErrorCodes} from '@fluxer/constants/src/ApiErrorCodes';
 import {canAuthorizeBotInvite} from '@fluxer/constants/src/BotPermissionUtils';
 import {ChannelOverwriteTypes, ChannelTypes, Permissions} from '@fluxer/constants/src/ChannelConstants';
@@ -42,8 +43,6 @@ import {UsernameType} from '@fluxer/schema/src/primitives/UserValidators';
 
 export const SPRITE_CHANNEL_NAME = 'steward';
 
-/** The longest username the server makes from a name, as deriveUsernameFromDisplayName cuts it. */
-const USERNAME_MAX = 32;
 /** The longest crew nickname the server takes, in UTF-16 units. */
 const NICKNAME_MAX = 32;
 
@@ -111,6 +110,33 @@ export function agentChannelBody(name: string, chatMode: SoloCrewChatMode, botId
 }
 
 /**
+ * The body of the call that makes a Steward's channel, this Mac's or one on a device: a text channel
+ * kept from the crew but for its owner and its bot (the crew's owner and its administrators see every
+ * channel), as its replies may hold the owner's paths and settings. The everyone role, whose ID is the
+ * crew's, is denied View Channel; the owner, the signed-in user making it, is allowed what the bot reads
+ * and writes there with, and may let others in later in the channel's settings; the bot gets the
+ * overwrite an agent's channel gives it, so clients can tell the channel is its own whatever it is
+ * called. The server takes these from someone canAddAgent lets add an agent: it checks only what an
+ * overwrite allows, and each allow here is the bot's.
+ */
+export function stewardChannelBody(
+	name: string,
+	guildId: string,
+	ownerId: string,
+	botId: string,
+): Record<string, unknown> {
+	return {
+		name,
+		type: ChannelTypes.GUILD_TEXT,
+		permission_overwrites: [
+			{id: guildId, type: ChannelOverwriteTypes.ROLE, deny: Permissions.VIEW_CHANNEL.toString()},
+			{id: ownerId, type: ChannelOverwriteTypes.MEMBER, allow: SPRITE_PERMISSIONS},
+			{id: botId, type: ChannelOverwriteTypes.MEMBER, allow: AGENT_CHANNEL_ALLOW},
+		],
+	};
+}
+
+/**
  * Whether a Claude plan counts Fable toward the plan, up to half of its weekly limit: Max and Ultra.
  * Pro bills it as extra usage from the first message, and a Team or Enterprise seat may be either
  * (`claude auth status` doesn't tell a standard seat from a premium one), so they don't count.
@@ -143,6 +169,10 @@ export type SpriteCommunity =
 export interface SpriteSetupRequest {
 	readonly claudeConfig: string;
 	readonly name: string;
+	/** The username its bot gets, which its channel and direct messages show. */
+	readonly username: string;
+	/** Whether the user typed the username: one they didn't follows the name when a retry changes it. */
+	readonly usernameTyped?: boolean;
 	readonly ownerId: string;
 	/** The owner's tag, shown when another account opens the settings. */
 	readonly ownerName: string;
@@ -171,17 +201,26 @@ export interface AgentSetupRequest extends AgentSettings {
 export type SpritePost = <T>(path: string, body: Record<string, unknown>) => Promise<T>;
 /** A PATCH, sent like a post and behind the same guard. */
 export type SpritePatch = SpritePost;
+/** A PUT, sent like a post and behind the same guard. */
+export type SpritePut = SpritePost;
 /** A DELETE, behind the same guard as a post. */
 export type SpriteRemove = (path: string) => Promise<unknown>;
 
 /** What a setup reads from the Steward's or an agent's record. */
 interface BotRecord {
+	/** An agent's or a Steward on a device's; this Mac's Steward has none, THIS_MAC names it. */
+	readonly id?: string;
 	readonly applicationId: string | null;
 	readonly botId: string | null;
 	readonly guildId: string | null;
 	/** Only the Steward makes a community, so only its record says whether it did. */
 	readonly guildCreated?: boolean;
 	readonly channelId: string | null;
+	/**
+	 * The account it belongs to. Each save of a setup gives it and the Mac app keeps it once there is a
+	 * bot, so it is the signed-in user who makes the channel: a Steward's is kept to them.
+	 */
+	readonly ownerId: string | null;
 	readonly hasToken: boolean;
 }
 
@@ -209,12 +248,41 @@ export function describeSetupError(error: unknown): string {
 	return failureMessage(error) ?? errorReason(error);
 }
 
-/** The server refused the username asked for an agent's bot: Create an Agent says why under that field. */
+/**
+ * The server refused the username a setup asked for its bot, when it made the bot or set the username
+ * after: the form says why under its Username field while the field holds that username.
+ */
 export class UsernameRefused extends Error {
-	constructor(refusal: HttpError) {
+	/** The username refused. */
+	readonly username: string;
+	/**
+	 * Whether the server may have refused the name instead, as it answers a blocked application name and a
+	 * blocked username alike when the bot is made.
+	 */
+	readonly nameToo: boolean;
+
+	constructor(refusal: HttpError, username: string, nameToo = false) {
 		super(describeSetupError(refusal), {cause: refusal});
 		this.name = 'UsernameRefused';
+		this.username = username;
+		this.nameToo = nameToo;
 	}
+}
+
+/**
+ * Whether the server refused the username a call sent rather than the call: one taken, blocked, against
+ * its rules or changed too often. When the bot is made, a blocked application name gets the same answer as
+ * a blocked username, which the setup can't tell apart, so the Username field says that one too, naming
+ * the name as well (UsernameRefused.nameToo).
+ */
+function refusesUsername(error: unknown): error is HttpError {
+	if (!(error instanceof HttpError)) return false;
+	const code = failureCode(error);
+	return (
+		code === APIErrorCodes.CONTENT_BLOCKED ||
+		code === APIErrorCodes.USERNAME_NOT_AVAILABLE ||
+		(failureValidationErrors(error)?.some((fault) => fault.path === 'username') ?? false)
+	);
 }
 
 /**
@@ -287,9 +355,18 @@ export function belongsElsewhere(
 	return bound && (record.ownerId !== ownerId || record.apiUrl !== apiUrl);
 }
 
-/** Whether the Steward or an agent has its bot token, community and channel. */
+/**
+ * Whether the Steward or an agent has its bot token, community and channel, and isn't one whose bot a
+ * try has yet to have in its crew with its username once its channel exists (newBots).
+ */
 export function isSetUp<R extends BotRecord>(record: R | null): record is R & {guildId: string; channelId: string} {
-	return record?.hasToken === true && record.guildId !== null && record.channelId !== null;
+	return (
+		record?.hasToken === true &&
+		record.guildId !== null &&
+		record.channelId !== null &&
+		!newBots.botsToAdd.includes(record.id ?? THIS_MAC) &&
+		!newBots.botsToFinish.includes(record.id ?? THIS_MAC)
+	);
 }
 
 /**
@@ -298,7 +375,8 @@ export function isSetUp<R extends BotRecord>(record: R | null): record is R & {g
  * handler: Manage Community or Administrator, and every permission the bot gets), make the bot's
  * channel with its overwrite, which takes Manage Channels, Manage Roles and, since the server refuses
  * an overwrite allowing what its maker lacks, Create Public Threads and Send Messages in Threads, and
- * give the bot its nickname there, which takes Manage Nicknames.
+ * give the bot its nickname there, which takes Manage Nicknames. A Steward's channel takes nothing more
+ * (stewardChannelBody): the server doesn't check a deny, and what its overwrites allow is the bot's.
  */
 export function canAddAgent(guildPermissions: bigint): boolean {
 	// Administrator implies every permission, as it does for the server.
@@ -400,27 +478,19 @@ export function typedFolderOptions(
 }
 
 /**
- * Writes text in Latin letters, as the transliteration package does. Only Create an Agent needs the
- * package, which it loads with a dynamic import as it opens: a chunk of its own, out of the app's
- * first load.
+ * The username a new bot's Username field takes from its name: the name with each space, `-` and `.` as
+ * `_`, only when that passes the server's username rule as it is. Otherwise (a name in Chinese, or with
+ * emoji or other symbols) null, and the field waits for one typed: nothing is transliterated, dropped or
+ * cut.
  */
-export type Transliterate = (text: string) => string;
+export function botUsername(name: string): string | null {
+	const username = name.replace(/[\s.-]/g, '_');
+	return UsernameType.safeParse(username).success ? username : null;
+}
 
-/**
- * The username the server gives a bot named `name`, or null when nothing usable is left, where the
- * server picks a random one. A port of deriveUsernameFromDisplayName in
- * fluxer_api/src/api/utils/UsernameSuggestionUtils.ts, step for step and with the same package, on the
- * name as the server reads it from the request (normalizeString strips some invisible characters and
- * trims), so Create an Agent suggests the username the bot would get anyway.
- */
-export function botUsername(name: string, transliterate: Transliterate): string | null {
-	const tidy = (value: string) => value.replace(/_+/g, '_').replace(/^_+|_+$/g, '');
-	// ponytail: the server's empty-string guards are left out: transliterate('') is '', and UsernameType refuses ''.
-	const latin = transliterate(normalizeString(name).normalize('NFKC').trim())
-		.replace(/[\s\-.]+/g, '_')
-		.replace(/[^a-zA-Z0-9_]/g, '');
-	const candidate = tidy(tidy(latin.slice(0, USERNAME_MAX)).replace(/fluxer|system_?message/giu, '_'));
-	return UsernameType.safeParse(candidate).success ? candidate : null;
+/** What a new bot's Username field shows: the username typed, even an empty one, else the name's, else nothing. */
+export function shownUsername(typed: string | null, name: string): string {
+	return typed ?? botUsername(name) ?? '';
 }
 
 /** `text` cut to `max` UTF-16 units, as the server counts them, without splitting a character. */
@@ -675,8 +745,9 @@ export function givesAnotherBot(
 
 /**
  * Whether saving a kept `update` without the setup that adds its bot to the crew would leave
- * `agent` looking set up with that bot outside the crew, where nothing adds it, as an agent that
- * looks set up isn't continued by its name: a new bot for an agent that already has its channel.
+ * `agent` looking set up with that bot outside the crew: a new bot for an agent that already has
+ * its channel. Let go instead, it leaves the agent unfinished, for its name to finish with another
+ * bot, whatever newBots remembers of it.
  * A bot for an agent the caller doesn't know counts too; anything else only completes the agent.
  * A Steward on a device is judged the same way.
  */
@@ -702,44 +773,69 @@ export function recorder<U extends SoloCrewSpriteUpdate | SoloCrewAgentUpdate, R
 	};
 }
 
-interface BotPlan {
+type BotPlan = {
 	/** The bot application's name. */
 	readonly name: string;
+	/** The bot's username, which the server makes it with, and which every try gives it again. */
+	readonly username: string;
 	readonly community: SpriteCommunity;
 	readonly channelName: string;
-	/**
-	 * An agent's chat mode, which makes its channel with agentChannelBody: a forum or a text channel,
-	 * with the bot's member overwrite; `direct` for a Steward on a device, whose text channel gets that
-	 * overwrite too. null for this Mac's Steward, whose channel is a plain text channel.
-	 */
-	readonly chatMode: SoloCrewChatMode | null;
-	/**
-	 * Adds the bot to the community again whenever its channel already exists, a bot already there
-	 * counting as added: a bot made because the token was lost is saved before it is added, so a
-	 * retry after that add failed would otherwise leave it outside. This Mac's Steward's page runs no
-	 * setup once that Steward is set up, so only agents and Stewards on devices retry there.
-	 */
-	readonly addAgain: boolean;
-}
+} & (
+	| {
+			/**
+			 * An agent's chat mode, which makes its channel with agentChannelBody: a forum or a text
+			 * channel, with the bot's member overwrite.
+			 */
+			readonly chatMode: SoloCrewChatMode;
+	  }
+	| {
+			/** None for a Steward, this Mac's or one on a device, whose channel stewardChannelBody makes. */
+			readonly chatMode: null;
+			/** Lets a bot made to replace a lost token into the Steward's channel, which it can't see otherwise. */
+			readonly put: SpritePut;
+	  }
+);
 
 /**
- * The server calls the Steward, agents and Stewards on devices share: their bot, its community and
- * its channel.
+ * The server calls the Steward, agents and Stewards on devices share: their bot, its community, its
+ * username and its channel, from `recorded` as just saved. Once the channel exists, the record is
+ * remembered (newBots) until a try has its bot in the crew with its username and, a Steward's bot made
+ * because the token was lost, let into its channel.
  */
 export async function setUpBot<R extends BotRecord>(
 	post: SpritePost,
+	patch: SpritePatch,
 	recorded: R,
 	save: (result: BotResult) => Promise<R>,
 	plan: BotPlan,
 ): Promise<R> {
+	const key = recorded.id ?? THIS_MAC;
+	// The server refusing the username itself is the Username field's to say; anything else, such as a
+	// signed-out session, the setup's. `botMade`: the call comes once the bot is made. Before that, a block
+	// may be of the name instead (refusesUsername), so the field names both.
+	const refuse =
+		(botMade: boolean) =>
+		(error: unknown): never => {
+			throw refusesUsername(error)
+				? new UsernameRefused(error, plan.username, !botMade && failureCode(error) === APIErrorCodes.CONTENT_BLOCKED)
+				: error;
+		};
+	// Once its channel exists, the record counts as unfinished (newBots) until this try has the bot in its
+	// crew with its username: a bot made because the token was lost is saved before it joins the crew, and a
+	// channel an earlier try made but couldn't save is saved before this try gives the username; either
+	// would otherwise look set up.
+	if (recorded.channelId !== null) newBots.markToFinish(key, true);
+	// Its channel made and its token lost, it gets a new bot that is saved before it joins the crew:
+	// remembered until a try has added it and, a Steward's, let it into its channel, as it then looks set up.
+	if (recorded.channelId !== null && !recorded.hasToken) newBots.mark(key, true);
 	let record = recorded;
-	let madeBot = false;
 	if (record.applicationId === null || !record.hasToken) {
-		madeBot = true;
+		// Made with the username asked for, so what the server would make of the name doesn't matter.
 		const application = await post<{id: string; bot?: {id: string; token?: string}}>(Endpoints.OAUTH_APPLICATIONS, {
 			name: plan.name,
 			redirect_uris: [],
-		});
+			username: plan.username,
+		}).catch(refuse(false));
 		if (application.bot?.token == null) throw new Error('The server did not return a bot token');
 		record = await save({applicationId: application.id, botId: application.bot.id, token: application.bot.token});
 	}
@@ -754,7 +850,8 @@ export async function setUpBot<R extends BotRecord>(
 				: (await post<{id: string}>(Endpoints.GUILDS, {name: community.name})).id;
 		record = await save({guildId, guildCreated: community.kind === 'new'});
 	}
-	const addBot = async (applicationId: string, guildId: string): Promise<void> => {
+	// The bot joins its crew, a bot already there counting as added, then takes its username.
+	const joinCrew = async (applicationId: string, guildId: string): Promise<void> => {
 		try {
 			await post(Endpoints.OAUTH_CONSENT, {
 				client_id: applicationId,
@@ -766,32 +863,55 @@ export async function setUpBot<R extends BotRecord>(
 			// A retry after the bot joined but before its channel existed.
 			if (!isBotAlreadyInGuild(error)) throw error;
 		}
+		// Its username on every try, so a retry after any failure ends as the first try does, with the username
+		// the form shows then. Given here, before the channel or newBots' release makes the record look set up,
+		// so a try that stops at it is continued; the server keeps a username the bot has already as it is,
+		// without counting a change.
+		await patch(Endpoints.OAUTH_APPLICATION_BOT_PROFILE(applicationId), {username: plan.username}).catch(refuse(true));
 	};
 	// A recorded channel is kept whatever the chat mode says now: the Mac app refuses a mode of the
 	// other kind for it, and the form doesn't offer one.
 	if (record.channelId === null) {
-		const {applicationId, botId, guildId} = record;
-		if (applicationId === null || guildId === null || (plan.chatMode !== null && botId === null)) {
+		const {applicationId, botId, guildId, ownerId} = record;
+		if (applicationId === null || botId === null || guildId === null || ownerId === null) {
 			throw new Error('The setup has no bot or community yet');
 		}
-		await addBot(applicationId, guildId);
+		await joinCrew(applicationId, guildId);
 		const channel = await post<{id: string}>(
 			Endpoints.GUILD_CHANNELS(guildId),
-			plan.chatMode === null || botId === null
-				? {name: plan.channelName, type: ChannelTypes.GUILD_TEXT}
+			plan.chatMode === null
+				? stewardChannelBody(plan.channelName, guildId, ownerId, botId)
 				: agentChannelBody(plan.channelName, plan.chatMode, botId),
 		);
 		record = await save({channelId: channel.id});
-	} else if ((madeBot || plan.addAgain) && record.applicationId !== null && record.guildId !== null) {
-		// A new bot for a recorded channel, made because the token was lost, has to join the community too.
-		// ponytail: an agent's channel keeps the lost bot's overwrite; the new one's would need a PUT, add it if it matters.
-		await addBot(record.applicationId, record.guildId);
+	} else if (record.applicationId !== null && record.guildId !== null) {
+		// Every try adds the bot to the community again once its channel exists, a bot already there counting
+		// as added, and gives it its username: a bot made because the token was lost is saved before it is
+		// added, and a channel saved late before this try's username, so the try after that add or username
+		// failed has to do them, maybe after a restart (newBots). For any other try, which only finishes a
+		// start or an agent's nickname, the invite is one call more.
+		await joinCrew(record.applicationId, record.guildId);
+		// A Steward's channel is kept from the crew, so a bot made because the token was lost also gets the
+		// bot's overwrite there, on each try until one has given it. An agent's channel the crew sees, so its
+		// new bot sees it without one.
+		// ponytail: the lost bot keeps its overwrite, and an agent's new bot gets none; add a DELETE and a PUT if it matters.
+		if (plan.chatMode === null && record.botId !== null && newBots.botsToAdd.includes(key)) {
+			await plan.put(`${Endpoints.CHANNEL(record.channelId)}/permissions/${record.botId}`, {
+				type: ChannelOverwriteTypes.MEMBER,
+				allow: AGENT_CHANNEL_ALLOW,
+			});
+		}
 	}
+	// The bot is in the crew now, added or found there, with its username, and a Steward's sees its channel.
+	newBots.mark(key, false);
+	newBots.markToFinish(key, false);
 	return record;
 }
 
 export async function setUpSprite(
 	post: SpritePost,
+	patch: SpritePatch,
+	put: SpritePut,
 	desktop: Pick<SoloCrewDesktopAPI, 'saveSprite'>,
 	request: SpriteSetupRequest,
 	options: {readonly unsaved?: SoloCrewSpriteUpdate} = {},
@@ -800,6 +920,9 @@ export async function setUpSprite(
 		async (update: SoloCrewSpriteUpdate) => requireSprite((await desktop.saveSprite(update)).sprite),
 		'save the Steward',
 	);
+	// Its kept channel is saved before the settings, so the Steward is marked unfinished (newBots) first:
+	// otherwise it would look set up if this try stopped before giving the bot its username.
+	if (options.unsaved?.channelId !== undefined) newBots.markToFinish(THIS_MAC, true);
 	if (options.unsaved !== undefined) await record(options.unsaved, true);
 	const sprite = await record(
 		{
@@ -815,22 +938,24 @@ export async function setUpSprite(
 	// A server result goes with its owner, so the Mac app never records it under another account.
 	return setUpBot(
 		post,
+		patch,
 		sprite,
 		(result) => record({...result, ownerId: request.ownerId, apiUrl: request.apiUrl}, true),
 		{
 			name: request.name,
+			username: request.username,
 			community: request.community,
 			channelName: SPRITE_CHANNEL_NAME,
 			chatMode: null,
-			addAgain: false,
+			put,
 		},
 	);
 }
 
 /**
- * Saves the agent, then makes its bot, adds it to its crew and gives it a channel named after it,
- * and the bot its username and, in the crew, the agent's name as its nickname. With `id` it
- * continues that agent, whose saved bot, community and channel it keeps.
+ * Saves the agent, then makes its bot, adds it to its crew and gives it its username, then gives the
+ * agent a channel named after it and the bot, in the crew, the agent's name as its nickname. With `id`
+ * it continues that agent, whose saved bot, community and channel it keeps.
  */
 export async function setUpAgent(
 	post: SpritePost,
@@ -872,6 +997,9 @@ export async function setUpAgent(
 	const {unsaved} = options;
 	if (unsaved !== undefined) {
 		const other = unsaved.id !== undefined && unsaved.id !== options.id;
+		// Its kept channel is saved before the settings, so the agent is marked unfinished (newBots) first:
+		// otherwise it would look set up if this try stopped before giving the bot its username.
+		if (!other && unsaved.id !== undefined && unsaved.channelId !== undefined) newBots.markToFinish(unsaved.id, true);
 		if (!other || !strandsBot(known.get(unsaved.id ?? ''), unsaved)) await save(unsaved, true);
 		options.onReplayed?.();
 	}
@@ -911,34 +1039,25 @@ export async function setUpAgent(
 	}
 	const made = await setUpBot(
 		post,
+		patch,
 		agent,
 		// An agent never makes its community, and the Mac app refuses a key an agent doesn't have.
 		({guildCreated: _made, ...result}) =>
 			record({...result, id: agent.id, ownerId: request.ownerId, apiUrl: request.apiUrl}, true),
 		{
 			name: request.name,
+			username: request.username,
 			community: {kind: 'existing', guildId: request.guildId},
 			channelName: request.name,
 			chatMode: request.chatMode,
-			addAgain: true,
 		},
 	);
-	// The bot's names, on every run, so a retry after any failure ends as the first run does: the
-	// server keeps a username the bot has already as it is, without counting a change. setUpBot has
-	// just added the bot to the crew, or found it there, so it has a nickname to give there.
-	const {applicationId, botId, guildId} = made;
-	if (applicationId === null || botId === null || guildId === null) {
-		throw new Error('The setup has no bot or community yet');
-	}
-	try {
-		await patch(Endpoints.OAUTH_APPLICATION_BOT_PROFILE(applicationId), {username: request.username});
-	} catch (error) {
-		// The server refusing the name itself (taken, too many changes, blocked) is the field's to say;
-		// anything else, such as a signed-out session, the setup's.
-		const refused =
-			error instanceof HttpError && (error.status === 400 || failureCode(error) === APIErrorCodes.CONTENT_BLOCKED);
-		throw refused ? new UsernameRefused(error) : error;
-	}
+	// Its nickname in the crew, the agent's name, on every run too, as setUpBot gives its username.
+	// setUpBot has just added the bot to the crew, or found it there, and given it its username, so it has
+	// a nickname to give there, and the agent no longer counts as unfinished (newBots): a try that stops at
+	// the nickname leaves it to Edit.
+	const {botId, guildId} = made;
+	if (botId === null || guildId === null) throw new Error('The setup has no bot or community yet');
 	// A nickname the server refuses (one it blocks, or one the user may not give) would stop every
 	// retry too, the agent's name being its bot's for good: the setup goes on without it, its crew
 	// showing the bot's username, and says why. Edit's Save gives the nickname again.

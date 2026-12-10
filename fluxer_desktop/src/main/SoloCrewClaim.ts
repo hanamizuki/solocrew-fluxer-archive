@@ -67,19 +67,25 @@ const JXA = String.raw`function run(argv) {
 	// What an OpenClaw gateway's environment is read for (DISCORD_BOT_TOKEN only for whether it is set);
 	// nothing else of it is.
 	const OPENCLAW_ENV = ['OPENCLAW_STATE_DIR', 'OPENCLAW_CONFIG_PATH', 'OPENCLAW_PROFILE', 'OPENCLAW_WORKSPACE_DIR', 'DISCORD_API_URL', 'DISCORD_BOT_TOKEN'];
-	// A channel with one of these keys of its own has OpenClaw's implicit default account.
+	// A channel with one of these keys of its own set has OpenClaw's implicit default account. Set as OpenClaw
+	// counts it: text that isn't blank, or any other value but null (a secret reference, say).
 	const TOKEN_KEYS = ['token', 'botToken', 'appToken', 'tokenFile'];
+	const isSet = (value) => (typeof value === 'string' ? value.trim() !== '' : value !== undefined && value !== null);
 	const has = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
 	const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 	const record = (value) => (isObject(value) ? value : {});
 	const string = (value) => (typeof value === 'string' ? value.trim() : '');
-	// An agent ID as OpenClaw normalizes one: trimmed, lowercase, any other run of characters made '-',
-	// 64 at most, main when nothing is left.
-	const agentId = (value) => {
+	// An ID as OpenClaw normalizes an agent's or an account's: trimmed, lowercase, any other run of characters
+	// made '-', 64 at most; when nothing is left, main for an agent and default for an account.
+	// ponytail: OpenClaw also takes an account ID of __proto__, prototype or constructor for default, which
+	// no account is named; add it when one is.
+	const normalId = (value, none) => {
 		const id = string(value).toLowerCase();
 		if (/^[a-z0-9][a-z0-9_-]{0,63}$/.test(id)) return id;
-		return id.replace(/[^a-z0-9_-]+/g, '-').replace(/^-+/, '').replace(/-+$/, '').slice(0, 64) || 'main';
+		return id.replace(/[^a-z0-9_-]+/g, '-').replace(/^-+/, '').replace(/-+$/, '').slice(0, 64) || none;
 	};
+	const agentId = (value) => normalId(value, 'main');
+	const accountId = (value) => normalId(value, 'default');
 	// OpenClaw follows $include at any depth, so a config with one anywhere isn't all there.
 	const includes = (value) =>
 		value !== null && typeof value === 'object' && (has(value, '$include') || Object.keys(value).some((key) => includes(value[key])));
@@ -104,9 +110,10 @@ const JXA = String.raw`function run(argv) {
 			return null;
 		}
 	};
-	// A value after = or cwd: as sh, dotenv, python-dotenv and YAML read one: the text inside one pair of
-	// quotes, which a # comment may follow (in single quotes, '\'' is a quote, as OpenClaw writes one); else
-	// the text before a # that follows whitespace, which starts a comment, trimmed.
+	// A value as sh, dotenv, python-dotenv and YAML read one (after an env file's =, a YAML key's colon or a
+	// list item's -): the text inside one pair of quotes, which a # comment may follow (in single quotes, '\''
+	// is a quote, as OpenClaw writes one); else the text before a # that follows whitespace, which starts a
+	// comment, trimmed.
 	// ponytail: no escape inside quotes is undone (\" in double quotes, YAML's '' in single ones), and an
 	// unquoted # without whitespace before it stays, where dotenv ends the value; undo them when a gateway's
 	// files need it.
@@ -116,22 +123,28 @@ const JXA = String.raw`function run(argv) {
 		return quoted[1] === "'" ? quoted[2].split("'\\''").join("'") : quoted[2];
 	};
 	// The KEY=value and export KEY=value lines of an env file, for these keys only; a line may end in \r\n.
-	const envLines = (body, keys) => {
+	// dotenv and python-dotenv allow spaces around the =; a file sh sources (sourced) doesn't, as there such
+	// a line assigns nothing.
+	const envLines = (body, keys, sourced) => {
 		const found = {};
 		for (const line of (body || '').split(/\r?\n/)) {
-			const match = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)=(.*)$/.exec(line);
-			if (match !== null && keys.includes(match[1])) found[match[1]] = lineValue(match[2]);
+			const match = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)(\s*)=(.*)$/.exec(line);
+			if (match !== null && keys.includes(match[1]) && !(sourced && match[2] !== '')) {
+				found[match[1]] = lineValue(match[3]);
+			}
 		}
 		return found;
 	};
-	// Hermes's terminal settings: these keys at the first indent under the top-level terminal block, the
-	// first of each, read as values; and the items of docker_volumes as a block list (volumes), the - lines
-	// at its key's indent (as PyYAML writes them) or deeper, until a line indented less or the next key,
-	// each read as a value. A flow-style list ([a, b]) is a value, so no volumes.
+	// Hermes's terminal settings in config.yaml: backend, cwd, docker_mount_cwd_to_workspace and
+	// docker_volumes at the first indent under the top-level terminal block, the first of each, read as
+	// values; and the items of docker_volumes as a block list (volumes), the - lines at its key's indent (as
+	// PyYAML writes them) or deeper (as Hermes writes them), until a line indented less or the next key, each
+	// read as a value. A flow-style list ([a, b]) is a value, so no volumes. A key may be quoted and have
+	// spaces before its colon, as YAML allows.
 	const terminal = (body) => {
 		const found = {volumes: []};
 		const lines = (body || '').split(/\r?\n/);
-		const start = lines.findIndex((line) => /^terminal:\s*(#.*)?$/.test(line));
+		const start = lines.findIndex((line) => /^(["']?)terminal\1\s*:\s*(#.*)?$/.test(line));
 		if (start === -1) return found;
 		let indent = -1;
 		let list = false;
@@ -140,52 +153,74 @@ const JXA = String.raw`function run(argv) {
 			const lead = /^\s*/.exec(line)[0].length;
 			if (lead === 0) break;
 			if (indent === -1) indent = lead;
-			if (list) {
-				const item = lead >= indent ? /^\s*-(\s.*)?$/.exec(line) : null;
-				if (item !== null) {
-					found.volumes.push(lineValue(item[1] || ''));
-					continue;
-				}
-				if (lead > indent) continue;
-				list = false;
+			const item = list && lead >= indent ? /^\s*-(\s.*)?$/.exec(line) : null;
+			if (item !== null) {
+				found.volumes.push(lineValue(item[1] || ''));
+				continue;
 			}
+			if (lead <= indent) list = false;
 			const match =
-				lead === indent ? /^\s*(backend|cwd|docker_mount_cwd_to_workspace|docker_volumes):(.*)$/.exec(line) : null;
-			if (match === null || has(found, match[1])) continue;
-			found[match[1]] = lineValue(match[2]);
-			list = match[1] === 'docker_volumes' && found.docker_volumes === '';
+				lead === indent
+					? /^\s*(["']?)(backend|cwd|docker_mount_cwd_to_workspace|docker_volumes)\1\s*:(.*)$/.exec(line)
+					: null;
+			if (match === null || has(found, match[2])) continue;
+			found[match[2]] = lineValue(match[3]);
+			list = match[2] === 'docker_volumes' && found.docker_volumes === '';
 		}
 		return found;
 	};
 	// ., auto and cwd are Hermes's placeholders, not folders.
 	const isFolder = (value) => value !== '' && value !== '.' && value !== 'auto' && value !== 'cwd';
-	// A path without its trailing slashes; / stays /.
-	const bare = (value) => value.replace(/\/+$/, '') || '/';
-	// A docker backend's folder on this Mac. Its cwd (terminal.cwd, else TERMINAL_CWD) is a path in the
-	// container: the folder is the host side of the volume holding it, the innermost one; else, with the cwd
-	// mounted at /workspace from MESSAGING_CWD (docker_mount_cwd_to_workspace), a folder on this Mac, that
-	// folder for /workspace and under it. Without a cwd, the mounted MESSAGING_CWD itself.
-	const dockerFolder = (settings, dotenv) => {
-		const mounted = ['true', 'yes', 'on'].includes(string(settings.docker_mount_cwd_to_workspace).toLowerCase());
-		const messaging = userPath(string(dotenv.MESSAGING_CWD));
-		const workspace = mounted && messaging.startsWith('/') ? messaging : null;
-		const cwd = [settings.cwd || '', string(dotenv.TERMINAL_CWD)].find(isFolder);
-		if (cwd === undefined) return workspace;
+	// An absolute path as Python's os.path.abspath writes one, and docker reads a mount's: no empty or .
+	// part, each .. taking the part before it away, so no trailing slash but for / itself.
+	const normal = (value) => {
+		const parts = [];
+		for (const part of value.split('/')) {
+			if (part === '..') parts.pop();
+			else if (part !== '' && part !== '.') parts.push(part);
+		}
+		return '/' + parts.join('/');
+	};
+	// Whether a folder is there, a link followed, as os.path.isdir says; not when this Mac won't say.
+	const isDirectory = (file) => {
+		const flag = Ref();
+		return $.NSFileManager.defaultManager.fileExistsAtPathIsDirectory(file, flag) && flag[0] === true;
+	};
+	// A docker backend's folder on this Mac, as Hermes finds it. Its cwd is terminal.cwd, else TERMINAL_CWD,
+	// else, with docker_mount_cwd_to_workspace on, MESSAGING_CWD; a relative one is none. With that mount on,
+	// Hermes mounts at /workspace a cwd it takes for a host path, one under /Users/ or /home/ or an existing
+	// folder whose path doesn't start with /workspace or /root: that folder. Without it, Hermes drops a cwd
+	// under /Users/ or /home/. Any other is a path in the container: the host side of the volume holding it,
+	// the innermost one, none when that one is a named volume (its host side no absolute path), which Docker
+	// keeps in its own storage.
+	// ponytail: with the mount on and no cwd at all, Hermes works in the folder it runs in, which isn't read
+	// here: none.
+	const dockerFolder = (cwd, settings, dotenv) => {
+		// On as Hermes reads it: true in YAML 1.1 (true, yes, on or y, in any case), or 1.
+		const mounted = /^(true|yes|on|y|1)$/i.test(string(settings.docker_mount_cwd_to_workspace));
+		const messaging = string(dotenv.MESSAGING_CWD);
+		const value = userPath(cwd || (mounted && isFolder(messaging) ? messaging : ''));
+		if (!value.startsWith('/')) return null;
+		const folder = normal(value);
+		const user = folder.startsWith('/Users/') || folder.startsWith('/home/');
+		if (mounted && (user || (isDirectory(folder) && !folder.startsWith('/workspace') && !folder.startsWith('/root')))) {
+			return folder;
+		}
+		if (user) return null;
 		let volume = null;
 		for (const item of settings.volumes) {
-			// host:container or host:container:mode, both absolute.
+			// host:container or host:container:mode, the container path absolute. Hermes skips an item without a
+			// colon, so none is an anonymous volume.
 			const parts = item.split(':');
-			const host = userPath(parts[0]);
-			if ((parts.length !== 2 && parts.length !== 3) || !host.startsWith('/') || !parts[1].startsWith('/')) continue;
-			const container = bare(parts[1]);
-			const holds = cwd === container || cwd.startsWith(container + '/');
-			if (holds && (volume === null || container.length > volume.container.length)) volume = {host: bare(host), container};
+			if ((parts.length !== 2 && parts.length !== 3) || !parts[1].startsWith('/')) continue;
+			const container = normal(parts[1]);
+			const holds = folder === container || folder.startsWith(container + '/');
+			if (holds && (volume === null || container.length > volume.container.length)) {
+				volume = {host: userPath(parts[0]), container};
+			}
 		}
-		if (volume !== null) return volume.host + cwd.slice(volume.container.length);
-		if (workspace !== null && (cwd === '/workspace' || cwd.startsWith('/workspace/'))) {
-			return bare(workspace) + cwd.slice('/workspace'.length);
-		}
-		return null;
+		if (volume === null || !volume.host.startsWith('/')) return null;
+		return normal(volume.host + folder.slice(volume.container.length));
 	};
 
 	const openclaw = (job) => {
@@ -196,7 +231,7 @@ const JXA = String.raw`function run(argv) {
 		const at = job.args[0] === '/bin/sh' ? 1 : 0;
 		const envFile = job.args[at + 1] || '';
 		if ((job.args[at] || '').endsWith('-env-wrapper.sh') && envFile.startsWith('/')) {
-			Object.assign(env, envLines(read(envFile), OPENCLAW_ENV));
+			Object.assign(env, envLines(read(envFile), OPENCLAW_ENV, true));
 		}
 		const value = (key) => userPath(string(env[key]));
 		// --profile sets the profile over the environment's, as OpenClaw's CLI does.
@@ -222,7 +257,7 @@ const JXA = String.raw`function run(argv) {
 		const fromEnv = (key) =>
 			string(env[key]) || string(dotenv[key]) || string(record(record(settings.env).vars)[key]);
 		const discordApiUrl = fromEnv('DISCORD_API_URL');
-		// Whether it is set, never its value: it gives a Discord channel in the config its default account.
+		// Whether it is set, never its value: it gives a Discord channel its default account.
 		const discordToken = fromEnv('DISCORD_BOT_TOKEN') !== '';
 		// The roster is agents.entries (current OpenClaw), else agents.list, even an empty one; with neither,
 		// one implicit agent main. Each entry is an object, its ID normalized, the first of each ID kept.
@@ -244,24 +279,47 @@ const JXA = String.raw`function run(argv) {
 		let owner = implicit ? 'main' : null;
 		if (marked.length === 1) owner = agentId(marked[0].id);
 		else if (listed.length === 1) owner = agentId(listed[0].id);
-		const channels = record(settings.channels);
-		const bindings = Array.isArray(settings.bindings) ? settings.bindings : [];
+		// The gateway starts a channel the config doesn't have, from its environment alone, only when run with
+		// --ambient-channels (or its deprecated alias, --dev-ambient-channels), which a service install never
+		// writes: then DISCORD_BOT_TOKEN, the one channel variable read here, gives it Discord as though the
+		// config had that channel.
+		const channels = {...record(settings.channels)};
+		const ambient = job.args.includes('--ambient-channels') || job.args.includes('--dev-ambient-channels');
+		if (ambient && discordToken && !has(channels, 'discord')) channels.discord = {};
+		// The bindings OpenClaw routes by (an ACP one, type acp, routes nothing): the agent each points at, and
+		// the channel and account it names (none for the default account, * for every one), the account's ID
+		// normalized. One scoped to a peer, guild, team or roles gets its agent only some of the account's
+		// messages, the owner the rest.
+		const routes = (Array.isArray(settings.bindings) ? settings.bindings : [])
+			.filter((binding) => record(binding).type !== 'acp')
+			.map((binding) => {
+				const match = record(record(binding).match);
+				return {
+					agent: agentId(record(binding).agentId),
+					channel: string(match.channel).toLowerCase(),
+					account: string(match.accountId) === '*' ? '*' : accountId(match.accountId),
+					scoped:
+						(has(match, 'peer') && match.peer !== null) ||
+						string(match.guildId) !== '' ||
+						string(match.teamId) !== '' ||
+						(Array.isArray(match.roles) && match.roles.length > 0),
+				};
+			});
 		const accountsOf = (channel) => {
+			// A channel the config doesn't have has no accounts.
+			if (!has(channels, channel)) return [];
 			const shared = record(channels[channel]);
 			const ids = Object.keys(record(shared.accounts));
-			const token =
-				TOKEN_KEYS.some((key) => has(shared, key)) || (channel === 'discord' && discordToken && has(channels, channel));
+			const token = TOKEN_KEYS.some((key) => isSet(shared[key])) || (channel === 'discord' && discordToken);
 			if (token && !ids.includes('default')) ids.push('default');
 			return ids;
 		};
-		// Whether a binding names a channel's account, whatever agent it points at: that account, none for the
-		// default one, or * for every one.
+		// Whether an unscoped binding names a channel's account, whatever agent it points at.
 		const bound = (channel, account) =>
-			bindings.some((binding) => {
-				const match = record(record(binding).match);
-				const named = string(match.accountId) || 'default';
-				return string(match.channel).toLowerCase() === channel && (named === account || named === '*');
-			});
+			routes.some(
+				(route) =>
+					!route.scoped && route.channel === channel && (route.account === accountId(account) || route.account === '*'),
+			);
 		// An account inherits its channel's settings, as OpenClaw merges them; one that isn't there is off.
 		const platform = (channel, account) => {
 			const shared = record(channels[channel]);
@@ -279,15 +337,18 @@ const JXA = String.raw`function run(argv) {
 		};
 		const platformsOf = (id) => {
 			const pairs = [];
-			for (const binding of bindings) {
-				if (agentId(record(binding).agentId) !== id) continue;
-				const match = record(record(binding).match);
-				const channel = string(match.channel).toLowerCase();
-				const account = string(match.accountId) || 'default';
-				if (channel === '') continue;
-				for (const each of account === '*' ? accountsOf(channel) : [account]) pairs.push([channel, each]);
+			for (const {agent, channel, account} of routes) {
+				if (agent !== id || channel === '') continue;
+				const accounts = accountsOf(channel);
+				// Every account for *; else the one named, as OpenClaw looks one up: the channel's account of exactly
+				// that ID, else the first whose ID is that once normalized, as the channel spells it; else that ID.
+				const keys = Object.keys(record(record(channels[channel]).accounts));
+				const named = keys.includes(account) ? account : keys.find((each) => accountId(each) === account);
+				if (account === '*') for (const each of accounts) pairs.push([channel, each]);
+				else pairs.push([channel, named || account]);
 			}
-			// The owner gets every account no binding names too: without bindings, every account of every channel.
+			// The owner gets every account no unscoped binding names too: without bindings, every account of every
+			// channel.
 			if (id === owner) {
 				for (const channel of Object.keys(channels)) {
 					for (const account of accountsOf(channel)) if (!bound(channel, account)) pairs.push([channel, account]);
@@ -339,10 +400,12 @@ const JXA = String.raw`function run(argv) {
 		const backend = (string(settings.backend) || string(dotenv.TERMINAL_ENV) || 'local').toLowerCase();
 		// A local backend works in a folder here: terminal.cwd, else TERMINAL_CWD, else MESSAGING_CWD. Any other
 		// but docker (ssh, modal, ...) works elsewhere: none here.
-		const cwd = [settings.cwd || '', string(dotenv.TERMINAL_CWD), string(dotenv.MESSAGING_CWD)].find(isFolder);
+		const cwds = [settings.cwd || '', string(dotenv.TERMINAL_CWD)];
 		let mainFolder = null;
-		if (backend === 'local') mainFolder = cwd === undefined ? null : userPath(cwd);
-		else if (backend === 'docker') mainFolder = dockerFolder(settings, dotenv);
+		if (backend === 'local') {
+			const cwd = [...cwds, string(dotenv.MESSAGING_CWD)].find(isFolder);
+			if (cwd !== undefined) mainFolder = userPath(cwd);
+		} else if (backend === 'docker') mainFolder = dockerFolder(cwds.find(isFolder), settings, dotenv);
 		// The status file a running gateway keeps. api_server and the webhooks are local endpoints, not chats,
 		// and a profile:platform key is another profile's, in a gateway that serves several. Each platform's
 		// state and error as codes, never its error message: Hermes keeps an exception's text there, which can

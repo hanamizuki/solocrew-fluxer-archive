@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import assert from 'node:assert/strict';
-import {describe, it} from 'node:test';
+import {beforeEach, describe, it} from 'node:test';
 import {HttpError} from '@app/features/platform/types/EndpointError';
+import {newBots} from '@app/features/solocrew/NewBots';
 import {soloCrewDesktop} from '@app/features/solocrew/SoloCrewDesktop';
 import {
 	AGENT_CHANNEL_ALLOW,
@@ -86,6 +87,12 @@ const request: AgentSetupRequest = {
 	effort: 'max',
 };
 
+// The bots to add (newBots) are the app's, shared by every test here, whose fakes reuse IDs: each starts
+// without any.
+beforeEach(() => {
+	newBots.botsToAdd = [];
+});
+
 /**
  * Records agents the way the Mac app merges them: a token only flips hasToken, and an unknown key, an
  * unknown ID, another agent's name, or another owner or server for a recorded bot is refused.
@@ -120,6 +127,7 @@ function fakeDesktop(
 			stewards: [],
 			resident: null,
 			claimed: [],
+			git: {state: 'repository'},
 		}),
 		// A device's folder is noted with its ID; this Mac's by its name alone.
 		createFolder: async (name: string, device?: string): Promise<string> => {
@@ -307,7 +315,7 @@ describe('setUpAgent', () => {
 		const server = fakeServer();
 		const agent = await setUpAgent(server.post, server.patch, desktop, request);
 		assert.deepStrictEqual(server.requests, [
-			{path: '/oauth2/applications', body: {name: 'Writer', redirect_uris: []}},
+			{path: '/oauth2/applications', body: {name: 'Writer', redirect_uris: [], username: 'Writer'}},
 			{
 				path: '/oauth2/authorize/consent',
 				body: {client_id: '200', scope: 'bot', guild_id: '300', permissions: SPRITE_PERMISSIONS},
@@ -336,7 +344,7 @@ describe('setUpAgent', () => {
 			{id: agent.id, guildId: '300', ownerId: '100', apiUrl: API_URL},
 			{id: agent.id, channelId: '400', ownerId: '100', apiUrl: API_URL},
 		]);
-		// Then the bot's username from the form, and in the crew the agent's name as its nickname.
+		// And the bot's username from the form, before its channel, and in the crew the agent's name as its nickname.
 		assert.deepStrictEqual(server.patches, [
 			{path: '/oauth2/applications/200/bot', body: {username: 'Writer'}},
 			{path: '/guilds/300/members/200', body: {nick: 'Writer'}},
@@ -349,6 +357,8 @@ describe('setUpAgent', () => {
 		const nick = 'A tavern crew builder with a lon';
 		assert.deepStrictEqual([name.length, nick.length], [40, 32]);
 		await setUpAgent(server.post, server.patch, fakeDesktop(), {...request, name, username: 'Builder'});
+		// Made with it, then given it again, as every try does.
+		assert.deepStrictEqual(server.requests[0]?.body, {name, redirect_uris: [], username: 'Builder'});
 		assert.deepStrictEqual(server.patches, [
 			{path: '/oauth2/applications/200/bot', body: {username: 'Builder'}},
 			{path: '/guilds/300/members/200', body: {nick}},
@@ -359,8 +369,13 @@ describe('setUpAgent', () => {
 		const server = fakeServer();
 		await setUpAgent(server.post, server.patch, fakeDesktop(), {...request, chatMode: 'forum'});
 		const channel = server.requests.find(({path}) => path === '/guilds/300/channels');
-		assert.deepStrictEqual(channel?.body, agentChannelBody('Writer', 'forum', '200'));
-		assert.partialDeepStrictEqual(channel?.body, {type: 15, default_auto_archive_duration: 10080});
+		// The crew sees it, unlike a Steward's channel: only the bot's own overwrite.
+		assert.deepStrictEqual(channel?.body, {
+			name: 'Writer',
+			type: 15,
+			default_auto_archive_duration: 10080,
+			permission_overwrites: [{id: '200', type: 1, allow: AGENT_CHANNEL_ALLOW}],
+		});
 	});
 
 	it('makes a text channel for a direct or thread agent, with the thread permissions in the bot’s overwrite', async () => {
@@ -585,6 +600,7 @@ describe('AgentSetupState', () => {
 		const desktop = fakeDesktop();
 		const server = fakeServer({refuseUsername: 'Writer'});
 		assert.strictEqual(await creation.create(server.post, server.patch, desktop, request), false);
+		assert.strictEqual(server.channels, 0); // Refused before its channel is made.
 		assert.ok(creation.setup.failure instanceof UsernameRefused);
 		assert.strictEqual(creation.setup.error, USERNAME_REFUSAL);
 		assert.strictEqual(creation.created, null);
@@ -678,28 +694,40 @@ describe('AgentSetupState', () => {
 		assert.strictEqual(creation.setup.unsaved, undefined);
 	});
 
-	it('adds a bot made for a lost token to the crew on the retry after adding it failed', async () => {
+	it('adds a bot made for a lost token to the crew on a retry after adding it failed, by its name', async () => {
 		const desktop = fakeDesktop();
 		const server = fakeServer();
 		assert.strictEqual(await new AgentSetupState().create(server.post, server.patch, desktop, request), true);
 		const [made] = desktop.agents.values();
 		desktop.agents.set(made.id, {...made, hasToken: false}); // Its .env went missing.
 		let failing = true;
+		let markedFirst: ReadonlyArray<string> = [];
 		const post: SpritePost = async <T>(path: string, body: Record<string, unknown>): Promise<T> => {
+			if (path === '/oauth2/applications') markedFirst = newBots.botsToAdd;
 			if (failing && path === '/oauth2/authorize/consent' && body.client_id === '201') {
 				failing = false;
 				throw new HttpError({method: 'POST', path, status: 500});
 			}
 			return server.post<T>(path, body);
 		};
-		const creation = new AgentSetupState();
-		assert.strictEqual(await creation.create(post, server.patch, desktop, request), false);
-		assert.strictEqual(await creation.create(post, server.patch, desktop, request), true);
+		assert.strictEqual(await new AgentSetupState().create(post, server.patch, desktop, request), false);
+		// Remembered before the new bot was made; saved with it, the agent looks set up, but isn't.
+		assert.deepStrictEqual(markedFirst, [made.id]);
+		assert.partialDeepStrictEqual(desktop.agents.get(made.id), {applicationId: '201', hasToken: true});
+		assert.deepStrictEqual(newBots.botsToAdd, [made.id]);
+		// A try that knows nothing of that one, as after a restart, signing out or Create a different agent,
+		// continues it by its name and only adds its bot to the crew again.
+		const forgotten = new AgentSetupState();
+		assert.partialDeepStrictEqual(forgotten.continued((await desktop.state()).agents, request), {id: made.id});
+		const requests = server.requests.length;
+		assert.strictEqual(await forgotten.create(post, server.patch, desktop, request), true);
+		assert.deepStrictEqual(
+			server.requests.slice(requests).map(({path, body}) => `${path} ${body.client_id}`),
+			['/oauth2/authorize/consent 201'],
+		);
 		assert.strictEqual(server.bots, 2);
 		assert.strictEqual(server.channels, 1);
-		assert.ok(
-			server.requests.some((entry) => entry.path === '/oauth2/authorize/consent' && entry.body.client_id === '201'),
-		);
+		assert.deepStrictEqual(newBots.botsToAdd, []);
 		assert.partialDeepStrictEqual(desktop.agents.get(made.id), {applicationId: '201', hasToken: true});
 	});
 
@@ -1011,7 +1039,7 @@ describe('strandsBot', () => {
 	const bot = {applicationId: '201', botId: '201', token: '201.bot-token.for-tests-only'};
 	const agent = (channelId: string | null) => ({applicationId: '200', botId: '200', channelId}) as SoloCrewAgent;
 
-	it('lets go only a new bot that nothing would add to the crew', () => {
+	it('lets go only a new bot that would be left outside the crew', () => {
 		assert.strictEqual(strandsBot(agent('400'), bot), true, 'another bot for an agent with its channel');
 		assert.strictEqual(strandsBot(undefined, bot), true, 'a bot for an agent the caller doesn’t know');
 		assert.strictEqual(strandsBot(agent(null), bot), false, 'its next setup adds it, then makes the channel');

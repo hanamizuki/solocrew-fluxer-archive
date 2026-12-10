@@ -44,10 +44,9 @@ const REMOVE_FROM_RECENT_INSTANCES_DESCRIPTOR = msg({
 	comment: 'Context menu item that removes a self-hosted instance from the authentication instance picker history.',
 });
 
-// fork: hidden only until SoloCrew runs its own hosted server; then this row offers ours, never Fluxer's.
-// Before turning it on, make the official instance in @fluxer/instance_bootstrap/src/OfficialInstance
-// SoloCrew's hosted server; today it is Fluxer's. The row stays in place, hidden, and its button is
-// disabled so the step's first-focus lookup passes over it.
+// fork: Fluxer's hosted instance is never offered; our builds suggest the server they open on instead (the
+// pinned row, resolveLocalDevelopmentInstance), and Fluxer's can still be typed. The row stays in place,
+// hidden, and its button is disabled so the step's first-focus lookup passes over it.
 const OFFERS_OFFICIAL_INSTANCE = false;
 
 interface InstancePickerRowsProps {

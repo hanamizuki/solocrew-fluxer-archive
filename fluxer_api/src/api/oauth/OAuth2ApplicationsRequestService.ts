@@ -43,6 +43,7 @@ export class OAuth2ApplicationsRequestService {
 		const result = await this.applicationService.createApplication({
 			ownerUserId: userId,
 			name: body.name,
+			username: body.username,
 			redirectUris: body.redirect_uris,
 			botPublic: body.bot_public,
 			botRequireCodeGrant: body.bot_require_code_grant,

@@ -3,7 +3,12 @@
 import styles from '@app/features/app/components/dialogs/components/ClientInfo.module.css';
 import Config from '@app/features/app/config/Config';
 import {UNKNOWN_DESCRIPTOR} from '@app/features/i18n/utils/CommonMessageDescriptors';
-import {formatClientBuildInfo, getClientInfo, getClientInfoSync} from '@app/features/platform/utils/ClientInfo';
+import {
+	formatClientBuildInfo,
+	formatDesktopVersion,
+	getClientInfo,
+	getClientInfoSync,
+} from '@app/features/platform/utils/ClientInfo';
 import * as TextCopyCommands from '@app/features/ui/commands/TextCopyCommands';
 import FocusRing from '@app/features/ui/focus_ring/FocusRing';
 import {Tooltip} from '@app/features/ui/tooltip/Tooltip';
@@ -73,7 +78,7 @@ export const ClientInfo = observer(() => {
 	const buildVersion = Config.BUILD_VERSION || 'dev';
 	const desktopReleaseChannel = desktopChannel ? formatReleaseChannelLabel(desktopChannel) : null;
 	const primaryDesktopReleaseChannel = desktopReleaseChannel ?? releaseChannel;
-	const desktopVersionLabel = desktopVersion;
+	const desktopVersionLabel = desktopVersion && formatDesktopVersion(desktopVersion);
 	const desktopBuildLabel = desktopVersion
 		? i18n._(DESKTOP_BUILD_DESCRIPTOR, {
 				desktopChannel: primaryDesktopReleaseChannel,

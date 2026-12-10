@@ -46,6 +46,7 @@ declare global {
 		readonly DEV: boolean;
 		readonly PROD: boolean;
 		readonly SOLOCREW_SOURCE_URL?: string;
+		readonly SOLOCREW_INSTANCE_URL?: string;
 		readonly BUILD_VERSION?: string;
 		readonly BUILD_CHANNEL?: 'stable' | 'canary' | 'development';
 	}

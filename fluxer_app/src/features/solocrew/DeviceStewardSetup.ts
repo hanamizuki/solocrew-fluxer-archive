@@ -2,16 +2,20 @@
 
 // fork: a Steward on a paired Mac, added from the Steward tab of SoloCrew settings. As for an agent, the
 // setup needs the user's sign-in: it saves the Steward, makes its bot, adds the bot to the crew, makes
-// its text channel and has the Mac app start it on its device, each result saved before the next call,
-// so a try that stops part way resumes without a second bot or channel. A device has one Steward at
-// most, so a try continues the Steward on the device it asks for, as Create an Agent continues an agent
-// by its name. The setup outlives the form that started it, which may close while it runs.
+// its private text channel and has the Mac app start it on its device, each result saved before the
+// next call, so a try that stops part way resumes without a second bot or channel. A device has one
+// Steward at most, so a try continues the Steward on the device it asks for, as Create an Agent
+// continues an agent by its name. The setup outlives the form that started it, which may close while
+// it runs.
 
+import {newBots} from '@app/features/solocrew/NewBots';
 import {
 	givesAnotherBot,
 	isSetUp,
 	recorder,
+	type SpritePatch,
 	type SpritePost,
+	type SpritePut,
 	setUpBot,
 	strandsBot,
 } from '@app/features/solocrew/SpriteSetup';
@@ -41,7 +45,7 @@ export function residentMark(
 	resident: string | null,
 ): 'resident' | 'offer' | null {
 	if (key === resident) return 'resident';
-	return isSetUp(record) && !deviceStewardSetup.botsToAdd.includes(key) ? 'offer' : null;
+	return isSetUp(record) ? 'offer' : null;
 }
 
 /** What adding a Steward on a device asks for. */
@@ -51,6 +55,10 @@ export interface DeviceStewardSetupRequest {
 	readonly name: string;
 	/** Whether the user typed the name instead of taking `<device name>-steward`; only the form reads it. */
 	readonly nameTyped?: boolean;
+	/** The username its bot gets, which its channel and direct messages show. */
+	readonly username: string;
+	/** Whether the user typed the username: one they didn't follows the name when a retry changes it. */
+	readonly usernameTyped?: boolean;
 	readonly claudeConfig: string;
 	/** The crew its bot joins, where its channel is made. */
 	readonly guildId: string;
@@ -62,13 +70,16 @@ export interface DeviceStewardSetupRequest {
 }
 
 /**
- * Saves the Steward, then makes its bot, named after it, adds the bot to the crew with the Steward's
- * permissions and gives it a text channel named after it with the bot's member overwrite, as an agent's
- * text channel gets, so clients can tell the channel is the bot's. With `id` it continues that Steward,
- * whose saved bot, crew and channel it keeps.
+ * Saves the Steward, then makes its bot, named after it with the username asked for, adds the bot to the
+ * crew with the Steward's permissions and gives it a text channel named after it that only the owner and
+ * the bot see, as this Mac's Steward's (stewardChannelBody); `put` lets a bot made to replace a lost token
+ * into it. With `id` it continues that Steward, whose saved bot, crew and channel it keeps; its username is
+ * set on every try.
  */
 export async function setUpDeviceSteward(
 	post: SpritePost,
+	patch: SpritePatch,
+	put: SpritePut,
 	desktop: Pick<SoloCrewDesktopAPI, 'saveDeviceSteward' | 'stopDeviceSteward'>,
 	request: DeviceStewardSetupRequest,
 	options: {
@@ -101,17 +112,20 @@ export async function setUpDeviceSteward(
 	const {unsaved} = options;
 	if (unsaved !== undefined) {
 		if (unsaved.id === undefined || unsaved.id === options.id) {
+			// Its kept channel is saved before the settings, so the Steward is marked unfinished (newBots) first:
+			// otherwise it would look set up if this try stopped before giving the bot its username.
+			if (unsaved.id !== undefined && unsaved.channelId !== undefined) newBots.markToFinish(unsaved.id, true);
 			// What the last try got for this Steward goes first: going on without it would make it again.
 			await save(unsaved, true);
 		} else if (!strandsBot(known.get(unsaved.id), unsaved)) {
 			// Another Steward's is tried once and let go either way, as starting Create an Agent over does:
 			// choosing another device is how this form moves on, so a save the Mac app keeps refusing
-			// mustn't hold it up. A bot strandsBot says nothing would add to its crew is let go unsaved.
+			// mustn't hold it up. A bot strandsBot says would be left outside its crew is let go unsaved.
 			await save(unsaved, true).catch(() => undefined);
 		}
 		options.onReplayed?.();
 	}
-	const {device, name, claudeConfig, guildId, ownerId, ownerName, apiUrl, skipPermissions} = request;
+	const {device, name, username, claudeConfig, guildId, ownerId, ownerName, apiUrl, skipPermissions} = request;
 	const steward = await record(
 		{
 			...(options.id === undefined ? {} : {id: options.id}),
@@ -127,16 +141,18 @@ export async function setUpDeviceSteward(
 	);
 	return setUpBot(
 		post,
+		patch,
 		steward,
 		// A Steward on a device never makes its crew, and the Mac app refuses a key it doesn't have. Each
 		// result goes with its owner, so the Mac app never records it under another account.
 		({guildCreated: _made, ...result}) => record({...result, id: steward.id, ownerId, apiUrl}, true),
 		{
 			name,
+			username,
 			community: {kind: 'existing', guildId},
 			channelName: name,
-			chatMode: 'direct',
-			addAgain: true,
+			chatMode: null,
+			put,
 		},
 	);
 }
@@ -152,13 +168,6 @@ export class DeviceStewardSetupState {
 	request: DeviceStewardSetupRequest | null = null;
 	/** The Steward the last try saved, which the next try on its device continues, set up or not. */
 	stewardId: string | null = null;
-	/**
-	 * The Stewards whose token was lost after their channel was made, until a try has added their new bot
-	 * to their crew. That bot is saved before it joins the crew, and from then the Steward looks set up, so
-	 * this is all that keeps a try on its device continuing it after a try on another device; the settings
-	 * window keeps it in the app's storage, outside any account's, so a restart or signing out does too.
-	 */
-	botsToAdd: ReadonlyArray<string> = [];
 	/** The Steward once it is set up and started, until the form that shows it is left. */
 	created: SoloCrewDeviceSteward | null = null;
 
@@ -169,6 +178,8 @@ export class DeviceStewardSetupState {
 
 	async create(
 		post: SpritePost,
+		patch: SpritePatch,
+		put: SpritePut,
 		desktop: Pick<SoloCrewDesktopAPI, 'state' | 'saveDeviceSteward' | 'startDeviceSteward' | 'stopDeviceSteward'>,
 		request: DeviceStewardSetupRequest,
 	): Promise<boolean> {
@@ -187,9 +198,7 @@ export class DeviceStewardSetupState {
 				if (continued?.applicationId != null && continued.name !== request.name) {
 					throw new Error(`The Steward’s bot was already made as ${continued.name}, so the Steward keeps that name.`);
 				}
-				// Its channel made and its token lost, it gets a new bot that is saved before it joins the crew.
-				if (continued?.channelId != null && !continued.hasToken) this.markBotToAdd(continued.id, true);
-				const made = await setUpDeviceSteward(post, desktop, request, {
+				return setUpDeviceSteward(post, patch, put, desktop, request, {
 					id: continued?.id,
 					unsaved: kept,
 					stewards,
@@ -200,9 +209,6 @@ export class DeviceStewardSetupState {
 							if (isOf(steward, request)) this.stewardId = steward.id;
 						}),
 				});
-				// Every try adds the bot to the crew once its channel exists, so this one just did.
-				this.markBotToAdd(made.id, false);
-				return made;
 			},
 			async (steward) => {
 				await desktop.startDeviceSteward(steward.id);
@@ -217,7 +223,7 @@ export class DeviceStewardSetupState {
 	/**
 	 * The Steward a try asking for `request` continues, with what the last try made that the Mac app has
 	 * yet to save: this account's Steward on that device, one whose setup didn't finish, whether it
-	 * stopped just now or before the app quit, one whose new bot isn't in its crew yet (`botsToAdd`), or
+	 * stopped just now or before the app quit, one whose new bot isn't in its crew yet (newBots), or
 	 * the one the last try saved, so Try again after its start failed starts it again. Another account's,
 	 * or a set-up one, is left alone.
 	 */
@@ -227,7 +233,7 @@ export class DeviceStewardSetupState {
 	): SoloCrewDeviceSteward | undefined {
 		const there = stewards.find((steward) => steward.device === request.device);
 		if (there === undefined || !isOf(there, request)) return undefined;
-		if (isSetUp(there) && !this.botsToAdd.includes(there.id) && there.id !== this.stewardId) return undefined;
+		if (isSetUp(there) && there.id !== this.stewardId) return undefined;
 		return withUnsaved(there, this.setup.unsaved);
 	}
 
@@ -246,11 +252,6 @@ export class DeviceStewardSetupState {
 
 	private forgetUnsaved(): void {
 		this.setup.unsaved = undefined;
-	}
-
-	private markBotToAdd(id: string, toAdd: boolean): void {
-		const others = this.botsToAdd.filter((known) => known !== id);
-		this.botsToAdd = toAdd ? [...others, id] : others;
 	}
 
 	/** Forgets the Steward made, once the form has shown it; nothing while a try runs. */

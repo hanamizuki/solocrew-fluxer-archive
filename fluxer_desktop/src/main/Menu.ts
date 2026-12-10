@@ -6,7 +6,7 @@ import {onLocaleChange, t} from '@electron/main/MainI18n';
 import {openExternalDeduped} from '@electron/main/OpenExternal';
 import {buildTroubleshootingMenuItems} from '@electron/main/Troubleshooting';
 import {getMainWindow, reloadWindowAfterBootStateFlush, toggleWindowDevTools} from '@electron/main/Window';
-import {type BaseWindow, BrowserWindow, Menu, type MenuItem, type MenuItemConstructorOptions} from 'electron';
+import {app, type BaseWindow, BrowserWindow, Menu, type MenuItem, type MenuItemConstructorOptions} from 'electron';
 
 const MACOS_HELP_MENU_TITLE_AUTODETECT_OPT_OUT = '\u200C';
 
@@ -262,6 +262,12 @@ function buildTemplate(): Array<MenuItemConstructorOptions> {
 let subscribed = false;
 
 export function createApplicationMenu(): void {
+	// fork: the About panel names the commit the build came from, the end of its source link
+	// (fork/desktop-mac.sh), as "Version 2026.1128.359 (abc1234)". The only call: each one replaces all options.
+	const commit = (process.env.SOLOCREW_SOURCE_URL || '').split('/').pop()?.slice(0, 7);
+	if (commit) {
+		app.setAboutPanelOptions({version: commit});
+	}
 	const menu = Menu.buildFromTemplate(buildTemplate());
 	Menu.setApplicationMenu(menu);
 	if (!subscribed) {

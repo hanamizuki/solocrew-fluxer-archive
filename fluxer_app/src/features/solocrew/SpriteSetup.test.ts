@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import assert from 'node:assert/strict';
-import {readdirSync, readFileSync} from 'node:fs';
-import {describe, it} from 'node:test';
+import {beforeEach, describe, it} from 'node:test';
 import {HttpError} from '@app/features/platform/types/EndpointError';
+import {newBots} from '@app/features/solocrew/NewBots';
 import {
+	AGENT_CHANNEL_ALLOW,
+	AGENT_PERMISSIONS,
 	agentEdit,
 	agentNickname,
 	belongsElsewhere,
@@ -16,38 +18,52 @@ import {
 	describeSetupError,
 	editBotNames,
 	fableIncluded,
+	isSetUp,
 	modelProblem,
 	needsRestart,
 	postWhile,
 	SPRITE_PERMISSIONS,
 	type SpritePatch,
 	type SpritePost,
+	type SpritePut,
 	SpriteSaveError,
 	type SpriteSetupRequest,
 	saveAgentEdit,
+	setUpBot,
 	setUpSprite,
+	shownUsername,
 	spriteApiUrl,
+	stewardChannelBody,
+	UsernameRefused,
 } from '@app/features/solocrew/SpriteSetup';
 import {SetupState} from '@app/features/solocrew/SpriteSetupState';
 import {Permissions} from '@fluxer/constants/src/ChannelConstants';
 import {ThreadPermissionFlags} from '@fluxer/constants/src/ThreadPermissionUtils';
-import type {
-	SoloCrewAgent,
-	SoloCrewAgentUpdate,
-	SoloCrewSprite,
-	SoloCrewSpriteUpdate,
-	SoloCrewState,
+import {
+	type SoloCrewAgent,
+	type SoloCrewAgentUpdate,
+	type SoloCrewSprite,
+	type SoloCrewSpriteUpdate,
+	type SoloCrewState,
+	THIS_MAC,
 } from '@fluxer/desktop_ipc/src/SoloCrewContract';
 
 const request: SpriteSetupRequest = {
 	claudeConfig: '/Users/someone/.claude',
 	name: 'Sprite',
+	username: 'Sprite',
 	ownerId: '100',
 	ownerName: 'someone',
 	apiUrl: 'https://chat.example.com/api/v10',
 	community: {kind: 'new', name: 'SoloCrew'},
 	skipPermissions: false,
 };
+
+// The bots to add (newBots) are the app's, shared by every test here: each starts without any.
+beforeEach(() => {
+	newBots.botsToAdd = [];
+	newBots.botsToFinish = [];
+});
 
 /** Records each update the way the Mac app merges it; the token only flips hasToken. */
 function fakeDesktop(failOn?: (update: SoloCrewSpriteUpdate) => boolean) {
@@ -103,20 +119,60 @@ function fakeDesktop(failOn?: (update: SoloCrewSpriteUpdate) => boolean) {
 				stewards: [],
 				resident: null,
 				claimed: [],
+				git: {state: 'repository'},
 			};
 		},
 	};
 }
 
-/** Answers like the API, recording each request: shapes as in fluxer_api's BotTestUtils. */
-function fakeServer(options: {botAlreadyInGuild?: boolean; failChannelOnce?: boolean; failConsent?: boolean} = {}) {
+/** A refusal the fake server answers a request to `path` with. */
+interface Refusal {
+	readonly path: string;
+	readonly status: number;
+	readonly body: {readonly code: string; readonly message: string; readonly errors?: ReadonlyArray<unknown>};
+}
+
+/**
+ * Answers like the API, recording each request, a PUT with the posts: shapes as in fluxer_api's
+ * BotTestUtils. The bot's user ID isn't its application's, so an overwrite given the wrong one shows.
+ * PATCHes, the bot's username, are kept apart from the other requests, and `log` has all in order;
+ * `refuse` answers its path, posted or patched, with its refusal.
+ */
+function fakeServer(
+	options: {
+		botAlreadyInGuild?: boolean;
+		failChannelOnce?: boolean;
+		failConsent?: boolean;
+		failPutOnce?: boolean;
+		refuse?: Refusal;
+	} = {},
+) {
 	const requests: Array<{path: string; body: Record<string, unknown>}> = [];
+	const patches: Array<{path: string; body: Record<string, unknown>}> = [];
+	const log: Array<string> = [];
 	let failChannel = options.failChannelOnce ?? false;
+	let failPut = options.failPutOnce ?? false;
 	let guilds = 300;
+	const put: SpritePut = async <T>(path: string, body: Record<string, unknown>): Promise<T> => {
+		requests.push({path, body});
+		log.push(`PUT ${path}`);
+		if (failPut) {
+			failPut = false;
+			throw new HttpError({method: 'PUT', path, status: 500});
+		}
+		return undefined as T;
+	};
+	const refuse = (method: 'POST' | 'PATCH', path: string) => {
+		if (options.refuse?.path === path) {
+			throw new HttpError({method, path, status: options.refuse.status, body: options.refuse.body});
+		}
+	};
 	const post: SpritePost = async <T>(path: string, body: Record<string, unknown>): Promise<T> => {
 		requests.push({path, body});
+		log.push(`POST ${path}`);
+		refuse('POST', path);
 		if (path === '/oauth2/applications') {
-			return {id: '200', bot: {id: '200', token: 'MjAw.bot-token.for-tests-only'}} as T;
+			return {id: '200', bot: {id: '201', token: 'MjAx.bot-token.for-tests-only'}} as T;
 		}
 		if (path === '/guilds') return {id: String(guilds++)} as T;
 		if (path === '/oauth2/authorize/consent') {
@@ -136,34 +192,67 @@ function fakeServer(options: {botAlreadyInGuild?: boolean; failChannelOnce?: boo
 		}
 		throw new Error(`unexpected request ${path}`);
 	};
-	return {post, requests};
+	const patch: SpritePatch = async <T>(path: string, body: Record<string, unknown>): Promise<T> => {
+		patches.push({path, body});
+		log.push(`PATCH ${path}`);
+		refuse('PATCH', path);
+		const bot = /^\/oauth2\/applications\/(\d+)\/bot$/.exec(path);
+		if (bot !== null) return {id: bot[1], username: body.username} as T;
+		throw new Error(`unexpected request ${path}`);
+	};
+	return {post, patch, put, calls: [post, patch, put] as const, requests, patches, log};
 }
+
+/** For a try that never lets a new bot into a channel: one that does fails the test. */
+const noPut: SpritePut = async () => assert.fail('unexpected PUT');
 
 describe('setUpSprite', () => {
 	it('creates the bot, a community and its channel, with the API’s request shapes', async () => {
 		const desktop = fakeDesktop();
 		const server = fakeServer();
-		const sprite = await setUpSprite(server.post, desktop, request);
+		const sprite = await setUpSprite(server.post, server.patch, server.put, desktop, request);
 		assert.deepStrictEqual(server.requests, [
-			{path: '/oauth2/applications', body: {name: 'Sprite', redirect_uris: []}},
+			{path: '/oauth2/applications', body: {name: 'Sprite', redirect_uris: [], username: 'Sprite'}},
 			{path: '/guilds', body: {name: 'SoloCrew'}},
 			{
 				path: '/oauth2/authorize/consent',
 				body: {client_id: '200', scope: 'bot', guild_id: '300', permissions: '117824'},
 			},
-			{path: '/guilds/300/channels', body: {name: 'steward', type: 0}},
+			// Kept from the crew (its everyone role, the crew's ID, can't view it) but for its owner and its bot.
+			{
+				path: '/guilds/300/channels',
+				body: {
+					name: 'steward',
+					type: 0,
+					permission_overwrites: [
+						{id: '300', type: 0, deny: '1024'},
+						{id: '100', type: 1, allow: SPRITE_PERMISSIONS},
+						{id: '201', type: 1, allow: AGENT_CHANNEL_ALLOW},
+					],
+				},
+			},
+		]);
+		// And the username the form asked for, which the bot already has, once it is in its crew and before
+		// its channel.
+		assert.deepStrictEqual(server.patches, [{path: '/oauth2/applications/200/bot', body: {username: 'Sprite'}}]);
+		assert.deepStrictEqual(server.log, [
+			'POST /oauth2/applications',
+			'POST /guilds',
+			'POST /oauth2/authorize/consent',
+			'PATCH /oauth2/applications/200/bot',
+			'POST /guilds/300/channels',
 		]);
 		assert.partialDeepStrictEqual(sprite, {
 			applicationId: '200',
-			botId: '200',
+			botId: '201',
 			guildId: '300',
 			channelId: '400',
 			hasToken: true,
 		});
 		assert.deepStrictEqual(desktop.saved[1], {
 			applicationId: '200',
-			botId: '200',
-			token: 'MjAw.bot-token.for-tests-only',
+			botId: '201',
+			token: 'MjAx.bot-token.for-tests-only',
 			ownerId: '100',
 			apiUrl: 'https://chat.example.com/api/v10',
 		});
@@ -173,16 +262,19 @@ describe('setUpSprite', () => {
 
 	it('uses an existing community without creating one', async () => {
 		const server = fakeServer();
-		await setUpSprite(server.post, fakeDesktop(), {...request, community: {kind: 'existing', guildId: '300'}});
+		await setUpSprite(server.post, server.patch, server.put, fakeDesktop(), {
+			...request,
+			community: {kind: 'existing', guildId: '300'},
+		});
 		assert.ok(!server.requests.some((entry) => entry.path === '/guilds'));
 	});
 
 	it('resumes after a failed channel without a second bot or community', async () => {
 		const desktop = fakeDesktop();
 		const server = fakeServer({failChannelOnce: true});
-		await assert.rejects(setUpSprite(server.post, desktop, request), HttpError);
+		await assert.rejects(setUpSprite(server.post, server.patch, server.put, desktop, request), HttpError);
 		const retry = fakeServer({botAlreadyInGuild: true});
-		const sprite = await setUpSprite(retry.post, desktop, request);
+		const sprite = await setUpSprite(retry.post, retry.patch, retry.put, desktop, request);
 		assert.deepStrictEqual(
 			retry.requests.map((entry) => entry.path),
 			['/oauth2/authorize/consent', '/guilds/300/channels'],
@@ -192,9 +284,12 @@ describe('setUpSprite', () => {
 
 	it('moves to another existing community the user picks before the channel exists', async () => {
 		const desktop = fakeDesktop();
-		await assert.rejects(setUpSprite(fakeServer({failChannelOnce: true}).post, desktop, request));
+		await assert.rejects(setUpSprite(...fakeServer({failChannelOnce: true}).calls, desktop, request));
 		const retry = fakeServer();
-		await setUpSprite(retry.post, desktop, {...request, community: {kind: 'existing', guildId: '301'}});
+		await setUpSprite(retry.post, retry.patch, retry.put, desktop, {
+			...request,
+			community: {kind: 'existing', guildId: '301'},
+		});
 		assert.deepStrictEqual(
 			retry.requests.map((entry) => entry.path),
 			['/oauth2/authorize/consent', '/guilds/301/channels'],
@@ -205,10 +300,10 @@ describe('setUpSprite', () => {
 	it('makes a new community when the user switches to one after an existing one failed', async () => {
 		const desktop = fakeDesktop();
 		const existing = {...request, community: {kind: 'existing', guildId: '350'}} as const;
-		await assert.rejects(setUpSprite(fakeServer({failConsent: true}).post, desktop, existing), HttpError);
+		await assert.rejects(setUpSprite(...fakeServer({failConsent: true}).calls, desktop, existing), HttpError);
 		assert.partialDeepStrictEqual(desktop.sprite, {guildId: '350', guildCreated: false, channelId: null});
 		const retry = fakeServer();
-		await setUpSprite(retry.post, desktop, request);
+		await setUpSprite(retry.post, retry.patch, retry.put, desktop, request);
 		assert.deepStrictEqual(
 			retry.requests.map((entry) => entry.path),
 			['/guilds', '/oauth2/authorize/consent', '/guilds/300/channels'],
@@ -218,16 +313,16 @@ describe('setUpSprite', () => {
 
 	it('reuses the community it made when the user keeps a new one', async () => {
 		const desktop = fakeDesktop();
-		await assert.rejects(setUpSprite(fakeServer({failChannelOnce: true}).post, desktop, request));
+		await assert.rejects(setUpSprite(...fakeServer({failChannelOnce: true}).calls, desktop, request));
 		const retry = fakeServer({botAlreadyInGuild: true});
-		await setUpSprite(retry.post, desktop, request);
+		await setUpSprite(retry.post, retry.patch, retry.put, desktop, request);
 		assert.ok(!retry.requests.some((entry) => entry.path === '/guilds'));
 		assert.strictEqual(desktop.sprite?.guildId, '300');
 	});
 
 	it('keeps nothing when the first save fails, since no server result is at stake', async () => {
 		const desktop = fakeDesktop((update) => update.claudeConfig !== undefined);
-		const failure = await setUpSprite(fakeServer().post, desktop, request).catch((error: unknown) => error);
+		const failure = await setUpSprite(...fakeServer().calls, desktop, request).catch((error: unknown) => error);
 		assert.ok(failure instanceof SpriteSaveError);
 		assert.strictEqual(failure.update, undefined);
 	});
@@ -236,14 +331,18 @@ describe('setUpSprite', () => {
 		let failing = true;
 		const desktop = fakeDesktop((update) => failing && update.token !== undefined);
 		const server = fakeServer();
-		const failure = await setUpSprite(server.post, desktop, request).catch((error: unknown) => error);
+		const failure = await setUpSprite(server.post, server.patch, server.put, desktop, request).catch(
+			(error: unknown) => error,
+		);
 		assert.ok(failure instanceof SpriteSaveError);
 		assert.strictEqual(failure.message, 'Could not save the Steward on this Mac: disk full.');
 		// Kept with the account and server it was made for, so the Mac app can refuse another's retry.
 		assert.partialDeepStrictEqual(failure.update, {applicationId: '200', ownerId: '100'});
 		failing = false;
 		const retry = fakeServer();
-		await setUpSprite(retry.post, desktop, request, {unsaved: (failure as SpriteSaveError).update});
+		await setUpSprite(retry.post, retry.patch, retry.put, desktop, request, {
+			unsaved: (failure as SpriteSaveError).update,
+		});
 		assert.ok(!retry.requests.some((entry) => entry.path === '/oauth2/applications'));
 		assert.partialDeepStrictEqual(desktop.sprite, {applicationId: '200', hasToken: true, channelId: '400'});
 	});
@@ -260,6 +359,8 @@ describe('setUpSprite', () => {
 		await assert.rejects(
 			setUpSprite(
 				postWhile(post, () => signedIn),
+				postWhile(server.patch, () => signedIn),
+				server.put,
 				desktop,
 				request,
 			),
@@ -272,7 +373,7 @@ describe('setUpSprite', () => {
 		assert.partialDeepStrictEqual(desktop.sprite, {applicationId: '200', ownerId: '100', hasToken: true});
 	});
 
-	it('adds a bot made to replace a lost token to the community already recorded', async () => {
+	it('adds a bot made to replace a lost token to the community already recorded, and into its channel', async () => {
 		const desktop = fakeDesktop();
 		await desktop.saveSprite({
 			claudeConfig: request.claudeConfig,
@@ -284,22 +385,273 @@ describe('setUpSprite', () => {
 			apiUrl: request.apiUrl,
 		});
 		const server = fakeServer();
-		await setUpSprite(server.post, desktop, request);
+		await setUpSprite(server.post, server.patch, server.put, desktop, request);
 		assert.deepStrictEqual(server.requests.slice(1), [
 			{
 				path: '/oauth2/authorize/consent',
 				body: {client_id: '200', scope: 'bot', guild_id: '300', permissions: '117824'},
 			},
+			// The channel is kept from the crew: the new bot, not the lost 199, gets the bot's overwrite there.
+			{path: '/channels/400/permissions/201', body: {type: 1, allow: AGENT_CHANNEL_ALLOW}},
 		]);
 		assert.partialDeepStrictEqual(desktop.sprite, {applicationId: '200', hasToken: true, channelId: '400'});
 	});
 
-	it('does nothing once the Sprite has its channel', async () => {
+	it('remembers a bot made to replace a lost token until a try adds it to the community and its channel', async () => {
 		const desktop = fakeDesktop();
-		await setUpSprite(fakeServer().post, desktop, request);
-		const again = fakeServer();
-		await setUpSprite(again.post, desktop, request);
-		assert.deepStrictEqual(again.requests, []);
+		await desktop.saveSprite({
+			claudeConfig: request.claudeConfig,
+			applicationId: '199',
+			botId: '199',
+			guildId: '300',
+			channelId: '400',
+			ownerId: '100',
+			apiUrl: request.apiUrl,
+		});
+		await assert.rejects(setUpSprite(...fakeServer({failConsent: true}).calls, desktop, request), HttpError);
+		// Saved with its new bot, it looks set up, but the bot isn't in the community yet.
+		assert.partialDeepStrictEqual(desktop.sprite, {applicationId: '200', hasToken: true, channelId: '400'});
+		assert.deepStrictEqual(newBots.botsToAdd, [THIS_MAC]);
+		assert.strictEqual(isSetUp(desktop.sprite), false);
+		// In the community now, but not let into its channel: still unfinished.
+		const failing = fakeServer({failPutOnce: true});
+		await assert.rejects(setUpSprite(failing.post, failing.patch, failing.put, desktop, request), HttpError);
+		assert.deepStrictEqual(newBots.botsToAdd, [THIS_MAC]);
+		assert.strictEqual(isSetUp(desktop.sprite), false);
+		const retry = fakeServer({botAlreadyInGuild: true});
+		await setUpSprite(retry.post, retry.patch, retry.put, desktop, request);
+		assert.deepStrictEqual(
+			retry.requests.map(({path, body}) => `${path} ${body.client_id ?? body.allow}`),
+			['/oauth2/authorize/consent 200', `/channels/400/permissions/201 ${AGENT_CHANNEL_ALLOW}`],
+		);
+		assert.deepStrictEqual(newBots.botsToAdd, []);
+		assert.strictEqual(isSetUp(desktop.sprite), true);
+	});
+
+	it('only adds its bot to the community again once the Steward has its channel', async () => {
+		const desktop = fakeDesktop();
+		await setUpSprite(...fakeServer().calls, desktop, request);
+		// A bot already there counts as added.
+		const again = fakeServer({botAlreadyInGuild: true});
+		await setUpSprite(again.post, again.patch, again.put, desktop, request);
+		assert.deepStrictEqual(
+			again.requests.map(({path}) => path),
+			['/oauth2/authorize/consent'],
+		);
+	});
+});
+
+describe('setUpBot', () => {
+	it('adds the bot to its crew again on every try once its channel exists, for every caller', async () => {
+		const recorded = {
+			applicationId: '200',
+			botId: '200',
+			guildId: '300',
+			channelId: '400',
+			ownerId: '100',
+			hasToken: true,
+		};
+		// This Mac's Steward or one on a device, whose bot is in its channel already; a direct agent; a forum agent.
+		for (const kind of [{chatMode: null, put: noPut}, {chatMode: 'direct'}, {chatMode: 'forum'}] as const) {
+			const server = fakeServer();
+			const made = await setUpBot(server.post, server.patch, recorded, () => assert.fail('nothing to save'), {
+				name: 'Sprite',
+				username: 'Sprite',
+				community: {kind: 'existing', guildId: '300'},
+				channelName: 'steward',
+				...kind,
+			});
+			assert.strictEqual(made, recorded);
+			assert.deepStrictEqual(server.requests, [
+				{
+					path: '/oauth2/authorize/consent',
+					body: {client_id: '200', scope: 'bot', guild_id: '300', permissions: SPRITE_PERMISSIONS},
+				},
+			]);
+			assert.deepStrictEqual(server.patches, [{path: '/oauth2/applications/200/bot', body: {username: 'Sprite'}}]);
+		}
+	});
+
+	const taken: Refusal = {
+		path: '/oauth2/applications/200/bot',
+		status: 400,
+		body: {code: 'USERNAME_NOT_AVAILABLE', message: 'Taken.'},
+	};
+
+	it('gives the username before the channel, so a try that stops at a refused one is continued', async () => {
+		const desktop = fakeDesktop();
+		// The first try made the bot and added it to its crew, then stopped at the channel.
+		await assert.rejects(setUpSprite(...fakeServer({failChannelOnce: true}).calls, desktop, request), HttpError);
+		const retry = fakeServer({botAlreadyInGuild: true, refuse: taken});
+		const typed = {...request, username: 'Sprite_2', usernameTyped: true};
+		const failure = await setUpSprite(...retry.calls, desktop, typed).catch((error: unknown) => error);
+		assert.ok(failure instanceof UsernameRefused);
+		assert.strictEqual(failure.username, 'Sprite_2');
+		assert.deepStrictEqual(retry.log, ['POST /oauth2/authorize/consent', 'PATCH /oauth2/applications/200/bot']);
+		// Without its channel it isn't set up, so the Steward tab keeps its setup, which says why.
+		assert.strictEqual(desktop.sprite?.channelId, null);
+		assert.strictEqual(isSetUp(desktop.sprite), false);
+	});
+
+	it('remembers a bot made for a lost token until a try has also given it its username', async () => {
+		const desktop = fakeDesktop();
+		await desktop.saveSprite({
+			claudeConfig: request.claudeConfig,
+			applicationId: '199',
+			botId: '199',
+			guildId: '300',
+			channelId: '400',
+			ownerId: '100',
+			apiUrl: request.apiUrl,
+		});
+		const failure = await setUpSprite(...fakeServer({refuse: taken}).calls, desktop, request).catch(
+			(error: unknown) => error,
+		);
+		assert.ok(failure instanceof UsernameRefused);
+		// In its crew without its username, it still isn't set up, so the next try continues it.
+		assert.deepStrictEqual(newBots.botsToAdd, [THIS_MAC]);
+		assert.strictEqual(isSetUp(desktop.sprite), false);
+		const retry = fakeServer();
+		await setUpSprite(retry.post, retry.patch, retry.put, desktop, request);
+		assert.deepStrictEqual(retry.log, [
+			'POST /oauth2/authorize/consent',
+			'PATCH /oauth2/applications/200/bot',
+			'PUT /channels/400/permissions/201',
+		]);
+		assert.deepStrictEqual(newBots.botsToAdd, []);
+		assert.strictEqual(isSetUp(desktop.sprite), true);
+	});
+
+	it('keeps a Steward whose channel was saved late unfinished until a try has given its bot its username', async () => {
+		let failing = true;
+		const desktop = fakeDesktop((update) => failing && update.channelId !== undefined);
+		// The server made the channel, but the Mac app couldn't save it.
+		const failure = await setUpSprite(...fakeServer().calls, desktop, request).catch((error: unknown) => error);
+		assert.ok(failure instanceof SpriteSaveError);
+		assert.partialDeepStrictEqual(failure.update, {channelId: '400'});
+		failing = false;
+		// The next try saves it first, then the server refuses the username typed before it.
+		const typed = {...request, username: 'Sprite_2', usernameTyped: true};
+		const retry = fakeServer({botAlreadyInGuild: true, refuse: taken});
+		const refused = await setUpSprite(...retry.calls, desktop, typed, {unsaved: failure.update}).catch(
+			(error: unknown) => error,
+		);
+		assert.ok(refused instanceof UsernameRefused);
+		assert.strictEqual(refused.username, 'Sprite_2');
+		assert.strictEqual(desktop.sprite?.channelId, '400');
+		// No second channel, and with its channel saved it still isn't set up, so the tab keeps its setup.
+		assert.deepStrictEqual(retry.log, ['POST /oauth2/authorize/consent', 'PATCH /oauth2/applications/200/bot']);
+		assert.deepStrictEqual(newBots.botsToFinish, [THIS_MAC]);
+		assert.strictEqual(isSetUp(desktop.sprite), false);
+		const last = fakeServer({botAlreadyInGuild: true});
+		await setUpSprite(...last.calls, desktop, {...typed, username: 'Sprite_3'});
+		assert.deepStrictEqual(last.log, ['POST /oauth2/authorize/consent', 'PATCH /oauth2/applications/200/bot']);
+		assert.deepStrictEqual(last.patches[0]?.body, {username: 'Sprite_3'});
+		assert.deepStrictEqual(newBots.botsToFinish, []);
+		assert.strictEqual(isSetUp(desktop.sprite), true);
+		assert.strictEqual(desktop.sprite?.channelId, '400');
+	});
+
+	it('keeps it unfinished too when the try that saves the late channel stops before the username', async () => {
+		// The Mac app refuses each update carrying this field.
+		let refused: keyof SoloCrewSpriteUpdate | null = 'channelId';
+		const desktop = fakeDesktop((update) => refused !== null && update[refused] !== undefined);
+		const failure = await setUpSprite(...fakeServer().calls, desktop, request).catch((error: unknown) => error);
+		assert.ok(failure instanceof SpriteSaveError);
+		// The next try saves the channel first, then the Mac app refuses the settings, before any request.
+		refused = 'name';
+		const retry = fakeServer({botAlreadyInGuild: true});
+		const stopped = await setUpSprite(...retry.calls, desktop, request, {unsaved: failure.update}).catch(
+			(error: unknown) => error,
+		);
+		assert.ok(stopped instanceof SpriteSaveError);
+		assert.strictEqual(stopped.update, undefined);
+		assert.deepStrictEqual(retry.log, []);
+		assert.strictEqual(desktop.sprite?.channelId, '400');
+		assert.deepStrictEqual(newBots.botsToFinish, [THIS_MAC]);
+		assert.strictEqual(isSetUp(desktop.sprite), false);
+		// With nothing kept, the next try only adds the bot again and gives its username: no second channel.
+		refused = null;
+		const last = fakeServer({botAlreadyInGuild: true});
+		await setUpSprite(...last.calls, desktop, request);
+		assert.deepStrictEqual(last.log, ['POST /oauth2/authorize/consent', 'PATCH /oauth2/applications/200/bot']);
+		assert.deepStrictEqual(newBots.botsToFinish, []);
+		assert.strictEqual(isSetUp(desktop.sprite), true);
+		assert.strictEqual(desktop.sprite?.channelId, '400');
+	});
+
+	it('makes the bot with the username asked for, and gives it the one asked for then on a retry', async () => {
+		const desktop = fakeDesktop();
+		const failing = fakeServer({failChannelOnce: true});
+		await assert.rejects(setUpSprite(failing.post, failing.patch, failing.put, desktop, request), HttpError);
+		assert.deepStrictEqual(failing.requests[0], {
+			path: '/oauth2/applications',
+			body: {name: 'Sprite', redirect_uris: [], username: 'Sprite'},
+		});
+		// Given again once the bot is in its crew, before the channel that failed.
+		assert.deepStrictEqual(failing.patches, [{path: '/oauth2/applications/200/bot', body: {username: 'Sprite'}}]);
+		// Another username typed before Try again: the bot already made gets it.
+		const retry = fakeServer({botAlreadyInGuild: true});
+		await setUpSprite(retry.post, retry.patch, retry.put, desktop, {
+			...request,
+			username: 'Sprite_2',
+			usernameTyped: true,
+		});
+		assert.ok(!retry.requests.some(({path}) => path === '/oauth2/applications'));
+		assert.deepStrictEqual(retry.patches, [{path: '/oauth2/applications/200/bot', body: {username: 'Sprite_2'}}]);
+	});
+
+	it('takes the server refusing the username, as it makes the bot or sets the username, as the field’s to say', async () => {
+		// Each with the server's reason, and whether the field names the name too.
+		const refusals: ReadonlyArray<[Refusal, string, boolean]> = [
+			[
+				{path: '/oauth2/applications', status: 400, body: {code: 'USERNAME_NOT_AVAILABLE', message: 'Taken.'}},
+				'Taken.',
+				false,
+			],
+			// Blocked as the bot is made, it may be the application's name instead: the server answers both alike.
+			[
+				{path: '/oauth2/applications', status: 403, body: {code: 'CONTENT_BLOCKED', message: 'Blocked.'}},
+				'Blocked.',
+				true,
+			],
+			[
+				{
+					path: '/oauth2/applications/200/bot',
+					status: 400,
+					body: {
+						code: 'INVALID_FORM_BODY',
+						message: 'Input Validation Error',
+						errors: [{path: 'username', code: 'USERNAME_CHANGED_TOO_MANY_TIMES', message: 'Too many changes.'}],
+					},
+				},
+				'Too many changes.',
+				false,
+			],
+			// Blocked once the bot is made, it is the username, not the application's name.
+			[
+				{path: '/oauth2/applications/200/bot', status: 403, body: {code: 'CONTENT_BLOCKED', message: 'Blocked.'}},
+				'Blocked.',
+				false,
+			],
+		];
+		for (const [refuse, reason, nameToo] of refusals) {
+			const desktop = fakeDesktop();
+			const failure = await setUpSprite(...fakeServer({refuse}).calls, desktop, request).catch(
+				(error: unknown) => error,
+			);
+			assert.ok(failure instanceof UsernameRefused, refuse.body.code);
+			assert.deepStrictEqual([failure.username, failure.message, failure.nameToo], ['Sprite', reason, nameToo]);
+			// Refused as it was made, there is no bot; refused after, it has no channel yet either.
+			assert.strictEqual(desktop.sprite?.applicationId, refuse.path === '/oauth2/applications' ? null : '200');
+			assert.strictEqual(desktop.sprite?.channelId, null);
+		}
+		// Anything else stops the setup as before: too many applications, say.
+		const limit = {path: '/oauth2/applications', status: 400, body: {code: 'MAX_APPLICATIONS', message: 'Too many.'}};
+		const failure = await setUpSprite(...fakeServer({refuse: limit}).calls, fakeDesktop(), request).catch(
+			(error: unknown) => error,
+		);
+		assert.ok(failure instanceof HttpError);
 	});
 });
 
@@ -383,7 +735,10 @@ function runSprite(
 	post: SpritePost,
 	desktop: ReturnType<typeof fakeDesktop>,
 ): Promise<boolean> {
-	return state.run((unsaved) => setUpSprite(post, desktop, request, {unsaved}), desktop.start);
+	return state.run(
+		(unsaved) => setUpSprite(post, fakeServer().patch, noPut, desktop, request, {unsaved}),
+		desktop.start,
+	);
 }
 
 describe('SetupState', () => {
@@ -437,6 +792,16 @@ describe('canAddAgent', () => {
 		assert.strictEqual(canAddAgent(rest | CREATE_PUBLIC_THREADS), false, 'without Send Messages in Threads');
 		assert.strictEqual(canAddAgent(rest | CREATE_PUBLIC_THREADS | SEND_MESSAGES_IN_THREADS), true);
 		assert.strictEqual(canAddAgent(Permissions.ADMINISTRATOR), true, 'Administrator implies both');
+	});
+
+	it('asks for all a Steward’s channel takes: the server refuses an overwrite allowing what its maker lacks', () => {
+		// The least it accepts without Administrator.
+		const least = AGENT_PERMISSIONS.reduce((all, permission) => all | permission, 0n);
+		assert.strictEqual(canAddAgent(least), true);
+		const {permission_overwrites: overwrites} = stewardChannelBody('steward', '300', '100', '201') as {
+			permission_overwrites: Array<{allow?: string}>;
+		};
+		for (const {allow = '0'} of overwrites) assert.strictEqual(BigInt(allow) & ~least, 0n, allow);
 	});
 });
 
@@ -501,6 +866,8 @@ describe('canEdit', () => {
 		assert.strictEqual(canEdit(writer, {...account, ownerId: null}), false, 'signed out');
 		assert.strictEqual(canEdit({...writer, channelId: null}, account), false, 'unfinished: no channel');
 		assert.strictEqual(canEdit({...writer, hasToken: false}, account), false, 'unfinished: no token');
+		newBots.mark(writer.id, true);
+		assert.strictEqual(canEdit(writer, account), false, 'unfinished: its new bot isn’t in its crew yet');
 	});
 });
 
@@ -725,41 +1092,32 @@ describe('describeSetupError', () => {
 });
 
 describe('botUsername', () => {
-	it('gives what the server’s deriveUsernameFromDisplayName gives', async () => {
-		const {transliterate} = await import('transliteration');
-		// Each value is what fluxer_api's deriveUsernameFromDisplayName returned for the name, run once, as
-		// the request's normalizeString leaves it (it strips the U+202E between か and its dakuten).
-		const server: ReadonlyArray<[string, string | null]> = [
-			['簡報師', 'Jian_Bao_Shi'],
-			['Dungeon Keeper', 'Dungeon_Keeper'],
-			['Tavern Crew Builder (Night Shift)', 'Tavern_Crew_Builder_Night_Shift'],
-			['The Quite Remarkably Long Tavern Crew Builder', 'The_Quite_Remarkably_Long_Tavern'],
-			['Fluxer Helper', 'Helper'],
-			['my-fluxer.bot', 'my_bot'],
-			['system message keeper', 'keeper'],
-			['Café déjà vu', 'Cafe_deja_vu'],
-			['Ⅻ ｆｕｌｌ ｗｉｄｔｈ', 'XII_full_width'],
-			['한국어 작가', 'hangugeo_jagga'],
-			['__x__', 'x'],
-			['か\u202E\u3099', 'ga'],
-			['🎨🧙', null],
+	it('takes the name, with spaces, - and . as _, only when that passes the username rule as it is', () => {
+		const names: ReadonlyArray<[string, string | null]> = [
+			['Scout', 'Scout'],
+			['my agent-1', 'my_agent_1'],
+			['mini-steward', 'mini_steward'],
+			['v1.2 helper', 'v1_2_helper'],
+			// Nothing is transliterated, dropped or cut.
+			['簡報師', null],
+			['Café', null],
+			['Sam’s Mac-steward', null],
+			['🎨 painter', null],
+			['a'.repeat(33), null],
+			// Nor is a word the server refuses taken out.
 			['everyone', null],
+			['fluxer helper', null],
 		];
-		for (const [name, username] of server) assert.strictEqual(botUsername(name, transliterate), username, name);
+		for (const [name, username] of names) assert.strictEqual(botUsername(name), username, name);
 	});
+});
 
-	it('gets transliteration from Create an Agent’s dynamic import; no file imports it statically', () => {
-		const source = (file: string) => readFileSync(new URL(file, import.meta.url), 'utf8');
-		assert.match(source('./components/CreateAgentForm.tsx'), /\bimport\('transliteration'\)/);
-		const root = new URL('../../', import.meta.url);
-		const files = readdirSync(root, {recursive: true, encoding: 'utf8'}).filter((file) => /\.tsx?$/.test(file));
-		assert.ok(files.length > 100);
-		assert.deepStrictEqual(
-			files.filter((file) =>
-				/^import\s+(?!type\b)[^;]*from\s+'transliteration'|require\('transliteration'\)/m.test(source(`../../${file}`)),
-			),
-			[],
-		);
+describe('shownUsername', () => {
+	it('shows a username typed, even an empty one, else the one the name gives, else nothing', () => {
+		assert.strictEqual(shownUsername('Scout_Bot', 'Scout'), 'Scout_Bot');
+		assert.strictEqual(shownUsername('', 'Scout'), '');
+		assert.strictEqual(shownUsername(null, 'my agent-1'), 'my_agent_1');
+		assert.strictEqual(shownUsername(null, '簡報師'), '');
 	});
 });
 

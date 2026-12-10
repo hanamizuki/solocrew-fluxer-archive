@@ -389,6 +389,7 @@ const OAuth2RedirectURIList = z
 
 export const ApplicationCreateRequest = z.object({
 	name: createStringType(1, 100).describe('The name of the application'),
+	username: UsernameType.optional().describe('The username of the bot user; made from the name when omitted'),
 	redirect_uris: OAuth2RedirectURIList.optional()
 		.nullable()
 		.transform((value) => value ?? [])
@@ -399,7 +400,8 @@ export const ApplicationCreateRequest = z.object({
 
 export type ApplicationCreateRequest = z.infer<typeof ApplicationCreateRequest>;
 
-export const ApplicationUpdateRequest = ApplicationCreateRequest.omit({redirect_uris: true})
+// The bot's username changes through the bot profile, never here, so an update ignores one.
+export const ApplicationUpdateRequest = ApplicationCreateRequest.omit({redirect_uris: true, username: true})
 	.partial()
 	.extend({
 		redirect_uris: OAuth2RedirectURIList.optional()

@@ -106,23 +106,47 @@ Future<SoloCrewBot> _locate(
         for (final db.Server crew in crews)
           (crew, await database.channelDao.getChannels(crew.id)),
       ];
-  // A channel named after the bot in any of its crews comes before one only
-  // granted to it, whichever crew this device lists first; so does a name
-  // equal but for case before one equal by letters and digits only.
+  // The channel the Mac made for the bot, an agent's or a Steward's, has the
+  // bot's own overwrite, which a rename keeps: one also named after the bot
+  // comes first, in any of its crews (an agent moved to a forum may keep the
+  // overwrite on its old channel, renamed); then one called anything else (a
+  // Steward's is `#steward` whatever it is called) whose overwrite also lets
+  // the bot start and reply in threads, as the Mac's does now and a grant
+  // added by hand seldom does. Only then a channel just named after the bot, as
+  // an older Steward's, then one with the shorter overwrite the Mac gave the
+  // first agents, then a private channel one of its roles is let into, which
+  // other bots may share. A name equal but for case comes before one equal by
+  // letters and digits only, whichever crew this device lists first.
+  final List<String> names = <String>[name, bot.username];
   for (final String Function(String name) key in _nameKeys) {
     for (final (db.Server crew, List<db.Channel> channels) in channelsByCrew) {
-      if (_namedChannel(channels, <String>[name, bot.username], key, bot.id)
+      if (_ownChannel(
+            _namedChannels(channels, names, key),
+            bot.id,
+            _agentChannelPermissions,
+          )
           case final db.Channel channel) {
         return (user: bot, name: name, crew: crew, channel: channel);
       }
     }
   }
-  // Then, in any of its crews, the channel the Mac made for an agent's bot,
-  // which keeps the bot's own overwrite after a rename: a surer sign than a
-  // private channel one of the bot's roles is let into, which other bots may
-  // share.
   for (final (db.Server crew, List<db.Channel> channels) in channelsByCrew) {
-    if (_ownChannel(channels, bot.id) case final db.Channel channel) {
+    if (_ownChannel(channels, bot.id, _setUpChannelPermissions)
+        case final db.Channel channel) {
+      return (user: bot, name: name, crew: crew, channel: channel);
+    }
+  }
+  for (final String Function(String name) key in _nameKeys) {
+    for (final (db.Server crew, List<db.Channel> channels) in channelsByCrew) {
+      if (_namedChannels(channels, names, key).firstOrNull
+          case final db.Channel channel) {
+        return (user: bot, name: name, crew: crew, channel: channel);
+      }
+    }
+  }
+  for (final (db.Server crew, List<db.Channel> channels) in channelsByCrew) {
+    if (_ownChannel(channels, bot.id, _agentChannelPermissions)
+        case final db.Channel channel) {
       return (user: bot, name: name, crew: crew, channel: channel);
     }
   }
@@ -174,29 +198,26 @@ final List<String Function(String name)> _nameKeys =
       (String name) => name.toLowerCase().replaceAll(_notLetterOrDigit, ''),
     ];
 
-/// The text channel or forum named after a bot, the way SoloCrew names the
+/// The text channels and forums named after a bot, the way SoloCrew names the
 /// Steward's (`steward`) and an agent's channels, with names compared by [key].
-/// Of several with that name, the one with the bot's own overwrite, as the Mac
-/// makes an agent's, comes first.
-db.Channel? _namedChannel(
+List<db.Channel> _namedChannels(
   Iterable<db.Channel> channels,
   Iterable<String> names,
   String Function(String name) key,
-  String botId,
 ) {
   final Set<String> wanted = <String>{
     for (final String name in names) key(name),
   }..remove('');
-  final List<db.Channel> named = channels
+  return channels
       .where(_isBotChannel)
       .where((db.Channel channel) => wanted.contains(key(channel.name)))
       .toList();
-  return _ownChannel(named, botId) ?? named.firstOrNull;
 }
 
 /// What the Mac's overwrite for an agent's bot allows on the agent's channel,
 /// as `SPRITE_PERMISSIONS` in the desktop app's setup: seeing it, sending,
-/// reading history, reacting, attaching files and embedding links.
+/// reading history, reacting, attaching files and embedding links. The first
+/// agents got just this.
 final BigInt _agentChannelPermissions = BigInt.from(
   Permission.viewChannel.value |
       Permission.sendMessages.value |
@@ -206,12 +227,27 @@ final BigInt _agentChannelPermissions = BigInt.from(
       Permission.embedLinks.value,
 );
 
-/// A text channel or forum with the overwrite the Mac gives an agent's bot
-/// there, even where everyone sees it: one for the bot itself allowing at
-/// least [_agentChannelPermissions], which a grant added by hand, such as
-/// letting the bot see one more channel, doesn't. That overwrite applies last
-/// on the server, so the bot sees the channel whatever else applies.
-db.Channel? _ownChannel(Iterable<db.Channel> channels, String botId) => channels
+/// What the Mac's overwrite for an agent's or a Steward's bot allows now, as
+/// `AGENT_CHANNEL_ALLOW` in the desktop app's setup: [_agentChannelPermissions]
+/// plus starting public threads and sending in them.
+final BigInt _setUpChannelPermissions =
+    _agentChannelPermissions |
+    BigInt.from(
+      Permission.createPublicThreads.value |
+          Permission.sendMessagesInThreads.value,
+    );
+
+/// A text channel or forum with the overwrite the Mac gives an agent's or a
+/// Steward's bot there, even where everyone sees it: one for the bot itself
+/// allowing at least [least], [_agentChannelPermissions] or
+/// [_setUpChannelPermissions], which a grant added by hand, such as letting
+/// the bot see one more channel, doesn't. That overwrite applies last on the
+/// server, so the bot sees the channel whatever else applies.
+db.Channel? _ownChannel(
+  Iterable<db.Channel> channels,
+  String botId,
+  BigInt least,
+) => channels
     .where(_isBotChannel)
     .where(
       (db.Channel channel) =>
@@ -221,8 +257,7 @@ db.Channel? _ownChannel(Iterable<db.Channel> channels, String botId) => channels
             (ChannelOverwriteEntry overwrite) =>
                 !overwrite.isRoleType &&
                 overwrite.id == botId &&
-                (overwrite.allow & _agentChannelPermissions) ==
-                    _agentChannelPermissions,
+                (overwrite.allow & least) == least,
           ),
     )
     .firstOrNull;
