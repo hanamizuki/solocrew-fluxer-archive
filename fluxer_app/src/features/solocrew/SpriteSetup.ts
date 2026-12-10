@@ -21,7 +21,9 @@ import {
 	withImplicitThreadBits,
 } from '@fluxer/constants/src/ThreadPermissionUtils';
 import {
+	ipcErrorMessage,
 	isFolderPath,
+	outOfReachOf,
 	SOLOCREW_CHAT_MODES,
 	type SoloCrewAgent,
 	type SoloCrewAgentModel,
@@ -233,12 +235,15 @@ type BotResult = Pick<
 	'applicationId' | 'botId' | 'token' | 'guildId' | 'guildCreated' | 'channelId'
 >;
 
-/** An error's message, without the channel Electron prefixes to the main process's errors. */
+/**
+ * An error's message, without the channel Electron prefixes to the main process's errors; a device out of
+ * reach (outOfReachOf) in short English, for where a reason is shown as it came.
+ */
 export function errorReason(cause: unknown): string {
-	return (cause instanceof Error ? cause.message : String(cause)).replace(
-		/^Error invoking remote method '[^']+': (Error: )?/,
-		'',
-	);
+	const why = outOfReachOf(cause);
+	if (why !== null)
+		return why.reach === 'tailscale-off' ? 'Tailscale isn’t connected on this Mac' : 'The device is offline';
+	return ipcErrorMessage(cause);
 }
 
 /**

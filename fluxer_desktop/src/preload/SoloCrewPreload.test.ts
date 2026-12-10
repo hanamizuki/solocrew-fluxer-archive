@@ -51,6 +51,8 @@ describe('createSoloCrewPreloadAPI', () => {
 		await api?.installHomebrewOnDevice(id, 'secret');
 		await api?.newDeviceConfig(id, 'writer');
 		await api?.deviceGit(id);
+		await api?.deviceSleep(id);
+		await api?.keepDeviceAwake(id, 'secret');
 		await api?.installGit();
 		await api?.lmStudioModels('local');
 		await api?.lmStudioModels(id);
@@ -85,6 +87,8 @@ describe('createSoloCrewPreloadAPI', () => {
 			[SOLOCREW_CHANNELS.installHomebrewOnDevice, id, 'secret'],
 			[SOLOCREW_CHANNELS.newDeviceConfig, id, 'writer', undefined],
 			[SOLOCREW_CHANNELS.deviceGit, id],
+			[SOLOCREW_CHANNELS.deviceSleep, id],
+			[SOLOCREW_CHANNELS.keepDeviceAwake, id, 'secret'],
 			[SOLOCREW_CHANNELS.installGit],
 			[SOLOCREW_CHANNELS.lmStudioModels, 'local'],
 			[SOLOCREW_CHANNELS.lmStudioModels, id],
