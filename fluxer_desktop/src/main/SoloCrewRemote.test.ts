@@ -110,7 +110,8 @@ const API_URL = 'https://chat.example.com/api/v10';
 const DEVICE_PASSWORD = ` correct horse ‘battery’ $HOME "staple" \\ ; it's `;
 const LEAKED = DEVICE_PASSWORD.trim();
 // Homebrew's real folders stay out: the test's device has what the test puts in its bin. Homebrew's
-// installer, sudo and dseditgroup are fakes in the test's world.
+// installer, sudo and dseditgroup are fakes in the test's world, and launchctl (no test here scans) is
+// in it too.
 const SETTING: DeviceSetting = {
 	brewDirs: '',
 	bunDownloads: `file://${path.join(world, 'bun-releases')}`,
@@ -118,6 +119,7 @@ const SETTING: DeviceSetting = {
 	homebrewInstallerUrl: `file://${path.join(world, 'install-homebrew.sh')}`,
 	sudo: path.join(world, 'sudo'),
 	dseditgroup: path.join(world, 'dseditgroup'),
+	launchctl: path.join(world, 'launchctl'),
 };
 
 // The other Mac's ssh login: options parsed as ssh's, the key file required, then the command run

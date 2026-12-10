@@ -142,6 +142,7 @@ export interface SoloCrewState {
 
 /** What runs a gateway a scan finds: OpenClaw's or Hermes's, each started at login by launchd. */
 export type SoloCrewGatewayHarness = 'openclaw' | 'hermes';
+export const SOLOCREW_GATEWAY_HARNESSES: ReadonlyArray<SoloCrewGatewayHarness> = ['openclaw', 'hermes'];
 
 /** A chat platform an agent of a gateway answers on; fields that don't apply to its harness are null. */
 export interface SoloCrewGatewayPlatform {

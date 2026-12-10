@@ -17,6 +17,7 @@ import {writeFileAtomically} from '@electron/main/AtomicFile';
 import {
 	SOLOCREW_CHAT_MODES,
 	SOLOCREW_EFFORTS,
+	SOLOCREW_GATEWAY_HARNESSES,
 	SOLOCREW_MODELS,
 	type SoloCrewAgentRecord,
 	type SoloCrewAgentUpdate,
@@ -137,14 +138,21 @@ export function isGatewayAgentKey(value: unknown): value is string {
 	return typeof value === 'string' && GATEWAY_AGENT_KEY.test(value);
 }
 
+/** Text as a gateway's files give it: not empty, without control characters, `max` long at most. */
+export function isPlainText(value: unknown, max: number): value is string {
+	return typeof value === 'string' && value !== '' && value.length <= max && !hasControlCharacter(value);
+}
+
 /** A gateway agent's name as its gateway's files give it: any text without control characters, 200 at most. */
 export function isGatewayAgentName(value: unknown): value is string {
-	return (
-		typeof value === 'string' &&
-		value !== '' &&
-		value.length <= MAX_GATEWAY_AGENT_NAME_LENGTH &&
-		!hasControlCharacter(value)
-	);
+	return isPlainText(value, MAX_GATEWAY_AGENT_NAME_LENGTH);
+}
+
+type GatewayAgentKey = Pick<SoloCrewClaimedAgent, 'device' | 'gateway' | 'agent'>;
+
+/** Whether two name one agent: the same key in the same gateway on the same Mac, a claim's unique key. */
+export function isSameGatewayAgent(a: GatewayAgentKey, b: GatewayAgentKey): boolean {
+	return a.device === b.device && a.gateway === b.gateway && a.agent === b.agent;
 }
 
 /**
@@ -188,6 +196,7 @@ function isOneOf<T>(list: ReadonlyArray<T>): (value: unknown) => value is T {
 const isChatMode = isOneOf(SOLOCREW_CHAT_MODES);
 const isModel = isOneOf(SOLOCREW_MODELS);
 const isEffort = isOneOf(SOLOCREW_EFFORTS);
+export const isGatewayHarness = isOneOf(SOLOCREW_GATEWAY_HARNESSES);
 
 export function isExtraFolders(value: unknown): boolean {
 	return (
@@ -367,9 +376,7 @@ function readClaimedRecord(record: unknown): SoloCrewClaimedAgent | null {
 	// As an agent's, its device may be gone (removed since): the record stays.
 	const {id, device, harness, gateway, agent, name, mainFolder, home, claimedAt} = record;
 	if (!isAgentId(id) || !(device === THIS_MAC || isAgentId(device))) return null;
-	if ((harness !== 'openclaw' && harness !== 'hermes') || !isGatewayLabel(gateway) || !isGatewayAgentKey(agent)) {
-		return null;
-	}
+	if (!isGatewayHarness(harness) || !isGatewayLabel(gateway) || !isGatewayAgentKey(agent)) return null;
 	if (
 		!isGatewayAgentName(name) ||
 		!(mainFolder === null || isAbsolutePathValue(mainFolder)) ||
@@ -437,11 +444,7 @@ export async function readSoloCrewConfig(
 		const record = readClaimedRecord(value);
 		if (record === null) continue;
 		// One record per agent of a gateway on a Mac, and per ID, which forgetting it names.
-		const repeats = claimed.some(
-			(other) =>
-				other.id === record.id ||
-				(other.device === record.device && other.gateway === record.gateway && other.agent === record.agent),
-		);
+		const repeats = claimed.some((other) => other.id === record.id || isSameGatewayAgent(other, record));
 		if (!repeats) claimed.push(record);
 	}
 	return {

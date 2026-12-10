@@ -12,11 +12,13 @@
 // with the keychain open it would move the sign-in into the keychain at its first renewal, where SSH,
 // and this Mac's checks, no longer find it.
 
+import os from 'node:os';
 import {createChildLogger} from '@electron/common/Logger';
 import {
 	type DeviceTools,
 	DONE,
 	deviceKey,
+	MAX_REASON_LENGTH,
 	NO_ANSWER,
 	NOT_RUN,
 	runOnDevice,
@@ -40,6 +42,7 @@ import {
 	findSpriteWindow,
 	isDefaultClaudeConfig,
 	lastLines,
+	loginShell,
 	MANAGED_SETTINGS,
 	mergeClaudeStateData,
 	PANE_FORMAT,
@@ -48,6 +51,7 @@ import {
 	parseProcessTable,
 	pluginFoldersProblem,
 	readAuthStatus,
+	run,
 	runsWithoutAsking,
 	type SpriteStart,
 	settingsAddPluginFolders,
@@ -741,6 +745,29 @@ export async function askDevice(
 	return answer === null ? {ok: false, unreachable: false, reason: NOT_RUN} : {ok: true, ...answer};
 }
 
+/**
+ * Runs one of the scripts on this Mac as askDevice runs it on a device: /bin/sh reads it on its standard
+ * input, in the clean environment DEVICE_SHELL gives one there (execFile's env is all it gets).
+ */
+export async function askHere(
+	body: string,
+	values: ReadonlyArray<string>,
+	timeoutMs: number = TIMEOUTS.quick,
+): Promise<DeviceAnswer> {
+	const user = os.userInfo().username;
+	const env = {HOME: os.homedir(), SHELL: loginShell(), USER: user, LOGNAME: user};
+	const result = await run('/bin/sh', ['-s'], env, timeoutMs, undefined, deviceScript(body, values), MAX_OUTPUT);
+	const answer = result.code === 0 ? readAnswer(result.stdout) : null;
+	if (answer !== null) return {ok: true, ...answer};
+	// Killed (its time or its output's size ran out), it gave no answer, as a device's ssh that was ended.
+	const said = result.stderr.trim().split('\n').at(-1)?.trim().slice(0, MAX_REASON_LENGTH);
+	return {
+		ok: false,
+		unreachable: false,
+		reason: result.code === null ? NO_ANSWER : said || 'The scan stopped before its end',
+	};
+}
+
 /** The device's tmux server and session: its own socket, unless tests name another, and SoloCrew's session. */
 function deviceTmux(): {readonly socket: string; readonly session: string} {
 	const {socket, session} = tmuxTarget();
@@ -805,6 +832,8 @@ export interface DeviceSetting {
 	readonly sudo: string;
 	/** What tells whether the account is an administrator there. */
 	readonly dseditgroup: string;
+	/** What the agent scan asks for a job's run state, on this Mac as on a device. */
+	readonly launchctl: string;
 }
 
 export const DEVICE_SETTING: DeviceSetting = {
@@ -818,6 +847,7 @@ export const DEVICE_SETTING: DeviceSetting = {
 	homebrewInstallerUrl: 'https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh',
 	sudo: '/usr/bin/sudo',
 	dseditgroup: '/usr/sbin/dseditgroup',
+	launchctl: '/bin/launchctl',
 };
 
 export const DEVICE_REMOVED = 'This device was removed from this Mac';

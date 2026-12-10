@@ -11,7 +11,7 @@ import path from 'node:path';
 import {createChildLogger} from '@electron/common/Logger';
 import {requirePrivilegedRendererDocumentSender} from '@electron/main/PrivilegedRendererDocuments';
 import {chatModeInstructions, stewardInstructions} from '@electron/main/SoloCrewChatModes';
-import {CLAIM_SETTING, claimsFromScan, readPicks, scanAgents, withClaims} from '@electron/main/SoloCrewClaim';
+import {claimsFromScan, readPicks, scanAgents, withClaims} from '@electron/main/SoloCrewClaim';
 import {
 	discoverDevices,
 	isDevicePassword,
@@ -34,6 +34,7 @@ import {
 	isApiUrl,
 	isDirectory,
 	isExtraFolders,
+	isSameGatewayAgent,
 	listWorkspaceFolders,
 	mergeAgent,
 	mergeDeviceSteward,
@@ -1344,7 +1345,7 @@ function registerClaimHandlers(): void {
 			const paths = soloCrewPaths();
 			const config = await readSoloCrewConfig(paths);
 			const device = deviceNamed(config, value);
-			return scanAgents(SYSTEM_OPENSSH, paths, device, apiUrl, config.claimed ?? [], CLAIM_SETTING);
+			return scanAgents(SYSTEM_OPENSSH, paths, device, apiUrl, config.claimed ?? []);
 		},
 		false,
 	);
@@ -1354,8 +1355,13 @@ function registerClaimHandlers(): void {
 			const picks = readPicks(asked);
 			if (picks === null) throw new Error('Invalid agents to claim');
 			const paths = soloCrewPaths();
-			const device = deviceNamed(await readSoloCrewConfig(paths), value);
-			const drafts = await claimsFromScan(SYSTEM_OPENSSH, paths, device, picks, CLAIM_SETTING);
+			const before = await readSoloCrewConfig(paths);
+			const device = deviceNamed(before, value);
+			const scanned = await claimsFromScan(SYSTEM_OPENSSH, paths, device, picks);
+			// One claimed when the call came stays as it is: forgotten while the scan ran, it isn't claimed again.
+			const drafts = scanned.filter(
+				(draft) => !(before.claimed ?? []).some((record) => isSameGatewayAgent(record, draft)),
+			);
 			return serialized(async () => {
 				const config = await readSoloCrewConfig(paths);
 				// Named again: a device removed meanwhile is refused.

@@ -827,9 +827,10 @@ the user can't see.
   only the plist keys, environment keys and config fields Claimed agents lists, and prints nothing
   else: no token, password or other environment value leaves that Mac. A config's problem is a code,
   never a parser's message, which could quote the file, and the program's error output is dropped for
-  the same reason; a Hermes platform's error is its code, never its message, which can quote a token;
-  a server address loses any user name, password, query or fragment. A claim records what the macOS app's own scan says, never values
-  the window sends besides the picks' names.
+  the same reason; a Hermes platform's state and error leave the Mac only as codes, never the error's
+  message, which can quote a token; a server address keeps only its scheme, host, port and path, and
+  one that doesn't read cleanly as such an address prints none. A claim records what the macOS app's
+  own scan says, never values the window sends besides the picks' names.
 - What a device downloads to run (Claude Code's and Homebrew's installers, bun) comes through
   `curl --disable`, so the account's `~/.curlrc` there, which could turn TLS checks off, isn't read.
 - A start, here or on a device, refuses a Claude config whose settings (`settings.json` in it,
@@ -1364,15 +1365,15 @@ settings API do this; the Agents tab's list for it comes later.
 
 - Where a scan runs: on a device, as a fixed script over its key-only SSH login, in the clean
   environment every device script gets, with 30 seconds to answer (see Agents on devices); on this
-  Mac, the same script, which `/bin/sh` reads on its standard input, started from a fixed program and
-  argument list in the same clean environment (`HOME`, `SHELL`, `USER` and `LOGNAME` only), its
-  values as the script's arguments. It only reads: it asks `launchctl list <label>` and reads files,
-  and never writes a file, starts, stops, loads or kicks a job, or runs `openclaw`, `hermes` or
-  `node`, whose commands write while they read a config and take seconds to start. The files are
-  read by one fixed JavaScript for Automation program (`osascript -l JavaScript`) that uses
-  Foundation alone, never Apple events, so nothing asks for automation permission, and that prints
-  one JSON document with only the fields below. It gets only the plists whose label a gateway may
-  have; one whose files it can't make sense of is left out, not the whole scan.
+  Mac, `/bin/sh` reading the same script on its standard input, in a clean environment holding only
+  `HOME`, `SHELL`, `USER` and `LOGNAME`, its values as the script's arguments. It only reads: it asks
+  `launchctl list <label>` and reads files, and never writes a file, starts, stops, loads or kicks a
+  job, or runs `openclaw`, `hermes` or `node`, whose commands write while they read a config and take
+  seconds to start. The files are read by one fixed JavaScript for Automation program (`osascript -l
+  JavaScript`) that uses Foundation alone, never Apple events, so nothing asks for automation
+  permission, and that prints one JSON document with only the fields below. It gets only the plists
+  whose label a gateway may have; one whose files it can't make sense of is left out, not the whole
+  scan.
 - Which gateways: the user LaunchAgents in `~/Library/LaunchAgents` whose file name ends in `.plist`
   (a backup such as `*.plist.bak-…` isn't read) and that are property lists. A Hermes gateway's label
   is `ai.hermes.gateway` or starts with `ai.hermes.gateway-`; an OpenClaw gateway's starts with
@@ -1419,23 +1420,28 @@ settings API do this; the Agents tab's list for it comes later.
   is set is printed.
 - Its server is `DISCORD_API_URL` from the environment above, else the `DISCORD_API_URL=` line of
   `.env` in the state folder, else `env.vars.DISCORD_API_URL` in the config, as OpenClaw takes them;
-  none means Discord itself. Only its scheme (`http` or `https`), host and path are printed, never a
-  user name, password, query or fragment, which could hold a secret. It applies to every Discord account of the gateway, as OpenClaw has no
+  none means Discord itself. Only its scheme (`http` or `https`), host, port and path are printed,
+  trailing slashes dropped as OpenClaw drops them, never a user name, password, query or fragment,
+  which could hold a secret; an address that doesn't read cleanly as one (a password with a space or a
+  slash in it, say) prints none. It applies to every Discord account of the gateway, as OpenClaw has no
   setting per account. A Discord account is on this server when that address names the server the
   window asked about, compared as saving compares servers (one spelling; another `/v<n>` is the same
   server); no other platform is.
 - A Hermes gateway's home is its plist's `HERMES_HOME`, else `~/.hermes/profiles/<name>` for a
   `--profile <name>` anywhere in its program arguments (Hermes's plist puts its whole command line
   in one `osascript -e` argument), else `~/.hermes`. It has one agent, its profile, keyed and named
-  after the home's folder: for `~/.hermes`, the profile Hermes calls `default`, named `hermes`. Its
+  after the home's folder, but for the profile Hermes calls `default`, keyed `default` and named
+  `hermes`: its gateway has the bare label `ai.hermes.gateway` (whose `HERMES_HOME` Hermes writes with
+  symlinks resolved, so a linked `~/.hermes` names another folder), or its home is `~/.hermes`. Its
   main folder is `terminal.cwd` in the home's `config.yaml` (the `cwd:` key right under the
   top-level `terminal:` block, a comment and one pair of quotes taken off), else the `TERMINAL_CWD=`
   line, else the `MESSAGING_CWD=` line of the home's `.env`, skipping Hermes's placeholders `.`,
   `auto` and `cwd`; none when none is set (Hermes then works in its home). Only those lines of `.env`
   are read. Its platforms are those in the home's `gateway_state.json`, the status file a running
   Hermes gateway keeps, each with its state (`connected`, `retrying`, …) and its last error's code
-  (`token_in_use_elsewhere`, …; lowercase letters, digits and `_`), never the error's message, where
-  Hermes keeps an exception's text, which can quote a token; except `api_server`, `webhook` and
+  (`token_in_use_elsewhere`, …), both only as codes (a lowercase letter, then lowercase letters, digits
+  and `_`, 64 characters at most; any other text is none), never the error's message, where Hermes
+  keeps an exception's text, which can quote a token; except `api_server`, `webhook` and
   `msgraph_webhook`, which are local endpoints, not chats, and
   those a gateway serving several profiles lists as another's (`<profile>:<platform>`); without that
   file they aren't known. Hermes talks to Discord itself, so none of them is on this server. The
@@ -1448,8 +1454,8 @@ settings API do this; the Agents tab's list for it comes later.
   using it, and drops what fails: labels and keys by pattern (letters, digits, `.`, `_` and `-`; 200
   and 128 characters at most), paths absolute and without control characters, names, platforms and
   account IDs without control characters and capped (200, 128 and 128 characters), PIDs digits,
-  addresses parsed (`http` or `https`, without a user name or password), error codes by pattern; a
-  config's problem is shown only as the macOS app words one of its codes.
+  addresses parsed (`http` or `https`, without a user name or password), states and error codes by
+  pattern; a config's problem is shown only as the macOS app words one of its codes.
 - Records: `config.json` keeps claimed agents under `claimed`, written only while there is one: each
   with an ID the Mac app makes, its device (`local` or a paired device's ID; the record stays when
   that device is removed), harness, gateway (the label), agent (the key), name, main folder (absolute,
@@ -1458,13 +1464,13 @@ settings API do this; the Agents tab's list for it comes later.
   validate, and one that repeats another's agent (its device, gateway and agent) or ID.
 - Claiming: the window names a device and picks, 1 to 50, each only a gateway's label and an agent's
   key. The Mac app scans that Mac again itself and records each pick from that scan, never from
-  anything else the window sends. A pick already claimed stays as it is. When the Mac can't be
-  scanned, or the scan doesn't list a pick (its gateway or agent changed since), the whole call is
-  refused, saying why, and nothing is recorded. The scan runs before the call takes its turn in the
-  settings queue, since SSH takes seconds; the records are written in it, and a device removed
-  meanwhile is refused. Forgetting a claimed agent removes its record and nothing else. A claimed
-  agent may have the name of an agent or a Steward: it has no window, state folder or bot of
-  SoloCrew's.
+  anything else the window sends. A pick already claimed when the call comes stays as it is, and one
+  forgotten while the call scans isn't claimed again. When the Mac can't be scanned, or the scan
+  doesn't list a pick (its gateway or agent changed since), the whole call is refused, saying why, and
+  nothing is recorded. The scan runs before the call takes its turn in the settings queue, since SSH
+  takes seconds; the records are written in it, and a device removed meanwhile is refused. Forgetting
+  a claimed agent removes its record and nothing else. A claimed agent may have the name of an agent
+  or a Steward: it has no window, state folder or bot of SoloCrew's.
 - Settings API: `scanAgents(device, apiUrl)`, `apiUrl` being the server the window is signed in to
   (an address a save would take) or null for none; `claimAgents(device, picks)` and
   `unclaimAgent(id)`, which return the state, whose `claimed` lists the records. A device is `local`

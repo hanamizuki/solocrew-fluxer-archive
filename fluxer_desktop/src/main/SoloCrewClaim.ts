@@ -12,19 +12,21 @@
 // scan the app makes again itself, and nothing on its Mac changes.
 
 import {randomUUID} from 'node:crypto';
-import os from 'node:os';
 import {readExactPlainRecord} from '@electron/common/PlainRecord';
-import {type DeviceTools, NO_ANSWER} from '@electron/main/SoloCrewDevices';
+import type {DeviceTools} from '@electron/main/SoloCrewDevices';
 import {
 	isAbsolutePathValue,
 	isGatewayAgentKey,
 	isGatewayAgentName,
+	isGatewayHarness,
 	isGatewayLabel,
+	isPlainText,
+	isSameGatewayAgent,
+	isSnowflake,
 	type SoloCrewPaths,
 	server,
 } from '@electron/main/SoloCrewHome';
-import {askDevice, type DeviceAnswer, deviceScript, readAnswer} from '@electron/main/SoloCrewRemote';
-import {loginShell, run} from '@electron/main/SoloCrewSprite';
+import {askDevice, askHere, DEVICE_SETTING, type DeviceSetting} from '@electron/main/SoloCrewRemote';
 import {
 	type SoloCrewClaimedAgent,
 	type SoloCrewClaimPick,
@@ -32,25 +34,17 @@ import {
 	type SoloCrewDeviceRecord,
 	type SoloCrewGateway,
 	type SoloCrewGatewayAgent,
-	type SoloCrewGatewayHarness,
 	type SoloCrewGatewayPlatform,
 	type SoloCrewScan,
 	THIS_MAC,
 } from '@fluxer/desktop_ipc/src/SoloCrewContract';
 import {isRecord} from '@fluxer/record_utils/src/RecordGuards';
 
-/** Where a scan finds launchctl; tests point it at a fake. */
-interface ClaimSetting {
-	readonly launchctl: string;
-}
-
-export const CLAIM_SETTING: ClaimSetting = {launchctl: '/bin/launchctl'};
-
 const MAX_PICKS = 50;
 const MAX_ID_LENGTH = 128;
 const MAX_URL_LENGTH = 1024;
-// This Mac answers in the time a device has for a quick script (SoloCrewRemote's TIMEOUTS.quick).
-const LOCAL_TIMEOUT_MS = 30_000;
+// Hermes's code for a platform's state or last error: a word, never a message. The program checks it too.
+const CODE = /^[a-z][a-z0-9_]{0,63}$/;
 // Why an OpenClaw config can't be read, by the code the program sends.
 const UNREADABLE: ReadonlyMap<unknown, string> = new Map([
 	['missing', 'Its config file isn’t there'],
@@ -68,7 +62,7 @@ const UNREADABLE: ReadonlyMap<unknown, string> = new Map([
 const JXA = String.raw`function run(argv) {
 	ObjC.import('Foundation');
 	const home = argv[0];
-	const LABEL = /^[A-Za-z0-9._-]{1,200}$/;
+	const CODE = ${CODE};
 	// What an OpenClaw gateway's environment is read for; nothing else of it is.
 	const OPENCLAW_ENV = ['OPENCLAW_STATE_DIR', 'OPENCLAW_CONFIG_PATH', 'OPENCLAW_PROFILE', 'OPENCLAW_WORKSPACE_DIR', 'DISCORD_API_URL'];
 	// A channel with one of these keys of its own has OpenClaw's implicit default account.
@@ -87,11 +81,13 @@ const JXA = String.raw`function run(argv) {
 	// OpenClaw follows $include at any depth, so a config with one anywhere isn't all there.
 	const includes = (value) =>
 		value !== null && typeof value === 'object' && (has(value, '$include') || Object.keys(value).some((key) => includes(value[key])));
-	// A server's address without a user name, password, query or fragment, which could hold a secret.
+	// A server's address as its scheme, host, port and path alone, trailing slashes dropped as OpenClaw drops
+	// them: never a user name, password, query or fragment, which could hold a secret. One that doesn't read
+	// as such an address throughout (a password with a space or a slash in it, say) is none.
 	const serverAddress = (value) => {
-		const match = /^(https?:\/\/)([^\/?#\s]*)([^?#\s]*)/i.exec(value);
-		const host = match === null ? '' : match[2].slice(match[2].lastIndexOf('@') + 1);
-		return host === '' ? null : match[1] + host + match[3];
+		const match =
+			/^(https?:\/\/)(?:[^\/?#\s\\@]*@)?([A-Za-z0-9.-]+|\[[0-9A-Fa-f:.]+\])(:[0-9]{1,5})?(\/[^?#\s\\@]*)?(?:[?#][^\s@]*)?$/i.exec(value);
+		return match === null ? null : match[1] + match[2] + (match[3] || '') + (match[4] || '').replace(/\/+$/, '');
 	};
 	const userPath = (value) => (value.startsWith('~/') ? home + value.slice(1) : value);
 	const read = (file) => {
@@ -101,7 +97,7 @@ const JXA = String.raw`function run(argv) {
 	const object = (body) => {
 		try {
 			const value = JSON.parse(body);
-			return value !== null && typeof value === 'object' && !Array.isArray(value) ? value : null;
+			return isObject(value) ? value : null;
 		} catch (error) {
 			return null;
 		}
@@ -160,7 +156,7 @@ const JXA = String.raw`function run(argv) {
 		const state = value('OPENCLAW_STATE_DIR') || home + (named ? '/.openclaw-' + profile : '/.openclaw');
 		const configFile = value('OPENCLAW_CONFIG_PATH') || state + '/openclaw.json';
 		const body = read(configFile);
-		let config = body === null ? null : object(body);
+		let config = object(body);
 		// Why it can't be read, as a code the Mac app words.
 		let reason = null;
 		if (body === null) reason = $.NSFileManager.defaultManager.fileExistsAtPath(configFile) ? 'unreadable' : 'missing';
@@ -178,8 +174,9 @@ const JXA = String.raw`function run(argv) {
 		const agents = record(settings.agents);
 		const implicit = !has(agents, 'entries') && !has(agents, 'list');
 		const entries = record(agents.entries);
-		let listed = (Array.isArray(agents.list) ? agents.list : []).filter(isObject).map((entry) => ({id: entry.id, entry}));
-		if (has(agents, 'entries')) listed = Object.keys(entries).filter((id) => isObject(entries[id])).map((id) => ({id, entry: entries[id]}));
+		const listed = has(agents, 'entries')
+			? Object.keys(entries).filter((id) => isObject(entries[id])).map((id) => ({id, entry: entries[id]}))
+			: (Array.isArray(agents.list) ? agents.list : []).filter(isObject).map((entry) => ({id: entry.id, entry}));
 		const roster = [];
 		for (const {id, entry} of implicit ? [{id: 'main', entry: {}}] : listed) {
 			const key = agentId(id);
@@ -197,12 +194,11 @@ const JXA = String.raw`function run(argv) {
 			const shared = record(channels[channel]);
 			const accounts = record(shared.accounts);
 			const own = has(accounts, account) ? record(accounts[account]) : null;
-			const there = own !== null || (account === 'default' && TOKEN_KEYS.some((key) => has(shared, key)));
 			const id = own !== null && typeof own.applicationId === 'string' ? own.applicationId : shared.applicationId;
 			return {
 				platform: channel,
 				account,
-				on: there && shared.enabled !== false && (own === null || own.enabled !== false),
+				on: accountsOf(channel).includes(account) && shared.enabled !== false && (own === null || own.enabled !== false),
 				state: null,
 				error: null,
 				applicationId: channel === 'discord' && typeof id === 'string' && /^[0-9]{1,20}$/.test(id) ? id : null,
@@ -222,10 +218,9 @@ const JXA = String.raw`function run(argv) {
 				if (channel === '') continue;
 				for (const each of account === '*' ? accountsOf(channel) : [account]) pairs.push([channel, each]);
 			}
-			const seen = new Set();
-			return pairs
-				.filter(([channel, account]) => !seen.has(channel + '\n' + account) && seen.add(channel + '\n' + account))
-				.map(([channel, account]) => platform(channel, account));
+			// Each channel and account once, where it is first named.
+			const unique = new Map(pairs.map(([channel, account]) => [channel + '\n' + account, [channel, account]]));
+			return [...unique.values()].map(([channel, account]) => platform(channel, account));
 		};
 		// The implicit main agent's folder: OpenClaw's default workspace, <state folder>/workspace whichever
 		// way the state folder was found. A roster entry without its own gets none: OpenClaw derives it from
@@ -258,7 +253,9 @@ const JXA = String.raw`function run(argv) {
 		const hermesHome = (
 			userPath(string(job.env.HERMES_HOME)) || home + (profile === null ? '/.hermes' : '/.hermes/profiles/' + profile[1])
 		).replace(/\/+$/, '');
-		const isDefault = hermesHome === home + '/.hermes';
+		// The profile Hermes calls default: the one in ~/.hermes, whose gateway has the bare label wherever
+		// HERMES_HOME says it is (Hermes writes it with symlinks resolved, so a linked ~/.hermes isn't named).
+		const isDefault = job.label === 'ai.hermes.gateway' || hermesHome === home + '/.hermes';
 		const folder = hermesHome.split('/').pop();
 		const dotenv = envLines(read(hermesHome + '/.env'), ['TERMINAL_CWD', 'MESSAGING_CWD']);
 		// ., auto and cwd are Hermes's placeholders, not folders.
@@ -267,8 +264,9 @@ const JXA = String.raw`function run(argv) {
 		);
 		// The status file a running gateway keeps. api_server and the webhooks are local endpoints, not chats,
 		// and a profile:platform key is another profile's, in a gateway that serves several. Each platform's
-		// error code, never its error message: Hermes keeps an exception's text there, which can quote a token.
-		const status = object(read(hermesHome + '/gateway_state.json') || '');
+		// state and error as codes, never its error message: Hermes keeps an exception's text there, which can
+		// quote a token.
+		const status = object(read(hermesHome + '/gateway_state.json'));
 		const platforms =
 			status === null
 				? null
@@ -280,8 +278,8 @@ const JXA = String.raw`function run(argv) {
 								platform: name,
 								account: null,
 								on: null,
-								state: typeof each.state === 'string' ? each.state : null,
-								error: typeof each.error_code === 'string' && /^[a-z][a-z0-9_]{0,63}$/.test(each.error_code) ? each.error_code : null,
+								state: typeof each.state === 'string' && CODE.test(each.state) ? each.state : null,
+								error: typeof each.error_code === 'string' && CODE.test(each.error_code) ? each.error_code : null,
 								applicationId: null,
 							};
 						});
@@ -292,7 +290,6 @@ const JXA = String.raw`function run(argv) {
 			problem: null,
 			reason: null,
 			discordApiUrl: null,
-			// Its profile: Hermes calls the one in ~/.hermes default.
 			agents: [
 				{
 					key: isDefault ? 'default' : folder,
@@ -307,9 +304,10 @@ const JXA = String.raw`function run(argv) {
 	// One gateway per label: the file named after it, else the first that has it.
 	const jobs = new Map();
 	for (const file of argv.slice(1)) {
-		const plist = record(ObjC.deepUnwrap($.NSDictionary.dictionaryWithContentsOfFile(file)) || null);
+		const plist = record(ObjC.deepUnwrap($.NSDictionary.dictionaryWithContentsOfFile(file)));
+		// The script took only plists whose label a gateway may have; the Mac app checks it again.
 		const label = plist.Label;
-		if (typeof label !== 'string' || !LABEL.test(label)) continue;
+		if (typeof label !== 'string') continue;
 		const args = (Array.isArray(plist.ProgramArguments) ? plist.ProgramArguments : []).map((arg) =>
 			typeof arg === 'string' ? arg : '',
 		);
@@ -329,14 +327,15 @@ const JXA = String.raw`function run(argv) {
 		} catch (error) {}
 	}
 	// JSON.stringify escapes control characters; everything else past printable ASCII is escaped here.
-	return JSON.stringify({gateways}).replace(/[^ -~]/g, (c) => '\\u' + ('000' + c.charCodeAt(0).toString(16)).slice(-4));
+	return JSON.stringify({gateways}).replace(/[^ -~]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
 }`;
 
 /**
  * The scan, as a device script ($1 launchctl, $2 the program above). Each user LaunchAgent whose label a
  * gateway may have (a backup such as *.plist.bak-* isn't one) gets launchctl's word on its job, of which
- * only the PID is printed: `<label><tab><PID>`, `stopped` (known, not running) or `not-loaded`. Then the
- * program reads those plists only, its error output dropped, as it could quote a file.
+ * only the PID is printed: `<label><tab><PID>` or `stopped` (known, not running); a job launchd doesn't
+ * know gets no line. Then the program reads those plists only, its error output dropped, as it could
+ * quote a file.
  */
 const SCAN = String.raw`launchctl=$1 jxa=$2; set --
 section jobs
@@ -344,60 +343,38 @@ for f in "$HOME"/Library/LaunchAgents/*.plist; do
 	l=$(plutil -extract Label raw -o - "$f" 2>/dev/null) || continue
 	case $l in *[!A-Za-z0-9._-]*) continue ;; ai.hermes.gateway | ai.hermes.gateway-* | ai.openclaw.*) ;; *) continue ;; esac
 	set -- "$@" "$f"
-	if o=$("$launchctl" list "$l" 2>/dev/null); then
-		p=$(printf '%s\n' "$o" | sed -n "s/^$tab\"PID\" = \([0-9][0-9]*\);\$/\1/p" | head -n 1)
-		printf '%s\t%s\n' "$l" "${'$'}{p:-stopped}"
-	else
-		printf '%s\tnot-loaded\n' "$l"
-	fi
+	o=$("$launchctl" list "$l" 2>/dev/null) || continue
+	p=$(printf '%s\n' "$o" | sed -n "s/^$tab\"PID\" = \([0-9][0-9]*\);\$/\1/p" | head -n 1)
+	printf '%s\t%s\n' "$l" "${'$'}{p:-stopped}"
 done
 section scan
 /usr/bin/osascript -l JavaScript -e "$jxa" "$HOME" "$@" 2>/dev/null || { echo 'Reading the gateways’ files failed' >&2; exit 3; }
 finish`;
 
-/**
- * Runs a device script on this Mac as a device runs it: /bin/sh with the script on its standard input,
- * in the clean environment DEVICE_SHELL gives one there, started as a fixed program and argument list.
- */
-async function askHere(body: string, values: ReadonlyArray<string>): Promise<DeviceAnswer> {
-	const user = os.userInfo().username;
-	const env = [`HOME=${os.homedir()}`, `SHELL=${loginShell()}`, `USER=${user}`, `LOGNAME=${user}`];
-	const script = deviceScript(body, values);
-	const result = await run('/usr/bin/env', ['-i', ...env, '/bin/sh', '-s'], {}, LOCAL_TIMEOUT_MS, undefined, script);
-	const answer = result.code === 0 ? readAnswer(result.stdout) : null;
-	if (answer !== null) return {ok: true, ...answer};
-	// Killed (its time or its output's size ran out), it gave no answer, as a device's ssh that was ended.
-	const said = result.stderr.trim().split('\n').at(-1)?.trim();
-	return {
-		ok: false,
-		unreachable: false,
-		reason: result.code === null ? NO_ANSWER : said || 'The scan stopped before its end',
-	};
-}
-
 /** An identifier the device sent: text without control characters, `max` long at most; else null. */
 function identifier(value: unknown, max = MAX_ID_LENGTH): string | null {
-	return typeof value === 'string' && value !== '' && value.length <= max && !/\p{Cc}/u.test(value) ? value : null;
+	return isPlainText(value, max) ? value : null;
 }
 
 /** A server's address the device sent: http or https, without a user name or password. */
 function webAddress(value: unknown): string | null {
 	const text = identifier(value, MAX_URL_LENGTH);
-	if (text === null || !URL.canParse(text)) return null;
-	const {protocol, username, password} = new URL(text);
+	const url = text === null ? null : URL.parse(text);
+	if (url === null) return null;
+	const {protocol, username, password} = url;
 	return (protocol === 'https:' || protocol === 'http:') && username === '' && password === '' ? text : null;
 }
 
 type Job = Pick<SoloCrewGateway, 'state' | 'pid'>;
 
-/** launchctl's word on each job: `<label><tab><PID>`, `stopped` or `not-loaded`, the first for a label. */
+/** launchctl's word on each job: `<label><tab><PID>` or `stopped`, the first for a label. */
 function readJobs(text: string): Map<string, Job> {
 	const jobs = new Map<string, Job>();
 	for (const line of text.split('\n')) {
 		const [label, said = ''] = line.split('\t');
 		if (!isGatewayLabel(label) || jobs.has(label)) continue;
 		if (/^[0-9]{1,10}$/.test(said)) jobs.set(label, {state: 'running', pid: Number(said)});
-		else if (said === 'stopped' || said === 'not-loaded') jobs.set(label, {state: said, pid: null});
+		else if (said === 'stopped') jobs.set(label, {state: said, pid: null});
 	}
 	return jobs;
 }
@@ -409,47 +386,38 @@ interface ScanContext {
 	readonly device: SoloCrewDevice;
 }
 
-function readPlatform(
-	value: unknown,
-	gateway: Pick<SoloCrewGateway, 'harness' | 'discordApiUrl'>,
-	apiUrl: string | null,
-): SoloCrewGatewayPlatform | null {
+/** A platform the device sent; `onServer`: its gateway's Discord server is the one the window asked about. */
+function readPlatform(value: unknown, onServer: boolean): SoloCrewGatewayPlatform | null {
 	if (!isRecord(value)) return null;
 	const platform = identifier(value.platform);
-	const account = value.account === null ? null : identifier(value.account);
+	const account = identifier(value.account);
 	if (platform === null || (account === null && value.account !== null)) return null;
-	const {applicationId, error} = value;
-	// OpenClaw has one Discord server address for all its Discord accounts; Hermes talks to Discord itself.
-	const onThisServer =
-		gateway.harness === 'openclaw' &&
-		platform === 'discord' &&
-		gateway.discordApiUrl !== null &&
-		apiUrl !== null &&
-		server(gateway.discordApiUrl) === server(apiUrl);
+	const {applicationId, state, error} = value;
 	return {
 		platform,
 		account,
 		on: typeof value.on === 'boolean' ? value.on : null,
-		state: identifier(value.state),
-		// Hermes's error code: a word, never a message.
-		error: typeof error === 'string' && /^[a-z][a-z0-9_]{0,63}$/.test(error) ? error : null,
-		onThisServer,
-		applicationId: typeof applicationId === 'string' && /^[0-9]{1,20}$/.test(applicationId) ? applicationId : null,
+		// Hermes's state and error codes: words, never a message.
+		state: typeof state === 'string' && CODE.test(state) ? state : null,
+		error: typeof error === 'string' && CODE.test(error) ? error : null,
+		onThisServer: onServer && platform === 'discord',
+		applicationId: isSnowflake(applicationId) ? applicationId : null,
 	};
 }
 
 function readAgent(
 	value: unknown,
-	gateway: Pick<SoloCrewGateway, 'harness' | 'label' | 'discordApiUrl'>,
+	label: string,
+	onServer: boolean,
 	context: ScanContext,
 ): SoloCrewGatewayAgent | null {
 	if (!isRecord(value) || !isGatewayAgentKey(value.key)) return null;
 	const {key} = value;
 	const platforms = Array.isArray(value.platforms)
-		? value.platforms.flatMap((platform) => readPlatform(platform, gateway, context.apiUrl) ?? [])
+		? value.platforms.flatMap((platform) => readPlatform(platform, onServer) ?? [])
 		: null;
-	const claimed = context.claimed.find(
-		(record) => record.device === context.device && record.gateway === gateway.label && record.agent === key,
+	const claimed = context.claimed.find((record) =>
+		isSameGatewayAgent(record, {device: context.device, gateway: label, agent: key}),
 	);
 	return {
 		key,
@@ -463,17 +431,19 @@ function readAgent(
 function readGateway(value: unknown, jobs: ReadonlyMap<string, Job>, context: ScanContext): SoloCrewGateway | null {
 	if (!isRecord(value)) return null;
 	const {harness, label, home} = value;
-	if ((harness !== 'openclaw' && harness !== 'hermes') || !isGatewayLabel(label) || !isAbsolutePathValue(home)) {
-		return null;
-	}
+	if (!isGatewayHarness(harness) || !isGatewayLabel(label) || !isAbsolutePathValue(home)) return null;
 	const discordApiUrl = harness === 'openclaw' ? webAddress(value.discordApiUrl) : null;
+	// OpenClaw has one Discord server address for all its Discord accounts; Hermes talks to Discord itself.
+	const onServer =
+		discordApiUrl !== null && context.apiUrl !== null && server(discordApiUrl) === server(context.apiUrl);
 	const unreadable = value.problem === 'config-unreadable';
-	const agents: Array<SoloCrewGatewayAgent> = [];
+	const agents = new Map<string, SoloCrewGatewayAgent>();
 	for (const each of !unreadable && Array.isArray(value.agents) ? value.agents : []) {
-		const agent = readAgent(each, {harness, label, discordApiUrl}, context);
-		if (agent !== null && !agents.some((other) => other.key === agent.key)) agents.push(agent);
+		const agent = readAgent(each, label, onServer, context);
+		if (agent !== null && !agents.has(agent.key)) agents.set(agent.key, agent);
 	}
-	// launchctl wasn't asked about a label the program found but the script didn't: it isn't known there.
+	// No line for its label: launchd doesn't know the job, or launchctl wasn't asked about it (a label the
+	// program found but the script didn't).
 	const {state, pid} = jobs.get(label) ?? {state: 'not-loaded', pid: null};
 	return {
 		harness,
@@ -484,7 +454,7 @@ function readGateway(value: unknown, jobs: ReadonlyMap<string, Job>, context: Sc
 		problem: unreadable ? 'config-unreadable' : null,
 		reason: unreadable ? (UNREADABLE.get(value.reason) ?? 'Its config can’t be read') : null,
 		discordApiUrl,
-		agents,
+		agents: [...agents.values()],
 	};
 }
 
@@ -502,12 +472,12 @@ export function readScan(answer: {readonly sections: ReadonlyMap<string, string>
 		return {outcome: 'failed', reason: 'The scan’s answer couldn’t be read'};
 	}
 	const jobs = readJobs(answer.sections.get('jobs') ?? '');
-	const gateways: Array<SoloCrewGateway> = [];
+	const gateways = new Map<string, SoloCrewGateway>();
 	for (const value of parsed.gateways) {
 		const gateway = readGateway(value, jobs, context);
-		if (gateway !== null && !gateways.some((other) => other.label === gateway.label)) gateways.push(gateway);
+		if (gateway !== null && !gateways.has(gateway.label)) gateways.set(gateway.label, gateway);
 	}
-	return {outcome: 'scanned', gateways};
+	return {outcome: 'scanned', gateways: [...gateways.values()]};
 }
 
 /**
@@ -521,7 +491,7 @@ export async function scanAgents(
 	device: SoloCrewDeviceRecord | null,
 	apiUrl: string | null,
 	claimed: ReadonlyArray<SoloCrewClaimedAgent>,
-	setting: ClaimSetting,
+	setting: DeviceSetting = DEVICE_SETTING,
 ): Promise<SoloCrewScan> {
 	const values = [setting.launchctl, JXA];
 	const answer = device === null ? await askHere(SCAN, values) : await askDevice(tools, paths, device, SCAN, values);
@@ -554,7 +524,7 @@ export async function claimsFromScan(
 	paths: SoloCrewPaths,
 	device: SoloCrewDeviceRecord | null,
 	picks: ReadonlyArray<SoloCrewClaimPick>,
-	setting: ClaimSetting,
+	setting: DeviceSetting = DEVICE_SETTING,
 ): Promise<Array<ClaimDraft>> {
 	const where = device === null ? 'this Mac' : device.name;
 	const scan = await scanAgents(tools, paths, device, null, [], setting);
@@ -565,10 +535,9 @@ export async function claimsFromScan(
 		if (found === undefined || named === undefined) {
 			throw new Error(`${gateway} on ${where} doesn’t list ${agent} now; scan it again`);
 		}
-		const harness: SoloCrewGatewayHarness = found.harness;
 		return {
 			device: device?.id ?? THIS_MAC,
-			harness,
+			harness: found.harness,
 			gateway,
 			agent,
 			name: named.name,
@@ -586,9 +555,7 @@ export function withClaims(
 	const claimed = [...records];
 	const claimedAt = new Date().toISOString();
 	for (const draft of drafts) {
-		const known = claimed.some(
-			(record) => record.device === draft.device && record.gateway === draft.gateway && record.agent === draft.agent,
-		);
+		const known = claimed.some((record) => isSameGatewayAgent(record, draft));
 		if (!known) claimed.push({id: randomUUID(), ...draft, claimedAt});
 	}
 	return claimed;
