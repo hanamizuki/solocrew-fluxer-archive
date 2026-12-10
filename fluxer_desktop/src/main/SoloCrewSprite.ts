@@ -54,7 +54,7 @@ const CLAUDE_WITHOUT_ASKING = `claude --dangerously-skip-permissions --settings 
 // one, which Claude Code finds with CLAUDE_CONFIG_DIR unset. sh has no aliases or functions to
 // slip flags in, and exec makes claude the login shell's own child.
 const LAUNCH_SCRIPT = [
-	'unset DISCORD_BOT_TOKEN DISCORD_ACCESS_MODE CLAUDE_CONFIG_DIR CLAUDE_CODE_PLUGIN_CACHE_DIR CLAUDE_CODE_PLUGIN_SEED_DIR CLAUDE_CODE_PLUGIN_DIRS',
+	'unset DISCORD_BOT_TOKEN SOLOCREW_BOT_TOKEN DISCORD_ACCESS_MODE CLAUDE_CONFIG_DIR CLAUDE_CODE_PLUGIN_CACHE_DIR CLAUDE_CODE_PLUGIN_SEED_DIR CLAUDE_CODE_PLUGIN_DIRS',
 	'[ -n "$SOLOCREW_CLAUDE_CONFIG_DIR" ] && export CLAUDE_CONFIG_DIR="$SOLOCREW_CLAUDE_CONFIG_DIR"',
 	'export DISCORD_STATE_DIR="$SOLOCREW_DISCORD_STATE_DIR"',
 	// Last on PATH, so the user's own bun wins over the one SoloCrew downloaded.

@@ -516,7 +516,7 @@ describe('agents', () => {
 		// The token is in the agent's own state folder only.
 		const stateDir = path.join(home, 'data', 'agents', created.id);
 		expect(readFileSync(path.join(stateDir, '.env'), 'utf8')).toBe(
-			`DISCORD_BOT_TOKEN=${TOKEN}\nDISCORD_API_URL=${SERVER}\n`,
+			`SOLOCREW_BOT_TOKEN=${TOKEN}\nDISCORD_API_URL=${SERVER}\n`,
 		);
 		expect(statSync(stateDir).mode & 0o777).toBe(0o700);
 		expect(statSync(path.join(stateDir, '.env')).mode & 0o777).toBe(0o600);
@@ -1252,7 +1252,7 @@ describe('agents', () => {
 		} finally {
 			atomic.failConfig = null;
 		}
-		expect(readFileSync(env, 'utf8')).toContain(`DISCORD_BOT_TOKEN=${TOKEN}\n`);
+		expect(readFileSync(env, 'utf8')).toContain(`SOLOCREW_BOT_TOKEN=${TOKEN}\n`);
 		const state = (await call(SOLOCREW_CHANNELS.state)) as SoloCrewState;
 		expect(state.agents).toMatchObject([{id: scout.id, applicationId: '1', botId: '12'}]);
 	});
@@ -1268,7 +1268,7 @@ describe('agents', () => {
 		} finally {
 			atomic.failConfig = null;
 		}
-		expect(readFileSync(env, 'utf8')).toContain(`DISCORD_BOT_TOKEN=${TOKEN}\n`);
+		expect(readFileSync(env, 'utf8')).toContain(`SOLOCREW_BOT_TOKEN=${TOKEN}\n`);
 	});
 
 	it('leaves no token for an agent that had none when the save giving it a bot can’t be written', async () => {
@@ -1356,7 +1356,7 @@ describe('agents', () => {
 			atomic.failConfig = null;
 			chmodSync(env, 0o600);
 		}
-		expect(readFileSync(env, 'utf8')).toContain(`DISCORD_BOT_TOKEN=${TOKEN}\n`);
+		expect(readFileSync(env, 'utf8')).toContain(`SOLOCREW_BOT_TOKEN=${TOKEN}\n`);
 	});
 
 	it('puts an agent’s token back when writing the new one fails after replacing it', async () => {
@@ -1373,7 +1373,7 @@ describe('agents', () => {
 		} finally {
 			atomic.failEnv = false;
 		}
-		expect(readFileSync(env, 'utf8')).toContain(`DISCORD_BOT_TOKEN=${TOKEN}\n`);
+		expect(readFileSync(env, 'utf8')).toContain(`SOLOCREW_BOT_TOKEN=${TOKEN}\n`);
 	});
 
 	it('refuses the Steward a bot an agent has on the same server', async () => {
@@ -1518,7 +1518,7 @@ describe('Stewards on devices', () => {
 		// The token is in its own state folder here, which each start sends to the device.
 		const stateDir = path.join(home, 'data', 'agents', id);
 		expect(readFileSync(path.join(stateDir, '.env'), 'utf8')).toBe(
-			`DISCORD_BOT_TOKEN=${TOKEN}\nDISCORD_API_URL=${SERVER}\n`,
+			`SOLOCREW_BOT_TOKEN=${TOKEN}\nDISCORD_API_URL=${SERVER}\n`,
 		);
 		expect(statSync(path.join(stateDir, '.env')).mode & 0o777).toBe(0o600);
 		expect(readFileSync(soloCrewPaths().configFile, 'utf8')).not.toContain(TOKEN);

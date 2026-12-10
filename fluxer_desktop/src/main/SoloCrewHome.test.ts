@@ -192,15 +192,34 @@ describe('the plugin state folder', () => {
 		await writeSpriteEnv(dir, TOKEN, 'https://chat.example.com/api/v10');
 		const env = path.join(dir, '.env');
 		expect((await stat(env)).mode & 0o777).toBe(0o600);
+		// Under a name only SoloCrew's patched plugin reads.
 		expect(await readFile(env, 'utf8')).toBe(
-			`DISCORD_BOT_TOKEN=${TOKEN}\nDISCORD_API_URL=https://chat.example.com/api/v10\n`,
+			`SOLOCREW_BOT_TOKEN=${TOKEN}\nDISCORD_API_URL=https://chat.example.com/api/v10\n`,
 		);
 		expect(await readSpriteToken(dir)).toBe(TOKEN);
 	});
 
+	it('reads a token an earlier build wrote under DISCORD_BOT_TOKEN, SoloCrew’s name first', async () => {
+		const dir = path.join(root, 'data', 'steward');
+		const env = path.join(dir, '.env');
+		await mkdir(dir, {recursive: true});
+		await writeFile(env, `DISCORD_BOT_TOKEN=${TOKEN}\nDISCORD_API_URL=https://chat.example.com/api/v10\n`);
+		expect(await readSpriteToken(dir)).toBe(TOKEN);
+		const newer = TOKEN.replace('fake', 'next');
+		for (const text of [
+			`DISCORD_BOT_TOKEN=${TOKEN}\nSOLOCREW_BOT_TOKEN=${newer}\n`,
+			`SOLOCREW_BOT_TOKEN=${newer}\nDISCORD_BOT_TOKEN=${TOKEN}\n`,
+		]) {
+			await writeFile(env, text);
+			expect(await readSpriteToken(dir)).toBe(newer);
+		}
+	});
+
 	it('still reads the token a Steward set up before the rename keeps in data/sprite', async () => {
 		const dir = path.join(root, 'data', 'steward');
-		await writeSpriteEnv(path.join(root, 'data', 'sprite'), TOKEN, null);
+		const sprite = path.join(root, 'data', 'sprite');
+		await mkdir(sprite, {recursive: true});
+		await writeFile(path.join(sprite, '.env'), `DISCORD_BOT_TOKEN=${TOKEN}\n`);
 		expect(await readSpriteToken(dir)).toBe(TOKEN);
 		const newer = TOKEN.replace('fake', 'next');
 		await writeSpriteEnv(dir, newer, null);
@@ -425,7 +444,7 @@ describe('agents', () => {
 		}
 		for (const file of ['.env', 'access.json']) expect((await stat(path.join(dir, file))).mode & 0o777).toBe(0o600);
 		expect(await readFile(path.join(dir, '.env'), 'utf8')).toBe(
-			`DISCORD_BOT_TOKEN=${TOKEN}\nDISCORD_API_URL=${API_URL}\n`,
+			`SOLOCREW_BOT_TOKEN=${TOKEN}\nDISCORD_API_URL=${API_URL}\n`,
 		);
 		expect(JSON.parse(await readFile(path.join(dir, 'access.json'), 'utf8'))).toEqual({
 			dmPolicy: 'allowlist',

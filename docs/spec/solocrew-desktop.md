@@ -59,15 +59,20 @@ local half.
   or key this build removes stays removed, and a file that called the Steward `sprite` is written
   with it under `steward`.
 - `data/steward/`, the state folder of Claude's Discord channel plugin: `.env` with
-  `DISCORD_BOT_TOKEN` and `DISCORD_API_URL`, `access.json`, which lets only the owner
+  `SOLOCREW_BOT_TOKEN` and `DISCORD_API_URL`, `access.json`, which lets only the owner
   through: by direct message on an allowlist, and in the Steward's channel without having
   to mention it, and `claude-settings.json`, present while "Don't ask before each action" is
   on so only this launch skips Claude Code's bypass-permissions warning. A token the build
   before the rename left in `data/sprite/.env` is still read; the next start writes it into
-  `data/steward/` and removes the old file.
+  `data/steward/` and removes the old file. The token's name is one only SoloCrew's patched
+  plugin reads (see the patch's token part), so a copy of the plugin SoloCrew hasn't patched
+  finds no token and stops rather than send it to Discord. A `.env` written by a build before
+  that name holds `DISCORD_BOT_TOKEN`, which is still read; the next start writes the new name.
 - `data/agents/<agent ID>/`: each agent's own state folder for the plugin, with the same
   `.env`, `access.json` (for that agent's owner and channel) and `claude-settings.json` as
-  the Steward's. A Steward on a device keeps its `.env` in one too, under its own ID.
+  the Steward's. A Steward on a device keeps its `.env` in one too, under its own ID. For an
+  agent or Steward on a device, no plugin reads this copy, and only a saved token rewrites
+  it under the new name; each start writes the new name into the device's own `.env`.
 - `bin/`: the `bun` SoloCrew downloads when the Mac has none (see Running the Steward).
 - `ssh/`: each device's key pair in `<device ID>/` (`id_ed25519` and `id_ed25519.pub`), the
   devices' host keys in `known_hosts`, and `askpass`, the script that hands ssh the password
@@ -326,11 +331,13 @@ through Claude's official Discord channel plugin.
   as taken, and Start refuses until the user closes or renames it.
 - The window runs the user's login shell in the SoloCrew folder, so the user's PATH
   applies. The shell then hands over to a fixed `/bin/sh` script that removes
-  `DISCORD_BOT_TOKEN`, `DISCORD_ACCESS_MODE` and `CLAUDE_CONFIG_DIR`, whatever the tmux
-  server or the user's startup files set, puts SoloCrew's `bin/` folder last on PATH (the
-  user's own `bun` comes first), changes into the folder claude is to run in, and stops
-  there if it can't (tmux opens the window in the home folder when its folder is gone, and
-  a startup file may change folders), so claude never runs anywhere else, and runs
+  `DISCORD_BOT_TOKEN`, `SOLOCREW_BOT_TOKEN`, `DISCORD_ACCESS_MODE` and `CLAUDE_CONFIG_DIR`,
+  whatever the tmux server or the user's startup files set (the plugin takes a `.env` value
+  only for a name its environment doesn't set, so the token is the state folder's), puts
+  SoloCrew's `bin/` folder last on PATH (the user's own `bun` comes first), changes into the
+  folder claude is to run in, and stops there if it can't (tmux opens the window in the home
+  folder when its folder is gone, and a startup file may change folders), so claude never
+  runs anywhere else, and runs
   `claude --allowedTools mcp__plugin_discord_discord --channels plugin:discord@claude-plugins-official`,
   followed by one `--add-dir` for each extra folder an agent has (the Steward has none),
   then an agent's model and chat-mode instructions (see Agents),
@@ -381,7 +388,7 @@ through Claude's official Discord channel plugin.
   marketplace (`anthropics/claude-plugins-official`) when the config doesn't have it yet, as
   a new config doesn't. Every `claude` the app runs gets the login shell's PATH with `bin/`
   last.
-- The patch has three parts, each with its own marker, and is applied on every start, so a
+- The patch has four parts, each with its own marker, and is applied on every start, so a
   plugin update gets it on the next start:
   - The address (`/*fluxer-endpoint*/`): the plugin reads `DISCORD_API_URL` only from the
     state folder's `.env`: the server's public API address plus `/v<n>`, where that address
@@ -391,7 +398,26 @@ through Claude's official Discord channel plugin.
     10 and sends what discord.js needs ([Discord client compatibility](discord-compat.md)),
     so nothing else changes. A file that already has the marker is left alone. When the
     plugin has changed and any place this part expects is missing, nothing is written and
-    the Steward fails to start with the plugin version reported as unsupported.
+    the Steward fails to start with the plugin version reported as unsupported. So does a
+    file with the marker but without this part's code (the address it reads and the client
+    options that use it), whatever other markers it has: it would still log in to Discord
+    with whatever token it reads.
+  - The token (`/*solocrew-bot-token*/`): `.env` holds the bot token as `SOLOCREW_BOT_TOKEN`,
+    a name the plugin as Anthropic ships it never reads; it reads `DISCORD_BOT_TOKEN`. This
+    part hands the token over right before the plugin's own line that reads it, which stays
+    as it is (the address part, and other patches of the plugin, find their place by it),
+    and only once the plugin has read the server's address: a `.env` without
+    `DISCORD_API_URL`, where the plugin would still talk to Discord, gives it no token.
+    Without `SOLOCREW_BOT_TOKEN` the plugin keeps the `DISCORD_BOT_TOKEN` a session sets
+    itself, as another bot sharing the copy does. So a copy SoloCrew hasn't patched, such as a
+    plugin update that a running session loads with `/reload-plugins`, finds no token and
+    stops, instead of sending the server's token to Discord. That holds for a session started
+    since SoloCrew wrote the new name: one already running when SoloCrew was updated keeps the
+    `.env` it started with, old name included, until it is stopped and started again (a start
+    leaves a running window alone). Like the address, this part is required, and is checked
+    on its own marker: a file that has only the address part, as an earlier SoloCrew left it,
+    is given this part on the next start, and when its place in the plugin is missing, nothing
+    is written and the start fails with the plugin version reported as unsupported.
   - Permission requests (`/*fluxer-permission-text*/`): when Claude needs the owner's
     permission, the plugin sends a direct message whose buttons the server drops. Talking
     to SoloCrew, that message instead names the tool, describes it, shows its input (cut to
@@ -1337,9 +1363,10 @@ here, with the same window, values and plugin patch.
   another folder of its checkout counts, see The SoloCrew folder as a git repository), then reads
   every copy of the plugin in the config's cache, and any other copy claude lists, over SSH, patches
   each here with the same code and writes it back, each only while it is what was read; before the
-  window opens, every copy has to carry the patch. It then prepares Claude's state file (onboarding
-  done, the main folder trusted; the config's legacy `.config.json` where Claude Code still keeps it,
-  picked as here) under Claude Code's own lock, writing it only over what it read and
+  window opens, every copy has to carry the patch's address and token parts. It then prepares
+  Claude's state file (onboarding done, the main folder trusted; the config's legacy
+  `.config.json` where Claude Code still keeps it, picked as here) under Claude Code's own lock,
+  writing it only over what it read and
   reading it again after another session's change, three tries at most; writes the agent's state
   folder (`~/.solocrew/data/agents/<agent ID>/`, 0700, with `.env`, `access.json` and, while it
   doesn't ask before each action, `claude-settings.json`, all 0600); and opens the window with the
@@ -1357,16 +1384,22 @@ here, with the same window, values and plugin patch.
   `~/.solocrew/start-agents.sh`, and the LaunchAgent
   `~/Library/LaunchAgents/tw.hanamizuki.solocrew.agents.plist`, the last only when it changed;
   launchd loads it at the next login, with SessionCreate, so it sees the keychain locked as SSH does.
-  For each entry it checks that Claude Code keys the main folder's trust where the start trusted it
-  (the main folder's checkout's main checkout, else the folder itself; an entry an older app wrote
-  counts as trusted in the folder itself), so an agent whose folder is in a repository since (the
-  SoloCrew folder's, say) never stops at the trust dialog but waits for a start from the app, which
-  trusts it there. And it checks the plugin as the start left it: no settings file (the config's
-  `settings.json`, the Mac's managed settings, the main folder's own and its checkout's) names `CLAUDE_CODE_PLUGIN_DIRS`,
+  For each entry it checks that the agent's state folder's `.env` holds the token as
+  `SOLOCREW_BOT_TOKEN` and has no `DISCORD_BOT_TOKEN` line (one an earlier SoloCrew wrote holds
+  `DISCORD_BOT_TOKEN`, which an unpatched copy loaded later would read, even once another agent's start
+  with the same config has patched the copies; so would one edited to hold both). It checks that
+  Claude Code keys the main folder's trust where the start trusted it (the main folder's checkout's
+  main checkout, else the folder itself; an entry an older app wrote counts as trusted in the folder
+  itself), so an agent whose folder is in a repository since (the SoloCrew folder's, say) never stops
+  at the trust dialog but waits for a start from the app, which trusts it there. And it checks the
+  plugin as the start left it: no settings file (the config's `settings.json`, the Mac's managed
+  settings, the main folder's own and its checkout's) names `CLAUDE_CODE_PLUGIN_DIRS`,
   `CLAUDE_CODE_PLUGIN_SEED_DIR` or `CLAUDE_CODE_PLUGIN_CACHE_DIR`, and every copy claude lists for the
   main folder now, and every one in the config's cache, where an update puts a new version, has the
-  patch, with at least one there. An agent that fails it (an update, or a change of its config,
-  since; a config whose settings move the plugin cache always does) waits for a start from the app,
+  patch's address and token parts, with at least one there. An agent that fails any of these (an
+  update, or a change of its config, since, or a copy patched by a SoloCrew before the token part, or
+  a `.env` an earlier SoloCrew wrote or one with both names; a config whose settings move the plugin
+  cache always does) waits for a start from the app, which patches the copies and writes the `.env`,
   and what it skips goes to `~/.solocrew/autostart.log`. Then, under the window lock, it reads the
   entry again, so a start or stop meanwhile is never undone, and opens the window unless the agent
   has one. Stop takes the agent off the list, and fails when it can't, since the agent would start
@@ -1445,8 +1478,9 @@ devices and adds one (see The Steward tab).
   -i HOME="$HOME" SHELL="$SHELL" USER="$USER" LOGNAME="$LOGNAME" /bin/sh ~/.solocrew/start-agents.sh`, so
   its own window's `CLAUDE_CONFIG_DIR` doesn't change which plugin copies the script checks), opens the
   window of each agent listed in `~/.solocrew/autostart/` that has none, so closing an agent's window and
-  running that restarts it, except one whose plugin may no longer be patched, which waits for a start
-  from the app and is noted in `~/.solocrew/autostart.log`; that their plugin state is in
+  running that restarts it, except one whose plugin may no longer be patched or whose `.env` an
+  earlier SoloCrew wrote, which waits for a start from the app and is noted in
+  `~/.solocrew/autostart.log`; that their plugin state is in
   `~/.solocrew/data/agents/`; and that making bots or channels, adding them to crews and changing who
   can see a forum need the owner's account in the app on the main Mac, so it says those wait until that
   Mac is open.
