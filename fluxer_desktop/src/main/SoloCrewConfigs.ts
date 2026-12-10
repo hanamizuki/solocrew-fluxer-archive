@@ -212,7 +212,7 @@ function stamp(now: Date): string {
  * nothing to write; one without the app's header, while the name has no own part yet, becomes that part
  * (`adopt`) when the window could save its text as one; anything else is `edited` and left, unless
  * `replaceEdited` puts it aside first. Each skill whose source is on that Mac is linked when nothing is at
- * its name; the app's own links whose source is gone there are removed.
+ * its name; the app's own links whose source is gone there are removed first, which frees their names.
  */
 export function planConfig(
 	folder: string,
@@ -246,8 +246,17 @@ export function planConfig(
 		if (next !== null) changes.push({kind: 'put', file: target, sum: 'missing', mode: file.mode, text: next});
 	}
 	const link = (skill: string) => skillLink(name, skill);
+	// The app's own links whose source is gone there, never at a name Claude Code keeps for itself (the app
+	// makes none there): removed in this apply, so their names are free for its links, and a source renamed
+	// only in case is linked again at once.
+	const stale = (entry: string, linked: string | null) =>
+		isSkillName(entry) && linked === link(entry) && !facts.sources.has(entry);
 	// On a volume that ignores case, skills/Review is what skills/review names.
-	const at = new Map([...facts.entries].map(([entry, linked]) => [fold(entry), linked]));
+	const at = new Map(
+		[...facts.entries]
+			.filter(([entry, linked]) => !stale(entry, linked))
+			.map(([entry, linked]) => [fold(entry), linked]),
+	);
 	const skills = [...new Set([...sources.skills, ...facts.sources])].sort().map((skill): SoloCrewSkill => {
 		if (!facts.sources.has(skill)) return {skill, state: 'not-here'};
 		const entry = at.get(fold(skill));
@@ -256,14 +265,15 @@ export function planConfig(
 		return {skill, state: entry === link(skill) && facts.entries.get(skill) === entry ? 'linked' : 'conflict'};
 	});
 	if (facts.linkable) {
+		// Removed first: a link is made only while nothing is at its name, in any case.
+		for (const [entry, linked] of facts.entries) {
+			if (stale(entry, linked)) {
+				changes.push({kind: 'unlink', file: path.join(folder, 'skills', entry), target: link(entry)});
+			}
+		}
 		for (const {skill, state} of skills) {
 			if (state === 'missing')
 				changes.push({kind: 'link', file: path.join(folder, 'skills', skill), target: link(skill)});
-		}
-		for (const [entry, linked] of facts.entries) {
-			if (linked === link(entry) && !facts.sources.has(entry)) {
-				changes.push({kind: 'unlink', file: path.join(folder, 'skills', entry), target: linked});
-			}
 		}
 	}
 	return {instructions, skills, adopt, changes};
@@ -533,7 +543,8 @@ done | /usr/bin/base64
 finish`;
 
 // The changes, each only while what it changes is as it was read: a file as now() tells it, a link by its
-// target. A text comes in base64 and is written beside its file, then moved over it. A move never goes
+// target. A text comes in base64 and is written beside its file, which is checked right before the text
+// is moved over it: an edit saved meanwhile stays, and the text written beside it goes. A move never goes
 // into a folder a link at its target leads to (mv -h). A change whose file changed since is skipped; one
 // that fails stops the script, saying which. Nothing is printed before the configs are read again, the
 // answer.
@@ -542,10 +553,9 @@ fail() { echo "Couldn’t change $1" >&2; exit 3; }
 while [ $# -gt 0 ]; do
 	case $1 in
 		put)
-			if [ "$(now "$2")" = "$3" ]; then
-				t=$(mktemp "$2.XXXXXX") && printf '%s' "$5" | /usr/bin/base64 -D > "$t" && chmod "$4" "$t" && mv -fh "$t" "$2" ||
-					{ rm -f "$t"; fail "$2"; }
-			fi
+			t=$(mktemp "$2.XXXXXX") && printf '%s' "$5" | /usr/bin/base64 -D > "$t" && chmod "$4" "$t" ||
+				{ rm -f "$t"; fail "$2"; }
+			if [ "$(now "$2")" = "$3" ]; then mv -fh "$t" "$2" || { rm -f "$t"; fail "$2"; }; else rm -f "$t"; fi
 			shift 5 || exit 3 ;;
 		aside) if [ "$(now "$2")" = "$3" ] && [ "$(now "$4")" = missing ]; then mv -h "$2" "$4" || fail "$2"; fi; shift 4 || exit 3 ;;
 		remove) if [ "$(now "$2")" = "$3" ]; then rm -f "$2" || fail "$2"; fi; shift 3 || exit 3 ;;
@@ -752,8 +762,9 @@ export async function applyBeforeStart(
 ): Promise<void> {
 	const config = await readSoloCrewConfig(paths);
 	const name = device === null ? managedName(config.workspace, claudeConfig) : shapedName(claudeConfig);
-	if (name !== null)
-		logApplied(await applyOn(tools, paths, device, config, (_name, folder) => folder === claudeConfig));
+	// Picked by name, ignoring case: the start may have the path as it is offered, harness/claude/steward,
+	// for a folder spelled Steward there.
+	if (name !== null) logApplied(await applyOn(tools, paths, device, config, named(name)));
 }
 
 /** Every config name known: managed configs here, folders in configs/, and those recorded anywhere, once each. */

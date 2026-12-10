@@ -23,6 +23,7 @@ import {
 import os from 'node:os';
 import path from 'node:path';
 import {
+	applyBeforeStart,
 	applyHere,
 	type ConfigFacts,
 	changeHere,
@@ -40,7 +41,14 @@ import {
 	skillLink,
 	usersOf,
 } from '@electron/main/SoloCrewConfigs';
-import {mergeAgent, mergeSprite, type SoloCrewConfig} from '@electron/main/SoloCrewHome';
+import {SYSTEM_OPENSSH} from '@electron/main/SoloCrewDevices';
+import {
+	mergeAgent,
+	mergeSprite,
+	type SoloCrewConfig,
+	soloCrewPaths,
+	writeSoloCrewConfig,
+} from '@electron/main/SoloCrewHome';
 import type {SoloCrewAgentRecord, SoloCrewConfigEntry} from '@fluxer/desktop_ipc/src/SoloCrewContract';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 
@@ -444,9 +452,27 @@ describe('linking a config’s skills', () => {
 			{skill: 'review', state: 'missing'},
 		]);
 		expect(plan.changes).toEqual([
-			{kind: 'link', file: `${folder}/skills/review`, target: skillLink('builder', 'review')},
 			{kind: 'unlink', file: `${folder}/skills/old`, target: skillLink('builder', 'old')},
+			{kind: 'link', file: `${folder}/skills/review`, target: skillLink('builder', 'review')},
 		]);
+	});
+
+	it('links a source renamed only in case in one apply, removing its own link at the old name first', async () => {
+		madeConfig('builder');
+		skill('builder', 'review');
+		mkdirSync(skills('builder'));
+		symlinkSync('../../../../configs/builder/skills/Review', path.join(skills('builder'), 'Review'));
+		expect(await applied('builder')).toMatchObject({skills: [{skill: 'review', state: 'linked'}]});
+		expect(readdirSync(skills('builder'))).toEqual(['review']);
+		expect(readlinkSync(path.join(skills('builder'), 'review'))).toBe('../../../../configs/builder/skills/review');
+	});
+
+	it('never removes a link at a name Claude Code keeps for itself, whatever it leads to', async () => {
+		madeConfig('builder');
+		mkdirSync(skills('builder'));
+		symlinkSync('../../../../configs/builder/skills/synced', path.join(skills('builder'), 'synced'));
+		await applied('builder');
+		expect(readlinkSync(path.join(skills('builder'), 'synced'))).toBe('../../../../configs/builder/skills/synced');
 	});
 
 	it('takes a link in another case at a skill’s name as in the way, never as missing', () => {
@@ -532,6 +558,16 @@ describe('config names', () => {
 			skills: [{skill: 'review', state: 'linked'}],
 		});
 		expect(readFileSync(path.join(skills('builder'), 'review', 'SKILL.md'), 'utf8')).toContain('review');
+	});
+
+	it.skipIf(!CASE_INSENSITIVE)('writes a config before a start given its path in another case', async () => {
+		madeConfig('Steward');
+		source('INSTRUCTIONS.md', 'Shared.\n');
+		const paths = soloCrewPaths({SOLOCREW_HOME: path.join(root, '.solocrew')});
+		await writeSoloCrewConfig(paths, config);
+		// The start has the path as it is offered, harness/claude/steward.
+		await applyBeforeStart(SYSTEM_OPENSSH, paths, null, harness('steward'));
+		expect(readFileSync(claudeMd('Steward'), 'utf8')).toBe(composeInstructions('Steward', 'Shared.\n', ''));
 	});
 });
 

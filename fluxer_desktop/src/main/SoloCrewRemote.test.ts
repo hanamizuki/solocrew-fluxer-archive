@@ -2120,6 +2120,21 @@ describe.skipIf(!MAC)('configs on a device', () => {
 		expect(statSync(file).mode & 0o777).toBe(0o600);
 	});
 
+	it('leaves a CLAUDE.md there changed since it was read, and no temporary file beside it', async () => {
+		const device = setDevice();
+		await paired(device);
+		mkdirSync(harness('builder'), {recursive: true});
+		const file = path.join(harness('builder'), 'CLAUDE.md');
+		writeFileSync(file, 'Changed since.\n');
+		const sum = execFileSync('/usr/bin/cksum', {input: 'As read.\n'}).toString().trim();
+		const answer = await changeOnDevice(fake.tools, paths, device, [
+			{kind: 'put', file, sum, mode: 0o644, text: 'SoloCrew’s.\n'},
+		]);
+		expect(answer.ok).toBe(true);
+		expect(readFileSync(file, 'utf8')).toBe('Changed since.\n');
+		expect(readdirSync(harness('builder')).filter((entry) => entry.startsWith('CLAUDE.md.'))).toEqual([]);
+	});
+
 	it('leaves a CLAUDE.md there that is a link or that it can’t read, until SoloCrew’s is asked for', async () => {
 		const device = setDevice();
 		const config = await paired(device);

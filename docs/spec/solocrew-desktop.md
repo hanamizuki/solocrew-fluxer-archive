@@ -1552,9 +1552,11 @@ lists every Mac's Claude configs and writes the instructions and skills into eac
   shared part, for every config name; `configs/<name>/INSTRUCTIONS.md`, that name's own part; and
   `configs/<name>/skills/<skill>/`, each a skill (a folder with a `SKILL.md`). They are named
   `INSTRUCTIONS.md`, not `CLAUDE.md` or `AGENTS.md`, which harnesses load from folders they read. Names
-  compare ignoring case, as macOS's default volume does: `configs/Builder/` serves `builder`. A skill named
-  `synced` (in any case) or starting with `anthropic-skills`, names Claude Code keeps for itself in a
-  config's `skills/`, or a hidden one, is never linked.
+  compare ignoring case, as macOS's default volume does: `configs/Builder/` serves `builder`, and a start
+  given `harness/claude/steward` applies the config folder `Steward`. On a case-sensitive volume, where a
+  folder is found only as it is spelled, a config folder and its folder in `configs/` must be spelled
+  alike. A skill named `synced` (in any case) or starting with `anthropic-skills`, names Claude Code keeps
+  for itself in a config's `skills/`, or a hidden one, is never linked.
 - Managed configs: a Claude config whose folder is `<SoloCrew folder>/harness/claude/<name>` on this Mac,
   or `~/SoloCrew/harness/claude/<name>` on a paired device, with a name of 1 to 40 ASCII letters, digits,
   `-` and `_`, not starting with `-` (`steward`, the SoloCrew folder's own, among them), and that folder is
@@ -1586,13 +1588,16 @@ lists every Mac's Claude configs and writes the instructions and skills into eac
   `../../../../configs/<name>/skills/<skill>`, right on every Mac and in git: made when nothing is at that
   name (a name in another case counting, as the volume compares them), and left as it is when it is that
   link. Anything else there (a folder, a file, another link) is left and listed as `conflict`. The app
-  removes only its own links, with exactly that target, whose source is gone on that Mac; nothing else in
-  `skills/` is touched, `skills/synced/` (the skills Claude Code syncs from a claude.ai account) and skills
-  an agent wrote there included. It makes no link while `skills/` is itself a link (to a folder other
-  configs share, say), or while the config folder, links resolved, isn't `harness/claude/<name>` of the
-  SoloCrew folder, where a relative link would lead elsewhere; its skills are listed as `conflict` then. On
-  a device the links lead to its own `~/SoloCrew/configs/`, which comes with the SoloCrew folder's git sync:
-  a skill whose source isn't there yet isn't linked and is listed as `not-here`. Nothing is copied over SSH.
+  removes only its own links, with exactly that target, whose source is gone on that Mac, never one at a
+  name Claude Code keeps for itself, whatever it leads to; it removes them before it makes any, so a name
+  one frees is free in the same apply, and a skill whose source is renamed only in case is linked again at
+  once. Nothing else in `skills/` is touched, `skills/synced/` (the skills Claude Code syncs from a
+  claude.ai account) and skills an agent wrote there included. It makes no link while `skills/` is itself
+  a link (to a folder other configs share, say), or while the config folder, links resolved, isn't
+  `harness/claude/<name>` of the SoloCrew folder, where a relative link would lead elsewhere; its skills
+  are listed as `conflict` then. On a device the links lead to its own `~/SoloCrew/configs/`, which comes
+  with the SoloCrew folder's git sync: a skill whose source isn't there yet isn't linked and is listed as
+  `not-here`. Nothing is copied over SSH.
 - When the app applies: after the shared part is saved, to every managed config on this Mac and on every
   paired device that answers; after an own part is saved, to the configs of that name; to a config New
   config makes or finds, on this Mac or a device; before every start of this Mac's Steward, an agent or a
@@ -1604,10 +1609,11 @@ lists every Mac's Claude configs and writes the instructions and skills into eac
   configs that were applied. On a device the same code decides here: one fixed script reads what is there
   (each `CLAUDE.md` with its `cksum`, taken before its text, each entry in `skills/` with its link target,
   and the skills in `~/SoloCrew/configs/`), and a second fixed script makes the changes, each only while
-  what it changes is what was read (a file by its `cksum`, a link by its target), with paths and texts
-  only as its values (texts in base64), then reads them again for the answer; a change skipped because
-  something else wrote first is decided again from that answer, three times at most. Each device answers
-  on its own; one that doesn't is `unreachable` and the others still apply.
+  what it changes is what was read (a file by its `cksum`, checked again right before SoloCrew's text,
+  written beside it, is moved over it; a link by its target), with paths and texts only as its values
+  (texts in base64), then reads them again for the answer; a change skipped because something else wrote
+  first is decided again from that answer, three times at most. Each device answers on its own; one that
+  doesn't is `unreachable` and the others still apply.
 - Settings API:
   - `configs(device)`, for `local` or a paired device's ID: `listed`, with each Claude config that Mac
     offers (`path`, `platform` `claude`, `name` while the app manages it, `exists`, `instructions`:
