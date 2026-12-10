@@ -788,12 +788,13 @@ export const ClaudeConfigChoice = observer(function ClaudeConfigChoice({
 				/>
 			)}
 			<div className={styles.actions} data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.actions">
-				{/* The folder picker shows this Mac's folders only. */}
+				{/* The folder picker shows this Mac's folders only. It waits while a config is made here: one made while it
+				    is open would be the new folder it finds, in place of the one chosen. */}
 				{device === null && (
 					<Button
 						variant="secondary"
 						small
-						disabled={disabled}
+						disabled={disabled || asked?.state === 'making'}
 						onClick={addClaudeConfig}
 						data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.button.add-claude-config"
 					>

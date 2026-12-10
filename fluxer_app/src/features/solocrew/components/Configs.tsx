@@ -97,10 +97,11 @@ const SKILL_TEXTS: Readonly<Record<SoloCrewSkillState, MessageDescriptor>> = {
 
 /**
  * Leaves the page of part `name` of the SoloCrew folder `workspace` at once, or once the user discards the text
- * typed there and not saved, which switching tabs or closing settings keeps (partEdit).
+ * typed there and not saved, which switching tabs or closing settings keeps (partEdit). Before the window's state
+ * names the folder (`workspace` null) no editor opens, so there is nothing to keep.
  */
 function leave(i18n: I18n, workspace: string | null, name: string | null, go: () => void): void {
-	if (!partEdit(workspace, name).unsaved) {
+	if (workspace === null || !partEdit(workspace, name).unsaved) {
 		go();
 		return;
 	}
@@ -757,7 +758,7 @@ const NamedConfigPage = observer(function NamedConfigPage(props: NamedConfigPage
 		<section className={styles.section} data-flx="solocrew.configs.named-config-page.section">
 			<BackButton
 				onBack={onBack}
-				disabled={partEdit(workspace, name).saving}
+				disabled={workspace !== null && partEdit(workspace, name).saving}
 				data-flx="solocrew.configs.named-config-page.back-button"
 			/>
 			<h3 className={styles.heading} data-flx="solocrew.configs.named-config-page.heading">
@@ -856,17 +857,25 @@ const NamedConfigPage = observer(function NamedConfigPage(props: NamedConfigPage
 			<h3 className={styles.heading} data-flx="solocrew.configs.named-config-page.instructions-heading">
 				{i18n._(M.INSTRUCTIONS_DESCRIPTOR)}
 			</h3>
-			<SharedPart
-				desktop={desktop}
-				workspace={workspace}
-				onEdit={onEditShared}
-				data-flx="solocrew.configs.named-config-page.shared-part"
-			/>
-			<InstructionsEditor
-				{...props}
-				title={i18n._(M.OWN_PART_DESCRIPTOR)}
-				data-flx="solocrew.configs.named-config-page.instructions-editor"
-			/>
+			{/* The parts' text is kept per SoloCrew folder, which the window's state names: they wait for it. */}
+			{workspace === null ? (
+				<Spinner data-flx="solocrew.configs.named-config-page.spinner" />
+			) : (
+				<>
+					<SharedPart
+						desktop={desktop}
+						workspace={workspace}
+						onEdit={onEditShared}
+						data-flx="solocrew.configs.named-config-page.shared-part"
+					/>
+					<InstructionsEditor
+						{...props}
+						workspace={workspace}
+						title={i18n._(M.OWN_PART_DESCRIPTOR)}
+						data-flx="solocrew.configs.named-config-page.instructions-editor"
+					/>
+				</>
+			)}
 			<h3 className={styles.heading} data-flx="solocrew.configs.named-config-page.skills-heading">
 				{i18n._(M.SKILLS_DESCRIPTOR)}
 			</h3>
@@ -959,7 +968,7 @@ const SharedPart = observer(function SharedPart({
 	onEdit,
 }: {
 	desktop: SoloCrewDesktopAPI;
-	workspace: string | null;
+	workspace: string;
 	onEdit: () => void;
 }) {
 	const {i18n} = useLingui();
@@ -1019,7 +1028,7 @@ const SharedPage = observer(function SharedPage(props: Listings & {onBack: () =>
 		<section className={styles.section} data-flx="solocrew.configs.shared-page.section">
 			<BackButton
 				onBack={props.onBack}
-				disabled={partEdit(props.workspace, null).saving}
+				disabled={props.workspace !== null && partEdit(props.workspace, null).saving}
 				data-flx="solocrew.configs.shared-page.back-button"
 			/>
 			<h3 className={styles.heading} data-flx="solocrew.configs.shared-page.heading">
@@ -1028,12 +1037,18 @@ const SharedPage = observer(function SharedPage(props: Listings & {onBack: () =>
 			<p className={styles.description} data-flx="solocrew.configs.shared-page.description">
 				{i18n._(M.SHARED_INSTRUCTIONS_DESCRIPTION_DESCRIPTOR)}
 			</p>
-			<InstructionsEditor
-				{...props}
-				name={null}
-				title={i18n._(M.SHARED_INSTRUCTIONS_DESCRIPTOR)}
-				data-flx="solocrew.configs.shared-page.instructions-editor"
-			/>
+			{/* Its text is kept per SoloCrew folder, which the window's state names: it waits for it. */}
+			{props.workspace === null ? (
+				<Spinner data-flx="solocrew.configs.shared-page.spinner" />
+			) : (
+				<InstructionsEditor
+					{...props}
+					workspace={props.workspace}
+					name={null}
+					title={i18n._(M.SHARED_INSTRUCTIONS_DESCRIPTOR)}
+					data-flx="solocrew.configs.shared-page.instructions-editor"
+				/>
+			)}
 		</section>
 	);
 });
@@ -1051,7 +1066,7 @@ const InstructionsEditor = observer(function InstructionsEditor({
 	macs,
 	label,
 	onApplied,
-}: Listings & {name: string | null; title: string}) {
+}: Omit<Listings, 'workspace'> & {workspace: string; name: string | null; title: string}) {
 	const {i18n} = useLingui();
 	const part = partEdit(workspace, name);
 	useEffect(() => {

@@ -759,7 +759,9 @@ dialog's menu.
    saying where the window knows it from (`builder — from Studio`: This Mac's own configs, and those
    the agents and Stewards recorded on each device use; the SoloCrew folder when none of them has
    it). Pressing one makes that config on the Mac, as New config does, and chooses it; they are
-   buttons rather than choices of the list, which the arrow keys move through.
+   buttons rather than choices of the list, which the arrow keys move through. The folder picker waits
+   while a config is made on This Mac: one made while it is open would be the new folder it finds, in
+   place of the one chosen.
 7. Model: Default (the Claude config's own model, chosen at first), Opus, Sonnet, Haiku or
    Fable, Claude Code's aliases for each one's latest version. It comes after the Claude
    config because Fable is offered only when the check of the chosen config says its plan is
@@ -2073,15 +2075,17 @@ Back.
   at its next agent start, with Apply again; failed, with the reason and Apply again; and each config whose
   `CLAUDE.md` was changed outside SoloCrew, naming its Mac, with Use SoloCrew's, as above. A Mac without a config
   of that name isn't listed. The shared part's Apply again reads that Mac's configs again and applies each name
-  there; its Use SoloCrew's replaces one name's file, so that Mac's failure from another name stays said. One
-  try at a time, and no save while one runs. An apply's answer updates the configs the tab lists; a Mac being read
+  there. An Apply again's answer takes that Mac's place in the results, so a config gone since isn't offered
+  any more; the shared part's Use SoloCrew's replaces one name's file, so that Mac's failure from another name
+  stays said. One try at a time, and no save while one runs. An apply's answer updates the configs the tab lists; a Mac being read
   meanwhile is read again, and so is one that couldn't be read and has just applied, as it is back in reach. Back
   from a page whose text isn't saved asks first; Edit shared, switching tabs or closing settings keeps that text,
   with the revision it was edited from, for the page's next opening, until the app reloads, as it keeps a save
   under way, which Back and the field wait for, and whose answer still updates the tab's configs when the tab
   opened again meanwhile. Text is kept for this Mac's SoloCrew folder, whose files a save writes, so another
-  folder chosen since starts from its own; and for a name as spelled, as a case-sensitive volume finds
-  `configs/<name>/` only so. A part's preview and its editor read it once between them. A page that opens with
+  folder chosen since starts from its own; the editors and the shared part's preview wait for the window's
+  state, which names that folder, while the list doesn't. It is kept for a name as spelled, too, as a
+  case-sensitive volume finds `configs/<name>/` only so. A part's preview and its editor read it once between them. A page that opens with
   neither reads its part afresh; what a save that ended meanwhile came to shows on the configs' pages, as each
   Mac's `CLAUDE.md` state.
 

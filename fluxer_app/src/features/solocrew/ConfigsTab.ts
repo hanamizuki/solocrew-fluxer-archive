@@ -285,17 +285,19 @@ function replaceEntries(
 }
 
 /**
- * A Mac's apply after another try there (Apply again, Use SoloCrew's): its configs take the place of those at
- * the same paths, and the outcome is the latest try's, unless that try was `partial`, of one name of the many the
- * Mac's outcome is about, and applied: the others' failure stays said.
+ * A Mac's apply after another try there. A whole one (Apply again) covers every config the Mac's outcome is
+ * about, so it takes that outcome's place, and a config gone since goes with it. A `partial` one (Use SoloCrew's
+ * on the shared part's results, of one name of the many) puts its configs in place of those at the same paths,
+ * and says why when it didn't apply; when it did, the others' failure stays said.
  */
 export function mergeApplied(
 	previous: SoloCrewConfigApplied,
 	next: SoloCrewConfigApplied,
 	partial = false,
 ): SoloCrewConfigApplied {
+	if (!partial) return next;
 	const configs = replaceEntries(previous.configs, next.configs, true);
-	return partial && next.outcome === 'applied' ? {...previous, configs} : {...next, configs};
+	return next.outcome === 'applied' ? {...previous, configs} : {...next, configs};
 }
 
 /** Several applies on one Mac, one per name, as one: the first that didn't apply says why. */
@@ -468,13 +470,13 @@ class PartEdit {
 const parts = new Map<string, PartEdit>();
 // By the SoloCrew folder, whose files the part's save writes, and by the name as spelled, as a case-sensitive volume
 // finds configs/<name>/ only so (null, the shared part, is no name).
-const partKey = (workspace: string | null, name: string | null) => JSON.stringify([workspace, name]);
+const partKey = (workspace: string, name: string | null) => JSON.stringify([workspace, name]);
 
 /**
  * The part `name` (null: the shared one) of the SoloCrew folder `workspace` being edited, the same for each page
- * that shows it.
+ * that shows it. Asked for only once the window's state names the folder, so no text is kept under none.
  */
-export function partEdit(workspace: string | null, name: string | null): PartEdit {
+export function partEdit(workspace: string, name: string | null): PartEdit {
 	const key = partKey(workspace, name);
 	const part = parts.get(key) ?? new PartEdit(name);
 	parts.set(key, part);
@@ -482,7 +484,7 @@ export function partEdit(workspace: string | null, name: string | null): PartEdi
 }
 
 /** Drops what the part's editor holds, unsaved text included: its page reads it afresh. */
-export function discardPart(workspace: string | null, name: string | null): void {
+export function discardPart(workspace: string, name: string | null): void {
 	parts.delete(partKey(workspace, name));
 }
 

@@ -332,15 +332,15 @@ describe('the outcomes of saving and applying', () => {
 		]);
 	});
 
-	it('takes another try on a Mac over the configs it returned, keeping the rest', () => {
+	it('takes a whole try again on a Mac in place of the one before, a config gone since with it', () => {
 		const fixed = {...edited, instructions: 'current' as const};
 		assert.deepStrictEqual(
 			mergeApplied(applied('local', {configs: [edited, current]}), applied('local', {configs: [fixed]})),
-			applied('local', {configs: [fixed, current]}),
+			applied('local', {configs: [fixed]}),
 		);
 		assert.deepStrictEqual(
 			mergeApplied(applied(STUDIO, {configs: [edited]}), applied(STUDIO, {outcome: 'unreachable', reason: 'gone'})),
-			applied(STUDIO, {outcome: 'unreachable', reason: 'gone', configs: [edited]}),
+			applied(STUDIO, {outcome: 'unreachable', reason: 'gone'}),
 		);
 	});
 
