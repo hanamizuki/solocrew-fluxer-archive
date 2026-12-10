@@ -29,7 +29,7 @@ export const CHANGE_FOLDER_DESCRIPTOR = msg({
 	comment: 'Button that opens a folder picker to change the SoloCrew folder.',
 });
 export const FOLDER_GIT_REPOSITORY_DESCRIPTOR = msg({
-	message: 'Its history is kept outside it, in ~/.solocrew/workspace.git.',
+	message: 'Its history is kept outside it, in SoloCrew’s own folder: ~/.solocrew/workspace.git by default.',
 	comment:
 		'Said under the SoloCrew folder on the Folder tab of SoloCrew settings when SoloCrew keeps its git history. Keep the path as it is.',
 });

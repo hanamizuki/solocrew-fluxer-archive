@@ -183,8 +183,8 @@ behaves as it would without it. To look at the history by hand:
   which makes an older git miss changes; the daemon's macOS fixes run to 2.48); the daemon watches a
   work tree whose history is kept elsewhere as well. The `.gitignore` already there is kept byte for
   byte, with its mode, the rules appended after its lines, and one that holds the rules already is
-  left as it is; one that isn't a plain file (a link, say) or can't be read is never changed, and no
-  history is made. The history is made in a folder of that try's own in `~/.solocrew`
+  left as it is; one that isn't a plain file of its own (a link, or a hard link another file shares)
+  or can't be read is never changed, and no history is made. The history is made in a folder of that try's own in `~/.solocrew`
   (`.workspace-git-<random>`), its first commit taken from a `.gitignore` there, then renamed into
   place, the folder's `.gitignore` first and the history last, so a history in place always has the
   rules as its first commit, and a try cut short (the app quit midway) leaves nothing in the SoloCrew
@@ -215,8 +215,8 @@ behaves as it would without it. To look at the history by hand:
   this Mac runs to list and install the plugin. An agent's own `git` in `workspace/<name>/` answers
   "not a git repository", unless its folder is in a repository of its own (a product's clone) or the
   SoloCrew folder sits inside one (a home folder kept in git, say).
-- The Folder tab says under the folder where its history is (`~/.solocrew/workspace.git`), or why
-  there is none: git isn't installed on this Mac, with Install git, which runs `xcode-select --install`
+- The Folder tab says under the folder where its history is (SoloCrew's own folder,
+  `~/.solocrew/workspace.git` by default), or why there is none: git isn't installed on this Mac, with Install git, which runs `xcode-select --install`
   (Apple's installer opens in a window of its own and takes a few minutes; what `xcode-select` said
   shows when it can't), and Check again, which reads the state again and so starts the history once
   git is there; or what went wrong, with Check again.
@@ -240,7 +240,8 @@ behaves as it would without it. To look at the history by hand:
   history is made (it is looked for again right before the rename); something else at
   `~/.solocrew/workspace.git` (another folder's history) is left as it is, and said. A `~/SoloCrew`
   that is, or holds, `~/.solocrew` or the home folder (through a link, say) never gets one, by
-  identity (`-ef`) up the parents of `~/.solocrew`. Each run first replaces a login script there (`~/.solocrew/start-agents.sh`)
+  identity (`-ef`) up the parents of each, walked on their own (a `~/.solocrew` that is a link has the
+  parents of where it leads). Each run first replaces a login script there (`~/.solocrew/start-agents.sh`)
   that isn't this build's, history or not; while it can't be, no history is made. It runs right
   after pairing (in the background; how it went is logged), at the start of every start of an agent
   or a Steward there (a start that can't make it logs that and goes on), and when the Devices tab

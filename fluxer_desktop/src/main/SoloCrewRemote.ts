@@ -224,8 +224,8 @@ repo_mine() { repo_t=$(plain_git "$repo_g" -C "$HOME/.solocrew" --git-dir="$repo
 # leaves nothing in ~/SoloCrew. No .gitignore and no commit: the device's history starts when it joins
 # the shared one, which brings the tracked .gitignore. A ~/SoloCrew with a .git of its own is a
 # repository someone made, and gets none, also when one appears while the history is made; nor does
-# ~/.solocrew, the home folder or a folder holding them, by identity (-ef, up the parents of
-# ~/.solocrew by ..). Something else at ~/.solocrew/workspace.git is left as it is, and said. First
+# ~/.solocrew, the home folder or a folder holding either, by identity (-ef, up the parents of each by
+# ..). Something else at ~/.solocrew/workspace.git is left as it is, and said. First
 # of all, a login script there that isn't this build's ($boot) is replaced, whatever the history; none is
 # made while that fails.
 # Sets git_state (repository, missing or failed) and git_reason; its other variables start with repo_.
@@ -246,11 +246,13 @@ repository() {
 	if [ -e "$repo_x" ] || [ -L "$repo_x" ]; then
 		git_reason="$repo_x is there, but git doesn’t read it as the history of $repo_d"; return 0
 	fi
-	repo_h=$HOME/.solocrew
-	for repo_n in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17; do
-		[ "$repo_d" -ef "$repo_h" ] && { git_reason="$repo_d is, or holds, the home folder or ~/.solocrew, where SoloCrew keeps its history"; return 0; }
-		[ "$repo_h/.." -ef "$repo_h" ] && break
-		repo_h="$repo_h/.."
+	# Each walked on its own: a ~/.solocrew that is a link has the parents of where it leads.
+	for repo_h in "$HOME" "$HOME/.solocrew"; do
+		for repo_n in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16; do
+			[ "$repo_d" -ef "$repo_h" ] && { git_reason="$repo_d is, or holds, the home folder or ~/.solocrew, where SoloCrew keeps its history"; return 0; }
+			[ "$repo_h/.." -ef "$repo_h" ] && break
+			repo_h="$repo_h/.."
+		done
 	done
 	[ -z "$repo_b" ] || { git_reason='Couldn’t update the script that starts agents at login'; return 0; }
 	repo_f= repo_c=

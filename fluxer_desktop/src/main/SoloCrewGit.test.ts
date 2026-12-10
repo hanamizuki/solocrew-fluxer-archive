@@ -9,6 +9,7 @@ import {execFileSync, spawnSync} from 'node:child_process';
 import {
 	chmodSync,
 	existsSync,
+	linkSync,
 	mkdirSync,
 	mkdtempSync,
 	readdirSync,
@@ -349,7 +350,7 @@ describe.skipIf(GIT === undefined)('keeping the SoloCrew folder’s history outs
 		expect(statSync(path.join(private_, '.gitignore')).mode & 0o777).toBe(0o600);
 	});
 
-	it('never replaces a .gitignore it can’t read, or one that isn’t a plain file', async () => {
+	it('never changes a .gitignore it can’t read, or one that isn’t a plain file of its own', async () => {
 		// root reads it anyway.
 		if (process.getuid?.() !== 0) {
 			const unreadable = folderFor('unreadable');
@@ -369,13 +370,20 @@ describe.skipIf(GIT === undefined)('keeping the SoloCrew folder’s history outs
 		const home = homeFor('linked-ignore');
 		writeFileSync(path.join(linked, 'shared-ignore'), 'shared/\n');
 		symlinkSync('shared-ignore', path.join(linked, '.gitignore'));
-		await expect(ensureRepository(linked, gitPath, home)).resolves.toEqual({
+		const refused = {
 			state: 'failed',
-			reason: 'The SoloCrew folder’s .gitignore isn’t a plain file, which SoloCrew doesn’t replace',
-		});
+			reason: 'The SoloCrew folder’s .gitignore isn’t a plain file of its own, which SoloCrew doesn’t change',
+		};
+		await expect(ensureRepository(linked, gitPath, home)).resolves.toEqual(refused);
 		expect(readFileSync(path.join(linked, 'shared-ignore'), 'utf8')).toBe('shared/\n');
 		expect(readdirSync(linked).sort()).toEqual(['.gitignore', 'shared-ignore']);
 		expect(existsSync(path.join(home, HISTORY))).toBe(false);
+		// Nor a hard link another file shares, which appending to would change too.
+		const hard = folderFor('hard-linked-ignore');
+		writeFileSync(path.join(hard, 'shared-ignore'), 'shared/\n');
+		linkSync(path.join(hard, 'shared-ignore'), path.join(hard, '.gitignore'));
+		await expect(ensureRepository(hard, gitPath, homeFor('hard-linked-ignore'))).resolves.toEqual(refused);
+		expect(readFileSync(path.join(hard, 'shared-ignore'), 'utf8')).toBe('shared/\n');
 	});
 
 	it('reads the history of a folder reached by another path to it as the same one', async () => {

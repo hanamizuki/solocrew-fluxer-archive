@@ -1067,6 +1067,15 @@ describe.skipIf(!MAC || GIT === undefined)('the SoloCrew folder’s history on a
 		symlinkSync(path.join(deviceHome(), '.solocrew'), folder());
 		await expect(repositoryOnDevice(fake.tools, paths, device, SETTING)).resolves.toEqual(refused());
 		expect(existsSync(history())).toBe(false);
+		// The home folder is still found when ~/.solocrew is a link that leads outside it.
+		device = setDevice({git: true});
+		const elsewhere = path.join(world, 'devices', 'solocrew-elsewhere');
+		rmSync(elsewhere, {recursive: true, force: true});
+		mkdirSync(elsewhere);
+		symlinkSync(elsewhere, path.join(deviceHome(), '.solocrew'));
+		symlinkSync(deviceHome(), folder());
+		await expect(repositoryOnDevice(fake.tools, paths, device, SETTING)).resolves.toEqual(refused());
+		expect(readdirSync(elsewhere).filter((name) => name.endsWith('.git'))).toEqual([]);
 	});
 
 	it('makes none when ~/SoloCrew gets a .git of its own while the history is made', async () => {

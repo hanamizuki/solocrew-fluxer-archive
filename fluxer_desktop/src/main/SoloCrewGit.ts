@@ -136,14 +136,17 @@ const isThere = (file: string) =>
 		() => true,
 		() => false,
 	);
-/** A .gitignore's bytes, null when it isn't there, or `other` when it isn't a plain file (a link, say). */
+/**
+ * A .gitignore's bytes, null when it isn't there, or `other` when it isn't a plain file of its own (a
+ * link, or a hard link that another file shares, which appending to would change too).
+ */
 async function ignoreBytes(file: string): Promise<Buffer | null | 'other'> {
 	const stat = await fs.lstat(file).catch((error: NodeJS.ErrnoException) => {
 		if (error.code === 'ENOENT') return null;
 		throw error;
 	});
 	if (stat === null) return null;
-	return stat.isFile() ? fs.readFile(file) : 'other';
+	return stat.isFile() && stat.nlink === 1 ? fs.readFile(file) : 'other';
 }
 
 /**
@@ -279,12 +282,19 @@ export async function ensureRepository(
 	try {
 		const kept = await ignoreBytes(ignore);
 		if (kept === 'other') {
-			return failed('The SoloCrew folder’s .gitignore isn’t a plain file, which SoloCrew doesn’t replace', 'gitignore');
+			return failed(
+				'The SoloCrew folder’s .gitignore isn’t a plain file of its own, which SoloCrew doesn’t change',
+				'gitignore',
+			);
 		}
 		if (seen !== null) {
+			const aside = await asidePath(home);
+			// ponytail: checked right before the rename, not locked: two app processes sharing SOLOCREW_HOME
+			// can still set aside a history the other made a moment ago (kept, never deleted). Take a lock
+			// file in `home` around reading and replacing it if that ever bites.
 			const now = await fs.lstat(history).catch(() => null);
 			if (now === null || now.dev !== seen.dev || now.ino !== seen.ino) return failed(CHANGED, 'changed');
-			await fs.rename(history, await asidePath(home));
+			await fs.rename(history, aside);
 		}
 		// This try's own: another try, or another SoloCrew build's at the same moment, has its own.
 		// ponytail: a try cut short (the app quit midway) leaves its folder in `home`, outside the SoloCrew

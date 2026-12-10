@@ -91,8 +91,8 @@ msgstr "Change…"
 
 #. Said under the SoloCrew folder on the Folder tab of SoloCrew settings when SoloCrew keeps its git history. Keep the path as it is.
 #: src/features/solocrew/SoloCrewMessages.ts
-msgid "Its history is kept outside it, in ~/.solocrew/workspace.git."
-msgstr "Its history is kept outside it, in ~/.solocrew/workspace.git."
+msgid "Its history is kept outside it, in SoloCrew’s own folder: ~/.solocrew/workspace.git by default."
+msgstr "Its history is kept outside it, in SoloCrew’s own folder: ~/.solocrew/workspace.git by default."
 
 #. Said under the SoloCrew folder on the Folder tab when git is missing on this Mac; buttons to install the Command Line Tools and to check again follow. Command Line Tools is the name of Apple’s developer tools, keep it as Apple does in your language.
 #: src/features/solocrew/SoloCrewMessages.ts
