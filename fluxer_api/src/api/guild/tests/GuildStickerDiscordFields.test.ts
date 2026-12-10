@@ -124,17 +124,18 @@ describe('Guild sticker fields for Discord client libraries', () => {
 });
 
 describe('Discord /v10 response shape', () => {
+	const body = {
+		reactions: [{emoji: {id: null, name: '👍'}, count: 1}],
+		stickers: [{id: '1', tags: ['wave', 'hi'], format_type: 1}],
+		meme: {id: '2', tags: ['wave', 'hi']},
+	};
+	const app = new Hono<HonoEnv>();
+	app.use('/v10/*', DiscordV10ResponseShapeMiddleware);
+	app.get('/v10/shaped', (ctx) => ctx.json(body));
+	app.post('/v10/internal/rpc', (ctx) => ctx.json(body));
+
 	test('a body with reactions and stickers gets both changes, and other tags stay a list', async () => {
-		const app = new Hono<HonoEnv>();
-		app.use('*', DiscordV10ResponseShapeMiddleware);
-		app.get('/', (ctx) =>
-			ctx.json({
-				reactions: [{emoji: {id: null, name: '👍'}, count: 1}],
-				stickers: [{id: '1', tags: ['wave', 'hi'], format_type: 1}],
-				meme: {id: '2', tags: ['wave', 'hi']},
-			}),
-		);
-		const response = await app.request('/');
+		const response = await app.request('/v10/shaped');
 		expect(await response.json()).toStrictEqual({
 			reactions: [
 				{
@@ -149,6 +150,11 @@ describe('Discord /v10 response shape', () => {
 			stickers: [{id: '1', tags: 'wave, hi', format_type: 1}],
 			meme: {id: '2', tags: ['wave', 'hi']},
 		});
+	});
+
+	test('internal routes under /v10 keep the body as it is', async () => {
+		const response = await app.request('/v10/internal/rpc', {method: 'POST'});
+		expect(await response.json()).toStrictEqual(body);
 	});
 });
 

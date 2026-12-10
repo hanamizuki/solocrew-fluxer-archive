@@ -35,6 +35,8 @@ function joinStickerTags(value: unknown): unknown {
 }
 
 export const DiscordV10ResponseShapeMiddleware = createMiddleware<HonoEnv>(async (ctx, next) => {
+	// Internal routes answer the server's own services, which read Fluxer's shape, even when one is pointed at /v10.
+	if (ctx.req.path.startsWith('/v10/internal/')) return next();
 	await next();
 	// Only bodies ctx.json wrote: it never sets content-length, while the routes that stream a
 	// stored file, which may be JSON, do.
@@ -46,7 +48,7 @@ export const DiscordV10ResponseShapeMiddleware = createMiddleware<HonoEnv>(async
 	// parsed and written again, a few ms on 100 messages with 30 reactions each. Shaping them before
 	// ctx.json means wrapping it and changing the schemas /v1's docs are built from, as outside
 	// production a route's body must match its schema. Worth it if bot traffic grows.
-	if (!text.includes('"reactions":[') && !text.includes('"format_type":')) return;
+	if (!text.includes('"reactions":[') && !/"format_type":\d/.test(text)) return;
 	let body: unknown;
 	try {
 		body = JSON.parse(text, (key, value) => joinStickerTags(addDiscordReactionFields(key, value)));
