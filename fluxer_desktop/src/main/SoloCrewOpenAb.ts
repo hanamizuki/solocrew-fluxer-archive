@@ -404,6 +404,11 @@ export async function ensureCodexAcp(paths: SoloCrewPaths, bun: string, searchPa
 		return codex.code === 0 && codex.stdout.startsWith('codex-cli');
 	};
 	const current = await ensureTool(paths, 'codex-acp', CODEX_ACP.version, runs, async (scratch) => {
+		// bun installs Codex's package for its own chip, and CODEX_BINARY is Apple silicon's: an Intel bun (the login
+		// shell's, say, under Rosetta) would install Intel's, whose start then fails at every try, so it is refused.
+		const chip = await run(bun, ['-e', 'console.log(process.arch)'], env, 15_000, scratch);
+		if (chip.stdout.trim() !== 'arm64')
+			throw new Error(`Codex agents need a bun for Apple silicon, and ${bun} isn’t one`);
 		// A package.json of its own, so bun installs here, never into one it would find above (the home folder's).
 		await fs.writeFile(path.join(scratch, 'package.json'), '{"private": true}\n', {mode: 0o600});
 		await fs.writeFile(path.join(scratch, BUNFIG_FILE), BUNFIG_TEXT, {mode: 0o600});

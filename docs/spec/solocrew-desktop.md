@@ -934,8 +934,10 @@ there); and it answers its owner's direct messages too. For now it runs on this 
     folder's `.env` files and `bunfig.toml`. That `bun` installs it (`bun add --exact`) in a folder
     of its own, given a `package.json` first so `bun` never installs into one it finds above, and
     that `bunfig.toml`, which also installs it flat (`linker = "hoisted"`) whatever the account's own
-    `bun` settings say, so the Codex binary is where `CODEX_PATH` names it. It is kept once its
-    `--version` answers and the Codex at that path runs; the user's `codex` only signs a config in.
+    `bun` settings say, so the Codex binary is where `CODEX_PATH` names it. That `bun` must be a build
+    for Apple silicon, as it installs the Codex of its own chip: an Intel one fails the install,
+    saying so. It is kept once its `--version` answers and the Codex at that path runs; the user's
+    `codex` only signs a config in.
   - The CLIs (`agy`, `grok`, `codex`) are the user's, found as Configs finds them. One missing fails
     the start with `missing-tools`, naming it, as a missing tmux does.
 - Starting: the same window machinery as a Claude agent's: a window in the `solocrew` session named

@@ -379,6 +379,8 @@ describe('installing the tools', () => {
 		// answers --version, and `cli -V` only by running the Codex CODEX_PATH names, as codex-acp does.
 		const bun = path.join(scratch, 'bun');
 		const log = path.join(scratch, 'bun.log');
+		// The chip it says it runs on, Apple silicon's unless this file says otherwise.
+		const chip = path.join(scratch, 'bun-chip');
 		const codexBin = 'node_modules/@openai/codex-darwin-arm64/vendor/aarch64-apple-darwin/bin';
 		writeFileSync(
 			bun,
@@ -392,6 +394,7 @@ describe('installing the tools', () => {
 				'    *) break ;;',
 				'  esac',
 				'done',
+				`[ "$1" = -e ] && { cat "${chip}" 2>/dev/null || echo arm64; exit 0; }`,
 				'if [ "$1" = add ]; then',
 				'  [ -f package.json ] && [ -f bunfig.toml ] || exit 3',
 				'  mkdir -p node_modules/@agentclientprotocol/codex-acp/dist',
@@ -429,6 +432,11 @@ describe('installing the tools', () => {
 		await ensureCodexAcp(paths, bun, searchPath);
 		expect(adds()).toBe(2);
 		expect(readFileSync(path.join(current, 'bunfig.toml'), 'utf8')).toBe(bunfig);
+		// An Intel bun would install Intel's Codex, which CODEX_PATH doesn't name: refused before it adds anything.
+		rmSync(path.join(release, 'bunfig.toml'));
+		writeFileSync(chip, 'x64\n');
+		await expect(ensureCodexAcp(paths, bun, searchPath)).rejects.toThrow(/bun for Apple silicon/);
+		expect(adds()).toBe(2);
 	});
 });
 
