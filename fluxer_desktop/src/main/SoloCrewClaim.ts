@@ -103,25 +103,29 @@ const JXA = String.raw`function run(argv) {
 			return null;
 		}
 	};
-	// One pair of surrounding quotes off; in single quotes, '\'' is a quote, as OpenClaw writes one.
-	const unquote = (value) => {
-		const quote = value[0];
-		if (value.length < 2 || (quote !== '"' && quote !== "'") || value[value.length - 1] !== quote) return value;
-		const inner = value.slice(1, -1);
-		return quote === "'" ? inner.split("'\\''").join("'") : inner;
+	// A value after = or cwd: as sh, dotenv, python-dotenv and YAML read one: the text inside one pair of
+	// quotes, which a # comment may follow (in single quotes, '\'' is a quote, as OpenClaw writes one); else
+	// the text before a # that follows whitespace, which starts a comment, trimmed.
+	// ponytail: no escape inside quotes is undone (\" in double quotes, YAML's '' in single ones), and an
+	// unquoted # without whitespace before it stays, where dotenv ends the value; undo them when a gateway's
+	// files need it.
+	const lineValue = (text) => {
+		const quoted = /^\s*(["'])(.*?)\1\s*(?:#.*)?$/.exec(text);
+		if (quoted === null) return text.replace(/\s+#.*$/, '').trim();
+		return quoted[1] === "'" ? quoted[2].split("'\\''").join("'") : quoted[2];
 	};
-	// The KEY=value and export KEY=value lines of an env file, for these keys only.
+	// The KEY=value and export KEY=value lines of an env file, for these keys only; a line may end in \r\n.
 	const envLines = (body, keys) => {
 		const found = {};
-		for (const line of (body || '').split('\n')) {
+		for (const line of (body || '').split(/\r?\n/)) {
 			const match = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)=(.*)$/.exec(line);
-			if (match !== null && keys.includes(match[1])) found[match[1]] = unquote(match[2].trim());
+			if (match !== null && keys.includes(match[1])) found[match[1]] = lineValue(match[2]);
 		}
 		return found;
 	};
 	// terminal.cwd: the cwd key at the first indent under the top-level terminal block.
 	const terminalCwd = (body) => {
-		const lines = (body || '').split('\n');
+		const lines = (body || '').split(/\r?\n/);
 		const start = lines.findIndex((line) => /^terminal:\s*(#.*)?$/.test(line));
 		if (start === -1) return '';
 		let indent = -1;
@@ -131,7 +135,7 @@ const JXA = String.raw`function run(argv) {
 			if (lead === 0) break;
 			if (indent === -1) indent = lead;
 			const match = lead === indent ? /^\s*cwd:(.*)$/.exec(line) : null;
-			if (match !== null) return unquote(match[1].replace(/\s+#.*$/, '').trim());
+			if (match !== null) return lineValue(match[1]);
 		}
 		return '';
 	};

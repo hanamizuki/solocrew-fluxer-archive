@@ -1386,10 +1386,12 @@ settings API do this; the Agents tab's list for it comes later.
 - An OpenClaw gateway's environment is its plist's `EnvironmentVariables`, then, when the job runs
   OpenClaw's env wrapper (`/bin/sh`, a path ending in `-env-wrapper.sh`, then its env file, or the
   wrapper and env file alone, as older versions wrote it), the env file's `KEY=value` and
-  `export KEY=value` lines, which win, as the wrapper sources the file before it starts the gateway;
-  one pair of quotes around a value comes off, and inside single quotes `'\''` is a quote, as OpenClaw
-  writes one. Only `OPENCLAW_STATE_DIR`, `OPENCLAW_CONFIG_PATH`, `OPENCLAW_PROFILE`,
-  `OPENCLAW_WORKSPACE_DIR` and `DISCORD_API_URL` are read, and a leading `~/` is the home folder.
+  `export KEY=value` lines, which win, as the wrapper sources the file before it starts the gateway.
+  Only `OPENCLAW_STATE_DIR`, `OPENCLAW_CONFIG_PATH`, `OPENCLAW_PROFILE`, `OPENCLAW_WORKSPACE_DIR`
+  and `DISCORD_API_URL` are read, and a leading `~/` is the home folder. Every env file the scan
+  reads is read as the shell, dotenv and python-dotenv read one, Windows line endings too: one pair
+  of quotes around a value comes off, a comment after them allowed, and in single quotes `'\''` is
+  a quote, as OpenClaw writes one; outside quotes, a `#` after whitespace starts a comment.
   `--profile <name>` or `--profile=<name>` among its arguments sets the profile, over the
   environment's. Its state folder is `OPENCLAW_STATE_DIR`, else `~/.openclaw-<profile>` for a profile
   other than `default` (in any case), else `~/.openclaw`; its config is `OPENCLAW_CONFIG_PATH`, else
@@ -1436,7 +1438,8 @@ settings API do this; the Agents tab's list for it comes later.
   `hermes`: its gateway has the bare label `ai.hermes.gateway` (whose `HERMES_HOME` Hermes writes with
   symlinks resolved, so a linked `~/.hermes` names another folder), or its home is `~/.hermes`. Its
   main folder is `terminal.cwd` in the home's `config.yaml` (the `cwd:` key right under the
-  top-level `terminal:` block, a comment and one pair of quotes taken off), else the `TERMINAL_CWD=`
+  top-level `terminal:` block, its value read as an env file's: one pair of quotes off, a `#` after
+  whitespace outside them starting a comment, Windows line endings too), else the `TERMINAL_CWD=`
   line, else the `MESSAGING_CWD=` line of the home's `.env`, skipping Hermes's placeholders `.`,
   `auto` and `cwd`; none when none is set (Hermes then works in its home). Only those lines of `.env`
   are read. Its platforms are those in the home's `gateway_state.json`, the status file a running

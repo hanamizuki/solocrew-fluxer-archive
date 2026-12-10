@@ -442,6 +442,27 @@ describe.skipIf(!MAC)('scanning for OpenClaw gateways', () => {
 		expect((await gateway('ai.openclaw.none'))?.agents.map((agent) => agent.key)).toEqual(['main']);
 	});
 
+	it('reads a comment after a value, quoted or not, and Windows line endings in env files, as dotenv and sh do', async () => {
+		const home = freshHome();
+		// The state folder's .env with Windows line endings, an unquoted address followed by a comment.
+		const crlf = path.join(home, 'crlf');
+		plainGateway(home, 'ai.openclaw.crlf', {OPENCLAW_STATE_DIR: crlf});
+		put(path.join(crlf, 'openclaw.json'), '{}');
+		put(path.join(crlf, '.env'), '# The server\r\nDISCORD_API_URL=https://chat.example.com/api/v1 # the server\r\n');
+		// The env wrapper's file, a double-quoted address followed by a comment.
+		const wrapped = path.join(home, 'wrapped');
+		openclawAgent(home, 'ai.openclaw.wrapped', wrapped);
+		const envFile = path.join(wrapped, 'service-env', 'ai.openclaw.wrapped.env');
+		const line = 'export DISCORD_API_URL="https://wrapped.example.com/api/v1" # the server\n';
+		put(envFile, readFileSync(envFile, 'utf8') + line);
+		put(path.join(wrapped, 'openclaw.json'), '{}');
+		const found = Object.fromEntries((await gateways()).map((each) => [each.label, [each.home, each.discordApiUrl]]));
+		expect(found).toEqual({
+			'ai.openclaw.crlf': [crlf, 'https://chat.example.com/api/v1'],
+			'ai.openclaw.wrapped': [wrapped, 'https://wrapped.example.com/api/v1'],
+		});
+	});
+
 	it('takes a loopback server for the window’s on this Mac only: on a paired device it is that device', async () => {
 		const loopback = 'http://127.0.0.1:8088/api/v1';
 		for (const home of [freshHome(), path.join(world, 'devices', STUDIO.address)]) {
@@ -641,6 +662,22 @@ describe.skipIf(!MAC)('scanning for Hermes gateways', () => {
 		expect(await gateway('ai.hermes.gateway')).toMatchObject({
 			home: data,
 			agents: [{key: 'default', name: 'hermes'}],
+		});
+	});
+
+	it('reads terminal.cwd quoted or not, a comment after it, and Windows line endings', async () => {
+		const home = freshHome();
+		const config = (profile: string, text: string) => {
+			hermesAgent(home, `ai.hermes.gateway-${profile}`, profile);
+			put(path.join(home, '.hermes', 'profiles', profile, 'config.yaml'), text);
+		};
+		// A # inside the quotes is the folder's; one after whitespace outside them starts a comment.
+		config('quoted', 'terminal:\n  cwd: "/srv/Project # 1" # where it works\n');
+		config('crlf', 'terminal:\r\n  cwd: /srv/work # where it works\r\n');
+		const folders = Object.fromEntries((await gateways()).map((each) => [each.label, each.agents[0]?.mainFolder]));
+		expect(folders).toEqual({
+			'ai.hermes.gateway-crlf': '/srv/work',
+			'ai.hermes.gateway-quoted': '/srv/Project # 1',
 		});
 	});
 });
