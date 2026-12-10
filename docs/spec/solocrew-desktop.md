@@ -1392,7 +1392,9 @@ settings API do this; the Agents tab's list for it comes later.
   the home folder. Every env file the scan reads is read as the shell, dotenv and python-dotenv read
   one, Windows line endings too: one pair of quotes around a value comes off, a comment after them
   allowed, and in single quotes `'\''` is a quote, as OpenClaw writes one; outside quotes, a `#`
-  after whitespace starts a comment. `--profile <name>` or `--profile=<name>` among its arguments
+  after whitespace starts a comment. A `.env` file, which dotenv or python-dotenv reads, may also
+  have spaces around the `=`; the env wrapper's file, which the shell sources, may not, as there
+  such a line assigns nothing. `--profile <name>` or `--profile=<name>` among its arguments
   sets the profile, over the environment's. Its state folder is `OPENCLAW_STATE_DIR`, else
   `~/.openclaw-<profile>` for a profile other than `default` (in any case), else `~/.openclaw`; its
   config is `OPENCLAW_CONFIG_PATH`, else `openclaw.json` in the state folder.
@@ -1419,9 +1421,10 @@ settings API do this; the Agents tab's list for it comes later.
   channel (`match.channel`, in lowercase) and an account (`match.accountId`; `default` when absent,
   every account of the channel for `*`); an ACP binding (`type: "acp"`), which OpenClaw doesn't
   route by, names none. Account IDs compare as OpenClaw normalizes them, the way it normalizes agent
-  IDs but `default` when nothing is left (so case and spaces around one don't count), and an account
-  a binding names is listed as its channel spells it, or by its normalized ID when the channel
-  doesn't have it. The owner also has every account of every channel that no unscoped binding
+  IDs but `default` when nothing is left (so case and spaces around one don't count). The account a
+  binding names is the channel's account of exactly that ID, else the first whose ID matches once
+  normalized, as OpenClaw looks one up, listed as the channel spells it, or by its normalized ID when
+  the channel has neither. The owner also has every account of every channel that no unscoped binding
   names, whatever agent the binding is for, even one the roster doesn't have. A binding scoped to a
   peer, a guild, a team or roles (a `match.peer` that isn't null, a `match.guildId` or
   `match.teamId` that isn't empty, or a `match.roles` list that isn't empty) gets its agent only
@@ -1432,7 +1435,11 @@ settings API do this; the Agents tab's list for it comes later.
   but blank text or null, so a secret reference too), or, for `discord`, when
   `DISCORD_BOT_TOKEN` is set (not empty once read) in the environment above, the state folder's
   `.env` or `env.vars` (OpenClaw's Discord setup prefers that variable for a gateway a service
-  manager starts). A channel the config doesn't have has no accounts. Each platform says its
+  manager starts). A channel the config doesn't have has no accounts, since OpenClaw's gateway
+  doesn't start one from its environment alone, but for a gateway run with `--ambient-channels` (or
+  its deprecated alias `--dev-ambient-channels`, which a service install never writes): there
+  `DISCORD_BOT_TOKEN` set as above gives Discord its `default` account as though the config had the
+  channel (no other channel's variables are read). Each platform says its
   channel, its account, whether it is on (neither the channel nor the account is turned off with
   `enabled: false`; an account a binding names that the channel doesn't have is off) and, for
   Discord, the account's application ID (or the channel's, which the account inherits) when it is 1

@@ -123,11 +123,15 @@ const JXA = String.raw`function run(argv) {
 		return quoted[1] === "'" ? quoted[2].split("'\\''").join("'") : quoted[2];
 	};
 	// The KEY=value and export KEY=value lines of an env file, for these keys only; a line may end in \r\n.
-	const envLines = (body, keys) => {
+	// dotenv and python-dotenv allow spaces around the =; a file sh sources (sourced) doesn't, as there such
+	// a line assigns nothing.
+	const envLines = (body, keys, sourced) => {
 		const found = {};
 		for (const line of (body || '').split(/\r?\n/)) {
-			const match = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)=(.*)$/.exec(line);
-			if (match !== null && keys.includes(match[1])) found[match[1]] = lineValue(match[2]);
+			const match = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)(\s*)=(.*)$/.exec(line);
+			if (match !== null && keys.includes(match[1]) && !(sourced && match[2] !== '')) {
+				found[match[1]] = lineValue(match[3]);
+			}
 		}
 		return found;
 	};
@@ -227,7 +231,7 @@ const JXA = String.raw`function run(argv) {
 		const at = job.args[0] === '/bin/sh' ? 1 : 0;
 		const envFile = job.args[at + 1] || '';
 		if ((job.args[at] || '').endsWith('-env-wrapper.sh') && envFile.startsWith('/')) {
-			Object.assign(env, envLines(read(envFile), OPENCLAW_ENV));
+			Object.assign(env, envLines(read(envFile), OPENCLAW_ENV, true));
 		}
 		const value = (key) => userPath(string(env[key]));
 		// --profile sets the profile over the environment's, as OpenClaw's CLI does.
@@ -253,7 +257,7 @@ const JXA = String.raw`function run(argv) {
 		const fromEnv = (key) =>
 			string(env[key]) || string(dotenv[key]) || string(record(record(settings.env).vars)[key]);
 		const discordApiUrl = fromEnv('DISCORD_API_URL');
-		// Whether it is set, never its value: it gives a Discord channel in the config its default account.
+		// Whether it is set, never its value: it gives a Discord channel its default account.
 		const discordToken = fromEnv('DISCORD_BOT_TOKEN') !== '';
 		// The roster is agents.entries (current OpenClaw), else agents.list, even an empty one; with neither,
 		// one implicit agent main. Each entry is an object, its ID normalized, the first of each ID kept.
@@ -275,7 +279,13 @@ const JXA = String.raw`function run(argv) {
 		let owner = implicit ? 'main' : null;
 		if (marked.length === 1) owner = agentId(marked[0].id);
 		else if (listed.length === 1) owner = agentId(listed[0].id);
-		const channels = record(settings.channels);
+		// The gateway starts a channel the config doesn't have, from its environment alone, only when run with
+		// --ambient-channels (or its deprecated alias, --dev-ambient-channels), which a service install never
+		// writes: then DISCORD_BOT_TOKEN, the one channel variable read here, gives it Discord as though the
+		// config had that channel.
+		const channels = {...record(settings.channels)};
+		const ambient = job.args.includes('--ambient-channels') || job.args.includes('--dev-ambient-channels');
+		if (ambient && discordToken && !has(channels, 'discord')) channels.discord = {};
 		// The bindings OpenClaw routes by (an ACP one, type acp, routes nothing): the agent each points at, and
 		// the channel and account it names (none for the default account, * for every one), the account's ID
 		// normalized. One scoped to a peer, guild, team or roles gets its agent only some of the account's
@@ -330,10 +340,12 @@ const JXA = String.raw`function run(argv) {
 			for (const {agent, channel, account} of routes) {
 				if (agent !== id || channel === '') continue;
 				const accounts = accountsOf(channel);
-				// Every account for *; else the one named, as the channel spells it, or by its ID when the channel
-				// doesn't have it.
+				// Every account for *; else the one named, as OpenClaw looks one up: the channel's account of exactly
+				// that ID, else the first whose ID is that once normalized, as the channel spells it; else that ID.
+				const keys = Object.keys(record(record(channels[channel]).accounts));
+				const named = keys.includes(account) ? account : keys.find((each) => accountId(each) === account);
 				if (account === '*') for (const each of accounts) pairs.push([channel, each]);
-				else pairs.push([channel, accounts.find((each) => accountId(each) === account) || account]);
+				else pairs.push([channel, named || account]);
 			}
 			// The owner gets every account no unscoped binding names too: without bindings, every account of every
 			// channel.
