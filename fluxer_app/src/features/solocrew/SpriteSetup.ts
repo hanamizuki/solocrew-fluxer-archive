@@ -662,7 +662,7 @@ export function agentEdit(
  * What an agent's window starts with, besides its extra folders. Not its permission choice: the
  * status reads what the running window was started with, and its own note follows that.
  */
-const START_SETTINGS = ['claudeConfig', 'mainFolder', 'chatMode', 'model', 'effort'] as const;
+const START_SETTINGS = ['claudeConfig', 'mainFolder', 'chatMode', 'provider', 'model', 'effort'] as const;
 
 /** Whether `after` starts differently from `before`, so a window started before takes a restart. */
 export function needsRestart(before: SoloCrewAgent, after: SoloCrewAgent): boolean {

@@ -729,10 +729,11 @@ Agent and listed on the Agents tab, both through the settings API.
     provider, one of its models, or none for its default; with LM Studio, a model key as LM Studio names
     it, 1 to 200 ASCII letters, digits and `. _ - / @ :`, not starting with `-`, which a start needs. A
     save takes a known ID or none as the provider, and as the model none, an LM Studio key or one of the
-    listed models; a first save, and any save that sends the provider or the model, is refused when the
+    listed models; a first save, and any save that changes the provider or the model, is refused when the
     record it leaves has a model that doesn't fit its provider, saying what fits. Omitting a field keeps
     it, none clears it. A record read with a model that doesn't fit keeps it, so an edit of other fields
-    still saves, and starting it is refused until a model that fits is saved. Like the model, the
+    still saves, the form's too, which sends back the model it shows, and starting it is refused until a
+    model that fits is saved. Like the model, the
     provider can be saved while the agent runs, and its next start uses it; for an agent on a device it is
     among what takes the agent off its device's login list (see Agents on devices).
   - The check of a Claude config, here and on a device, also says whether that Mac has LM Studio
@@ -742,10 +743,9 @@ Agent and listed on the Agents tab, both through the settings API.
     Studio is chosen, lists the LLMs `lms ls --llm --json` lists on that Mac, each with its key
     (`modelKey`) and name (`displayName`, else its key), in its order; those LM Link shares from another
     machine (their `deviceIdentifier` names it) are left out, as is a key a save wouldn't take. It waits 15
-    seconds for `lms` and reads 1 MB of its answer at most, answers an empty list with a reason when `lms`
-    fails or doesn't answer in time, and says when the Mac has no LM Studio. On a device it is a script of
-    its own, so a slow `lms` never holds up the device's other reads, and the watchdog that ends `lms` there
-    holds nothing of the connection.
+    seconds for `lms`, answers an empty list with a reason when `lms` fails or doesn't answer in time, and
+    says when the Mac has no LM Studio. On a device it is a script of its own, so a slow `lms` never holds
+    up the device's other reads, and the watchdog that ends `lms` there holds nothing of the connection.
   - Channels: on a Mac whose Claude Code managed settings are there but don't set `channelsEnabled: true`,
     a session authenticated with a key (`ANTHROPIC_AUTH_TOKEN` or `ANTHROPIC_API_KEY`) shows `--channels
     blocked by org policy`: the plugin's server still runs, so the agent looks fine, but no message arrives
@@ -755,10 +755,11 @@ Agent and listed on the Agents tab, both through the settings API.
     Code merges them: the file first, then the folder's files in name order, a later one winning a key.
     Channels are allowed when none of these is there, or when the merged `channelsEnabled` is `true`;
     otherwise the check names the file whose value decided (the last that set `channelsEnabled`, else
-    `managed-settings.json`, else the folder), and a file or folder that is there but can't be read or
-    parsed blocks them and is named (Claude Code refuses to start on one anyway). A device's scripts
-    report each of these as its text or unreadable, the names in base64, leave out what isn't there, and
-    this Mac merges them. MDM profiles and server-managed settings aren't read.
+    `managed-settings.json`, else the folder). An empty file counts as `{}`, as Claude Code counts it; one
+    that doesn't parse, or a file or folder that can't be read, blocks them and is named (Claude Code
+    refuses to start on one that doesn't parse; what one that can't be read sets can't be told). A
+    device's scripts report each of these as its text or unreadable, the names in base64, leave out what
+    isn't there, and this Mac merges them. MDM profiles and server-managed settings aren't read.
   - Starting: an agent with a provider starts as any agent does (the window checks, the sign-in check,
     `bun`, the plugin and its patch, the state file, the window and a device's login list), with these
     additions. Its config must stay signed in to claude.ai: in one that isn't, `--channels` is ignored
@@ -778,8 +779,9 @@ Agent and listed on the Agents tab, both through the settings API.
     drop-ins, read the same way here and from a device's inspection) sets in its `env`
     `ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`,
     `ANTHROPIC_UNIX_SOCKET`, one of the `CLAUDE_CODE_USE_*` switches (`_BEDROCK`, `_VERTEX`, `_FOUNDRY`,
-    `_GATEWAY`, `_ANTHROPIC_AWS`, `_ANTHROPIC_GOOGLE_CLOUD`, `_MANTLE`) or
-    `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` (`start-error`, naming the file and the variable): Claude
+    `_GATEWAY`, `_ANTHROPIC_AWS`, `_ANTHROPIC_GOOGLE_CLOUD`, `_MANTLE`),
+    `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`, `CLAUDE_CODE_DISABLE_FEATURE_FLAGS`, `DISABLE_GROWTHBOOK`,
+    `DISABLE_TELEMETRY` or `DO_NOT_TRACK` (`start-error`, naming the file and the variable): Claude
     Code applies a settings file's `env` over the window's environment, and only command-line flags
     outrank it, so the window can't override them. Restart stops the agent first, as always, and a
     refused start leaves it stopped with the problem shown, as an expired sign-in does.
@@ -791,7 +793,8 @@ Agent and listed on the Agents tab, both through the settings API.
     `ANTHROPIC_FEDERATION_RULE_ID`, `CLAUDE_CODE_OAUTH_TOKEN`, `CLAUDE_CODE_SUBAGENT_MODEL`, the
     `CLAUDE_CODE_USE_*` switches, `ANTHROPIC_UNIX_SOCKET`, `CLAUDE_CODE_MAX_CONTEXT_TOKENS`,
     `CLAUDE_CODE_AUTO_COMPACT_WINDOW`, `CLAUDE_CODE_MAX_OUTPUT_TOKENS`,
-    `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`, `DISABLE_TELEMETRY`, `API_TIMEOUT_MS` and
+    `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`, `CLAUDE_CODE_DISABLE_FEATURE_FLAGS`, `DISABLE_GROWTHBOOK`,
+    `DISABLE_TELEMETRY`, `DO_NOT_TRACK`, `API_TIMEOUT_MS` and
     `LMS_SERVER_HOST`), whatever the tmux server or the user's startup files set, then exports each entry,
     with globbing off as the extra folders are read, then runs the LM Studio step; the start's keys come
     after all of it, so a key in a variable the unset names is never cleared again and the step never sees
@@ -801,10 +804,12 @@ Agent and listed on the Agents tab, both through the settings API.
     doesn't ask (Claude Code's authentication docs, "Authentication precedence"), and every listed
     provider's own Claude Code guide uses it. The model goes with `--model`, as always (for LM Studio, its
     key). No provider's environment ever has `ANTHROPIC_MODEL`, `CLAUDE_CODE_EFFORT_LEVEL` (the agent's
-    effort applies, as always), `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` (it stops Claude Code's feature
-    flags, and the channels switch defaults to off; some providers' guides set it) or
-    `DISABLE_TELEMETRY`. An agent without a provider, and the Steward, get none of this: their environment
-    and arguments are as before, but for the three variables, empty.
+    effort applies, as always) or one of the variables that skip the feature flags Claude Code fetches
+    (`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`, `CLAUDE_CODE_DISABLE_FEATURE_FLAGS`, its older name
+    `DISABLE_GROWTHBOOK`, `DISABLE_TELEMETRY` and `DO_NOT_TRACK`; Claude Code's env-vars docs, "Features
+    that need feature-flag fetching"): without those flags the channels switch defaults to off, and some
+    providers' guides set one. An agent without a provider, and the Steward, get none of this: their
+    environment and arguments are as before, but for the three variables, empty.
   - LM Studio's environment: every model slot (`ANTHROPIC_DEFAULT_FABLE_MODEL`, `_OPUS_`, `_SONNET_` and
     `_HAIKU_MODEL`) and `CLAUDE_CODE_SUBAGENT_MODEL` are the agent's model, so subagents and background
     work stay on that Mac; `ANTHROPIC_AUTH_TOKEN=lmstudio`, a fixed placeholder LM Studio doesn't check and
@@ -818,9 +823,11 @@ Agent and listed on the Agents tab, both through the settings API.
   - The LM Studio step, fixed text with no secret beside the window script, reaches the window in a
     variable of its own, so a device's login list replays it and an LM Studio agent started there at login
     loads its model the same way. The window runs it under a lock beside the agents' state folders
-    (`lockf`, 10 minutes at most), so two agents' steps on one Mac never load a model twice. LM Studio
-    needs the model loaded with a long enough context first: one it loads on the first request gets 8,192
-    tokens, and Claude Code's first request fails. So the step, with LM Studio's `~/.lmstudio/bin/lms`:
+    (`lockf`, 10 minutes at most), so two agents' steps on one Mac never load a model twice, and with
+    nothing on its standard input, so a question `lms` asked fails the step at once rather than waiting
+    unseen. LM Studio needs the model loaded with a long enough context first: one it loads on the first
+    request gets 8,192 tokens, and Claude Code's first request fails. So the step, with LM Studio's
+    `~/.lmstudio/bin/lms`:
     fails when it isn't there; reads `lms server status --json` and, while the server isn't running,
     starts it with `--bind 127.0.0.1` (this Mac only, whatever `LMS_SERVER_HOST` says) and reads it again;
     reads `lms ps --json` for the model loaded under its key as the identifier, keeping one loaded with at
@@ -853,7 +860,10 @@ Agent and listed on the Agents tab, both through the settings API.
     after its Mac's managed settings changed starts anyway, as an expired sign-in isn't checked there
     either; the next start from the app refuses it. Model slots a config's settings pin
     (`ANTHROPIC_DEFAULT_*_MODEL` in its `env`) outrank the provider's; only the main model is safe, through
-    `--model`.
+    `--model`. A build before model providers reads an agent on one as an agent on its Claude config's own
+    account and starts it there; when it saves SoloCrew's config it keeps the provider but clears a model
+    that isn't one of Claude Code's aliases, so an LM Studio agent then waits for its model to be chosen
+    again.
 
 ### Creating an agent
 

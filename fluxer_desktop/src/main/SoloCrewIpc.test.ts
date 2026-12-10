@@ -814,6 +814,13 @@ describe('agents', () => {
 			provider: 'lmstudio',
 			model: 'qwen3.8-max[1m]',
 		});
+		// As the form saves an edit: the model it shows sent back unchanged, with the other fields. Only a
+		// model or provider that changes has to fit.
+		await expect(save({id, effort: 'high', model: 'qwen3.8-max[1m]', provider: 'lmstudio'})).resolves.toMatchObject({
+			effort: 'high',
+			model: 'qwen3.8-max[1m]',
+		});
+		await expect(save({id, model: 'glm-5.3[1m]'})).rejects.toThrow('With LM Studio, an agent’s model is a model key');
 		vi.mocked(startSprite).mockResolvedValueOnce(running);
 		await call(SOLOCREW_CHANNELS.startAgent, id);
 		expect(startSprite).toHaveBeenLastCalledWith(

@@ -797,7 +797,10 @@ describe('the window script, in every login shell', () => {
 		'CLAUDE_CODE_AUTO_COMPACT_WINDOW',
 		'CLAUDE_CODE_MAX_OUTPUT_TOKENS',
 		'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC',
+		'CLAUDE_CODE_DISABLE_FEATURE_FLAGS',
+		'DISABLE_GROWTHBOOK',
 		'DISABLE_TELEMETRY',
+		'DO_NOT_TRACK',
 		'API_TIMEOUT_MS',
 		'LMS_SERVER_HOST',
 	];
@@ -948,11 +951,6 @@ describe('the window script, in every login shell', () => {
 				},
 			];
 			for (const {values, args} of cases) {
-				expect(values).toMatchObject({
-					SOLOCREW_PROVIDER_ENV: '',
-					SOLOCREW_LMSTUDIO_MODEL: '',
-					SOLOCREW_LMSTUDIO_STEP: '',
-				});
 				const launched = launchDumped(shell, values);
 				expect(launched.args).toEqual(args);
 				// Everything it was given, what it inherited from elsewhere included, but what the window always sets.
@@ -2378,21 +2376,28 @@ describe('checking and starting the Steward, with every command answered by the 
 			expect(channelsBlockedBy(managed, [dropIn('10-a.json', '{"env": {}}')])).toBe(
 				'/Library/Application Support/ClaudeCode/managed-settings.d',
 			);
-			for (const text of [null, '', '[]', 'null', '{"channelsEnabled": tr']) {
+			for (const text of [null, '[]', 'null', '{"channelsEnabled": tr']) {
 				expect(
 					channelsBlockedBy(managed, [dropIn('10-a.json', '{"channelsEnabled": true}'), dropIn('20-b.json', text)]),
 				).toBe(dropIn('20-b.json', text).path);
 			}
+			// An empty one counts as {}, as Claude Code counts it.
+			expect(channelsBlockedBy(managed, [{path: managed, text: ''}])).toBe(managed);
+			expect(
+				channelsBlockedBy(managed, [{path: managed, text: ''}, dropIn('10-a.json', '{"channelsEnabled": true}')]),
+			).toBeNull();
 		});
 
 		it('refuses where the sign-in check refuses, before bun, the plugin or the window, saying why', async () => {
-			const {paths} = fakeMac({tools: ['tmux', 'claude', 'bun'], pluginInstalled: true});
+			// No bun on the login shell's PATH: a start that went on would try SoloCrew's own and then download one.
+			const {paths} = fakeMac({tools: ['tmux', 'claude'], pluginInstalled: true});
 			mkdirSync(config(), {recursive: true});
 			const refused = async (overrides: Partial<SpriteStart>, problem: string, reason: string) => {
 				fake.calls.length = 0;
 				await expect(startScout(paths, overrides)).resolves.toMatchObject({state: 'failed', problem, reason});
 				expect(ran('claude').map((call) => call.args.join(' '))).toEqual(['auth status']);
 				expect(ran('bun')).toEqual([]);
+				expect(ran('curl')).toEqual([]);
 				expect(opened()).toEqual([]);
 			};
 			await refused(
@@ -2425,6 +2430,13 @@ describe('checking and starting the Steward, with every command answered by the 
 				{provider: 'lmstudio', model: KEY},
 				'start-error',
 				`${settings} sets ANTHROPIC_BASE_URL in its env, which outranks what SoloCrew sets for the agent’s model provider`,
+			);
+			// As does one that skips the feature flags Claude Code fetches, which the channels switch needs.
+			writeFileSync(settings, JSON.stringify({env: {DO_NOT_TRACK: '1'}}));
+			await refused(
+				{provider: 'lmstudio', model: KEY},
+				'start-error',
+				`${settings} sets DO_NOT_TRACK in its env, which outranks what SoloCrew sets for the agent’s model provider`,
 			);
 			rmSync(settings);
 			const dropIn = managedFile('20-quiet.json', {env: {CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1'}});

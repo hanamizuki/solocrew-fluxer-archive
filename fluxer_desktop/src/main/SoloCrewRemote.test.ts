@@ -758,7 +758,7 @@ describe.skipIf(!MAC)('reading a device for the form', () => {
 			// It would leave a mark, were it run.
 			executable(path.join(deviceHome(), '.lmstudio', 'bin', 'lms'), `#!/bin/sh\ntouch '${deviceHome()}/lms-ran'\n`);
 			mkdirSync(dropIns, {recursive: true});
-			// Empty, and the last line of what the device says of them: not JSON, so channels are off.
+			// Empty, and the last line of what the device says of them: it counts as {}, which leaves channels off.
 			writeFileSync(managed, '');
 			await expect(check()).resolves.toMatchObject({lmStudio: true, providerChannelsBlockedBy: managed});
 			expect(existsSync(path.join(deviceHome(), 'lms-ran'))).toBe(false);

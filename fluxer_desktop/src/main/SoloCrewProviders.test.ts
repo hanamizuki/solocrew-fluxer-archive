@@ -78,7 +78,10 @@ describe('the model providers', () => {
 			'ANTHROPIC_MODEL',
 			'CLAUDE_CODE_EFFORT_LEVEL',
 			'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC',
+			'CLAUDE_CODE_DISABLE_FEATURE_FLAGS',
+			'DISABLE_GROWTHBOOK',
 			'DISABLE_TELEMETRY',
+			'DO_NOT_TRACK',
 		]) {
 			expect(environment).not.toHaveProperty(name);
 		}

@@ -960,6 +960,7 @@ describe('needsRestart', () => {
 			{extraFolders: []},
 			{extraFolders: ['/Users/someone/Notes', '/Users/someone/Docs']},
 			{chatMode: 'thread'},
+			{provider: 'lmstudio'},
 			{model: 'sonnet'},
 			{effort: 'high'},
 		];

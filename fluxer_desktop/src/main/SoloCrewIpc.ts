@@ -901,11 +901,12 @@ async function saveAgent(paths: SoloCrewPaths, value: unknown, facts: DeviceFact
 		throw new Error('This agent was set up by another account or on another server');
 	}
 	// The provider and the model the record is left with fit together, for a new agent and for a save that
-	// sends either. One read with a model that doesn't fit keeps it through a save of other fields: its start
-	// is refused until a model that fits is saved.
-	if (current === null || sent.provider !== undefined || sent.model !== undefined) {
-		const provider = sent.provider !== undefined ? sent.provider : (current?.provider ?? null);
-		const model = sent.model !== undefined ? sent.model : (current?.model ?? null);
+	// changes either. One read with a model that doesn't fit keeps it through a save of other fields, the
+	// form's included, which sends back the model it shows: its start is refused until a model that fits is
+	// saved.
+	const changes = (field: 'provider' | 'model') => sent[field] !== undefined && sent[field] !== current?.[field];
+	if (current === null || changes('provider') || changes('model')) {
+		const {provider = current?.provider ?? null, model = current?.model ?? null} = sent;
 		if (!modelFits(provider, model)) throw new Error(fittingModels(provider));
 	}
 	const agent = mergeAgent(current, id, fields);
@@ -922,7 +923,7 @@ async function saveAgent(paths: SoloCrewPaths, value: unknown, facts: DeviceFact
 /** What fits as the model of an agent on `provider` (null: the Claude config's own account), for a save refused one. */
 function fittingModels(provider: string | null): string {
 	const known = soloCrewProvider(provider);
-	if (provider === null || known === undefined) {
+	if (known === undefined) {
 		return `On its Claude config’s own account, an agent’s model is one of ${SOLOCREW_MODELS.join(', ')}, or none for the config’s own`;
 	}
 	if (known.id === LMSTUDIO) {

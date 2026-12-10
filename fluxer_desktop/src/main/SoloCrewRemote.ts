@@ -47,7 +47,7 @@ import {
 	findSpriteWindow,
 	HOMEBREW_FOLDERS,
 	isDefaultClaudeConfig,
-	LMSTUDIO_LIST_BYTES,
+	LMSTUDIO_LIST_MS,
 	lastLines,
 	MANAGED_SETTINGS,
 	mergeClaudeStateData,
@@ -379,8 +379,8 @@ managed_file() {
 	if [ -f "$1" ] && ms_t=$(/usr/bin/base64 2>/dev/null < "$1"); then printf 'file\t%s\t%s\n' "$ms_n" "$ms_t"
 	else printf 'unreadable\t%s\n' "$ms_n"; fi
 }
-# Whether LM Studio is there: its lms, looked at and never run.
-lmstudio() { [ -f "$HOME/.lmstudio/bin/lms" ] && [ -x "$HOME/.lmstudio/bin/lms" ] && say lmstudio 1; }
+# Whether LM Studio is there: its lms is an executable file, looked at and never run.
+lmstudio() { [ -f "$HOME/.lmstudio/bin/lms" ] && [ -x "$HOME/.lmstudio/bin/lms" ]; }
 state_path() {
 	if [ "$config" = "$HOME/.claude" ]; then state="$HOME/.claude.json"; else state="$config/.claude.json"; fi
 	# A legacy .config.json in the config folder that Claude Code still uses, picked as this Mac's start
@@ -488,22 +488,22 @@ say home "$HOME"
 search=$(tools_path)
 tmux=$(find_tool tmux); claude=$(find_tool claude); brew=$(find_tool brew)
 say tmux "$tmux"; say claude "$claude"; say brew "$brew"; say git_path "$(find_git)"
-lmstudio
-[ -n "$claude" ] && [ -d "$config" ] && say folder 1
-managed_settings "$managed"
+lmstudio && say lmstudio 1
 if [ -n "$claude" ] && [ -d "$config" ]; then
+	say folder 1
 	section auth; claude_run auth status 2>/dev/null
 	section plugins; claude_run plugin list --json 2>/dev/null
 fi
+managed_settings "$managed"
 finish`;
 
 // The LLMs LM Studio has there, for the form once LM Studio is chosen: a script of its own, so a slow lms never
 // holds up the device's other reads. lms runs in the background, ended after $1 seconds by a watchdog whose
-// output goes nowhere (so the connection never waits for it); then its code, its list cut at $2 bytes and its
-// error's last lines, the two in base64.
-const LMSTUDIO_MODELS = `seconds=$1 max=$2 lms="$HOME/.lmstudio/bin/lms"
+// output goes nowhere (so the connection never waits for it); then its code, its list and its error's last
+// lines, the two in base64.
+const LMSTUDIO_MODELS = `seconds=$1 lms="$HOME/.lmstudio/bin/lms"
 section values
-[ -f "$lms" ] && [ -x "$lms" ] || { say missing 1; finish; }
+lmstudio || { say missing 1; finish; }
 o=$(mktemp) && e=$(mktemp) || exit 3
 "$lms" ls --llm --json > "$o" 2> "$e" &
 p=$!
@@ -512,7 +512,7 @@ k=$!
 wait "$p"; r=$?
 kill "$k" 2> /dev/null
 say code "$r"
-section list; head -c "$max" "$o" | /usr/bin/base64
+section list; /usr/bin/base64 < "$o"
 section error; tail -n 3 "$e" | /usr/bin/base64
 rm -f "$o" "$e"
 finish`;
@@ -755,7 +755,7 @@ say tmux "$tmux"; say claude "$claude"; say bun "$bun"
 [ -d "$config" ] && say folder 1
 say git "$git_state"; say git_reason "$git_reason"
 say main_checkout "$(main_of "$main_root")"
-lmstudio
+lmstudio && say lmstudio 1
 if [ -n "$list" ] && pl=$(mktemp); then
 	printf '%s' "$list" > "$pl"
 	i=0
@@ -1713,9 +1713,9 @@ export async function lmStudioModelsOnDevice(
 	tools: DeviceTools,
 	paths: SoloCrewPaths,
 	device: SoloCrewDeviceRecord,
-	seconds = 15,
+	seconds = LMSTUDIO_LIST_MS / 1000,
 ): Promise<SoloCrewLmStudioModels> {
-	const answer = await askDevice(tools, paths, device, LMSTUDIO_MODELS, [String(seconds), String(LMSTUDIO_LIST_BYTES)]);
+	const answer = await askDevice(tools, paths, device, LMSTUDIO_MODELS, [String(seconds)]);
 	if (!answer.ok) throw new Error(`Couldn’t reach ${device.name}: ${answer.reason}`);
 	if (answer.values.has('missing')) return {installed: false, models: [], reason: null};
 	const decoded = (section: string) => Buffer.from(answer.sections.get(section) ?? '', 'base64').toString('utf8');

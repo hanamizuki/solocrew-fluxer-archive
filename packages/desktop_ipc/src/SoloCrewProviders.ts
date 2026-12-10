@@ -128,7 +128,8 @@ export function modelFits(provider: string | null, model: string | null): boolea
  * total-tokens reminder and the attribution header would change the prompt from turn to turn, which LM
  * Studio's prompt cache can't reuse; LM Studio sends nothing until a tool call is complete, hence the long
  * timeouts. Never ANTHROPIC_MODEL (the model goes with --model), CLAUDE_CODE_EFFORT_LEVEL (the agent's effort
- * applies), CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC (it turns channels off) or DISABLE_TELEMETRY.
+ * applies) or a variable that skips Claude Code's feature flags, such as CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC
+ * or DISABLE_TELEMETRY (channels are off without them).
  */
 export function lmStudioEnvironment(model: string): Readonly<Record<string, string>> {
 	return {

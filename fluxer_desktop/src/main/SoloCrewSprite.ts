@@ -35,7 +35,6 @@ import {
 	isLmStudioModel,
 	LMSTUDIO,
 	lmStudioEnvironment,
-	modelFits,
 	soloCrewProvider,
 } from '@fluxer/desktop_ipc/src/SoloCrewProviders';
 
@@ -57,24 +56,16 @@ export const CLAUDE_SETTINGS_FILE = 'claude-settings.json';
 export const CLAUDE_SETTINGS_TEXT = `${JSON.stringify({skipDangerousModePermissionPrompt: true}, null, 2)}\n`;
 const CLAUDE = `claude --allowedTools ${CHANNEL_TOOLS} --channels plugin:${DISCORD_PLUGIN}`;
 const CLAUDE_WITHOUT_ASKING = `claude --dangerously-skip-permissions --settings "$SOLOCREW_DISCORD_STATE_DIR/${CLAUDE_SETTINGS_FILE}" --allowedTools ${CHANNEL_TOOLS} --channels plugin:${DISCORD_PLUGIN}`;
-// fork: for an agent on a model provider, what could send claude's requests elsewhere, pick another
-// credential or turn channels off, whatever the tmux server or the user's startup files set; the
-// provider's own environment then sets what it needs (code.claude.com/docs/en/env-vars).
-const PROVIDER_UNSET = [
-	'ANTHROPIC_API_KEY',
-	'ANTHROPIC_AUTH_TOKEN',
+// fork: what a settings file's env or the window's environment may set that sends claude's requests
+// elsewhere, picks another credential or turns channels off (code.claude.com/docs/en/env-vars). Claude
+// Code applies a settings file's env over the window's environment, and only command-line flags outrank
+// it, so the window can't override these for an agent on a model provider: providerRefusal refuses its
+// start when one of its settings files sets one.
+const PROVIDER_ROUTING = [
 	'ANTHROPIC_BASE_URL',
-	'ANTHROPIC_MODEL',
-	'ANTHROPIC_SMALL_FAST_MODEL',
-	'ANTHROPIC_DEFAULT_FABLE_MODEL',
-	'ANTHROPIC_DEFAULT_OPUS_MODEL',
-	'ANTHROPIC_DEFAULT_SONNET_MODEL',
-	'ANTHROPIC_DEFAULT_HAIKU_MODEL',
-	'ANTHROPIC_CUSTOM_HEADERS',
-	'ANTHROPIC_PROFILE',
-	'ANTHROPIC_FEDERATION_RULE_ID',
+	'ANTHROPIC_AUTH_TOKEN',
+	'ANTHROPIC_API_KEY',
 	'CLAUDE_CODE_OAUTH_TOKEN',
-	'CLAUDE_CODE_SUBAGENT_MODEL',
 	'CLAUDE_CODE_USE_BEDROCK',
 	'CLAUDE_CODE_USE_VERTEX',
 	'CLAUDE_CODE_USE_FOUNDRY',
@@ -84,11 +75,32 @@ const PROVIDER_UNSET = [
 	'CLAUDE_CODE_USE_MANTLE',
 	// Sends claude's requests through a socket instead (claude ssh).
 	'ANTHROPIC_UNIX_SOCKET',
+	// Each skips the feature flags Claude Code fetches, and the channels switch is off without them; some
+	// providers' guides set one.
+	'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC',
+	'CLAUDE_CODE_DISABLE_FEATURE_FLAGS',
+	'DISABLE_GROWTHBOOK',
+	'DISABLE_TELEMETRY',
+	'DO_NOT_TRACK',
+];
+// For an agent on a model provider, PROVIDER_ROUTING and the rest of what Claude Code reads for its model
+// requests, and LMS_SERVER_HOST, whatever the tmux server or the user's startup files set; the provider's
+// own environment then sets what it needs.
+const PROVIDER_UNSET = [
+	...PROVIDER_ROUTING,
+	'ANTHROPIC_MODEL',
+	'ANTHROPIC_SMALL_FAST_MODEL',
+	'ANTHROPIC_DEFAULT_FABLE_MODEL',
+	'ANTHROPIC_DEFAULT_OPUS_MODEL',
+	'ANTHROPIC_DEFAULT_SONNET_MODEL',
+	'ANTHROPIC_DEFAULT_HAIKU_MODEL',
+	'ANTHROPIC_CUSTOM_HEADERS',
+	'ANTHROPIC_PROFILE',
+	'ANTHROPIC_FEDERATION_RULE_ID',
+	'CLAUDE_CODE_SUBAGENT_MODEL',
 	'CLAUDE_CODE_MAX_CONTEXT_TOKENS',
 	'CLAUDE_CODE_AUTO_COMPACT_WINDOW',
 	'CLAUDE_CODE_MAX_OUTPUT_TOKENS',
-	'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC',
-	'DISABLE_TELEMETRY',
 	'API_TIMEOUT_MS',
 	'LMS_SERVER_HOST',
 ];
@@ -171,11 +183,13 @@ export const WINDOW_SCRIPT = `/bin/sh -c '${LAUNCH_SCRIPT}'; exec "$SHELL" -l`;
  * Claude Code can talk to the server with the placeholder token (a local GET, no model request) and prints
  * `<port> <context>`, the only thing on standard output: every message goes to standard error, which stays in
  * the window, with printf, as sh's echo would read a backslash in lms's last line, and lms's own output is
- * kept out but for a failed load's last line. JSON is read with plutil, as a Mac needn't have jq, from a
- * temporary file the step removes. Under 2 KB: it goes in the same tmux command as the window script, the
- * chat-mode instructions and up to 4 KB of extra folders.
+ * kept out but for a failed load's last line. It runs with nothing on its standard input, so a question lms
+ * asked fails the step at once rather than waiting unseen. JSON is read with plutil, as a Mac needn't have
+ * jq, from a temporary file the step removes. Under 2 KB: it goes in the same tmux command as the window
+ * script, the chat-mode instructions and up to 4 KB of extra folders.
  */
-export const LMSTUDIO_STEP = String.raw`lms=$HOME/.lmstudio/bin/lms m=$1 port= c= max=
+export const LMSTUDIO_STEP = String.raw`exec </dev/null
+lms=$HOME/.lmstudio/bin/lms m=$1 port= c=
 f() { printf '%s\n' "$1" >&2; exit 1; }
 [ -f "$lms" ] && [ -x "$lms" ] || f "LM Studio isn’t installed on this Mac"
 j=$(mktemp) || exit 1
@@ -184,24 +198,20 @@ v() { /usr/bin/plutil -extract "$1" raw -expect "$2" -o - "$j" 2>/dev/null; }
 here() { ! v $1.deviceIdentifier string >/dev/null; }
 up() { "$lms" server status --json >"$j" 2>/dev/null && [ "$(v running bool)" = true ] && port=$(v port integer); }
 up || { "$lms" server start --bind 127.0.0.1 >/dev/null 2>&1; up; } || f "LM Studio’s server didn’t start; open LM Studio and start the agent again"
-ctx() {
-	"$lms" ps --json >"$j" 2>/dev/null || return 1
+pick() {
 	i=0
-	while k=$(v $i.identifier string); do
-		[ "$k" = "$m" ] && here $i && { v $i.contextLength integer; return; }
+	while k=$(v $i.$1 string); do
+		[ "$k" = "$m" ] && here $i && { v $i.$2 integer; return; }
 		i=$((i + 1))
 	done
 	return 1
 }
+ctx() { "$lms" ps --json >"$j" 2>/dev/null && pick identifier contextLength; }
 if c=$(ctx); then
 	[ "$c" -ge 65536 ] || f "LM Studio has $m loaded with only $c tokens of context, too few for Claude Code; unload it in LM Studio and start the agent again"
 else
 	"$lms" ls --llm --json >"$j" 2>/dev/null
-	i=0
-	while k=$(v $i.modelKey string); do
-		[ "$k" = "$m" ] && here $i && { max=$(v $i.maxContextLength integer); break; }
-		i=$((i + 1))
-	done
+	max=$(pick modelKey maxContextLength)
 	[ -n "$max" ] || f "LM Studio has no model $m"
 	[ "$max" -ge 65536 ] || f "$m’s context is too short for Claude Code"
 	[ "$max" -le 131072 ] || max=131072
@@ -749,7 +759,7 @@ export async function checkSprite(
 	// fork: what an agent on a model provider needs of this Mac; LM Studio is only looked for, never run.
 	const here = {
 		lmStudio: (await lmStudioTool(homedir)) !== null,
-		providerChannelsBlockedBy: await providerChannelsBlockedBy(managed),
+		providerChannelsBlockedBy: channelsBlockedBy(managed, await managedSettingsHere(managed)),
 	};
 	if (claude === null) {
 		return {missing, loggedIn: null, subscription: null, pluginInstalled: null, loginCommand: login, ...here};
@@ -1016,9 +1026,10 @@ export interface SettingsText {
  * server still runs, so the agent looks fine but no message arrives. A Claude account's agent there is
  * unaffected: Pro, Max and Ultra accounts skip that check. `files` are the managed settings file and then
  * each *.json in the managed-settings.d folder beside it, in name order, which Claude Code merges in that
- * order, a later one winning a key. One that can't be read or isn't a JSON object is named (Claude Code
- * refuses to start on one anyway); else the last that sets `channelsEnabled`, else the managed settings
- * file or, without it, the folder.
+ * order, a later one winning a key. An empty one counts as `{}`, as Claude Code counts it. One that isn't a
+ * JSON object is named (Claude Code refuses to start on one), and so is one that can't be read, as what it
+ * sets can't be told; else the last that sets `channelsEnabled`, else the managed settings file or,
+ * without it, the folder.
  * ponytail: MDM profiles and server-managed settings aren't read; add them when someone runs SoloCrew on a
  * Mac that has them.
  */
@@ -1028,7 +1039,7 @@ export function channelsBlockedBy(managed: string, files: ReadonlyArray<Settings
 	for (const file of files) {
 		let settings: unknown = null;
 		try {
-			settings = file.text === null ? null : JSON.parse(file.text);
+			settings = file.text === null ? null : JSON.parse(file.text || '{}');
 		} catch {}
 		if (!isPlainObject(settings)) return file.path;
 		if (Object.hasOwn(settings, 'channelsEnabled')) {
@@ -1063,34 +1074,10 @@ async function managedSettingsHere(managed: string): Promise<Array<SettingsText>
 	return files.filter((file) => file !== null);
 }
 
-/** channelsBlockedBy for this Mac's managed settings. */
-async function providerChannelsBlockedBy(managed: string = MANAGED_SETTINGS): Promise<string | null> {
-	return channelsBlockedBy(managed, await managedSettingsHere(managed));
-}
-
 /** LM Studio's command-line tool on a Mac whose home is `homedir`; LM Studio puts it there. */
 function lmStudioTool(homedir: string): Promise<string | null> {
 	return findOnPath('lms', path.join(homedir, '.lmstudio', 'bin'));
 }
-
-// What a settings file's `env` may set that sends claude's requests elsewhere, picks another credential or
-// turns channels off: Claude Code applies a settings file's env over the window's environment, and only
-// command-line flags outrank it, so the window can't override these for an agent on a model provider.
-const PROVIDER_SETTINGS_VARIABLES = [
-	'ANTHROPIC_BASE_URL',
-	'ANTHROPIC_AUTH_TOKEN',
-	'ANTHROPIC_API_KEY',
-	'CLAUDE_CODE_OAUTH_TOKEN',
-	'CLAUDE_CODE_USE_BEDROCK',
-	'CLAUDE_CODE_USE_VERTEX',
-	'CLAUDE_CODE_USE_FOUNDRY',
-	'CLAUDE_CODE_USE_GATEWAY',
-	'CLAUDE_CODE_USE_ANTHROPIC_AWS',
-	'CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD',
-	'CLAUDE_CODE_USE_MANTLE',
-	'ANTHROPIC_UNIX_SOCKET',
-	'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC',
-];
 
 /** What a start of an agent on a model provider knows of the Mac it runs on, here or on a device. */
 interface ProviderFacts {
@@ -1125,9 +1112,7 @@ export function providerRefusal(
 	}
 	// ponytail: every cloud provider is refused here until the key store hands it its key.
 	if (known.keyName !== null) return {problem: 'provider-key-missing', reason: `The ${known.name} API key isn’t set`};
-	if (model === null || !modelFits(provider, model)) {
-		return {problem: 'start-error', reason: 'No LM Studio model is chosen for the agent'};
-	}
+	if (!isLmStudioModel(model)) return {problem: 'start-error', reason: 'No LM Studio model is chosen for the agent'};
 	if (!facts.lmStudio) return {problem: 'start-error', reason: `LM Studio isn’t installed on ${facts.mac}`};
 	if (facts.channelsBlockedBy !== null) {
 		return {
@@ -1137,7 +1122,7 @@ export function providerRefusal(
 	}
 	for (const file of facts.settings) {
 		// One that can't be read already blocks channels, above.
-		const name = file.text === null ? null : settingsEnvSets(file.text, PROVIDER_SETTINGS_VARIABLES);
+		const name = file.text === null ? null : settingsEnvSets(file.text, PROVIDER_ROUTING);
 		if (name !== null) {
 			return {
 				problem: 'start-error',
@@ -1148,9 +1133,8 @@ export function providerRefusal(
 	return null;
 }
 
-// How long the form waits for LM Studio's list, and how much of it is read.
-const LMSTUDIO_LIST_MS = 15_000;
-export const LMSTUDIO_LIST_BYTES = 1024 * 1024;
+// How long the form waits for LM Studio's list.
+export const LMSTUDIO_LIST_MS = 15_000;
 
 /**
  * The LLMs `lms ls --llm --json` listed, from what it printed: in its order, each with its key and name,
@@ -1169,28 +1153,17 @@ export function readLmStudioList(code: number | null, stdout: string, stderr: st
 	if (!Array.isArray(entries)) return failed('LM Studio’s list of models couldn’t be read');
 	const models = entries.flatMap((entry: unknown) => {
 		if (!isPlainObject(entry) || !isLmStudioModel(entry.modelKey) || entry.deviceIdentifier != null) return [];
-		const name = typeof entry.displayName === 'string' && entry.displayName.trim() !== '' ? entry.displayName : null;
-		return [{key: entry.modelKey, name: name ?? entry.modelKey}];
+		const name = entry.displayName;
+		return [{key: entry.modelKey, name: typeof name === 'string' && name.trim() !== '' ? name : entry.modelKey}];
 	});
 	return {installed: true, models, reason: null};
 }
 
 /** The LLMs LM Studio has on this Mac, for an agent here; lms gets 15 seconds. */
-export async function lmStudioModelsHere(
-	homedir: string = os.homedir(),
-	timeoutMs: number = LMSTUDIO_LIST_MS,
-): Promise<SoloCrewLmStudioModels> {
+export async function lmStudioModelsHere(homedir: string = os.homedir()): Promise<SoloCrewLmStudioModels> {
 	const lms = await lmStudioTool(homedir);
 	if (lms === null) return {installed: false, models: [], reason: null};
-	const listed = await run(
-		lms,
-		['ls', '--llm', '--json'],
-		process.env,
-		timeoutMs,
-		undefined,
-		undefined,
-		LMSTUDIO_LIST_BYTES,
-	);
+	const listed = await run(lms, ['ls', '--llm', '--json'], process.env, LMSTUDIO_LIST_MS);
 	return readLmStudioList(listed.code, listed.stdout, listed.stderr);
 }
 
