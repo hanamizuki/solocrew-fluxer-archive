@@ -1557,6 +1557,24 @@ describe('Stewards on devices', () => {
 		}
 	});
 
+	it('removes a key from the paired Macs even when this Mac can’t, and answers failed for this Mac', async () => {
+		// A folder by the key's name, which removing a key refuses on any platform, as macOS's immutable flag does.
+		const folder = path.join(soloCrewPaths().keysDir, 'EXAMPLE_KEY');
+		mkdirSync(folder, {recursive: true});
+		vi.mocked(removeKeyOnDevice)
+			.mockReset()
+			.mockImplementation(async (_tools, _paths, on) => ({device: on.id, outcome: 'removed', reason: null}));
+		try {
+			await expect(call(SOLOCREW_CHANNELS.removeKey, 'EXAMPLE_KEY')).resolves.toEqual([
+				{device: 'local', outcome: 'failed', reason: expect.stringContaining('EISDIR')},
+				{device: STUDIO.id, outcome: 'removed', reason: null},
+				{device: MINI.id, outcome: 'removed', reason: null},
+			]);
+		} finally {
+			rmSync(folder, {recursive: true, force: true});
+		}
+	});
+
 	it('makes a paired device’s SoloCrew folder’s history when asked, and says whether it is there', async () => {
 		vi.mocked(repositoryOnDevice).mockReset().mockResolvedValueOnce({state: 'missing'});
 		await expect(call(SOLOCREW_CHANNELS.deviceGit, STUDIO.id)).resolves.toEqual({state: 'missing'});

@@ -260,6 +260,8 @@ describe('spriteWindowArgs', () => {
 		const own = [
 			...[...WINDOW_SCRIPT.matchAll(/unset ([A-Z_ ]+);/g)].flatMap((match) => match[1].split(' ')),
 			...[...WINDOW_SCRIPT.matchAll(/export ([A-Z_]+)=/g)].map((match) => match[1]),
+			// cd sets both, in every shell /bin/sh may be.
+			...(/\bcd /.test(WINDOW_SCRIPT) ? ['PWD', 'OLDPWD'] : []),
 		];
 		expect(own).toEqual(expect.arrayContaining(['CLAUDE_CODE_EFFORT_LEVEL', 'IFS']));
 		for (const name of own) expect(isKeyEnv(name), name).toBe(false);

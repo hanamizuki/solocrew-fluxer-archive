@@ -86,6 +86,8 @@ describe('the rules', () => {
 			'DISCORD_ACCESS_MODE',
 			'CLAUDE_CODE_EFFORT_LEVEL',
 			'IFS',
+			'PWD',
+			'OLDPWD',
 			'SHELLOPTS',
 			'BASHOPTS',
 			'CLAUDE_ENV_FILE',

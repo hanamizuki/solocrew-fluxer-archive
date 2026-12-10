@@ -25,7 +25,8 @@ export const keysVariable = (pairs: ReadonlyArray<KeyPair>): string =>
 	pairs.map(({env, key}) => `${env}=${key}`).join(' ');
 
 const ENV_NAME = /^[A-Z_][A-Z0-9_]{0,127}$/;
-// The window script's own variables (IFS among them, which it sets and unsets), and those that would change
+// The window script's own variables (IFS among them, which it sets and unsets, and PWD and OLDPWD, which its cd
+// sets after the keys are exported, so claude would get a folder instead of the key), and those that would change
 // how the shell, tmux, node, Claude Code or the plugin run: ENV and ZDOTDIR name the files a shell reads as it
 // starts; SHELLOPTS and BASHOPTS, options every bash an agent runs turns on (only bash keeps them read-only,
 // so a /bin/sh that is dash or zsh would export them); CLAUDE_ENV_FILE, a script Claude Code runs before each
@@ -37,6 +38,8 @@ const REFUSED_ENV = new Set([
 	'DISCORD_ACCESS_MODE',
 	'CLAUDE_CODE_EFFORT_LEVEL',
 	'IFS',
+	'PWD',
+	'OLDPWD',
 	'SHELLOPTS',
 	'BASHOPTS',
 	'CLAUDE_ENV_FILE',

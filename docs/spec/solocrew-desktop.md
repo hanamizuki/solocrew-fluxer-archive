@@ -2141,20 +2141,25 @@ when it starts. A vendor can issue a key again: when every Mac is lost, the user
   over it; on a device a fixed script does the same (`mktemp` in the keys folder, then `mv`), with the value
   as one of its values, in base64, so it is never printed and never in a program's arguments. A folder by
   the key's name there fails that write, as it fails the device's other writes, rather than `mv` moving the
-  key into it.
+  key into it; the other keys sent with it are still written, and the script then fails, saying by name each
+  key it couldn't write.
 - Settings API: `keys()`, the names of the keys this Mac holds, never a value. `setKey(key, value)` is
   refused for a name or value the app doesn't take, before anything is written, by an error that never
   repeats the value; it writes the key on this Mac, then sends it to every paired Mac that answers and holds
   that key already, so a replaced key reaches the Macs that use it and no other, and answers each Mac's
   outcome, this Mac's first: `set`, `missing` (that Mac doesn't hold the key, so nothing was sent there; a
-  start there that needs it copies it), `unreachable` or `failed`. The window clears the value from its
+  start there that needs it copies it), `unreachable` or `failed`. When this Mac can't write the value, the
+  call fails and no other Mac gets it, since they copy this Mac's. The window clears the value from its
   state as soon as it makes the call, whatever comes back. `removeKey(key)` removes the key from this Mac and
-  from every paired Mac that answers, each Mac's outcome `removed`, `unreachable` or `failed`; refusing a key
-  still in use is up to the code that uses it. `keysOn(device, keys)` says, for those names (100 at most),
-  whether that Mac (`local` or a paired device) holds each (`set`, `missing`), or that it is `unreachable`
-  or `failed`, with ssh's or the script's last line. Setting and removing keys go one call at a time, outside
-  the shared queue, and a start on a device copies its keys in the same turns, so neither an old value nor a
-  key removed meanwhile comes back there.
+  from every paired Mac that answers, each Mac's outcome `removed`, `unreachable` or `failed`, this Mac's
+  first; the paired Macs are asked even when this Mac can't remove its file, so none that answers keeps the
+  key. Refusing a key still in use is up to the code that uses it. `keysOn(device, keys)` says, for those
+  names (100 at most), whether that Mac (`local` or a paired device) holds each (`set`, `missing`), or that
+  it is `unreachable` or `failed`, with ssh's or the script's last line. A device without a keys folder holds
+  none; one whose keys folder its account can't search is `failed` rather than missing every key, so
+  `setKey` answers `failed` there instead of skipping a Mac that may hold the old value. Setting and removing
+  keys go one call at a time, outside the shared queue, and a start on a device copies its keys in the same
+  turns, so neither an old value nor a key removed meanwhile comes back there.
 - Pairs: a start (this Mac's Steward, an agent here or on a device, a Steward on a device) gets a list of
   pairs `{env, key}`: environment variable `env`, exported with the content of key `key`. The code that hands
   keys to starts (a connector's, a model provider's) adds a source with `addStartKeys` in the main process:
@@ -2164,8 +2169,9 @@ when it starts. A vendor can issue a key again: when every Mac is lost, the user
   runs as before. `env` is 1 to 128 capital letters, digits and `_`, not starting with a digit, and never one
   the window script manages itself (`CLAUDE_CONFIG_DIR`, `DISCORD_STATE_DIR`, `DISCORD_BOT_TOKEN`,
   `DISCORD_ACCESS_MODE`, `CLAUDE_CODE_EFFORT_LEVEL`, `IFS`, anything starting with `SOLOCREW_` or
-  `CLAUDE_CODE_PLUGIN_`), nor `PATH`, `HOME`, `SHELL`, `USER`, `LOGNAME`, `TMPDIR`, `TMUX`, `TERM`, `LANG`,
-  `NODE_OPTIONS`, `ENV`, `ZDOTDIR`, `SHELLOPTS`, `BASHOPTS`, `CLAUDE_ENV_FILE` or `CLAUDE_CODE_SHELL_PREFIX`,
+  `CLAUDE_CODE_PLUGIN_`, and `PWD` and `OLDPWD`, which its `cd` sets after exporting the keys), nor `PATH`,
+  `HOME`, `SHELL`, `USER`, `LOGNAME`, `TMPDIR`, `TMUX`, `TERM`, `LANG`, `NODE_OPTIONS`, `ENV`, `ZDOTDIR`,
+  `SHELLOPTS`, `BASHOPTS`, `CLAUDE_ENV_FILE` or `CLAUDE_CODE_SHELL_PREFIX`,
   nor anything starting with `BUN_`, `BASH_`, `TMUX_`, `DYLD_`, `LC_` or `GIT_`: those would change how the
   shell, tmux, git, bun, Claude Code or the plugin run (`ENV`, `ZDOTDIR` and `BASH_ENV` name files a shell
   reads as it starts, `SHELLOPTS` and `BASHOPTS` options every bash an agent runs turns on, which only bash

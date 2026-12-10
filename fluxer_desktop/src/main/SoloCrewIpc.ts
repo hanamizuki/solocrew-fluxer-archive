@@ -8,6 +8,7 @@ import {randomUUID} from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import {errorMessage} from '@electron/common/ErrorMessage';
 import {createChildLogger} from '@electron/common/Logger';
 import {requirePrivilegedRendererDocumentSender} from '@electron/main/PrivilegedRendererDocuments';
 import {chatModeInstructions, stewardInstructions} from '@electron/main/SoloCrewChatModes';
@@ -1551,10 +1552,15 @@ function registerKeyHandlers(): void {
 			if (!isKeyName(key)) throw new Error(KEY_NAME_RULE);
 			return inAgentOrder(KEYS, async (): Promise<Array<SoloCrewKeyChange>> => {
 				const paths = soloCrewPaths();
-				await removeKeyHere(paths, key);
+				// The paired Macs are asked even when this Mac can't remove its file (an immutable flag, say), so none
+				// that answers keeps the key. setKey stops at this Mac instead: devices copy its value.
+				const here = await removeKeyHere(paths, key).then(
+					(): SoloCrewKeyChange => ({device: THIS_MAC, outcome: 'removed', reason: null}),
+					(error: unknown): SoloCrewKeyChange => ({device: THIS_MAC, outcome: 'failed', reason: errorMessage(error)}),
+				);
 				const devices = (await readSoloCrewConfig(paths)).devices ?? [];
 				const there = await Promise.all(devices.map((device) => removeKeyOnDevice(SYSTEM_OPENSSH, paths, device, key)));
-				return [{device: THIS_MAC, outcome: 'removed', reason: null}, ...there];
+				return [here, ...there];
 			});
 		},
 		false,

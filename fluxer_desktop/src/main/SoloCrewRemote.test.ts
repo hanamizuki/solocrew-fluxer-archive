@@ -2739,17 +2739,40 @@ describe.skipIf(!MAC)('keys on devices', () => {
 		}
 	});
 
-	it('copies no key into a folder by its name on a device, and logs that without the value', async () => {
+	// Root searches any folder, whatever its mode.
+	it.skipIf(AS_ROOT)('answers failed for a Mac whose keys folder its account can’t search, not missing', async () => {
+		const [studio] = await pair(STUDIO);
+		// The studio holds the key, where the new value must go: a folder it can't look in isn't one without it.
+		mkdirSync(keysThere(STUDIO), {recursive: true});
+		writeFileSync(path.join(keysThere(STUDIO), 'EXAMPLE_KEY'), 'old value');
+		chmodSync(keysThere(STUDIO), 0o000);
+		try {
+			const failed = {outcome: 'failed', reason: 'Couldn’t read the keys folder'};
+			await expect(call(SOLOCREW_CHANNELS.setKey, 'EXAMPLE_KEY', VALUE)).resolves.toEqual([
+				{device: 'local', outcome: 'set', reason: null},
+				{device: studio.id, ...failed},
+			]);
+			await expect(call(SOLOCREW_CHANNELS.keysOn, studio.id, ['EXAMPLE_KEY'])).resolves.toEqual(failed);
+			expect(leaked()).toBe(false);
+		} finally {
+			chmodSync(keysThere(STUDIO), 0o700);
+		}
+	});
+
+	it('copies no key into a folder by its name on a device, still copies the others, and logs that without the value', async () => {
 		const [studio] = await pair(STUDIO);
 		mkdirSync(paths.keysDir, {recursive: true});
 		writeFileSync(path.join(paths.keysDir, 'EXAMPLE_KEY'), VALUE);
-		// The device holds no such key, so a start copies it there; mv would move the file into the folder.
+		writeFileSync(path.join(paths.keysDir, 'OTHER_KEY'), 'other value');
+		// The device holds neither key, so a start copies both there; mv would move the first into the folder.
 		const folder = path.join(keysThere(STUDIO), 'EXAMPLE_KEY');
 		mkdirSync(folder, {recursive: true});
 		fake.logs.length = 0;
-		await copyKeysTo(fake.tools, paths, studio, ['EXAMPLE_KEY']);
+		await copyKeysTo(fake.tools, paths, studio, ['EXAMPLE_KEY', 'OTHER_KEY']);
 		expect(readdirSync(folder)).toEqual([]);
-		expect(readdirSync(keysThere(STUDIO))).toEqual(['EXAMPLE_KEY']);
+		const other = path.join(keysThere(STUDIO), 'OTHER_KEY');
+		expect([readFileSync(other, 'utf8'), mode(other)]).toEqual(['other value', 0o600]);
+		expect(readdirSync(keysThere(STUDIO)).sort()).toEqual(['EXAMPLE_KEY', 'OTHER_KEY']);
 		expect(fake.logs).toContain(
 			'Could not copy a start’s keys to its device {"reason":"Couldn’t write the key EXAMPLE_KEY"}',
 		);

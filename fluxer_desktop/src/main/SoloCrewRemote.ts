@@ -1754,8 +1754,10 @@ export async function devicePaths(
 const KEY_DIR = 'd="$HOME/.solocrew/data/keys"';
 
 // Which of the keys named (each one isKeyName takes, so a plain file name) are there: a file, links followed,
-// as the window script tells one.
+// as the window script tells one. No keys folder holds none; one the account can't search fails, since there
+// a key it holds would look missing and setKey would skip that Mac, which then keeps the old value.
 const KEYS_ON = `${KEY_DIR}
+[ ! -e "$d" ] || { [ -d "$d" ] && [ -x "$d" ]; } || { echo "Couldn’t read the keys folder" >&2; exit 3; }
 section values
 for k in "$@"; do [ -f "$d/$k" ] && say set "$k"; done
 finish`;
@@ -1763,12 +1765,18 @@ finish`;
 // Keys written there with put, a name and its value in base64 for each, as setKey writes one and a start
 // copies one. A value is never printed, nor in a program's arguments: printf is the shell's own, base64 reads
 // it on its standard input and put is a shell function. A value has no newline or NUL, so $(…) keeps it whole.
+// A key that can't be written (a folder by its name, say) is said by name and the others are still written;
+// then the script fails.
+// ponytail: the app keeps stderr's last line, so of two keys that fail it names the last; one line naming
+// them all if that matters.
 const PUT_KEYS = `${KEY_DIR}
 mkdir -p "$d" && chmod 700 "$d" || exit 3
+bad=
 while [ $# -gt 1 ]; do
-	v=$(printf '%s' "$2" | /usr/bin/base64 -D) && put "$d/$1" 600 "$v" || { echo "Couldn’t write the key $1" >&2; exit 3; }
+	v=$(printf '%s' "$2" | /usr/bin/base64 -D) && put "$d/$1" 600 "$v" || { echo "Couldn’t write the key $1" >&2; bad=1; }
 	shift 2
 done
+[ -z "$bad" ] || exit 3
 finish`;
 
 const REMOVE_KEY = `${KEY_DIR}
