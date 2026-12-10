@@ -1387,8 +1387,9 @@ settings API do this; the Agents tab's list for it comes later.
   OpenClaw's env wrapper (`/bin/sh`, a path ending in `-env-wrapper.sh`, then its env file, or the
   wrapper and env file alone, as older versions wrote it), the env file's `KEY=value` and
   `export KEY=value` lines, which win, as the wrapper sources the file before it starts the gateway.
-  Only `OPENCLAW_STATE_DIR`, `OPENCLAW_CONFIG_PATH`, `OPENCLAW_PROFILE`, `OPENCLAW_WORKSPACE_DIR`
-  and `DISCORD_API_URL` are read, and a leading `~/` is the home folder. Every env file the scan
+  Only `OPENCLAW_STATE_DIR`, `OPENCLAW_CONFIG_PATH`, `OPENCLAW_PROFILE`, `OPENCLAW_WORKSPACE_DIR`,
+  `DISCORD_API_URL` and `DISCORD_BOT_TOKEN` (only whether it is set) are read, and a leading `~/` is
+  the home folder. Every env file the scan
   reads is read as the shell, dotenv and python-dotenv read one, Windows line endings too: one pair
   of quotes around a value comes off, a comment after them allowed, and in single quotes `'\''` is
   a quote, as OpenClaw writes one; outside quotes, a `#` after whitespace starts a comment.
@@ -1407,20 +1408,28 @@ settings API do this; the Agents tab's list for it comes later.
   only a config with neither has one implicit agent `main`. Each agent's ID is its key in `entries`,
   or its `id` in `list`, as OpenClaw normalizes one (trimmed and in lowercase; any other run of
   characters than letters, digits, `_` and `-` made `-`; 64 characters at most; `main` when nothing is
-  left), and only the first agent with an ID is listed. Each is named by its `name`, else its ID. Its
-  main folder is its own `workspace`; for the implicit `main`, `agents.defaults.workspace`, else
-  `OPENCLAW_WORKSPACE_DIR`, else `workspace` in the state folder (OpenClaw's default). An agent of a
-  roster without a workspace of its own has none: OpenClaw derives it from rules that depend on the
-  config's history, and a wrong folder is worse than none.
+  left), and only the first agent with an ID is listed. Each is named by its `name`, else its ID. The
+  gateway's owner, OpenClaw's default agent, is the one entry with `default: true` when exactly one
+  has it (as a boolean) and `agents.ownership` isn't `explicit`, else the only entry, else, in a
+  config with neither roster, the implicit `main`; several entries without a single one marked, or an
+  explicit empty roster, have no owner. An agent's main folder is its own `workspace`; for the owner
+  without one, `agents.defaults.workspace`, else `OPENCLAW_WORKSPACE_DIR`, else `workspace` in the
+  state folder (OpenClaw's default). Another agent without a workspace of its own has none: OpenClaw
+  derives it from rules that depend on the config's history, and a wrong folder is worse than none.
 - Its platforms: each of `bindings` whose `agentId` is the agent's, normalized the same way, names a
   channel (`match.channel`, in lowercase) and an account (`match.accountId`; `default` when absent,
-  every account of the channel for `*`). With no bindings at all, the implicit `main` agent has every account of every
-  channel. A channel's accounts are the keys of its `accounts`, and `default` when the channel itself
-  has a `token`, `botToken` or `appToken`. Each platform says its channel, its account, whether it is
-  on (neither the channel nor the account is turned off with `enabled: false`; an account a binding
-  names that the channel doesn't have is off) and, for Discord, the account's application ID (or the
-  channel's, which the account inherits) when it is 1 to 20 digits. Neither a token nor whether one
-  is set is printed.
+  every account of the channel for `*`). The owner also has every account of every channel that no
+  binding names, whatever agent the binding is for, even one the roster doesn't have; with no
+  bindings at all, that is every account of every channel. Each channel and account is listed once. A
+  channel's accounts are the keys of its `accounts`, and `default` when the channel itself has a
+  `token`, `botToken`, `appToken` or `tokenFile`, or, for `discord`, when `DISCORD_BOT_TOKEN` is set
+  (not empty once read) where `DISCORD_API_URL` is read below: the environment above, the state
+  folder's `.env` or `env.vars` (OpenClaw's Discord setup prefers that variable for a gateway a
+  service manager starts). A channel the config doesn't have has no accounts. Each platform says its
+  channel, its account, whether it is on (neither the channel nor the account is turned off with
+  `enabled: false`; an account a binding names that the channel doesn't have is off) and, for
+  Discord, the account's application ID (or the channel's, which the account inherits) when it is 1
+  to 20 digits. No token is printed: one that is set shows only as the `default` account it gives.
 - Its server is `DISCORD_API_URL` from the environment above, else the `DISCORD_API_URL=` line of
   `.env` in the state folder, else `env.vars.DISCORD_API_URL` in the config, as OpenClaw takes them;
   none means Discord itself. Only its scheme (`http` or `https`), host, port and path are printed,
@@ -1437,11 +1446,27 @@ settings API do this; the Agents tab's list for it comes later.
   after the home's folder, but for the profile Hermes calls `default`, keyed `default` and named
   `hermes`: its gateway has the bare label `ai.hermes.gateway` (whose `HERMES_HOME` Hermes writes with
   symlinks resolved, so a linked `~/.hermes` names another folder), or its home is `~/.hermes`. Its
-  main folder is `terminal.cwd` in the home's `config.yaml` (the `cwd:` key right under the
-  top-level `terminal:` block, its value read as an env file's: one pair of quotes off, a `#` after
-  whitespace outside them starting a comment, Windows line endings too), else the `TERMINAL_CWD=`
-  line, else the `MESSAGING_CWD=` line of the home's `.env`, skipping Hermes's placeholders `.`,
-  `auto` and `cwd`; none when none is set (Hermes then works in its home). Only those lines of `.env`
+  main folder depends on where its terminal runs. The home's `config.yaml` is read for the keys right
+  under its top-level `terminal:` block (at the block's first indent, the first of each), each value
+  read as an env file's: one pair of quotes off, a `#` after whitespace outside them starting a
+  comment, Windows line endings too. The backend is `terminal.backend`, else the `TERMINAL_ENV=` line
+  of the home's `.env`, else `local`, in any case. For `local`, the main folder is `terminal.cwd`,
+  else the `TERMINAL_CWD=` line, else the `MESSAGING_CWD=` line of `.env`, skipping Hermes's
+  placeholders `.`, `auto` and `cwd`; none when none is set (Hermes then works in its home). For
+  `docker`, the cwd (`terminal.cwd`, else `TERMINAL_CWD=`, placeholders skipped) is a path in the
+  container, and the main folder is where it is on the Mac: the host side of the
+  `terminal.docker_volumes` item holding it, the one with the longest container path, followed by the
+  rest of the cwd. An item is `host:container` or `host:container:mode`, both paths absolute (a
+  leading `~/` of the host being the home folder), trailing slashes dropped; the list is a block
+  list, its `- ` items at its key's indent (as Hermes writes it) or deeper, each read as a value, and
+  a flow-style list (`[a, b]`) reads as none. Without such an item, when
+  `terminal.docker_mount_cwd_to_workspace` is on (`true`, `yes` or `on`, in any case) and the
+  `MESSAGING_CWD=` line is an absolute path (a leading `~/` being the home folder), a folder on the
+  Mac that Hermes mounts at `/workspace`,
+  a cwd of `/workspace` or under it is that folder followed by the rest of the cwd, and no cwd at all
+  is that folder; otherwise there is none. Any other backend (`ssh`, `modal`, `singularity`,
+  `daytona`, …) works elsewhere: none. Only the `TERMINAL_ENV=`, `TERMINAL_CWD=` and
+  `MESSAGING_CWD=` lines of `.env`
   are read. Its platforms are those in the home's `gateway_state.json`, the status file a running
   Hermes gateway keeps, each with its state (`connected`, `retrying`, …) and its last error's code
   (`token_in_use_elsewhere`, …), both only as codes (a lowercase letter, then lowercase letters, digits
@@ -1495,4 +1520,8 @@ without a nickname, so the crew shows that username. A device whose Steward anot
 or set up on another server, stays that account's to finish. A Mac removed and paired again is a new
 device, which may get a Steward of its own while the old one still runs there, unreachable from this
 Mac. Claimed agents can't be started, stopped or restarted from SoloCrew, SoloCrew doesn't connect
-them to its server or move their folders, and nothing shows them in the window yet.
+them to its server or move their folders, and nothing shows them in the window yet. A scan doesn't
+read `OPENCLAW_HOME`. It follows OpenClaw's current layout, not the `~/.openclaw/workspace-<profile>`
+workspace OpenClaw 2026.5 gave a named profile. A `--profile` given with another profile's standard
+paths inherited in the environment still leaves `OPENCLAW_STATE_DIR` first. A Hermes `TERMINAL_CWD`
+set in its LaunchAgent's own environment isn't read.

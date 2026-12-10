@@ -346,7 +346,7 @@ describe.skipIf(!MAC)('scanning for OpenClaw gateways', () => {
 			home: path.join(home, '.openclaw-work'),
 			problem: null,
 			discordApiUrl: null,
-			// A roster without bindings gives its agents no platforms: only the implicit main agent gets them all.
+			// Several entries, none marked default, have no owner: without bindings, none of them gets a platform.
 			agents: [
 				{key: 'main', name: 'Main', mainFolder: '/srv/main', platforms: []},
 				{key: 'helper', name: 'helper', mainFolder: null, platforms: []},
@@ -506,6 +506,128 @@ describe.skipIf(!MAC)('scanning for OpenClaw gateways', () => {
 				claimed: null,
 			},
 		]);
+	});
+
+	it('gives the owner, the entry marked default or the only one, the default folder and the accounts no binding names', async () => {
+		const home = freshHome();
+		const channels = {
+			discord: {token: 'x', accounts: {a: {token: 'a'}, b: {token: 'b'}}},
+			telegram: {accounts: {t: {botToken: 't'}}},
+		};
+		const gatewayIn = (label: string, config: object) => {
+			const state = path.join(home, label);
+			openclawAgent(home, label, state);
+			put(path.join(state, 'openclaw.json'), JSON.stringify({...config, channels}));
+		};
+		// An account named, and the default one for a binding that names none.
+		const scout = [
+			{agentId: 'scout', match: {channel: 'discord', accountId: 'a'}},
+			{agentId: 'scout', match: {channel: 'discord'}},
+		];
+		gatewayIn('ai.openclaw.sole', {agents: {entries: {writer: {}}}});
+		gatewayIn('ai.openclaw.marked', {
+			agents: {defaults: {workspace: '~/shared'}, entries: {writer: {default: true}, scout: {}, idle: {}}},
+			bindings: scout,
+		});
+		// No owner: none marked, ownership explicit, or two marked.
+		gatewayIn('ai.openclaw.unmarked', {agents: {entries: {writer: {}, scout: {}}}, bindings: scout});
+		gatewayIn('ai.openclaw.explicit', {
+			agents: {ownership: 'explicit', entries: {writer: {default: true}, scout: {}}},
+			bindings: scout,
+		});
+		gatewayIn('ai.openclaw.twice', {
+			agents: {entries: {writer: {default: true}, scout: {default: true}, idle: {}}},
+			bindings: scout,
+		});
+		// A * binding names every account of its channel, even one for an agent the roster doesn't have.
+		gatewayIn('ai.openclaw.star', {
+			agents: {list: [{id: 'writer', default: true}, {id: 'scout'}]},
+			bindings: [{agentId: 'ghost', match: {channel: 'discord', accountId: '*'}}],
+		});
+		// The implicit main agent is the owner: its own bindings' accounts, then those no binding names.
+		gatewayIn('ai.openclaw.implicit', {
+			bindings: [
+				{agentId: 'main', match: {channel: 'telegram', accountId: 't'}},
+				{agentId: 'ghost', match: {channel: 'discord', accountId: 'a'}},
+			],
+		});
+		const rosters = Object.fromEntries(
+			(await gateways()).map((each) => [
+				each.label,
+				each.agents.map((agent) => [
+					agent.key,
+					agent.mainFolder,
+					agent.platforms?.map((p) => `${p.platform}/${p.account}`),
+				]),
+			]),
+		);
+		const folder = (label: string) => path.join(home, label, 'workspace');
+		const scoutOnly = ['scout', null, ['discord/a', 'discord/default']];
+		expect(rosters).toEqual({
+			'ai.openclaw.sole': [
+				['writer', folder('ai.openclaw.sole'), ['discord/a', 'discord/b', 'discord/default', 'telegram/t']],
+			],
+			'ai.openclaw.marked': [
+				['writer', path.join(home, 'shared'), ['discord/b', 'telegram/t']],
+				scoutOnly,
+				['idle', null, []],
+			],
+			'ai.openclaw.unmarked': [['writer', null, []], scoutOnly],
+			'ai.openclaw.explicit': [['writer', null, []], scoutOnly],
+			'ai.openclaw.twice': [['writer', null, []], scoutOnly, ['idle', null, []]],
+			'ai.openclaw.star': [
+				['writer', folder('ai.openclaw.star'), ['telegram/t']],
+				['scout', null, []],
+			],
+			'ai.openclaw.implicit': [
+				['main', folder('ai.openclaw.implicit'), ['telegram/t', 'discord/b', 'discord/default']],
+			],
+		});
+	});
+
+	it('gives a channel with a tokenFile its default account, and Discord one for DISCORD_BOT_TOKEN where OpenClaw reads it', async () => {
+		const home = freshHome();
+		const gatewayIn = (
+			label: string,
+			config: object,
+			env: Record<string, string> = {},
+			plistEnv: Record<string, string> = {},
+		) => {
+			const state = path.join(home, label);
+			openclawAgent(home, label, state, env, plistEnv);
+			put(path.join(state, 'openclaw.json'), JSON.stringify(config));
+			return state;
+		};
+		const discord = {channels: {discord: {}}};
+		gatewayIn('ai.openclaw.file', {channels: {telegram: {tokenFile: '/srv/telegram.token'}}});
+		// Each place alone: the plist's environment, the env wrapper's file, the state folder's .env, env.vars.
+		gatewayIn('ai.openclaw.plist', discord, {}, {DISCORD_BOT_TOKEN: 'x'});
+		gatewayIn('ai.openclaw.wrapper', discord, {DISCORD_BOT_TOKEN: 'x'});
+		put(path.join(gatewayIn('ai.openclaw.dotenv', discord), '.env'), 'DISCORD_BOT_TOKEN="x" # the bot\n');
+		gatewayIn('ai.openclaw.vars', {...discord, env: {vars: {DISCORD_BOT_TOKEN: 'x'}}});
+		// Set to nothing, or for a Discord the config doesn't have, even one a binding names: no account.
+		put(path.join(gatewayIn('ai.openclaw.empty', discord), '.env'), 'DISCORD_BOT_TOKEN= # none\n');
+		gatewayIn(
+			'ai.openclaw.unconfigured',
+			{channels: {telegram: {}}, bindings: [{agentId: 'main', match: {channel: 'discord', accountId: '*'}}]},
+			{DISCORD_BOT_TOKEN: 'x'},
+		);
+		const platforms = Object.fromEntries(
+			(await gateways()).map((each) => [
+				each.label,
+				each.agents[0]?.platforms?.map((p) => [p.platform, p.account, p.on]),
+			]),
+		);
+		const discordDefault = [['discord', 'default', true]];
+		expect(platforms).toEqual({
+			'ai.openclaw.file': [['telegram', 'default', true]],
+			'ai.openclaw.plist': discordDefault,
+			'ai.openclaw.wrapper': discordDefault,
+			'ai.openclaw.dotenv': discordDefault,
+			'ai.openclaw.vars': discordDefault,
+			'ai.openclaw.empty': [],
+			'ai.openclaw.unconfigured': [],
+		});
 	});
 
 	it('takes the roster as OpenClaw does: an explicit empty one has no agent, and IDs are normalized', async () => {
@@ -680,6 +802,87 @@ describe.skipIf(!MAC)('scanning for Hermes gateways', () => {
 			'ai.hermes.gateway-quoted': '/srv/Project # 1',
 		});
 	});
+
+	it('maps a docker backend’s cwd to the Mac through its volumes or the mounted MESSAGING_CWD; other backends have none', async () => {
+		const home = freshHome();
+		const config = (profile: string, yaml: string, dotenv?: string) => {
+			hermesAgent(home, `ai.hermes.gateway-${profile}`, profile);
+			const folder = path.join(home, '.hermes', 'profiles', profile);
+			put(path.join(folder, 'config.yaml'), yaml);
+			if (dotenv !== undefined) put(path.join(folder, '.env'), dotenv);
+		};
+		const docker = (cwd: string) =>
+			[
+				'terminal:',
+				'  backend: docker',
+				`  cwd: ${cwd}`,
+				'  docker_mount_cwd_to_workspace: false',
+				'  docker_volumes:',
+				'    - /srv/agent:/workspace:rw',
+				'    - /srv/gog:/workspace/.config/gogcli:rw',
+				'    - /srv/cache:/output',
+				'    - /srv/skills:/srv/skills:ro',
+				'other: x',
+				'',
+			].join('\n');
+		// The cwd is a path in the container: the host side of the volume holding it, the innermost one.
+		config('first', docker('/workspace'));
+		config('nested', docker('/workspace/.config/gogcli/x'));
+		// No volume holds it (/workspace-old isn't under /workspace) and the cwd isn't mounted. MESSAGING_CWD is
+		// a folder on the Mac, never the cwd.
+		config('unmapped', docker('/workspace-old'), 'MESSAGING_CWD=/srv/project\n');
+		// A list at its key's indent, as PyYAML writes one, its items quoted or not, a comment after one, and
+		// Windows line endings. A named volume (no host path) and an item of four parts aren't volumes.
+		config(
+			'indentless',
+			[
+				'terminal:',
+				'  backend: docker',
+				'  docker_volumes:',
+				'  - "/srv/My Agent/:/workspace/:rw" # its folder',
+				'  - gogcache:/workspace/sub',
+				"  - '/srv/wrong:/workspace/sub:rw:x'",
+				'  cwd: /workspace/sub',
+				'',
+			].join('\r\n'),
+		);
+		// A flow-style list reads as none.
+		config('flow', 'terminal:\n  backend: docker\n  cwd: /workspace\n  docker_volumes: [/srv/agent:/workspace]\n');
+		// The cwd mounted at /workspace from MESSAGING_CWD: a cwd under it, or no cwd at all (a placeholder).
+		config(
+			'mounted',
+			'terminal:\n  backend: docker\n  cwd: /workspace/sub\n  docker_mount_cwd_to_workspace: true\n',
+			'MESSAGING_CWD=/srv/project/\n',
+		);
+		config(
+			'placeholder',
+			'terminal:\n  backend: docker\n  cwd: .\n  docker_mount_cwd_to_workspace: Yes\n',
+			'MESSAGING_CWD=/srv/project\n',
+		);
+		config('unmounted', 'terminal:\n  backend: docker\n  cwd: auto\n', 'MESSAGING_CWD=/srv/project\n');
+		// The backend from TERMINAL_ENV and the cwd from TERMINAL_CWD in .env when config.yaml has neither; a
+		// host side's leading ~/ is the home folder.
+		config(
+			'env',
+			'terminal:\n  docker_volumes:\n    - ~/agent:/workspace\n',
+			'TERMINAL_ENV=Docker\nTERMINAL_CWD=/workspace/env\n',
+		);
+		// Another backend runs elsewhere: its cwd is no folder on this Mac.
+		config('ssh', 'terminal:\n  backend: ssh\n  cwd: /srv/remote\n');
+		const folders = Object.fromEntries((await gateways()).map((each) => [each.label, each.agents[0]?.mainFolder]));
+		expect(folders).toEqual({
+			'ai.hermes.gateway-env': path.join(home, 'agent', 'env'),
+			'ai.hermes.gateway-first': '/srv/agent',
+			'ai.hermes.gateway-flow': null,
+			'ai.hermes.gateway-indentless': '/srv/My Agent/sub',
+			'ai.hermes.gateway-mounted': '/srv/project/sub',
+			'ai.hermes.gateway-nested': '/srv/gog/x',
+			'ai.hermes.gateway-placeholder': '/srv/project',
+			'ai.hermes.gateway-ssh': null,
+			'ai.hermes.gateway-unmapped': null,
+			'ai.hermes.gateway-unmounted': null,
+		});
+	});
 });
 
 describe.skipIf(!MAC)('which LaunchAgents are gateways', () => {
@@ -756,19 +959,26 @@ describe.skipIf(!MAC)('what leaves the Mac', () => {
 			'url-query-secret',
 			'url space-secret',
 			'slash-secret',
+			'discord-plist-secret',
+			'discord-file-secret',
+			'discord-dotenv-secret',
+			'discord-vars-secret',
 		];
 		const state = path.join(home, '.openclaw');
 		openclawAgent(
 			home,
 			'ai.openclaw.gateway',
 			state,
-			{OPENCLAW_GATEWAY_TOKEN: 'env-file-secret'},
-			{OPENAI_API_KEY: 'plist-env-secret'},
+			{OPENCLAW_GATEWAY_TOKEN: 'env-file-secret', DISCORD_BOT_TOKEN: 'discord-file-secret'},
+			{OPENAI_API_KEY: 'plist-env-secret', DISCORD_BOT_TOKEN: 'discord-plist-secret'},
 		);
 		// A server address with credentials, a query and a fragment: only its scheme, host and path are printed.
 		const address =
 			'https://url-user:url-password-secret@chat.example.com/api/v1?key=url-query-secret#url-query-secret';
-		put(path.join(state, '.env'), `ANTHROPIC_API_KEY=dotenv-secret\nDISCORD_API_URL=${address}\n`);
+		put(
+			path.join(state, '.env'),
+			`ANTHROPIC_API_KEY=dotenv-secret\nDISCORD_BOT_TOKEN=discord-dotenv-secret\nDISCORD_API_URL=${address}\n`,
+		);
 		// A password with a space or a slash in it: such an address doesn't read cleanly, and none is printed.
 		for (const [label, password] of [
 			['ai.openclaw.slashed', 'url/slash-secret'],
@@ -782,7 +992,7 @@ describe.skipIf(!MAC)('what leaves the Mac', () => {
 			agents: {entries: {writer: {name: 'Writer', sandbox: {env: {KEY: 'sandbox-secret'}}}}},
 			bindings: [{agentId: 'writer', match: {channel: 'discord', accountId: '*'}}],
 			channels: {discord: {token: 'channel-token-secret', accounts: {bot: {token: 'account-token-secret'}}}},
-			env: {vars: {OTHER_KEY: 'env-vars-secret'}},
+			env: {vars: {OTHER_KEY: 'env-vars-secret', DISCORD_BOT_TOKEN: 'discord-vars-secret'}},
 		};
 		put(path.join(state, 'openclaw.json'), JSON.stringify(config));
 		const json5 = path.join(home, 'json5-state');
