@@ -131,7 +131,12 @@ export const DeviceStewardForm = observer(({desktop, state, onState, onBack}: De
 	if (trimmed !== '' && !usableName) nameProblem = i18n._(M.AGENT_NAME_UNUSABLE_DESCRIPTOR);
 	else if (usableName && nameTaken) nameProblem = i18n._(M.STEWARD_NAME_TAKEN_DESCRIPTOR);
 	// A username the server refused is said under its field, which stays open to change for Try again.
-	const username = useUsernameField(trimmed, kept, error === null ? null : deviceStewardSetup.setup.failure);
+	// The last try's refusal goes with the device it was for.
+	const username = useUsernameField(
+		trimmed,
+		kept,
+		error === null || kept?.device !== device ? null : deviceStewardSetup.setup.failure,
+	);
 	// The device's configs and their check. Until a device is chosen there is no config: hooks run for
 	// this Mac then, without anything to check or show.
 	const claudeConfigs = useClaudeConfigs(desktop, state, device ?? THIS_MAC);
@@ -223,11 +228,13 @@ export const DeviceStewardForm = observer(({desktop, state, onState, onBack}: De
 				desktop={desktop}
 				devices={offered}
 				value={device}
-				// The configs and the permission choice are that Mac's, so another device starts them afresh.
+				// The configs, the permission choice and a typed username are that Mac's Steward's, so another
+				// device starts them afresh.
 				onChange={(next) => {
 					setDevice(next);
 					setPicked(null);
 					setSkipChoice(null);
+					username.setTyped(null);
 				}}
 				fixedFor={null}
 				disabled={creating}
