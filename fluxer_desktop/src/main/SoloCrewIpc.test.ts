@@ -1612,6 +1612,11 @@ describe('agents', () => {
 			await expect(save({id: agent.id, maxSessions: 1.5})).rejects.toThrow('Invalid agent update');
 			await expect(save({id: agent.id, extraFolders: [NOTES]})).rejects.toThrow('no extra folders');
 			await expect(save({id: agent.id, skipPermissions: false})).resolves.toMatchObject({skipPermissions: true});
+			// A model provider and a model are Claude Code's: saved as none, even ones that don't fit each other.
+			await expect(save({id: agent.id, provider: 'kimi', model: 'opus'})).resolves.toMatchObject({
+				provider: null,
+				model: null,
+			});
 			// A Claude config, or the platform's own folder, isn't one of its.
 			await expect(save({...own, claudeConfig: OWN})).rejects.toThrow('Invalid agent update');
 			mkdirSync(path.join(home, '.codex'), {recursive: true});

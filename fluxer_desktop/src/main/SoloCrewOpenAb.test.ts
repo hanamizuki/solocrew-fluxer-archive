@@ -482,7 +482,7 @@ describe('openAbWindowArgs', () => {
 			window: 'Scout #1',
 			workspace: '/Users/someone/SoloCrew/workspace/scout #1',
 			stateDir: '/Users/someone/.solocrew/data/agents/x',
-			binDir: '/Users/someone/.solocrew/bin',
+			extraPath: '/opt/homebrew/bin:/usr/local/bin:/Users/someone/.local/bin:/Users/someone/.solocrew/bin',
 			openab: '/Users/someone/.solocrew/tools/openab/current/openab',
 		};
 		expect(openAbWindowArgs({socket: null, session: 'solocrew'}, launch, true)).toEqual([
@@ -498,7 +498,7 @@ describe('openAbWindowArgs', () => {
 			'-c',
 			'/Users/someone/SoloCrew/workspace/scout ##1',
 			'-e',
-			`SOLOCREW_EXTRA_PATH=${launch.binDir}`,
+			`SOLOCREW_EXTRA_PATH=${launch.extraPath}`,
 			'-e',
 			`SOLOCREW_WORKSPACE=${launch.workspace}`,
 			'-e',

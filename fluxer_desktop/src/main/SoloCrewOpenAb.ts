@@ -23,6 +23,7 @@ import {
 	applyConfigFirst,
 	changingWindows,
 	ensureBun,
+	HOMEBREW_FOLDERS,
 	lastLines,
 	OPENAB_MARK,
 	openAbProcess,
@@ -458,7 +459,8 @@ export interface OpenAbLaunch {
 	readonly window: string;
 	readonly workspace: string;
 	readonly stateDir: string;
-	readonly binDir: string;
+	/** What comes after the login shell's PATH in the window: the folders the CLI's check ran with, then SoloCrew's bin. */
+	readonly extraPath: string;
 	readonly openab: string;
 }
 
@@ -474,7 +476,7 @@ export function openAbWindowArgs(target: TmuxTarget, launch: OpenAbLaunch, sessi
 		? ['new-window', '-d', '-t', `=${target.session}:`, '-n', window]
 		: ['new-session', '-d', '-s', target.session, '-n', window];
 	const environment = {
-		SOLOCREW_EXTRA_PATH: launch.binDir,
+		SOLOCREW_EXTRA_PATH: launch.extraPath,
 		SOLOCREW_WORKSPACE: launch.workspace,
 		SOLOCREW_STATE_DIR: launch.stateDir,
 		SOLOCREW_OPENAB: launch.openab,
@@ -567,7 +569,9 @@ export async function startOpenAb(target: TmuxTarget, start: OpenAbStart, owner:
 		window: owner.name,
 		workspace: start.workspace,
 		stateDir: start.stateDir,
-		binDir: paths.binDir,
+		// The CLI's check ran with Homebrew's folders and ~/.local/bin after the login shell's PATH (findPlatformCli),
+		// so the CLI OpenAB starts runs with them too, and SoloCrew's bin last.
+		extraPath: [HOMEBREW_FOLDERS, path.join(homedir, '.local', 'bin'), paths.binDir].join(':'),
 		openab,
 	};
 	const opened = await changingWindows(async () => {

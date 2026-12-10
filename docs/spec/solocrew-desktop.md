@@ -973,8 +973,9 @@ there); and it answers its owner's direct messages too. For now it runs on this 
   and the window's own values. So no variable the tmux server or a startup file sets reaches
   OpenAB, which starts another chat adapter (Telegram's, LINE's, Feishu's, …) when it finds that
   adapter's token in its environment. The values reach the script in variables of their own, set
-  by tmux, never inside it. It puts SoloCrew's `bin/` last on PATH, changes into the main folder
-  (and stops if it can't), reads the token from the state folder's `.env` into
+  by tmux, never inside it. It puts Homebrew's folders and `~/.local/bin` after the login shell's
+  PATH, as the CLI's check runs with them (see Configs), and SoloCrew's `bin/` last, changes into
+  the main folder (and stops if it can't), reads the token from the state folder's `.env` into
   `DISCORD_BOT_TOKEN` (and stops without one), sets `HOME` to the state folder (OpenAB keeps its
   session map and caches in `$HOME/.openab/`, which several agents must not share) and
   `OPENAB_SOCK` to `<state folder>/ctl.sock` (OpenAB's default `/tmp/openab.sock` is every

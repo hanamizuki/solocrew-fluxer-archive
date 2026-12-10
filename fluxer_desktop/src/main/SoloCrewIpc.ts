@@ -965,7 +965,8 @@ async function saveAgent(paths: SoloCrewPaths, value: unknown, facts: DeviceFact
 	// form's included, which sends back the model it shows: its start is refused until a model that fits is
 	// saved.
 	const changes = (field: 'provider' | 'model') => sent[field] !== undefined && sent[field] !== current?.[field];
-	if (current === null || changes('provider') || changes('model')) {
+	// fork: an agent through OpenAB saves neither (openAbRecord), so what is sent for them isn't held to each other.
+	if (!isOpenAbHarness(harness) && (current === null || changes('provider') || changes('model'))) {
 		const {provider = current?.provider ?? null, model = current?.model ?? null} = sent;
 		if (!modelFits(provider, model)) throw new Error(fittingModels(provider));
 	}
