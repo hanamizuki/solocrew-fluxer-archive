@@ -1004,6 +1004,45 @@ chat mode, before Save, when the old channel has a category or overwrites beside
 the app doesn't know it); and
 an old channel whose name already ends in `-old` gives the forum that name too.
 
+Below the agents, under the heading OpenClaw and Hermes, the tab lists the claimed agents (see Claimed
+agents), each with its name; OpenClaw or Hermes, its device (This Mac, a paired device's name, or a
+device removed since), its gateway's label and its status; its main folder, or that OpenClaw or Hermes
+decides where it works when the record has none; its platforms from the latest scan, one line each: the
+platform's name (Discord, Telegram, Slack and the like, else its key as written), OpenClaw's account ID,
+Off for one that is off, on SoloCrew for a Discord account on this server that is on, and Hermes's
+state (the states Hermes writes worded, any other as written), then its error code as it is; and
+Remove from SoloCrew. Its status is its gateway's run state (Running, Stopped or Not loaded), with why that
+gateway's agents can't be listed when its config can't be read; Checking… until the first scan of its
+device answers; Device unreachable, with the reason; Couldn't check, with the reason, when the scan
+failed; Gateway not found when the device no longer has that job; and Not in this gateway any more when
+the gateway no longer lists that agent. When the tab opens, and every 15 seconds while it stays open,
+the window scans each device that has a claimed agent (`scanAgents` with the server it is signed in
+to), one call per device at a time and never while that device's call is pending, as agent statuses
+are polled; a device removed since isn't scanned, and its agents show Device unreachable. Remove from
+SoloCrew asks first, naming the agent and saying it stays as it is on its Mac and only
+SoloCrew's record of it goes. Confirming calls `unclaimAgent`; meanwhile the button shows it working,
+and a refusal says why under the agent.
+
+Add existing agents, under the list and in the tab's empty state (no agents and no claimed agents),
+puts a page in the tab's place, with Back, as Edit does. The page says once what adding does: SoloCrew
+records where each agent is and shows its status; nothing on that Mac changes and nothing restarts;
+starting, stopping and connecting them to SoloCrew come later. Its Device field offers This Mac, then
+each paired device by name. Choosing one scans it at once (Looking for agents…), and Scan again scans
+it again, each waiting for a scan of that device still under way (the list's, say) rather than
+starting a second; a device the scan can't reach says so, with the reason, as does a scan that failed.
+The results are grouped by gateway: a header with OpenClaw or Hermes, the label and its run state, and why
+a gateway's config can't be read (its agents aren't listed then). Under it, each agent has a checkbox,
+its name, its main folder and its platforms, as in the list; one claimed already (as SoloCrew's
+records say now, not the scan) shows Added and can't be checked. With no gateway, the page says no
+OpenClaw or Hermes gateway that starts at login was found on that Mac, as only those launchd starts
+are found. Add, with how many are checked, calls `claimAgents` with the device and each checked
+agent's gateway label and key, 50 at a time, the most one call takes, then returns to the list,
+which shows them; while it runs, nothing on the page can change. A refusal (the gateway changed
+since the scan, say) says why above Add and keeps the checks, with Scan again beside Add; after one
+part way, the agents the calls before it added show Added. Another device clears the checks, and Add
+sends only the checked agents the latest scan lists that aren't claimed. A claim or a removal goes on
+when the settings window closes, and a window opened before it ends reads the settings once it has.
+
 ### The Agent tab in channel settings
 
 In the macOS app, the settings of an agent's channel have an Agent tab after Webhooks, for the
@@ -1683,7 +1722,7 @@ and serving one or more agents on chat platforms (Discord, Telegram, Slack, …)
 agents in where they run: it scans a Mac, this one or a paired device, lists its gateways and their
 agents, and records the ones the owner claims. Claiming changes nothing on that Mac: no file is
 written there, and no gateway is started, stopped, loaded or reloaded. The main process and the
-settings API do this; the Agents tab's list for it comes later.
+settings API do this; the Agents tab shows the claimed agents and adds more (see The Agents tab).
 
 - Where a scan runs: on a device, as a fixed script over its key-only SSH login, in the clean
   environment every device script gets, with 30 seconds to answer (see Agents on devices); on this
@@ -1846,6 +1885,9 @@ settings API do this; the Agents tab's list for it comes later.
   `unclaimAgent(id)`, which return the state, whose `claimed` lists the records. A device is `local`
   or a paired device's ID, and a record's ID is one the Mac app made. A scan reads and writes nothing
   here, so it runs outside the settings queue.
+- In the window: the Agents tab lists the claimed agents, each with its gateway's status from a scan
+  of its device every 15 seconds while the tab is open, and forgets one with Remove from SoloCrew; Add
+  existing agents scans a Mac and claims the agents checked there (see The Agents tab).
 
 ### Configs
 
@@ -1961,8 +2003,7 @@ mark can move but not be taken off. Their bots have no nickname, so the crew sho
 A device whose Steward another account began, or set up on another server, stays that account's to
 finish. A Mac removed and paired again is a new device, which may get a Steward of its own while the
 old one still runs there, unreachable from this Mac. Claimed agents can't be started, stopped or
-restarted from SoloCrew, SoloCrew doesn't connect them to its server or move their folders, and
-nothing shows them in the window yet. A scan doesn't read `OPENCLAW_HOME`. It follows OpenClaw's
+restarted from SoloCrew, and SoloCrew doesn't connect them to its server or move their folders. A scan doesn't read `OPENCLAW_HOME`. It follows OpenClaw's
 current layout, not the `~/.openclaw/workspace-<profile>` workspace OpenClaw 2026.5 gave a named
 profile. A `--profile` given with another profile's standard paths inherited in the environment still
 leaves `OPENCLAW_STATE_DIR` first. A Hermes `TERMINAL_CWD` set in its LaunchAgent's own environment
