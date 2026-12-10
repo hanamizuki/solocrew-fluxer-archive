@@ -7,6 +7,7 @@
 // Tools are missing: it opens Apple's installer instead of running. A device keeps the same rules in
 // its repository's local exclude (SoloCrewRemote).
 
+import {constants as fsConstants} from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -160,6 +161,8 @@ async function holdsHome(folder: string, homedir: string): Promise<boolean> {
 	return false;
 }
 
+const CHANGED = 'The SoloCrew folder changed while it was being made a git repository; check again';
+
 // The local exclude of a repository made here: the folder of a try cut short (the app quit midway),
 // which holds a repository git add would otherwise stop at.
 const LOCAL_EXCLUDE = '/.solocrew-git-*/\n';
@@ -252,11 +255,23 @@ export async function ensureRepository(folder: string, git: string, homedir = os
 		// moved in. The next try starts over from it.
 		const now = await ignoreBytes(ignore);
 		const same = now === null || now === 'other' || kept === null ? now === kept : now.equals(kept);
-		if (!same || (await isThere(path.join(folder, '.git')))) {
-			return failed('The SoloCrew folder changed while it was being made a git repository; check again', 'changed');
+		if (!same || (await isThere(path.join(folder, '.git')))) return failed(CHANGED, 'changed');
+		// The rules first: a repository moved in without them would leave sign-ins to the next git add. A
+		// .gitignore that appears from here on stays: one is copied in only while none is there, and the
+		// .git renamed in only while none is (a rename never replaces a folder with something in it).
+		const rules = path.join(scratch, '.gitignore');
+		if (kept === null) {
+			const copied = await fs.copyFile(rules, ignore, fsConstants.COPYFILE_EXCL).then(
+				() => true,
+				(error: NodeJS.ErrnoException) => {
+					if (error.code === 'EEXIST') return false;
+					throw error;
+				},
+			);
+			if (!copied) return failed(CHANGED, 'changed');
+		} else {
+			await fs.rename(rules, ignore);
 		}
-		// The rules first: a repository moved in without them would leave sign-ins to the next git add.
-		await fs.rename(path.join(scratch, '.gitignore'), ignore);
 		await fs.rename(path.join(scratch, '.git'), path.join(folder, '.git'));
 		return {state: 'repository'};
 	} catch (error) {

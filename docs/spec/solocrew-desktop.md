@@ -154,7 +154,9 @@ for git: the Steward and agents run, here and on devices, whether it is there or
   last, so a repository that appears there always has the rules as its first commit; every step
   after `git init` names that folder's `.git`, so none reaches a repository the SoloCrew folder is
   in. When the `.gitignore` changed meanwhile (edited, or replaced by a link), or a `.git` appeared,
-  nothing is moved in and the tab says so (the next try starts over from them). A try removes only
+  nothing is moved in and the tab says so (the next try starts over from them); where there was no
+  `.gitignore`, the new one is copied in only while there still is none, and `.git` is renamed in,
+  which never replaces a folder with something in it. A try removes only
   the folder it made; one cut short (the app quit midway) leaves it there, and the repository's own
   `info/exclude` leaves those folders (`/.solocrew-git-*/`) out, so `git add` doesn't stop at one.
   git runs without the account's own git settings (global and system), hooks or signing, with
@@ -173,16 +175,17 @@ for git: the Steward and agents run, here and on devices, whether it is there or
   the Command Line Tools with a git in them, else the first other git in the folders its tools are
   looked for in, looked for only then, never `/usr/bin/git` by another name). Its SoloCrew folder
   (`~/SoloCrew`, made 0700 when missing) becomes a repository unless git reads it as the top of
-  one (whatever its spelling), by a fixed script: in a temporary folder, one `git init` from a
-  template whose config turns `core.untrackedCache` on, and `core.fsmonitor` on the same terms as on
-  this Mac, and whose `info/exclude` holds the rules, then `main` as its branch, without the
-  account's own git settings; then `~/SoloCrew/.git` is claimed with `mkdir`, which fails while
-  anything is there, and the repository is moved into it, so one someone else made meanwhile is
-  never touched.
+  one (whatever its spelling), by a fixed script: in a folder of its own in `~/.solocrew` (on the
+  same disk, outside the SoloCrew folder), one `git init` from a template whose config turns
+  `core.untrackedCache` on, and `core.fsmonitor` on the same terms as on this Mac, and whose
+  `info/exclude` holds the rules, then `main` as its branch, without the account's own git
+  settings; then, while nothing is at `~/SoloCrew/.git`, its `.git` is moved there by one rename,
+  so it is there whole or not at all, and one someone else made meanwhile is never touched. A try
+  cut short leaves its folder in `~/.solocrew`.
   There is no `.gitignore` and no commit: the device's history starts when it joins the shared
   repository, which brings the tracked `.gitignore`. Run again, it changes nothing, so rules a
-  later build changes don't rewrite a device's exclude made earlier; a run that loses the claim to
-  another one says it is one once git reads it so, while a branch it couldn't set stays a failure.
+  later build changes don't rewrite a device's exclude made earlier; a run that finds another one's
+  there says it is one once git reads it so, while a branch it couldn't set stays a failure.
   A `~/SoloCrew` that is, or holds, the home folder (through a link, say) is never made one, by
   identity (`-ef`) up the home folder's parents. Each run first replaces a login script there (`~/.solocrew/start-agents.sh`) that isn't
   this build's, repository or not, as this build's checks the settings a repository brings in (see

@@ -18,6 +18,7 @@ import {
 	symlinkSync,
 	writeFileSync,
 } from 'node:fs';
+import fsPromises from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {
@@ -350,6 +351,26 @@ describe.skipIf(GIT === undefined)('making the SoloCrew folder a repository', ()
 		);
 		await expect(ensureRepository(relinked, linking)).resolves.toMatchObject({state: 'failed'});
 		expect(readlinkSync(path.join(relinked, '.gitignore'))).toBe('shared-ignore');
+	});
+
+	it('keeps a .gitignore made at the last moment, where there was none', async () => {
+		const folder = folderFor('last-moment');
+		// Someone saves one just as the rules are copied in.
+		const copy = fsPromises.copyFile.bind(fsPromises);
+		const copying = vi.spyOn(fsPromises, 'copyFile').mockImplementationOnce(async (from, to, mode) => {
+			writeFileSync(to as string, 'mine/\n');
+			return copy(from, to, mode);
+		});
+		try {
+			await expect(ensureRepository(folder, gitPath)).resolves.toEqual({
+				state: 'failed',
+				reason: 'The SoloCrew folder changed while it was being made a git repository; check again',
+			});
+		} finally {
+			copying.mockRestore();
+		}
+		expect(readFileSync(path.join(folder, '.gitignore'), 'utf8')).toBe('mine/\n');
+		expect(readdirSync(folder)).toEqual(['.gitignore']);
 	});
 
 	it('leaves out the folder of a try cut short, so git add goes on', async () => {

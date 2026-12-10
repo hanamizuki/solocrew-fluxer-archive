@@ -196,11 +196,12 @@ ${CHECKOUT}
 # Whether git reads ~/SoloCrew as the top of its own work tree: the same folder, whatever its spelling.
 repo_top() { repo_t=$(plain_git "$repo_g" -C "$repo_d" rev-parse --show-toplevel 2>/dev/null) && [ -n "$repo_t" ] && [ "$repo_t" -ef "$repo_d" ]; }
 # ~/SoloCrew made a git repository unless it is the top of one already, which is left as it is. It is
-# made in a temporary folder: one git init from a template whose config turns on core.untrackedCache
-# (and core.fsmonitor, on a git whose daemon has its macOS fixes, as SoloCrewGit's fsmonitorDaemon says)
-# and whose info/exclude holds the rules ($rules), then main as its branch; then ~/SoloCrew/.git is
-# claimed with mkdir, which fails while anything is there, and the repository moved into it. So a
-# repository made there never lacks the rules, and one someone else made meanwhile is never touched. No
+# made in a folder of its own in ~/.solocrew, on the same disk and outside ~/SoloCrew: one git init from
+# a template whose config turns on core.untrackedCache (and core.fsmonitor, on a git whose daemon has its
+# macOS fixes, as SoloCrewGit's fsmonitorDaemon says) and whose info/exclude holds the rules ($rules),
+# then main as its branch; then, while nothing is at ~/SoloCrew/.git, its .git is moved there by one
+# rename, so it is there whole or not at all. So a repository made there never lacks the rules, and
+# one someone else made meanwhile is never touched. A try cut short leaves its folder in ~/.solocrew. No
 # .gitignore and no commit: the device's history starts when it joins the shared repository, which
 # brings the tracked .gitignore. Never the home folder or one holding it, by identity (-ef, up its
 # parents by ..). First of all, a login script there that isn't this build's ($boot) is replaced,
@@ -230,49 +231,24 @@ repository() {
 	case $(plain_git "$repo_g" version --build-options 2>/dev/null) in
 		'git version 2.'4[89]*fsmonitor--daemon* | 'git version 2.'[5-9][0-9]*fsmonitor--daemon* | 'git version '[3-9]*fsmonitor--daemon*) repo_f=1 ;;
 	esac
-	repo_w=$(mktemp -d) || { git_reason='Couldn’t make a temporary folder'; return 0; }
+	repo_w=$(mkdir -p "$HOME/.solocrew" && mktemp -d "$HOME/.solocrew/git-XXXXXX") ||
+		{ git_reason='Couldn’t make a temporary folder'; return 0; }
 	if mkdir "$repo_w/t" "$repo_w/t/info" && printf '%s' "$rules" > "$repo_w/t/info/exclude" &&
 		{ printf '[core]\n\tuntrackedCache = true\n'; [ -z "$repo_f" ] || printf '\tfsmonitor = true\n'; } > "$repo_w/t/config"; then
 		# On main by symbolic-ref, which any git knows, rather than init's --initial-branch (2.28).
+		# ponytail: a .git that appears in the moment between the test and mv gets this one inside it,
+		# which git ignores there; claim the name first if that ever matters.
 		git_reason=$({ plain_git "$repo_g" -c init.defaultObjectFormat=sha1 -c init.defaultRefFormat=files init -q --template="$repo_w/t" "$repo_w/r" &&
 			plain_git "$repo_g" --git-dir="$repo_w/r/.git" symbolic-ref HEAD refs/heads/main; } 2>&1 >/dev/null) &&
-			if mkdir "$repo_d/.git" 2>/dev/null; then
-				git_reason=$(mv "$repo_w/r/.git/"* "$repo_d/.git/" 2>&1) && git_state=repository git_reason=
-			else
+			if [ -e "$repo_d/.git" ] || [ -L "$repo_d/.git" ]; then
 				repo_c=1
+			else
+				git_reason=$(mv "$repo_w/r/.git" "$repo_d/.git" 2>&1) && git_state=repository git_reason=
 			fi
 	fi
-	# Another run (pairing's, the Devices tab's, a start's) claimed it a moment before.
+	# Another run (pairing's, the Devices tab's, a start's) made it a moment before.
 	[ -z "$repo_c" ] || ! repo_top || git_state=repository
 	[ -z "$repo_c" ] || [ "$git_state" = repository ] || git_reason="$repo_d/.git is there, but git doesn’t read it as a repository"
-	git_reason=$(printf '%s\n' "$git_reason" | tail -n 1)
-	rm -rf -- "${'$'}{repo_w:?}"
-}
-	repo_top && { git_state=repository; return 0; }
-	repo_r=$(cd -P "$repo_d" 2>/dev/null && /bin/pwd -P) && repo_h=$(cd -P "$HOME" 2>/dev/null && /bin/pwd -P) ||
-		{ git_reason="$repo_d isn’t a folder"; return 0; }
-	case $repo_h/ in "$repo_r"/*)
-		git_reason="$repo_d is, or holds, the home folder, which SoloCrew doesn’t make a git repository"; return 0 ;;
-	esac
-	if [ -e "$repo_d/.git" ] || [ -L "$repo_d/.git" ]; then
-		git_reason="$repo_d/.git is there, but git doesn’t read it as a repository"; return 0
-	fi
-	[ -z "$repo_b" ] || { git_reason='Couldn’t update the script that starts agents at login'; return 0; }
-	repo_f= repo_i=
-	case $(plain_git "$repo_g" version --build-options 2>/dev/null) in
-		'git version 2.'4[89]*fsmonitor--daemon* | 'git version 2.'[5-9][0-9]*fsmonitor--daemon* | 'git version '[3-9]*fsmonitor--daemon*) repo_f=1 ;;
-	esac
-	repo_w=$(mktemp -d) || { git_reason='Couldn’t make a temporary folder'; return 0; }
-	if mkdir "$repo_w/info" && printf '%s' "$rules" > "$repo_w/info/exclude" &&
-		{ printf '[core]\n\tuntrackedCache = true\n'; [ -z "$repo_f" ] || printf '\tfsmonitor = true\n'; } > "$repo_w/config"; then
-		# On main by symbolic-ref, which any git knows, rather than init's --initial-branch (2.28).
-		git_reason=$(plain_git "$repo_g" -c init.defaultObjectFormat=sha1 -c init.defaultRefFormat=files init -q --template="$repo_w" "$repo_d" 2>&1 >/dev/null) &&
-			repo_i=1 && git_reason=$(plain_git "$repo_g" -C "$repo_d" symbolic-ref HEAD refs/heads/main 2>&1 >/dev/null) &&
-			git_state=repository git_reason=
-	fi
-	# Another run (pairing's, the Devices tab's, a start's) may have made it a moment before, so this
-	# one's init lost; a branch this one couldn't set stays a failure.
-	[ -n "$repo_i" ] || ! repo_top || git_state=repository git_reason=
 	git_reason=$(printf '%s\n' "$git_reason" | tail -n 1)
 	rm -rf -- "${'$'}{repo_w:?}"
 }

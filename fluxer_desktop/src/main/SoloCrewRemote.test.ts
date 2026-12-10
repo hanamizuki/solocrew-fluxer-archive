@@ -603,6 +603,13 @@ describe.skipIf(!MAC)('values reach a device as they are', () => {
 	const shells = ['/bin/sh', '/bin/bash', '/bin/zsh', '/bin/dash', '/bin/ksh', '/bin/csh', '/bin/tcsh'].filter(
 		(shell) => existsSync(shell),
 	);
+	it('runs the whole script as one block with nothing on standard input, so no command takes the rest', () => {
+		// A command that reads standard input in the body gets nothing, not the script's next line.
+		const script = `${deviceScript('if read -r line; then printf "took:%s" "$line"; else printf nothing; fi', [])}printf ,after\n`;
+		const ran = spawnSync('/bin/sh', ['-s'], {input: script});
+		expect([ran.stdout.toString(), ran.stderr.toString(), ran.status]).toEqual(['nothing,after', '', 0]);
+	});
+
 	it('keeps the window change in single quotes for the login script', () => {
 		expect(WINDOWS).not.toContain("'");
 	});
