@@ -1045,6 +1045,343 @@ msgstr "Couldn’t make {name} on {device}: {reason}"
 msgid "{name} was already on {device}, so it’s chosen."
 msgstr "{name} was already on {device}, so it’s chosen."
 
+#. Tab in SoloCrew settings that lists every Mac’s configs, with their sign-in and who uses them, and edits the instructions SoloCrew writes into them.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Configs"
+msgstr "Configs"
+
+#. At the top of the Configs tab of SoloCrew settings.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Configs with the same name share their instructions and skills, on every Mac; each keeps its own sign-in."
+msgstr "Configs with the same name share their instructions and skills, on every Mac; each keeps its own sign-in."
+
+#. Heading on the Configs tab of SoloCrew settings, and the title of its page, for the part of the instructions every config gets.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Shared instructions"
+msgstr "Shared instructions"
+
+#. Under the Shared instructions heading on the Configs tab of SoloCrew settings and on its page.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Written into every config SoloCrew manages, on every Mac, before the config’s own part."
+msgstr "Written into every config SoloCrew manages, on every Mac, before the config’s own part."
+
+#. Button next to Shared instructions on the Configs tab of SoloCrew settings, which opens the editor of the instructions every config shares.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgctxt "solocrew-config"
+msgid "Edit"
+msgstr "Edit"
+
+#. Shown on the Configs tab of SoloCrew settings while a Mac’s configs are read. {mac} is This Mac or a device’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Checking {mac}…"
+msgstr "Checking {mac}…"
+
+#. Before a Mac’s configs of one platform on the Configs tab, as in “Claude: steward ✓ builder ✗”. {platform} is a product name such as Claude; keep it as it is.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "{platform}:"
+msgstr "{platform}:"
+
+#. What a screen reader says for a config’s button on the Configs tab, whose mark shows its sign-in. {config} is its name or folder; {state} is its sign-in, such as Signed in.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "{config}, {state}"
+msgstr "{config}, {state}"
+
+#. A config’s sign-in on the Configs tab of SoloCrew settings.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Not signed in"
+msgstr "Not signed in"
+
+#. A config’s sign-in on the Configs tab of SoloCrew settings when it couldn’t be checked: the check failed, Claude Code isn’t installed on that Mac, or SoloCrew can’t check that kind of config yet.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Can’t tell"
+msgstr "Can’t tell"
+
+#. Under every Mac’s configs on the Configs tab of SoloCrew settings: what the mark after each config means. Keep the marks as they are.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "✓ signed in · ✗ not signed in · … checking · ? can’t tell"
+msgstr "✓ signed in · ✗ not signed in · … checking · ? can’t tell"
+
+#. Button on the Configs tab of SoloCrew settings that opens the page making a config on a Mac.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "New config"
+msgstr "New config"
+
+#. Under the Device field of New config on the Configs tab of SoloCrew settings.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "The Mac to make it on: this one, or a device this Mac reaches now."
+msgstr "The Mac to make it on: this one, or a device this Mac reaches now."
+
+#. Under the Platform heading of New config on the Configs tab: the config made is a Claude Code config. Claude Code is a product name; keep it as it is.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Claude Code, the only platform so far."
+msgstr "Claude Code, the only platform so far."
+
+#. Under a config name New config on the Configs tab offers, one that other Macs have. {macs} is a list of Mac names, such as This Mac and Studio.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Same instructions and skills as on {macs}"
+msgstr "Same instructions and skills as on {macs}"
+
+#. Under a config name New config on the Configs tab offers when its instructions or skills are in the SoloCrew folder and no Mac the tab reads has it.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "With its instructions and skills from the SoloCrew folder"
+msgstr "With its instructions and skills from the SoloCrew folder"
+
+#. In New config on the Configs tab, the option, then the field, for typing a config name no Mac has yet.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "A new name"
+msgstr "A new name"
+
+#. Under the name typed in New config on the Configs tab when that Mac has a config of that name, ignoring case. {device} is This Mac or a device’s name; {name} is the name typed.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "{device} has a config named {name} already."
+msgstr "{device} has a config named {name} already."
+
+#. Heading on a config’s page on the Configs tab of SoloCrew settings, above the shared part of its instructions and its own part.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Instructions"
+msgstr "Instructions"
+
+#. Label of the shared instructions, shown read-only on a config’s page on the Configs tab.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Shared part (every config)"
+msgstr "Shared part (every config)"
+
+#. Shown on a config’s page on the Configs tab while the shared instructions are empty.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "None yet."
+msgstr "None yet."
+
+#. Button on a config’s page on the Configs tab that shows the whole shared instructions, not just their first lines.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Show all"
+msgstr "Show all"
+
+#. Button on a config’s page on the Configs tab that shows only the first lines of the shared instructions again.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Show less"
+msgstr "Show less"
+
+#. Button on a config’s page on the Configs tab that opens the editor of the instructions every config shares.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Edit shared"
+msgstr "Edit shared"
+
+#. Label of the text field with a config’s own part of its instructions, on its page on the Configs tab.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "This config’s part"
+msgstr "This config’s part"
+
+#. Shown on the Configs tab when the Mac app couldn’t read a part of the instructions. {reason} is the error, in English.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Couldn’t read the instructions: {reason}"
+msgstr "Couldn’t read the instructions: {reason}"
+
+#. Above the text a part of the instructions holds now, when saving found that it changed since its editor opened it.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "This file changed elsewhere since you opened it (an agent, or another Mac’s sync). What it holds now is below: use theirs, or keep yours and save it over theirs."
+msgstr "This file changed elsewhere since you opened it (an agent, or another Mac’s sync). What it holds now is below: use theirs, or keep yours and save it over theirs."
+
+#. Button that loads the instructions as they are now in place of the text typed, after saving found them changed elsewhere.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Use theirs"
+msgstr "Use theirs"
+
+#. Button that saves the text typed over the instructions as they are now, after saving found them changed elsewhere.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Keep mine"
+msgstr "Keep mine"
+
+#. Shown on the Configs tab when the Mac app refused to save a part of the instructions. {reason} says why, in English.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Couldn’t save: {reason}"
+msgstr "Couldn’t save: {reason}"
+
+#. After instructions were saved on the Configs tab: SoloCrew wrote them into that Mac’s configs. {mac} is This Mac or a device’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "{mac}: written."
+msgstr "{mac}: written."
+
+#. After instructions were saved on the Configs tab, for a Mac this one couldn’t reach: each of its configs gets them when SoloCrew next starts an agent there that uses that config (a start applies only its agent’s config, and a Mac’s own start of its agents at login applies none). {mac} is that Mac’s name; {reason} is the error, in English.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Couldn’t reach {mac} ({reason}). Each config there gets the change when SoloCrew next starts an agent that uses it, or apply again."
+msgstr "Couldn’t reach {mac} ({reason}). Each config there gets the change when SoloCrew next starts an agent that uses it, or apply again."
+
+#. After instructions were saved on the Configs tab, when writing them into a Mac’s configs failed. {mac} is This Mac or a device’s name; {reason} is the error, in English.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Couldn’t write them on {mac}: {reason}"
+msgstr "Couldn’t write them on {mac}: {reason}"
+
+#. After instructions were saved on the Configs tab, for a config whose instructions file someone else wrote or changed. {mac} is This Mac or a device’s name; {name} is the config’s name. Keep CLAUDE.md as it is: it is a file’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "On {mac}, the CLAUDE.md of {name} was changed outside SoloCrew, so it was left as it is."
+msgstr "On {mac}, the CLAUDE.md of {name} was changed outside SoloCrew, so it was left as it is."
+
+#. Button on the Configs tab that writes the instructions into a Mac’s configs again, after that Mac couldn’t be reached or the write failed.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Apply again"
+msgstr "Apply again"
+
+#. Button on the Configs tab, and the confirming button, that puts aside a CLAUDE.md changed outside SoloCrew and writes SoloCrew’s.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Use SoloCrew’s"
+msgstr "Use SoloCrew’s"
+
+#. Title of the confirmation of Use SoloCrew’s on the Configs tab. {mac} is This Mac or a device’s name. Keep CLAUDE.md as it is: it is a file’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Use SoloCrew’s CLAUDE.md on {mac}?"
+msgstr "Use SoloCrew’s CLAUDE.md on {mac}?"
+
+#. In the confirmation of Use SoloCrew’s on the Configs tab. {name} is the config’s name. Keep CLAUDE.md and CLAUDE.md.edited- as they are: they are file names.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "The CLAUDE.md there was changed outside SoloCrew. SoloCrew keeps it beside the new one as CLAUDE.md.edited-<date and time>, then writes its own from the instructions of {name}."
+msgstr "The CLAUDE.md there was changed outside SoloCrew. SoloCrew keeps it beside the new one as CLAUDE.md.edited-<date and time>, then writes its own from the instructions of {name}."
+
+#. On a config’s page on the Configs tab, when writing its instructions and skills on a Mac failed, and under a config’s line in the results of saving the shared instructions, when Use SoloCrew’s for it failed. {mac} is This Mac or a device’s name; {reason} is the error, in English.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Couldn’t apply it on {mac}: {reason}"
+msgstr "Couldn’t apply it on {mac}: {reason}"
+
+#. On a config’s page on the Configs tab, above Apply. {mac} is This Mac or a device’s name. Keep CLAUDE.md as it is: it is a file’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Its CLAUDE.md on {mac} is older than its instructions, which changed since (by a sync, say)."
+msgstr "Its CLAUDE.md on {mac} is older than its instructions, which changed since (by a sync, say)."
+
+#. On a config’s page on the Configs tab, above Apply, which links them. {mac} is This Mac or a device’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Some of its skills on {mac} aren’t linked yet."
+msgstr "Some of its skills on {mac} aren’t linked yet."
+
+#. On a config’s page on the Configs tab, above Use SoloCrew’s. {mac} is This Mac or a device’s name. Keep CLAUDE.md as it is: it is a file’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Its CLAUDE.md on {mac} was changed outside SoloCrew, so SoloCrew left it as it is."
+msgstr "Its CLAUDE.md on {mac} was changed outside SoloCrew, so SoloCrew left it as it is."
+
+#. Button on a config’s page on the Configs tab, for a config that is signed in: it shows the command that signs it in again.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgctxt "solocrew-config"
+msgid "Sign in again"
+msgstr "Sign in again"
+
+#. On a config’s page on the Configs tab, above the command that signs a config on this Mac in.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Run this in Terminal to sign it in, then check again:"
+msgstr "Run this in Terminal to sign it in, then check again:"
+
+#. On a config’s page on the Configs tab, above the command that signs a config on another Mac in. {device} is that Mac’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Run this in this Mac’s Terminal, which opens {device} over SSH: sign in with this Mac’s browser, paste the code back, then check again:"
+msgstr "Run this in this Mac’s Terminal, which opens {device} over SSH: sign in with this Mac’s browser, paste the code back, then check again:"
+
+#. Heading on a config’s page on the Configs tab, above the skills SoloCrew links into its configs.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Skills"
+msgstr "Skills"
+
+#. On a config’s page on the Configs tab while it has no skills. {name} is the config’s name. Keep configs/{name}/skills/ and SKILL.md as they are: a path and a file name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "No skills yet. Skills go in configs/{name}/skills/ in the SoloCrew folder, each a folder with a SKILL.md; the Steward can make them there."
+msgstr "No skills yet. Skills go in configs/{name}/skills/ in the SoloCrew folder, each a folder with a SKILL.md; the Steward can make them there."
+
+#. A skill’s state on one Mac, on a config’s page on the Configs tab. {mac} is This Mac or a device’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "{mac}: linked"
+msgstr "{mac}: linked"
+
+#. A skill’s state on a Mac whose SoloCrew folder doesn’t have it yet, on a config’s page on the Configs tab. {mac} is a device’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "{mac}: arrives when the SoloCrew folder syncs there"
+msgstr "{mac}: arrives when the SoloCrew folder syncs there"
+
+#. A skill’s state on a Mac whose config has something else at the skill’s name, or whose skills folder is a link or a file, which SoloCrew leaves, on a config’s page on the Configs tab. {mac} is This Mac or a device’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "{mac} has its own skill by that name, or its skills folder is a link or a file; SoloCrew left it"
+msgstr "{mac} has its own skill by that name, or its skills folder is a link or a file; SoloCrew left it"
+
+#. A skill’s state on a Mac where SoloCrew hasn’t linked it yet, on a config’s page on the Configs tab. {mac} is This Mac or a device’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "{mac}: not linked yet, which Apply does"
+msgstr "{mac}: not linked yet, which Apply does"
+
+#. Heading on a config’s page on the Configs tab, above the agents and Stewards that use it.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Used by"
+msgstr "Used by"
+
+#. On a config’s page on the Configs tab when no agent or Steward uses it.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Nothing yet."
+msgstr "Nothing yet."
+
+#. An agent that uses a config, on its page on the Configs tab. {name} is the agent’s name; {mac} is This Mac or a device’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Agent {name} ({mac})"
+msgstr "Agent {name} ({mac})"
+
+#. A Steward that uses a config, on its page on the Configs tab. {name} is the Steward’s name; {mac} is This Mac or a device’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Steward {name} ({mac})"
+msgstr "Steward {name} ({mac})"
+
+#. On the page of a config SoloCrew doesn’t manage on the Configs tab, such as ~/.claude. Keep harness/ as it is: it is a folder’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "SoloCrew doesn’t change files in this folder: only the configs in the SoloCrew folder’s harness/ share instructions and skills."
+msgstr "SoloCrew doesn’t change files in this folder: only the configs in the SoloCrew folder’s harness/ share instructions and skills."
+
+#. Title of the question asked before leaving a page of the Configs tab whose instructions have unsaved text.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Discard your changes?"
+msgstr "Discard your changes?"
+
+#. In the question asked before leaving a page of the Configs tab whose instructions have unsaved text.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "What you typed in the instructions isn’t saved yet."
+msgstr "What you typed in the instructions isn’t saved yet."
+
+#. Under the Claude config choice of an agent or a Steward, above a button for each config name other Macs have that this one doesn’t. {device} is This Mac or a device’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Or make one on {device} with a name SoloCrew knows, which shares that name’s instructions and skills:"
+msgstr "Or make one on {device} with a name SoloCrew knows, which shares that name’s instructions and skills:"
+
+#. Button under the Claude config choice of an agent or a Steward that makes a config named as one other Macs have. {name} is the config’s name; {macs} is a list of Mac names.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "{name} — from {macs}"
+msgstr "{name} — from {macs}"
+
+#. Button under the Claude config choice of an agent or a Steward that makes a config of a name whose instructions or skills are in the SoloCrew folder, while the window knows no Mac that has it. {name} is the config’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "{name} — from the SoloCrew folder"
+msgstr "{name} — from the SoloCrew folder"
+
+#. On a config’s page on the Configs tab, for a config a Mac offers before its folder is there, such as the SoloCrew folder’s own. {mac} is This Mac or a device’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Not on {mac} yet: signing it in makes it."
+msgstr "Not on {mac} yet: signing it in makes it."
+
+#. Under the instructions field on the Configs tab when the text is longer than SoloCrew saves.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Too long: instructions take 256 KB at most."
+msgstr "Too long: instructions take 256 KB at most."
+
+#. Under the instructions field on the Configs tab when the text holds a NUL character, which SoloCrew doesn’t save. Keep NUL as it is: it is the name of a character.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "It has a NUL character, which instructions can’t hold."
+msgstr "It has a NUL character, which instructions can’t hold."
+
+#. Button under the Claude config choice of the Steward or an agent on this Mac: it asks for a name, then makes a Claude config folder of that name in the SoloCrew folder.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "New config on This Mac…"
+msgstr "New config on This Mac…"
+
+#. Title of the dialog that makes a Claude config on this Mac.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "New Claude config on This Mac"
+msgstr "New Claude config on This Mac"
+
+#. In the dialog that makes a Claude config on this Mac, above the name field. Keep harness/claude as it is: it is a folder’s path.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "SoloCrew makes a folder of this name in harness/claude in the SoloCrew folder, a Claude config of its own, and chooses it. Then sign it in with the command shown."
+msgstr "SoloCrew makes a folder of this name in harness/claude in the SoloCrew folder, a Claude config of its own, and chooses it. Then sign it in with the command shown."
+
 #. Explains the main folder field for an agent on another Mac; the folder’s full path follows. {device} is that Mac’s name; ~/SoloCrew/workspace/ is a path, keep it as it is.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "The agent works in this folder, inside ~/SoloCrew/workspace/ on {device}. An existing folder keeps what’s in it."

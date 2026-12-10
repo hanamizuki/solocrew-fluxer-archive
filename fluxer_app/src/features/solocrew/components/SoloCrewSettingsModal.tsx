@@ -28,6 +28,7 @@ import {makePersistent} from '@app/features/platform/utils/MobXPersistence';
 // level of a module), so the cycles are safe; move the shared parts to a file of their own if that changes.
 import {AddExistingAgents, ClaimedAgents, recordsSettled} from '@app/features/solocrew/components/ClaimedAgents';
 import {Command} from '@app/features/solocrew/components/Command';
+import {ConfigNameOffers, ConfigsPage, trackCreation} from '@app/features/solocrew/components/Configs';
 import {
 	AgentForm,
 	isMine,
@@ -102,7 +103,7 @@ import {observer} from 'mobx-react-lite';
 import type React from 'react';
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 
-type SettingsTab = 'folder' | 'sprite' | 'agents' | 'devices';
+type SettingsTab = 'folder' | 'sprite' | 'agents' | 'configs' | 'devices';
 const NEW_COMMUNITY = 'new';
 const STATUS_POLL_MS = 5000;
 
@@ -456,9 +457,9 @@ function HomebrewPasswordModal({
 }
 
 /**
- * Asks for the name of a Claude config to make on a device, harness/claude/<name> in its SoloCrew folder;
- * a name the Mac app doesn't take is said as it is typed. Create hands it over and closes the dialog at
- * once, so it never offers a Cancel that wouldn't stop it: the field says what comes of it.
+ * Asks for the name of a Claude config to make on a device, or on this Mac, harness/claude/<name> in its
+ * SoloCrew folder; a name the Mac app doesn't take is said as it is typed. Create hands it over and closes the
+ * dialog at once, so it never offers a Cancel that wouldn't stop it: the field says what comes of it.
  */
 function NewDeviceConfigModal({device, onCreate}: {device: AgentDevice; onCreate: (name: string) => void}) {
 	const {i18n} = useLingui();
@@ -483,13 +484,19 @@ function NewDeviceConfigModal({device, onCreate}: {device: AgentDevice; onCreate
 			data-flx="solocrew.solo-crew-settings-modal.new-device-config-modal.modal-root"
 		>
 			<Modal.Header
-				title={i18n._(M.NEW_DEVICE_CONFIG_TITLE_DESCRIPTOR, {device: device.name})}
+				title={
+					device.id === THIS_MAC
+						? i18n._(M.NEW_THIS_MAC_CONFIG_TITLE_DESCRIPTOR)
+						: i18n._(M.NEW_DEVICE_CONFIG_TITLE_DESCRIPTOR, {device: device.name})
+				}
 				data-flx="solocrew.solo-crew-settings-modal.new-device-config-modal.modal-header"
 			/>
 			<Modal.Content data-flx="solocrew.solo-crew-settings-modal.new-device-config-modal.modal-content">
 				<Modal.ContentLayout data-flx="solocrew.solo-crew-settings-modal.new-device-config-modal.modal-content-layout">
 					<Modal.Description data-flx="solocrew.solo-crew-settings-modal.new-device-config-modal.description">
-						{i18n._(M.NEW_DEVICE_CONFIG_DESCRIPTION_DESCRIPTOR, {device: device.name})}
+						{device.id === THIS_MAC
+							? i18n._(M.NEW_THIS_MAC_CONFIG_DESCRIPTION_DESCRIPTOR)
+							: i18n._(M.NEW_DEVICE_CONFIG_DESCRIPTION_DESCRIPTOR, {device: device.name})}
 					</Modal.Description>
 					<Input
 						ref={field}
@@ -610,10 +617,12 @@ interface ClaudeConfigChoiceProps {
 }
 
 /**
- * The Claude configs on offer, a way to add one, and what checking the chosen one found. On a device:
- * that Mac's configs, a new one made there, the tools it lacks installed there once the user confirms,
- * and the command that signs a config in there from this Mac's Terminal. Its installs there are kept
- * outside the form (DeviceInstalls), which can close, or show another device, while one runs.
+ * The Claude configs on offer, then the names other Macs have that this one doesn't (ConfigNameOffers), each
+ * made here when chosen, ways to add one (the folder picker on this Mac, and a new config there or on a
+ * device), and what checking the chosen one found. On a device: that Mac's configs, the tools it lacks
+ * installed there once the user confirms, and the command that signs a config in there from this Mac's
+ * Terminal. Its installs there are kept outside the form (DeviceInstalls), which can close, or show another
+ * device, while one runs.
  */
 export const ClaudeConfigChoice = observer(function ClaudeConfigChoice({
 	desktop,
@@ -632,6 +641,16 @@ export const ClaudeConfigChoice = observer(function ClaudeConfigChoice({
 	const {i18n} = useLingui();
 	// The install running on the device, whichever form started it; this Mac's, for the Steward, has none.
 	const installing = deviceInstalls(device?.id ?? THIS_MAC).running;
+	// The Mac a new config is made on, and what takes its configs read again: this Mac's come with the
+	// window's state, the latest one, as making one takes a moment.
+	// ponytail: the state of the latest render, not an update queued since; onState taking an updater would cover it.
+	const target = device ?? {id: THIS_MAC, name: i18n._(M.THIS_MAC_DESCRIPTOR)};
+	const latestState = useRef(state);
+	latestState.current = state;
+	const update =
+		device === null
+			? (made: ReadonlyArray<string>) => onState({...latestState.current, claudeConfigs: made})
+			: onConfigs;
 	// Whether this form is still open, for asking a password again after a wrong one, and for choosing a
 	// config made on the device.
 	const open = useRef(false);
@@ -695,11 +714,19 @@ export const ClaudeConfigChoice = observer(function ClaudeConfigChoice({
 		const values = {name, device: target.name};
 		setAsked({state: 'making', text: i18n._(M.NEW_CONFIG_MAKING_DESCRIPTOR, values)});
 		onMaking?.(1);
-		const made = await desktop
-			.newDeviceConfig(target.id, name)
-			.catch((error: unknown) => ({outcome: 'failed' as const, reason: errorReason(error)}));
+		// Tracked for a Configs tab that opens meanwhile, which reads that Mac again once it is made.
+		const made = await trackCreation(
+			target.id,
+			desktop
+				.newDeviceConfig(target.id, name)
+				.catch((error: unknown) => ({outcome: 'failed' as const, reason: errorReason(error)})),
+		);
 		onMaking?.(-1);
-		if (!open.current) return;
+		if (!open.current) {
+			// This Mac's configs are the window's, not the form's: the other forms list the new one.
+			if (target.id === THIS_MAC && 'config' in made) void desktop.state().then(onState, () => undefined);
+			return;
+		}
 		if (!('config' in made)) {
 			const failed =
 				made.outcome === 'unreachable' ? M.NEW_CONFIG_UNREACHABLE_DESCRIPTOR : M.NEW_CONFIG_FAILED_DESCRIPTOR;
@@ -752,30 +779,45 @@ export const ClaudeConfigChoice = observer(function ClaudeConfigChoice({
 					data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.radio-group.pick"
 				/>
 			)}
+			{/* The names other Macs have, each a button that makes it here: not choices, which arrow keys pass through. */}
+			{update !== undefined && (
+				<ConfigNameOffers
+					desktop={desktop}
+					state={state}
+					configs={configs}
+					device={target}
+					disabled={disabled || asked?.state === 'making'}
+					onMake={(name) => void makeConfig(target, update, name)}
+					data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.config-name-offers"
+				/>
+			)}
 			<div className={styles.actions} data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.actions">
-				{/* The folder picker shows this Mac's folders only. */}
+				{/* The folder picker shows this Mac's folders only. It waits while a config is made here: one made while it
+				    is open would be the new folder it finds, in place of the one chosen. */}
 				{device === null && (
 					<Button
 						variant="secondary"
 						small
-						disabled={disabled}
+						disabled={disabled || asked?.state === 'making'}
 						onClick={addClaudeConfig}
 						data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.button.add-claude-config"
 					>
 						{i18n._(M.ADD_CLAUDE_CONFIG_DESCRIPTOR)}
 					</Button>
 				)}
-				{/* On a device, a folder of its own made there, which only its agents use. */}
-				{device !== null && onConfigs !== undefined && (
+				{/* A folder of its own in that Mac's SoloCrew folder: on a device, one only its agents use. */}
+				{update !== undefined && (
 					<Button
 						variant="secondary"
 						small
 						submitting={asked?.state === 'making'}
 						disabled={disabled}
-						onClick={() => newConfig(device, onConfigs)}
+						onClick={() => newConfig(target, update)}
 						data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.button.new-device-config"
 					>
-						{i18n._(M.NEW_DEVICE_CONFIG_DESCRIPTOR, {device: device.name})}
+						{device === null
+							? i18n._(M.NEW_THIS_MAC_CONFIG_DESCRIPTOR)
+							: i18n._(M.NEW_DEVICE_CONFIG_DESCRIPTOR, {device: device.name})}
 					</Button>
 				)}
 				{claudeConfig !== null && (
@@ -1646,8 +1688,11 @@ const SpriteSetupView = observer(({desktop, state, onState, picked, onPick}: Set
 	);
 	const [skipPermissions, setSkipPermissions] = useState(state.sprite?.skipPermissions ?? false);
 	const settingUp = spriteSetup.running;
+	// A config being made on this Mac, which is then chosen: Create waits for it.
+	const [making, setMaking] = useState(0);
 
 	const ready =
+		making === 0 &&
 		claudeConfig !== null &&
 		ownerId !== null &&
 		check.passed &&
@@ -1703,6 +1748,7 @@ const SpriteSetupView = observer(({desktop, state, onState, picked, onPick}: Set
 				onState={onState}
 				claudeConfig={claudeConfig}
 				onPick={onPick}
+				onMaking={(step) => setMaking((current) => current + step)}
 				check={check}
 				disabled={settingUp}
 				pluginNote={M.PLUGIN_WILL_INSTALL_DESCRIPTOR}
@@ -1978,6 +2024,16 @@ export const SoloCrewSettingsModal = observer(({desktop}: {desktop: SoloCrewDesk
 				data-flx="solocrew.solo-crew-settings-modal.devices-page"
 			/>
 		);
+	} else if (tab === 'configs') {
+		// Every Mac's configs come from calls of their own too.
+		page = (
+			<ConfigsPage
+				desktop={desktop}
+				workspace={state?.workspace ?? null}
+				onState={setState}
+				data-flx="solocrew.solo-crew-settings-modal.configs-page"
+			/>
+		);
 	} else if (state !== null && tab === 'folder') {
 		page = (
 			<FolderPage
@@ -2023,6 +2079,7 @@ export const SoloCrewSettingsModal = observer(({desktop}: {desktop: SoloCrewDesk
 							{id: 'folder', label: i18n._(M.FOLDER_TAB_DESCRIPTOR)},
 							{id: 'sprite', label: i18n._(M.SPRITE_TAB_DESCRIPTOR)},
 							{id: 'agents', label: i18n._(M.AGENTS_TAB_DESCRIPTOR)},
+							{id: 'configs', label: i18n._(M.CONFIGS_TAB_DESCRIPTOR)},
 							{id: 'devices', label: i18n._(M.DEVICES_TAB_DESCRIPTOR)},
 						]}
 						selectedTab={tab}

@@ -1438,6 +1438,10 @@ function registerConfigHandlers(): void {
 			const save = readInstructionsSave(value);
 			const paths = soloCrewPaths();
 			const config = await readSoloCrewConfig(paths);
+			// The folder changes before the window's state follows: a draft kept for the one before must not land in
+			// this one, which a revision both folders share (none, say) wouldn't stop.
+			if (save.workspace !== config.workspace)
+				throw new Error('The SoloCrew folder changed: open the instructions again');
 			const saved = await saveInstructions(config.workspace, save);
 			if (saved.outcome === 'changed') return saved;
 			// The shared part goes into every managed config, a name's own part into the configs of that name.

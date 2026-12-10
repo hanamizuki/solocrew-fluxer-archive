@@ -582,6 +582,11 @@ export interface SoloCrewInstructionsSave {
 	readonly text: string;
 	/** The revision the text was edited from. */
 	readonly revision: string | null;
+	/**
+	 * The SoloCrew folder the text was edited for (the state's `workspace`): a save for any other than the one now
+	 * set is refused, as the window may still hold a draft for the folder it had.
+	 */
+	readonly workspace: string;
 }
 
 /** What applying configs came to on one Mac. */
@@ -737,7 +742,10 @@ export interface SoloCrewDesktopAPI {
 	configNames(): Promise<ReadonlyArray<SoloCrewConfigName>>;
 	/** A name's own part, or with null the shared part. */
 	configInstructions(name: string | null): Promise<SoloCrewInstructions>;
-	/** Saves a part unless it changed since its revision was read, then writes it into the configs it goes in. */
+	/**
+	 * Saves a part unless it changed since its revision was read, then writes it into the configs it goes in; refused
+	 * when the SoloCrew folder is no longer the one the text was edited for.
+	 */
 	saveConfigInstructions(save: SoloCrewInstructionsSave): Promise<SoloCrewInstructionsSaved>;
 	/** Writes a name's instructions and skills into its configs, on one Mac or on every one. */
 	applyConfig(name: string, options?: SoloCrewApplyOptions): Promise<ReadonlyArray<SoloCrewConfigApplied>>;

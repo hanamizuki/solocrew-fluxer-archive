@@ -1047,6 +1047,354 @@ export const NEW_CONFIG_EXISTS_DESCRIPTOR = msg({
 	comment:
 		'Shown under the Claude config choice of an agent on another Mac when the config the user asked to make was there already, and is now the one chosen. {name} is the config’s name, {device} that Mac’s.',
 });
+export const CONFIGS_TAB_DESCRIPTOR = msg({
+	message: 'Configs',
+	comment:
+		'Tab in SoloCrew settings that lists every Mac’s configs, with their sign-in and who uses them, and edits the instructions SoloCrew writes into them.',
+});
+export const CONFIGS_DESCRIPTION_DESCRIPTOR = msg({
+	message: 'Configs with the same name share their instructions and skills, on every Mac; each keeps its own sign-in.',
+	comment: 'At the top of the Configs tab of SoloCrew settings.',
+});
+export const SHARED_INSTRUCTIONS_DESCRIPTOR = msg({
+	message: 'Shared instructions',
+	comment:
+		'Heading on the Configs tab of SoloCrew settings, and the title of its page, for the part of the instructions every config gets.',
+});
+export const SHARED_INSTRUCTIONS_DESCRIPTION_DESCRIPTOR = msg({
+	message: 'Written into every config SoloCrew manages, on every Mac, before the config’s own part.',
+	comment: 'Under the Shared instructions heading on the Configs tab of SoloCrew settings and on its page.',
+});
+export const EDIT_INSTRUCTIONS_DESCRIPTOR = msg({
+	message: 'Edit',
+	context: 'solocrew-config',
+	comment:
+		'Button next to Shared instructions on the Configs tab of SoloCrew settings, which opens the editor of the instructions every config shares.',
+});
+export const CONFIGS_CHECKING_DESCRIPTOR = msg({
+	message: 'Checking {mac}…',
+	comment:
+		'Shown on the Configs tab of SoloCrew settings while a Mac’s configs are read. {mac} is This Mac or a device’s name.',
+});
+export const PLATFORM_CONFIGS_DESCRIPTOR = msg({
+	message: '{platform}:',
+	comment:
+		'Before a Mac’s configs of one platform on the Configs tab, as in “Claude: steward ✓ builder ✗”. {platform} is a product name such as Claude; keep it as it is.',
+});
+export const CONFIG_SIGN_IN_LABEL_DESCRIPTOR = msg({
+	message: '{config}, {state}',
+	comment:
+		'What a screen reader says for a config’s button on the Configs tab, whose mark shows its sign-in. {config} is its name or folder; {state} is its sign-in, such as Signed in.',
+});
+export const CONFIG_SIGNED_IN_DESCRIPTOR = msg({
+	message: 'Signed in',
+	comment: 'A config’s sign-in on the Configs tab of SoloCrew settings.',
+});
+export const CONFIG_NOT_SIGNED_IN_DESCRIPTOR = msg({
+	message: 'Not signed in',
+	comment: 'A config’s sign-in on the Configs tab of SoloCrew settings.',
+});
+export const CONFIG_SIGN_IN_UNKNOWN_DESCRIPTOR = msg({
+	message: 'Can’t tell',
+	comment:
+		'A config’s sign-in on the Configs tab of SoloCrew settings when it couldn’t be checked: the check failed, Claude Code isn’t installed on that Mac, or SoloCrew can’t check that kind of config yet.',
+});
+export const SIGN_IN_LEGEND_DESCRIPTOR = msg({
+	message: '✓ signed in · ✗ not signed in · … checking · ? can’t tell',
+	comment:
+		'Under every Mac’s configs on the Configs tab of SoloCrew settings: what the mark after each config means. Keep the marks as they are.',
+});
+export const NEW_CONFIG_DESCRIPTOR = msg({
+	message: 'New config',
+	comment: 'Button on the Configs tab of SoloCrew settings that opens the page making a config on a Mac.',
+});
+export const NEW_CONFIG_DEVICE_DESCRIPTION_DESCRIPTOR = msg({
+	message: 'The Mac to make it on: this one, or a device this Mac reaches now.',
+	comment: 'Under the Device field of New config on the Configs tab of SoloCrew settings.',
+});
+export const PLATFORM_DESCRIPTOR = msg({
+	message: 'Platform',
+	comment: 'Field of New config on the Configs tab of SoloCrew settings: what the config is for.',
+});
+export const PLATFORM_CLAUDE_DESCRIPTOR = msg({
+	message: 'Claude Code, the only platform so far.',
+	comment:
+		'Under the Platform heading of New config on the Configs tab: the config made is a Claude Code config. Claude Code is a product name; keep it as it is.',
+});
+export const NAME_OFFER_DESCRIPTOR = msg({
+	message: 'Same instructions and skills as on {macs}',
+	comment:
+		'Under a config name New config on the Configs tab offers, one that other Macs have. {macs} is a list of Mac names, such as This Mac and Studio.',
+});
+export const NAME_OFFER_SOURCES_DESCRIPTOR = msg({
+	message: 'With its instructions and skills from the SoloCrew folder',
+	comment:
+		'Under a config name New config on the Configs tab offers when its instructions or skills are in the SoloCrew folder and no Mac the tab reads has it.',
+});
+export const NEW_NAME_DESCRIPTOR = msg({
+	message: 'A new name',
+	comment: 'In New config on the Configs tab, the option, then the field, for typing a config name no Mac has yet.',
+});
+export const NEW_CONFIG_NAME_TAKEN_DESCRIPTOR = msg({
+	message: '{device} has a config named {name} already.',
+	comment:
+		'Under the name typed in New config on the Configs tab when that Mac has a config of that name, ignoring case. {device} is This Mac or a device’s name; {name} is the name typed.',
+});
+export const INSTRUCTIONS_DESCRIPTOR = msg({
+	message: 'Instructions',
+	comment:
+		'Heading on a config’s page on the Configs tab of SoloCrew settings, above the shared part of its instructions and its own part.',
+});
+export const SHARED_PART_DESCRIPTOR = msg({
+	message: 'Shared part (every config)',
+	comment: 'Label of the shared instructions, shown read-only on a config’s page on the Configs tab.',
+});
+export const NO_SHARED_PART_DESCRIPTOR = msg({
+	message: 'None yet.',
+	comment: 'Shown on a config’s page on the Configs tab while the shared instructions are empty.',
+});
+export const SHOW_ALL_DESCRIPTOR = msg({
+	message: 'Show all',
+	comment:
+		'Button on a config’s page on the Configs tab that shows the whole shared instructions, not just their first lines.',
+});
+export const SHOW_LESS_DESCRIPTOR = msg({
+	message: 'Show less',
+	comment:
+		'Button on a config’s page on the Configs tab that shows only the first lines of the shared instructions again.',
+});
+export const EDIT_SHARED_DESCRIPTOR = msg({
+	message: 'Edit shared',
+	comment:
+		'Button on a config’s page on the Configs tab that opens the editor of the instructions every config shares.',
+});
+export const OWN_PART_DESCRIPTOR = msg({
+	message: 'This config’s part',
+	comment: 'Label of the text field with a config’s own part of its instructions, on its page on the Configs tab.',
+});
+export const INSTRUCTIONS_READ_FAILED_DESCRIPTOR = msg({
+	message: 'Couldn’t read the instructions: {reason}',
+	comment:
+		'Shown on the Configs tab when the Mac app couldn’t read a part of the instructions. {reason} is the error, in English.',
+});
+export const INSTRUCTIONS_CHANGED_DESCRIPTOR = msg({
+	message:
+		'This file changed elsewhere since you opened it (an agent, or another Mac’s sync). What it holds now is below: use theirs, or keep yours and save it over theirs.',
+	comment:
+		'Above the text a part of the instructions holds now, when saving found that it changed since its editor opened it.',
+});
+export const USE_THEIRS_DESCRIPTOR = msg({
+	message: 'Use theirs',
+	comment:
+		'Button that loads the instructions as they are now in place of the text typed, after saving found them changed elsewhere.',
+});
+export const KEEP_MINE_DESCRIPTOR = msg({
+	message: 'Keep mine',
+	comment:
+		'Button that saves the text typed over the instructions as they are now, after saving found them changed elsewhere.',
+});
+export const INSTRUCTIONS_SAVE_FAILED_DESCRIPTOR = msg({
+	message: 'Couldn’t save: {reason}',
+	comment:
+		'Shown on the Configs tab when the Mac app refused to save a part of the instructions. {reason} says why, in English.',
+});
+export const INSTRUCTIONS_SAVED_DESCRIPTOR = msg({
+	message: 'Saved.',
+	comment:
+		'Shown on the Configs tab once a part of the instructions is saved, above what writing it into each Mac’s configs came to.',
+});
+export const APPLIED_DESCRIPTOR = msg({
+	message: '{mac}: written.',
+	comment:
+		'After instructions were saved on the Configs tab: SoloCrew wrote them into that Mac’s configs. {mac} is This Mac or a device’s name.',
+});
+export const APPLIED_UNREACHABLE_DESCRIPTOR = msg({
+	message:
+		'Couldn’t reach {mac} ({reason}). Each config there gets the change when SoloCrew next starts an agent that uses it, or apply again.',
+	comment:
+		'After instructions were saved on the Configs tab, for a Mac this one couldn’t reach: each of its configs gets them when SoloCrew next starts an agent there that uses that config (a start applies only its agent’s config, and a Mac’s own start of its agents at login applies none). {mac} is that Mac’s name; {reason} is the error, in English.',
+});
+export const APPLIED_FAILED_DESCRIPTOR = msg({
+	message: 'Couldn’t write them on {mac}: {reason}',
+	comment:
+		'After instructions were saved on the Configs tab, when writing them into a Mac’s configs failed. {mac} is This Mac or a device’s name; {reason} is the error, in English.',
+});
+export const APPLIED_EDITED_DESCRIPTOR = msg({
+	message: 'On {mac}, the CLAUDE.md of {name} was changed outside SoloCrew, so it was left as it is.',
+	comment:
+		'After instructions were saved on the Configs tab, for a config whose instructions file someone else wrote or changed. {mac} is This Mac or a device’s name; {name} is the config’s name. Keep CLAUDE.md as it is: it is a file’s name.',
+});
+export const APPLY_AGAIN_DESCRIPTOR = msg({
+	message: 'Apply again',
+	comment:
+		'Button on the Configs tab that writes the instructions into a Mac’s configs again, after that Mac couldn’t be reached or the write failed.',
+});
+export const USE_SOLOCREW_DESCRIPTOR = msg({
+	message: 'Use SoloCrew’s',
+	comment:
+		'Button on the Configs tab, and the confirming button, that puts aside a CLAUDE.md changed outside SoloCrew and writes SoloCrew’s.',
+});
+export const USE_SOLOCREW_TITLE_DESCRIPTOR = msg({
+	message: 'Use SoloCrew’s CLAUDE.md on {mac}?',
+	comment:
+		'Title of the confirmation of Use SoloCrew’s on the Configs tab. {mac} is This Mac or a device’s name. Keep CLAUDE.md as it is: it is a file’s name.',
+});
+export const USE_SOLOCREW_DESCRIPTION_DESCRIPTOR = msg({
+	message:
+		'The CLAUDE.md there was changed outside SoloCrew. SoloCrew keeps it beside the new one as CLAUDE.md.edited-<date and time>, then writes its own from the instructions of {name}.',
+	comment:
+		'In the confirmation of Use SoloCrew’s on the Configs tab. {name} is the config’s name. Keep CLAUDE.md and CLAUDE.md.edited- as they are: they are file names.',
+});
+export const APPLY_DESCRIPTOR = msg({
+	message: 'Apply',
+	comment:
+		'Button on a config’s page on the Configs tab that writes its instructions and skills into its configs on one Mac.',
+});
+export const APPLY_FAILED_DESCRIPTOR = msg({
+	message: 'Couldn’t apply it on {mac}: {reason}',
+	comment:
+		'On a config’s page on the Configs tab, when writing its instructions and skills on a Mac failed, and under a config’s line in the results of saving the shared instructions, when Use SoloCrew’s for it failed. {mac} is This Mac or a device’s name; {reason} is the error, in English.',
+});
+export const INSTRUCTIONS_STALE_DESCRIPTOR = msg({
+	message: 'Its CLAUDE.md on {mac} is older than its instructions, which changed since (by a sync, say).',
+	comment:
+		'On a config’s page on the Configs tab, above Apply. {mac} is This Mac or a device’s name. Keep CLAUDE.md as it is: it is a file’s name.',
+});
+export const SKILLS_UNLINKED_DESCRIPTOR = msg({
+	message: 'Some of its skills on {mac} aren’t linked yet.',
+	comment:
+		'On a config’s page on the Configs tab, above Apply, which links them. {mac} is This Mac or a device’s name.',
+});
+export const INSTRUCTIONS_EDITED_DESCRIPTOR = msg({
+	message: 'Its CLAUDE.md on {mac} was changed outside SoloCrew, so SoloCrew left it as it is.',
+	comment:
+		'On a config’s page on the Configs tab, above Use SoloCrew’s. {mac} is This Mac or a device’s name. Keep CLAUDE.md as it is: it is a file’s name.',
+});
+export const SIGN_IN_AGAIN_DESCRIPTOR = msg({
+	message: 'Sign in again',
+	context: 'solocrew-config',
+	comment:
+		'Button on a config’s page on the Configs tab, for a config that is signed in: it shows the command that signs it in again.',
+});
+export const SIGN_IN_COMMAND_DESCRIPTOR = msg({
+	message: 'Run this in Terminal to sign it in, then check again:',
+	comment: 'On a config’s page on the Configs tab, above the command that signs a config on this Mac in.',
+});
+export const DEVICE_SIGN_IN_COMMAND_DESCRIPTOR = msg({
+	message:
+		'Run this in this Mac’s Terminal, which opens {device} over SSH: sign in with this Mac’s browser, paste the code back, then check again:',
+	comment:
+		'On a config’s page on the Configs tab, above the command that signs a config on another Mac in. {device} is that Mac’s name.',
+});
+export const SKILLS_DESCRIPTOR = msg({
+	message: 'Skills',
+	comment: 'Heading on a config’s page on the Configs tab, above the skills SoloCrew links into its configs.',
+});
+export const NO_SKILLS_DESCRIPTOR = msg({
+	message:
+		'No skills yet. Skills go in configs/{name}/skills/ in the SoloCrew folder, each a folder with a SKILL.md; the Steward can make them there.',
+	comment:
+		'On a config’s page on the Configs tab while it has no skills. {name} is the config’s name. Keep configs/{name}/skills/ and SKILL.md as they are: a path and a file name.',
+});
+export const SKILL_LINKED_DESCRIPTOR = msg({
+	message: '{mac}: linked',
+	comment: 'A skill’s state on one Mac, on a config’s page on the Configs tab. {mac} is This Mac or a device’s name.',
+});
+export const SKILL_NOT_HERE_DESCRIPTOR = msg({
+	message: '{mac}: arrives when the SoloCrew folder syncs there',
+	comment:
+		'A skill’s state on a Mac whose SoloCrew folder doesn’t have it yet, on a config’s page on the Configs tab. {mac} is a device’s name.',
+});
+export const SKILL_CONFLICT_DESCRIPTOR = msg({
+	message: '{mac} has its own skill by that name, or its skills folder is a link or a file; SoloCrew left it',
+	comment:
+		'A skill’s state on a Mac whose config has something else at the skill’s name, or whose skills folder is a link or a file, which SoloCrew leaves, on a config’s page on the Configs tab. {mac} is This Mac or a device’s name.',
+});
+export const SKILL_MISSING_DESCRIPTOR = msg({
+	message: '{mac}: not linked yet, which Apply does',
+	comment:
+		'A skill’s state on a Mac where SoloCrew hasn’t linked it yet, on a config’s page on the Configs tab. {mac} is This Mac or a device’s name.',
+});
+export const USED_BY_DESCRIPTOR = msg({
+	message: 'Used by',
+	comment: 'Heading on a config’s page on the Configs tab, above the agents and Stewards that use it.',
+});
+export const USED_BY_NOTHING_DESCRIPTOR = msg({
+	message: 'Nothing yet.',
+	comment: 'On a config’s page on the Configs tab when no agent or Steward uses it.',
+});
+export const USED_BY_AGENT_DESCRIPTOR = msg({
+	message: 'Agent {name} ({mac})',
+	comment:
+		'An agent that uses a config, on its page on the Configs tab. {name} is the agent’s name; {mac} is This Mac or a device’s name.',
+});
+export const USED_BY_STEWARD_DESCRIPTOR = msg({
+	message: 'Steward {name} ({mac})',
+	comment:
+		'A Steward that uses a config, on its page on the Configs tab. {name} is the Steward’s name; {mac} is This Mac or a device’s name.',
+});
+export const CONFIG_NOT_MANAGED_DESCRIPTOR = msg({
+	message:
+		'SoloCrew doesn’t change files in this folder: only the configs in the SoloCrew folder’s harness/ share instructions and skills.',
+	comment:
+		'On the page of a config SoloCrew doesn’t manage on the Configs tab, such as ~/.claude. Keep harness/ as it is: it is a folder’s name.',
+});
+export const DISCARD_INSTRUCTIONS_TITLE_DESCRIPTOR = msg({
+	message: 'Discard your changes?',
+	comment: 'Title of the question asked before leaving a page of the Configs tab whose instructions have unsaved text.',
+});
+export const DISCARD_INSTRUCTIONS_DESCRIPTION_DESCRIPTOR = msg({
+	message: 'What you typed in the instructions isn’t saved yet.',
+	comment: 'In the question asked before leaving a page of the Configs tab whose instructions have unsaved text.',
+});
+export const DISCARD_DESCRIPTOR = msg({
+	message: 'Discard',
+	comment: 'Button that leaves a page of the Configs tab without saving what was typed in its instructions.',
+});
+export const CONFIG_OFFERS_DESCRIPTION_DESCRIPTOR = msg({
+	message: 'Or make one on {device} with a name SoloCrew knows, which shares that name’s instructions and skills:',
+	comment:
+		'Under the Claude config choice of an agent or a Steward, above a button for each config name other Macs have that this one doesn’t. {device} is This Mac or a device’s name.',
+});
+export const CONFIG_OFFER_DESCRIPTOR = msg({
+	message: '{name} — from {macs}',
+	comment:
+		'Button under the Claude config choice of an agent or a Steward that makes a config named as one other Macs have. {name} is the config’s name; {macs} is a list of Mac names.',
+});
+export const CONFIG_OFFER_SOURCES_DESCRIPTOR = msg({
+	message: '{name} — from the SoloCrew folder',
+	comment:
+		'Button under the Claude config choice of an agent or a Steward that makes a config of a name whose instructions or skills are in the SoloCrew folder, while the window knows no Mac that has it. {name} is the config’s name.',
+});
+export const CONFIG_NOT_MADE_DESCRIPTOR = msg({
+	message: 'Not on {mac} yet: signing it in makes it.',
+	comment:
+		'On a config’s page on the Configs tab, for a config a Mac offers before its folder is there, such as the SoloCrew folder’s own. {mac} is This Mac or a device’s name.',
+});
+export const INSTRUCTIONS_TOO_LONG_DESCRIPTOR = msg({
+	message: 'Too long: instructions take 256 KB at most.',
+	comment: 'Under the instructions field on the Configs tab when the text is longer than SoloCrew saves.',
+});
+export const INSTRUCTIONS_NUL_DESCRIPTOR = msg({
+	message: 'It has a NUL character, which instructions can’t hold.',
+	comment:
+		'Under the instructions field on the Configs tab when the text holds a NUL character, which SoloCrew doesn’t save. Keep NUL as it is: it is the name of a character.',
+});
+export const NEW_THIS_MAC_CONFIG_DESCRIPTOR = msg({
+	message: 'New config on This Mac…',
+	comment:
+		'Button under the Claude config choice of the Steward or an agent on this Mac: it asks for a name, then makes a Claude config folder of that name in the SoloCrew folder.',
+});
+export const NEW_THIS_MAC_CONFIG_TITLE_DESCRIPTOR = msg({
+	message: 'New Claude config on This Mac',
+	comment: 'Title of the dialog that makes a Claude config on this Mac.',
+});
+export const NEW_THIS_MAC_CONFIG_DESCRIPTION_DESCRIPTOR = msg({
+	message:
+		'SoloCrew makes a folder of this name in harness/claude in the SoloCrew folder, a Claude config of its own, and chooses it. Then sign it in with the command shown.',
+	comment:
+		'In the dialog that makes a Claude config on this Mac, above the name field. Keep harness/claude as it is: it is a folder’s path.',
+});
 export const DEVICE_MAIN_FOLDER_DESCRIPTION_DESCRIPTOR = msg({
 	message:
 		'The agent works in this folder, inside ~/SoloCrew/workspace/ on {device}. An existing folder keeps what’s in it.',
