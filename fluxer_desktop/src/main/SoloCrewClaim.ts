@@ -468,6 +468,7 @@ const JXA = String.raw`function run(argv) {
 			harness: 'openclaw',
 			label: job.label,
 			home: state,
+			configFile,
 			problem: reason === null ? null : 'config-unreadable',
 			reason,
 			discordApiUrl: serverAddress(discordApiUrl),
@@ -711,6 +712,8 @@ function readGateway(value: unknown, jobs: ReadonlyMap<string, Job>, context: Sc
 		state,
 		pid,
 		home,
+		// OpenClaw's alone: the device step holds OpenClaw's CLI to the file the scan read.
+		...(harness === 'openclaw' && isAbsolutePathValue(value.configFile) && {configFile: value.configFile}),
 		problem: unreadable ? 'config-unreadable' : null,
 		reason: unreadable ? (UNREADABLE.get(value.reason) ?? 'Its config can’t be read') : null,
 		discordApiUrl,
@@ -911,15 +914,18 @@ function crewChange(record: SoloCrewClaimedAgent, dryRun: boolean): CrewChange {
 /**
  * The device step, as a device script ($1 the gateway's label, $2 `dry` or `real`, $3 the account's path,
  * $4 this crew's entry in the account's allowed crews, `guilds`, whose path the script makes from the
- * account's, $5 the crew's setting). The gateway's LaunchAgent is read again here, as the scan takes it: the
- * first plist with that label whose ProgramArguments have the argument `gateway`, `<label>.plist` before the
- * others, by name; refused when it names a `Program` (launchd would run that instead) or has, after
- * `gateway`, an option OpenClaw reads as its own root option (`--profile`, `--container`), whose state the
- * CLI would then miss (`--dev` there is the gateway's own: a dev config at the same path). Its
- * ProgramArguments up to `gateway` are OpenClaw's own command line (for its env wrapper, `/bin/sh <wrapper>
- * <env file> <node> <entry>`), run as launchd runs the gateway: with the plist's EnvironmentVariables and in
- * its WorkingDirectory, else `/` (OpenClaw reads a `.env` there). Every read is OpenClaw's `config get`,
- * before the dry run and again before the write:
+ * account's, $5 the crew's setting, $6 the config file the Mac app's scan read for the gateway). The
+ * gateway's LaunchAgent is read again here, as the scan takes it: the first plist with that label whose
+ * ProgramArguments have the argument `gateway`, `<label>.plist` before the others, by name; refused when it
+ * names a `Program` (launchd would run that instead) or has, after `gateway`, an option OpenClaw reads as its
+ * own root option (`--profile`, `--container`), whose state the CLI would then miss (`--dev` there is the
+ * gateway's own: a dev config at the same path). Its ProgramArguments up to `gateway` are OpenClaw's own
+ * command line (for its env wrapper, `/bin/sh <wrapper> <env file> <node> <entry>`), run as launchd runs the
+ * gateway: with the plist's EnvironmentVariables and in its WorkingDirectory, else `/` (OpenClaw reads a
+ * `.env` there). First OpenClaw's `config file` has to name the file the scan read (the same file, by any
+ * path or link to it), else `elsewhere`: the scan picks it by rules of its own, which don't follow every way
+ * OpenClaw does (a root `--dev`, `OPENCLAW_HOME`, `OPENCLAW_PROFILE` alone). Then every read is OpenClaw's
+ * `config get`, before the dry run and again before the write:
  * - the reload mode: only unset (OpenClaw's default, hybrid), hybrid or hot go on, under which OpenClaw
  *   applies the account's crews without restarting the gateway;
  * - the account's crews, which OpenClaw takes whole from its own settings when it has any (a shallow
@@ -941,7 +947,7 @@ function crewChange(record: SoloCrewClaimedAgent, dryRun: boolean): CrewChange {
  * what stopped it (`found`), and whether the entry existed.
  * The script ends itself before the Mac app gives up (JOIN_DEADLINE_S), and the CLI it waits for with it.
  */
-const JOIN = String.raw`label=$1 kind=$2 acct=$3 entry=$4 value=$5; set --
+const JOIN = String.raw`label=$1 kind=$2 acct=$3 entry=$4 value=$5 config=$6; set --
 guilds="$acct.guilds"
 # A signal ends the script at once and the CLI it waits for: the Mac app's timeout here, or the script's own
 # deadline (below), as over SSH none comes when the session drops (it has no terminal). sh runs a trap only
@@ -1012,7 +1018,7 @@ got() {
 word() { sed -n 's/^[[:space:]]*"\([A-Za-z]*\)"[[:space:]]*$/\1/p' "$answers/$1.out" | tail -n 1; }
 empty() { [ "$(tr -d '[:space:]' <"$answers/$1.out")" = '{}' ]; }
 show() { section "$1"; sed 's/^/|/' "$answers/$1.out"; }
-steps='reload own account shared policy root entry check write read'
+steps='file reload own account shared policy root entry check write read'
 # Each step's output, in full for the reload mode, this crew's entry, the read-back and a read that failed
 # (OpenClaw's error then, not settings), the last lines for the dry run and the write, none for the other
 # reads; then each step's last lines of error output, and the values, each step's exit code among them.
@@ -1039,6 +1045,12 @@ report() {
 # Stops before any change: what it found, or the read OpenClaw failed.
 stop() { found=$1 failed=$2; report; finish; }
 mode= found= failed= existed= listed=
+# Every read below is of the config file this command line uses, which has to be the one the scan read: the
+# scan picks it by rules of its own. -ef: the same file, by any path or link to it.
+run file cli "$@" config file
+[ "$(cat "$answers/file.code")" = 0 ] || stop unreadable file
+used=$(sed -n '/[^[:space:]]/p' "$answers/file.out" | tail -n 1)
+[ "$used" -ef "$config" ] || stop elsewhere
 run reload cli "$@" config get gateway.reload.mode --json
 got reload
 case $? in 0) mode=$(word reload) ;; 1) mode=unset ;; esac
@@ -1146,8 +1158,11 @@ function printedJson(text: string): unknown {
 
 type Stopped = Extract<SoloCrewCrewJoin, {outcome: 'stopped'}>;
 
-/** Why the change wouldn't only add the crew, or couldn't be made create-only (`old`), as the script says it. */
-const FOUND = ['no-entry', 'keyed', 'shared', 'open', 'disabled', 'old'];
+/**
+ * Why the change wouldn't only add the crew, couldn't be made create-only (`old`), or would go to another
+ * config file than the scan read (`elsewhere`), as the script says it.
+ */
+const FOUND = ['no-entry', 'keyed', 'shared', 'open', 'disabled', 'elsewhere', 'old'];
 
 /** What the device step's answer (JOIN) comes to, every word OpenClaw's own. */
 function readJoin(answer: Answer, change: CrewChange, dryRun: boolean): SoloCrewCrewJoin {
@@ -1174,6 +1189,10 @@ function readJoin(answer: Answer, change: CrewChange, dryRun: boolean): SoloCrew
 		found,
 		said: text,
 	});
+	// What stopped it, the config file's check among them, which comes before the reload mode is read.
+	const found = value('found');
+	if (FOUND.includes(found)) return stopped('account', '', found);
+	if (found !== '') return stopped('account', why(value('failed')));
 	const mode = value('mode');
 	if (!LIVE_RELOAD_MODES.includes(mode)) {
 		// A mode OpenClaw named that the change isn't made under, or none it could read.
@@ -1181,9 +1200,6 @@ function readJoin(answer: Answer, change: CrewChange, dryRun: boolean): SoloCrew
 			? stopped('reload-mode', saidIn('reload'), mode)
 			: stopped('reload-mode', why('reload'));
 	}
-	const found = value('found');
-	if (FOUND.includes(found)) return stopped('account', '', found);
-	if (found !== '') return stopped('account', why(value('failed')));
 	// The crew's entry is SoloCrew's only when it is exactly the setting the write gives: OpenClaw's config get
 	// prints an entry as it was written (a crew's settings have no defaults), so another channel's rule, a
 	// changed `*`, another user or roles make it someone else's, read back after a write or found before one.
@@ -1219,9 +1235,14 @@ function readJoin(answer: Answer, change: CrewChange, dryRun: boolean): SoloCrew
  * new crew (`newGuilds`), with the record's bot and a list of the crews bindings give other agents
  * (`boundGuilds`, which a fresh scan always has: without it nothing says the crew isn't one); else
  * `changed`. A binding that gives the record's crew to another agent outranks the account's own (`bound`).
- * Null when it may go on; a scan that failed stops it as the device step would, as `device` or `gateway`.
+ * When it may go on, the config file the scan read for the gateway, which the device step holds OpenClaw's
+ * CLI to (a gateway without one is `changed`); a scan that failed stops it as the device step would, as
+ * `device` or `gateway`.
  */
-export function recheckJoin(scan: SoloCrewScan, record: SoloCrewClaimedAgent): SoloCrewCrewJoin | null {
+export function recheckJoin(
+	scan: SoloCrewScan,
+	record: SoloCrewClaimedAgent,
+): SoloCrewCrewJoin | {readonly configFile: string} {
 	if (scan.outcome !== 'scanned') {
 		return {
 			outcome: 'stopped',
@@ -1230,12 +1251,14 @@ export function recheckJoin(scan: SoloCrewScan, record: SoloCrewClaimedAgent): S
 			said: said(scan.reason),
 		};
 	}
-	const platform = scan.gateways
-		.find((gateway) => gateway.label === record.gateway)
-		?.agents.find((agent) => agent.key === record.agent)
+	const gateway = scan.gateways.find((each) => each.label === record.gateway);
+	const platform = gateway?.agents
+		.find((agent) => agent.key === record.agent)
 		?.platforms?.find((each) => each.platform === 'discord' && each.account === record.account);
+	const configFile = gateway?.configFile;
 	const stopped = (found: string): Stopped => ({outcome: 'stopped', step: 'account', found, said: ''});
 	if (
+		configFile === undefined ||
 		platform === undefined ||
 		platform.on !== true ||
 		!platform.onThisServer ||
@@ -1246,14 +1269,14 @@ export function recheckJoin(scan: SoloCrewScan, record: SoloCrewClaimedAgent): S
 		return stopped('changed');
 	}
 	const {guildId} = record;
-	return guildId !== undefined && platform.boundGuilds.includes(guildId) ? stopped('bound') : null;
+	return guildId !== undefined && platform.boundGuilds.includes(guildId) ? stopped('bound') : {configFile};
 }
 
 /**
  * The device step for a claimed agent's record on this Mac (`device` null) or a paired device, as every
  * device script runs there: checks, and unless `dryRun` writes and reads back, the record's crew in its
- * OpenClaw account's allowed crews (JOIN), with values from the record alone (crewChange). The settings API
- * rechecks the account first (recheckJoin).
+ * OpenClaw account's allowed crews (JOIN), with values from the record (crewChange) and `configFile`, the
+ * config file the settings API's scan read for the gateway when it rechecked the account (recheckJoin).
  */
 export async function joinCrewOnDevice(
 	tools: DeviceTools,
@@ -1261,9 +1284,17 @@ export async function joinCrewOnDevice(
 	device: SoloCrewDeviceRecord | null,
 	record: SoloCrewClaimedAgent,
 	dryRun: boolean,
+	configFile: string,
 ): Promise<SoloCrewCrewJoin> {
 	const change = crewChange(record, dryRun);
-	const values = [change.label, dryRun ? 'dry' : 'real', change.account, change.entry, JSON.stringify(change.setting)];
+	const values = [
+		change.label,
+		dryRun ? 'dry' : 'real',
+		change.account,
+		change.entry,
+		JSON.stringify(change.setting),
+		configFile,
+	];
 	const answer =
 		device === null
 			? await askHere(JOIN, values, JOIN_TIMEOUT_MS)

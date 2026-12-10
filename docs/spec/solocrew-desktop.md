@@ -1428,8 +1428,9 @@ the gateway's Discord accounts, listed from the scan with their agents, for a fe
 runs the try (see Claimed agents): while it runs the page says its step and, once the check passed, what
 OpenClaw's dry run said; a failure says why, at which step and for which crew (stopped before anything
 was sent, for the check; what in the account's settings the change would do besides adding the crew,
-that the account isn't as the page read it any more, that a binding gives the crew to another agent, or
-that its gateway's OpenClaw can't add the setting create-only),
+that the account isn't as the page read it any more, that a binding gives the crew to another agent,
+that OpenClaw's command line on its Mac uses another settings file than SoloCrew read, or that its
+gateway's OpenClaw can't add the setting create-only),
 with Try again; once the agent is in the crew, it says so, with what OpenClaw printed of the write and
 the button that opens its channel. What OpenClaw or the device said keeps its lines. The try goes on
 when the page or the window closes, and one at a time: the page of another agent meanwhile waits for it.
@@ -1585,7 +1586,7 @@ the user can't see.
   one setting through OpenClaw, never editing `openclaw.json` itself, only by adding settings for one
   community that weren't there (a write OpenClaw refuses once they are), only under a reload mode that
   applies it without restarting the gateway, and only after the macOS app's own scan of that Mac lists
-  the account as the window offered it.
+  the account as the window offered it, from the config file OpenClaw's CLI there uses.
 - What a device downloads to run (Claude Code's and Homebrew's installers, bun) comes through
   `curl --disable`, so the account's `~/.curlrc` there, which could turn TLS checks off, isn't read.
 - A start, here or on a device, refuses a Claude config whose settings (`settings.json` in it,
@@ -2404,7 +2405,8 @@ which changes one setting of its gateway, with OpenClaw's own command (below).
   aren't listed yet.
 - What a scan returns: the gateways, or that the Mac can't be reached or the script failed, with
   why, as other device calls say. Each gateway has its harness (`openclaw` or `hermes`), label, run
-  state and PID, state folder or home, problem and why, Discord server (OpenClaw's), and its agents,
+  state and PID, state folder or home, config file (OpenClaw's: the one the scan read), problem and why,
+  Discord server (OpenClaw's), and its agents,
   each with its key (OpenClaw's agent ID, Hermes's profile), name, main folder, platforms and, when
   this Mac has claimed it, that record's ID. The macOS app checks everything the device sends before
   using it, and drops what fails: labels and keys by pattern (letters, digits, `.`, `_` and `-`; 200
@@ -2492,13 +2494,15 @@ which changes one setting of its gateway, with OpenClaw's own command (below).
   the session drops (it has no terminal). One at a time for each gateway, the record read again once its
   turn comes. Before the check (so before any request to the server) and again before the write, the Mac
   app scans the device itself first, as a scan runs, for the record's server, as the window's scan may be
-  out of date: the step goes on only when that scan lists the record's agent with a `discord` platform of
+  out of date: the step goes on only when that scan lists the record's gateway with the config file it
+  read and its agent with a `discord` platform of
   the record's account that is on, on this server, with `newGuilds`, `boundGuilds` (which a fresh scan
   always has: without it nothing says the community isn't bound) and the record's bot as its application
   ID (else what it found is `changed`: its bot, its server or the agent a new community reaches changed
   since), and whose `boundGuilds` don't hold the record's community (`bound`); a device
   that scan can't reach, or a scan that fails, stops it at the device or the gateway. Every value comes
-  from the record, never from the window, and reaches the script as one of its single-quoted values: the
+  from the record, but for the config file that scan read, never from the window, and reaches the script
+  as one of its single-quoted values: the
   gateway's label, the account's path (`channels.discord.accounts["<account>"]`, whose `guilds` the
   script reads), the community's entry in it, `guilds["<community ID>"]`, which it writes, and the
   community's setting, `{"users": ["<owner ID>"],
@@ -2519,7 +2523,11 @@ which changes one setting of its gateway, with OpenClaw's own command (below).
   never edits `openclaw.json`: OpenClaw's CLI makes the change, writing the file as any `config set`
   does (the whole file rewritten, its comments dropped, its backups rotated) or, in current OpenClaw,
   sending it to the running gateway that owns the state folder, guarded by the config's hash; the gateway
-  applies it under its reload policy. Before the dry run, and again in the same script before the write,
+  applies it under its reload policy. First, before the dry run and again before the write, OpenClaw's
+  `config file` (the file it reads and writes) has to name the config file the scan read, the same file by
+  any path or link to it, else what it found is `elsewhere` and nothing else runs (one that fails stops it
+  with what OpenClaw said): the scan picks the file by rules of its own, which don't follow every way
+  OpenClaw does. Then, before the dry run, and again in the same script before the write,
   OpenClaw's `config get` reads:
   - `gateway.reload.mode`: only unset (OpenClaw's default, `hybrid`), `hybrid` or `hot` go on, as under
     those OpenClaw applies a change of an account's communities without restarting the gateway; `off`,
@@ -2564,7 +2572,7 @@ which changes one setting of its gateway, with OpenClaw's own command (below).
   the account, bot, community, channel and owner it took.
 - Settings API: also `saveClaim(id, update)`, an update of the fields above but `joined`, each checked as
   an agent's bot fields are, which returns the state; and `joinCrewOnDevice(id, {dryRun})`, which takes
-  everything from the record and says what the step came to (`checked`, `joined`, or `stopped` with its
+  everything from the record and the Mac app's own scan and says what the step came to (`checked`, `joined`, or `stopped` with its
   step, what it found there, and what OpenClaw or the device said). A save takes its turn in
   the settings queue; the device step runs outside it.
 - In the window: the Agents tab lists the claimed agents, each with its gateway's status from a scan
@@ -2983,8 +2991,9 @@ offered, as its settings would never read back holding the owner. After a write 
 restart, the next try records the agent in its community whether or not the gateway restarted. Nothing
 ties the write to the rest of the config the script checked, as OpenClaw's conditional writes take one
 path and can't be batched: a shared community list added between the script's reads and its create-only
-write would be shadowed by the account's new list. A scan
-doesn't read `OPENCLAW_HOME`. It follows OpenClaw's
+write would be shadowed by the account's new list. A scan doesn't follow every way OpenClaw picks its
+config file (a root `--dev` before `gateway`, `OPENCLAW_HOME`, `OPENCLAW_PROFILE` without `--profile`), so
+such a gateway's agents stop with `elsewhere` instead of being added to a community. It follows OpenClaw's
 current layout, not the `~/.openclaw/workspace-<profile>` workspace OpenClaw 2026.5 gave a named
 profile. A `--profile` given with another profile's standard paths inherited in the environment still
 leaves `OPENCLAW_STATE_DIR` first. A Hermes `TERMINAL_CWD` set in its LaunchAgent's own environment

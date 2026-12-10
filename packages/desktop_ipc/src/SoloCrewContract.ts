@@ -265,6 +265,11 @@ export interface SoloCrewGateway {
 	readonly pid: number | null;
 	/** OpenClaw's state folder, or Hermes's home. */
 	readonly home: string;
+	/**
+	 * OpenClaw only: the config file the scan read (`OPENCLAW_CONFIG_PATH`, else `openclaw.json` in the state
+	 * folder), an absolute path. Adding an agent to a crew goes on only when OpenClaw's CLI uses that file.
+	 */
+	readonly configFile?: string;
 	/** `config-unreadable`: OpenClaw's config couldn't be read, and its agents aren't listed; `reason` says why. */
 	readonly problem: 'config-unreadable' | null;
 	readonly reason: string | null;
@@ -367,9 +372,10 @@ export type SoloCrewClaimUpdate = Partial<
  * it takes its gateway's shared list of crews; `open`: it answers in every crew; `disabled`: in none;
  * `existing`: it has settings for this crew already; `changed`: a scan of its Mac just before the step no
  * longer lists it as the window offered it, on, on this server, reaching this agent from a new crew, with the
- * record's bot; `bound`: a binding gives this crew to another agent; `old`: its gateway's OpenClaw can't
- * write a setting create-only, `config set --expect-current-absent`, which the check finds), null when
- * OpenClaw's answer couldn't be read.
+ * record's bot; `bound`: a binding gives this crew to another agent; `elsewhere`: OpenClaw's command line on
+ * its Mac uses another config file than the one that scan read for its gateway; `old`: its gateway's
+ * OpenClaw can't write a setting create-only, `config set --expect-current-absent`, which the check finds),
+ * null when OpenClaw's answer couldn't be read.
  * Nothing was written before the `write` step.
  */
 export type SoloCrewCrewJoin =

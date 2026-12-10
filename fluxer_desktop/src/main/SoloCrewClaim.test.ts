@@ -315,6 +315,7 @@ describe.skipIf(!MAC)('scanning for OpenClaw gateways', () => {
 				state: 'running',
 				pid: 4242,
 				home: state,
+				configFile: path.join(state, 'openclaw.json'),
 				problem: null,
 				reason: null,
 				discordApiUrl: 'https://chat.example.com/api/v1',
@@ -1606,7 +1607,8 @@ describe('reading what a device sent', () => {
 			{...openclaw, label: 'ai.openclaw.spaced label'},
 			{...openclaw, label: 'ai.openclaw.relative', home: 'relative'},
 			{...openclaw, label: 'ai.other.harness', harness: 'other'},
-			{...openclaw, label: 'ai.openclaw.url', discordApiUrl: 'javascript:alert(1)'},
+			// A config file that isn't an absolute path is none.
+			{...openclaw, label: 'ai.openclaw.url', discordApiUrl: 'javascript:alert(1)', configFile: 'openclaw.json'},
 			{...openclaw, label: 'ai.openclaw.nourl', discordApiUrl: 'not a url'},
 			{...openclaw, label: 'ai.openclaw.secret', discordApiUrl: 'https://user:secret@chat.example.com/api/v1'},
 		];
@@ -1784,7 +1786,9 @@ describe('rechecking a claimed agent’s account before the device step', () => 
 	};
 	// The agent's other platforms don't count, even one of that account's ID that says the same.
 	const telegram: SoloCrewGatewayPlatform = {...discord, platform: 'telegram'};
-	const scanned = (...platforms: Array<SoloCrewGatewayPlatform>): SoloCrewScan => ({
+	const configFile = '/Users/someone/.openclaw/openclaw.json';
+	// The record's gateway with the config file the scan read (`file`), its agent with these platforms.
+	const scannedWith = (file: string | undefined, platforms: Array<SoloCrewGatewayPlatform>): SoloCrewScan => ({
 		outcome: 'scanned',
 		gateways: [
 			{
@@ -1793,6 +1797,7 @@ describe('rechecking a claimed agent’s account before the device step', () => 
 				state: 'running',
 				pid: 12,
 				home: '/Users/someone/.openclaw',
+				configFile: file,
 				problem: null,
 				reason: null,
 				discordApiUrl: 'https://chat.example.com/api/v1',
@@ -1802,6 +1807,7 @@ describe('rechecking a claimed agent’s account before the device step', () => 
 			},
 		],
 	});
+	const scanned = (...platforms: Array<SoloCrewGatewayPlatform>) => scannedWith(configFile, platforms);
 	const stopped = (found: string) => ({outcome: 'stopped', step: 'account', found, said: ''});
 
 	it('stops as the device step does when its Mac can’t be scanned', () => {
@@ -1821,12 +1827,14 @@ describe('rechecking a claimed agent’s account before the device step', () => 
 	});
 
 	it('goes on only for the account the window offered, and not where a binding gives the crew to another agent', () => {
-		expect(recheckJoin(scanned(discord), record)).toBeNull();
+		// With the config file the scan read, which the device step holds OpenClaw's CLI to.
+		expect(recheckJoin(scanned(discord), record)).toEqual({configFile});
 		// Without the list of crews its bindings give other agents, which a fresh scan always has, nothing says
-		// the crew isn't one.
+		// the crew isn't one; without the config file the scan read, nothing holds the CLI to it.
 		const {boundGuilds: _, ...unlisted} = discord;
 		for (const scan of [
 			scanned(unlisted),
+			scannedWith(undefined, [discord]),
 			{outcome: 'scanned', gateways: []} as const,
 			scanned(),
 			scanned({...discord, account: 'other-bot'}),
@@ -2094,9 +2102,10 @@ describe.skipIf(!MAC)('adding a claimed agent to a crew', () => {
 	// OpenClaw's CLI as a gateway's command line runs it (the entry, then what to do), over a config of its
 	// own in world/openclaw/config.json, its paths as OpenClaw's: a write sets its path, making missing
 	// parents, and one with --expect-current-absent is refused, as OpenClaw refuses it, while the path is set;
-	// config set --help prints its usage. Each call is logged with the environment and folder it got. Files
-	// beside it change its answers: `older` (an unset path in an older OpenClaw's words), `no-absent` (a usage
-	// without --expect-current-absent, as a build without it prints), `get-fail` (the reload mode unreadable),
+	// config set --help prints its usage, and config file that config's path. Each call is logged with the
+	// environment and folder it got. Files beside it change its answers: `elsewhere` (what config file prints
+	// instead), `older` (an unset path in an older OpenClaw's words), `no-absent` (a usage without
+	// --expect-current-absent, as a build without it prints), `get-fail` (the reload mode unreadable),
 	// `fail` (a path whose read fails), `dry-fail`, `write-fail` (refused, nothing written), `write-applied`
 	// (written, then reported failed), `race` (another writer's settings for the path, there before a write
 	// checks it), `hint` (the line after a write), `readback` (what a read of a crew's entry prints once it is
@@ -2124,6 +2133,7 @@ const setAt = (p, v) => {
 const fail = (message) => { process.stdout.write(JSON.stringify({ok: false, error: {type: 'cli_error', message}}) + '\\n'); process.exit(1); };
 // A profile is OpenClaw's root option, before the command.
 const [command, sub, p, value] = args[0] === '--profile' ? args.slice(2) : args;
+if (command === 'config' && sub === 'file') { process.stdout.write((has('elsewhere') ? read('elsewhere') : file) + '\\n'); process.exit(0); }
 if (command === 'config' && sub === 'get') {
 	if (p === 'gateway.reload.mode' && has('get-fail')) { process.stderr.write('Error: Config validation failed: gateway.port: Expected number\\n'); process.exit(1); }
 	if (has('fail') && read('fail').split('\\n').includes(p)) fail('Config validation failed: gateway.port: Expected number');
@@ -2238,10 +2248,10 @@ process.exit(64);
 	// The device step on this Mac alone, without the scan the settings API makes first, for what the step
 	// refuses by itself where that scan would stop it already.
 	const step = (record: SoloCrewClaimedAgent, dryRun = true) =>
-		joinCrewOnDevice(fake.tools, paths, null, record, dryRun);
+		joinCrewOnDevice(fake.tools, paths, null, record, dryRun, config);
 	const calls = () => (existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n') : []);
-	// Each call's command and path.
-	const commands = () => calls().map((each) => each.split(' ').slice(1, 4).join(' '));
+	// Each call's command and path (config file has none).
+	const commands = () => calls().map((each) => each.split(' STATE=')[0].split(' ').slice(1, 4).join(' '));
 	const owned = {ownerId: OWNER, apiUrl: API_URL};
 	const first = {
 		account: 'writer-bot',
@@ -2292,6 +2302,7 @@ process.exit(64);
 		const env = `STATE=${state} COLOR=1 FORCE=0 NOTES=1 ZED= CWD=/`;
 		// Its usage first: whether this build can make the write create-only.
 		expect(calls()).toEqual([
+			`${entry} config file ${env}`,
 			...reads.map((each) => `${entry} ${each} --json ${env}`),
 			`${entry} config set --help ${env}`,
 			`${entry} config set ${crewEntry} ${JSON.stringify(setting('0'))} --strict-json --dry-run ${env}`,
@@ -2312,9 +2323,9 @@ process.exit(64);
 			outcome: 'joined',
 			said: `Updated ${crewEntry}. No gateway restart needed.`,
 		});
-		expect(commands()).toEqual([...reads, `config set ${crewEntry}`, `config get ${crewEntry}`]);
+		expect(commands()).toEqual(['config file', ...reads, `config set ${crewEntry}`, `config get ${crewEntry}`]);
 		// The setting alone at the crew's own entry, written only where none is.
-		expect(calls()[reads.length]).toBe(
+		expect(calls()[reads.length + 1]).toBe(
 			`${entry} config set ${crewEntry} ${JSON.stringify(setting())} --strict-json --expect-current-absent STATE=${state} COLOR=1 FORCE=0 NOTES=1 ZED= CWD=/`,
 		);
 		// Beside the account's other crew, which stays as it was.
@@ -2355,7 +2366,7 @@ process.exit(64);
 		});
 		const record = await claimed(first);
 		expect(await join(record.id)).toMatchObject({outcome: 'checked'});
-		expect(calls()[0]).toBe(
+		expect(calls()[1]).toBe(
 			`${entry} config get gateway.reload.mode --json STATE=${state} COLOR=1 FORCE=0 NOTES=1 ZED=last CWD=${realpathSync(folder)}`,
 		);
 	});
@@ -2385,7 +2396,7 @@ process.exit(64);
 			found: null,
 			said: 'Error: Config validation failed: gateway.port: Expected number',
 		});
-		expect(commands()).toEqual(Array(3).fill('config get gateway.reload.mode'));
+		expect(commands()).toEqual(Array(3).fill(['config file', 'config get gateway.reload.mode']).flat());
 	}, 30_000);
 
 	it('changes only an account with settings of its own, and only by adding the crew', async () => {
@@ -2430,6 +2441,7 @@ process.exit(64);
 		rmSync(log);
 		expect(await join(record.id)).toMatchObject({outcome: 'checked'});
 		expect(commands()).toEqual([
+			'config file',
 			'config get gateway.reload.mode',
 			`config get ${guilds}`,
 			`config get ${acct}.groupPolicy`,
@@ -2525,6 +2537,31 @@ process.exit(64);
 		rmSync(log);
 		expect(await join(record.id, {dryRun: false})).toMatchObject({outcome: 'joined'});
 		expect(commands()).not.toContain('config set --help');
+	}, 30_000);
+
+	it('changes nothing when OpenClaw’s command line uses another config file than the scan read', async () => {
+		gatewayAgent(freshHome());
+		const record = await claimed({...first, channelId: CHANNEL});
+		// Another file, though it holds the same, as a root --dev, OPENCLAW_HOME or OPENCLAW_PROFILE alone can give
+		// the CLI and the gateway, which the scan doesn't follow: nothing else runs, in the check or for real.
+		const other = path.join(cli, 'dev', 'openclaw.json');
+		put(other, readFileSync(config, 'utf8'));
+		put(path.join(cli, 'elsewhere'), other);
+		const elsewhere = {outcome: 'stopped', step: 'account', found: 'elsewhere', said: ''};
+		expect(await join(record.id)).toEqual(elsewhere);
+		expect(await join(record.id, {dryRun: false})).toEqual(elsewhere);
+		expect(commands()).toEqual(['config file', 'config file']);
+		// The same file by another path is the one the scan read, the last line config file printed.
+		put(path.join(cli, 'elsewhere'), `Config warnings: none\n${cli}/./config.json\n`);
+		expect(await join(record.id)).toMatchObject({outcome: 'checked'});
+		// A command line that can't say which file it uses says why, not that it is another file.
+		rmSync(path.join(cli, 'node'));
+		expect(await join(record.id)).toMatchObject({
+			outcome: 'stopped',
+			step: 'account',
+			found: null,
+			said: expect.stringContaining('No such file or directory'),
+		});
 	}, 30_000);
 
 	it('scans its Mac first, and stops before anything runs there when the account changed or a binding takes the crew', async () => {
@@ -2656,12 +2693,12 @@ process.exit(64);
 			ProgramArguments: [path.join(cli, 'node'), entry, '--profile', 'work', 'gateway'],
 		});
 		expect(await step(record)).toMatchObject({outcome: 'checked'});
-		expect(calls()[0]).toMatch(new RegExp(`^${entry} --profile work config get gateway.reload.mode `));
+		expect(calls()[1]).toMatch(new RegExp(`^${entry} --profile work config get gateway.reload.mode `));
 		// --dev after `gateway` is the gateway's own option (a dev config at the same path), not a profile's.
 		rmSync(log);
 		launchAgent(home, `${label}.plist`, {Label: label, ProgramArguments: [...program, '--dev']});
 		expect(await step(record)).toMatchObject({outcome: 'checked'});
-		expect(calls()[0]).toMatch(new RegExp(`^${entry} config get gateway.reload.mode `));
+		expect(calls()[1]).toMatch(new RegExp(`^${entry} config get gateway.reload.mode `));
 		// A Hermes record is no OpenClaw agent.
 		const hermes = await claimed({...first, harness: 'hermes'}, 'local', 'ai.hermes.gateway');
 		await expect(step(hermes)).rejects.toThrow('Only an OpenClaw agent can be added to a crew yet');

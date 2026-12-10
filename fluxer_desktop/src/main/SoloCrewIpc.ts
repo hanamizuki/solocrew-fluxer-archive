@@ -1779,7 +1779,7 @@ function registerClaimHandlers(): void {
 	});
 	// The device step runs OpenClaw's CLI over SSH or here, which takes seconds to minutes: outside the queue,
 	// one at a time for each gateway, with values from the record alone (joinCrewOnDevice), once the Mac app
-	// has scanned that Mac itself (recheckJoin).
+	// has scanned that Mac itself (recheckJoin), and held to the config file that scan read.
 	handle(
 		SOLOCREW_CHANNELS.joinCrewOnDevice,
 		async (_event, value, options) => {
@@ -1797,8 +1797,11 @@ function registerClaimHandlers(): void {
 				// The account as its Mac has it now, for the check (so before any request to the server) and again
 				// for the write: the window's scan may be out of date.
 				const scan = await scanAgents(SYSTEM_OPENSSH, paths, device, record.apiUrl ?? null, config.claimed ?? []);
+				const checked = recheckJoin(scan, record);
 				const joined =
-					recheckJoin(scan, record) ?? (await joinCrewOnDevice(SYSTEM_OPENSSH, paths, device, record, dryRun));
+					'outcome' in checked
+						? checked
+						: await joinCrewOnDevice(SYSTEM_OPENSSH, paths, device, record, dryRun, checked.configFile);
 				if (joined.outcome !== 'joined') return joined;
 				// Recorded only while the record is still the one the step was made from.
 				await serialized(async () => {
