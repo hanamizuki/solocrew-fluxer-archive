@@ -16,12 +16,15 @@ import {
 import {newBots} from '@app/features/solocrew/NewBots';
 import {
 	AGENT_CHANNEL_ALLOW,
+	botUsername,
 	isNameTaken,
 	isSetUp,
 	SPRITE_PERMISSIONS,
 	type SpritePatch,
 	type SpritePost,
 	type SpritePut,
+	shownUsername,
+	typedUsername,
 	UsernameRefused,
 } from '@app/features/solocrew/SpriteSetup';
 import type {
@@ -71,6 +74,7 @@ const request: DeviceStewardSetupRequest = {
 beforeEach(() => {
 	newBots.botsToAdd = [];
 	newBots.botsToFinish = [];
+	newBots.typedUsernames = {};
 });
 
 const RUNNING: SoloCrewStatus = {
@@ -556,6 +560,28 @@ describe('DeviceStewardSetupState', () => {
 		assert.strictEqual(server.bots, 1);
 		// The form opened again keeps what was typed.
 		assert.partialDeepStrictEqual(creation.request, {username: 'Mini_Bot', usernameTyped: true});
+	});
+
+	it('shows the form after a restart the username typed for the Steward’s bot, which Try again sends', async () => {
+		const desktop = fakeDesktop();
+		const server = fakeServer({failOnce: '/guilds/300/channels'});
+		const typed = {...request, username: 'Mini_Bot', usernameTyped: true};
+		assert.strictEqual(await new DeviceStewardSetupState().create(...server.calls, desktop, typed), false);
+		// A restart forgets the window's memory, its last try included, not what the app's storage kept (newBots).
+		const restarted = new DeviceStewardSetupState();
+		const continued = restarted.continued((await desktop.state()).stewards, request);
+		const held = typedUsername(null, restarted.request, continued, request);
+		assert.strictEqual(held, 'Mini_Bot');
+		assert.notStrictEqual(shownUsername(held, request.name), botUsername(request.name));
+		const asked = {...request, username: shownUsername(held, request.name), usernameTyped: held !== null};
+		assert.strictEqual(await restarted.create(...server.calls, desktop, asked), true);
+		assert.deepStrictEqual(
+			server.patches.map(({body}) => body),
+			[{username: 'Mini_Bot'}, {username: 'Mini_Bot'}],
+		);
+		assert.strictEqual(server.bots, 1);
+		// Set up, it isn't kept any more.
+		assert.deepStrictEqual(newBots.typedUsernames, {});
 	});
 
 	it('stops at a username the server refuses before making the channel, so the device stays offered', async () => {

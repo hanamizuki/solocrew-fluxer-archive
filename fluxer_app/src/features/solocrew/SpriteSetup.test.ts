@@ -34,6 +34,7 @@ import {
 	shownUsername,
 	spriteApiUrl,
 	stewardChannelBody,
+	typedUsername,
 	UsernameRefused,
 } from '@app/features/solocrew/SpriteSetup';
 import {SetupState} from '@app/features/solocrew/SpriteSetupState';
@@ -63,6 +64,7 @@ const request: SpriteSetupRequest = {
 beforeEach(() => {
 	newBots.botsToAdd = [];
 	newBots.botsToFinish = [];
+	newBots.typedUsernames = {};
 });
 
 /** Records each update the way the Mac app merges it; the token only flips hasToken. */
@@ -578,6 +580,50 @@ describe('setUpBot', () => {
 		assert.deepStrictEqual(newBots.botsToFinish, []);
 		assert.strictEqual(isSetUp(desktop.sprite), true);
 		assert.strictEqual(desktop.sprite?.channelId, '400');
+	});
+
+	it('keeps a username typed from before the bot is made until a try finishes the setup', async () => {
+		const desktop = fakeDesktop();
+		const typed = {...request, username: 'Sprite_2', usernameTyped: true};
+		// What the app's storage keeps (newBots) as the server is asked to make the bot.
+		let asMade: unknown = null;
+		const failing = fakeServer({failChannelOnce: true});
+		const post: SpritePost = async <T>(path: string, body: Record<string, unknown>): Promise<T> => {
+			if (path === '/oauth2/applications') asMade = newBots.typedUsernames;
+			return failing.post<T>(path, body);
+		};
+		await assert.rejects(setUpSprite(post, failing.patch, failing.put, desktop, typed), HttpError);
+		assert.deepStrictEqual(asMade, {[THIS_MAC]: 'Sprite_2'});
+		// Stopped at the channel, it stays for the next try, maybe after a restart.
+		assert.deepStrictEqual(newBots.typedUsernames, {[THIS_MAC]: 'Sprite_2'});
+		// A try whose username wasn't typed, one that followed the name, lets it go, even one that stops.
+		const untyped = fakeServer({botAlreadyInGuild: true, failChannelOnce: true});
+		await assert.rejects(setUpSprite(...untyped.calls, desktop, request), HttpError);
+		assert.deepStrictEqual(newBots.typedUsernames, {});
+		// One typed again is kept again, until the try that finishes the setup lets it go.
+		const last = fakeServer({botAlreadyInGuild: true});
+		await setUpSprite(...last.calls, desktop, {...typed, username: 'Sprite_3'});
+		assert.deepStrictEqual(last.patches[0]?.body, {username: 'Sprite_3'});
+		assert.strictEqual(isSetUp(desktop.sprite), true);
+		assert.deepStrictEqual(newBots.typedUsernames, {});
+	});
+
+	it('shows the form after a restart the username typed for the Steward’s bot, which Try again sends', async () => {
+		const desktop = fakeDesktop();
+		const typed = {...request, username: 'Sprite_2', usernameTyped: true};
+		await assert.rejects(setUpSprite(...fakeServer({failChannelOnce: true}).calls, desktop, typed), HttpError);
+		// A restart forgets the window's last try (keptSprite), not what the app's storage kept (newBots).
+		const held = typedUsername(null, null, desktop.sprite, request);
+		assert.strictEqual(held, 'Sprite_2');
+		assert.notStrictEqual(shownUsername(held, request.name), botUsername(request.name));
+		const retry = fakeServer({botAlreadyInGuild: true});
+		await setUpSprite(...retry.calls, desktop, {
+			...request,
+			username: shownUsername(held, request.name),
+			usernameTyped: held !== null,
+		});
+		assert.deepStrictEqual(retry.patches, [{path: '/oauth2/applications/200/bot', body: {username: 'Sprite_2'}}]);
+		assert.deepStrictEqual(newBots.typedUsernames, {});
 	});
 
 	it('makes the bot with the username asked for, and gives it the one asked for then on a retry', async () => {
@@ -1118,6 +1164,66 @@ describe('shownUsername', () => {
 		assert.strictEqual(shownUsername('', 'Scout'), '');
 		assert.strictEqual(shownUsername(null, 'my agent-1'), 'my_agent_1');
 		assert.strictEqual(shownUsername(null, '簡報師'), '');
+	});
+});
+
+describe('typedUsername', () => {
+	const account = {ownerId: '100', apiUrl: request.apiUrl};
+	// This Mac's Steward whose bot is made, short of its channel.
+	const unfinished: SoloCrewSprite = {
+		name: 'Scout',
+		claudeConfig: request.claudeConfig,
+		applicationId: '200',
+		botId: '201',
+		guildId: '300',
+		guildCreated: true,
+		channelId: null,
+		ownerId: '100',
+		ownerName: 'someone',
+		apiUrl: request.apiUrl,
+		skipPermissions: false,
+		hasToken: true,
+	};
+	const kept = {username: 'Tried_Bot', usernameTyped: true};
+	/** What the field shows for a Steward called Scout, whose name gives Scout. */
+	const shown = (...sources: Parameters<typeof typedUsername>) => shownUsername(typedUsername(...sources), 'Scout');
+
+	it('holds what was typed here, else the window’s try typed there, else the one kept for the record continued', () => {
+		newBots.keepUsername(THIS_MAC, 'Kept_Bot');
+		assert.strictEqual(shown('Typed_Bot', kept, unfinished, account), 'Typed_Bot');
+		assert.strictEqual(shown('', kept, unfinished, account), '', 'even an empty one');
+		assert.strictEqual(shown(null, kept, unfinished, account), 'Tried_Bot');
+		assert.strictEqual(shown(null, {...kept, usernameTyped: false}, unfinished, account), 'Kept_Bot');
+		assert.strictEqual(shown(null, null, unfinished, account), 'Kept_Bot');
+		// Else the name's, which isn't typed, else nothing.
+		newBots.keepUsername(THIS_MAC, null);
+		assert.strictEqual(typedUsername(null, null, unfinished, account), null);
+		assert.strictEqual(shown(null, null, unfinished, account), 'Scout');
+		assert.strictEqual(shownUsername(typedUsername(null, null, unfinished, account), '簡報師'), '');
+		// An agent's, or a Steward on a device's, is kept by its ID.
+		newBots.keepUsername(writer.id, 'Writer_Bot');
+		assert.strictEqual(typedUsername(null, null, {...writer, channelId: null}, account), 'Writer_Bot');
+	});
+
+	it('takes none kept for a set-up record, or one of another account’s or server’s', () => {
+		newBots.keepUsername(THIS_MAC, 'Kept_Bot');
+		newBots.keepUsername(writer.id, 'Writer_Bot');
+		type Sources = Parameters<typeof typedUsername>;
+		const others: ReadonlyArray<[Sources[2], Sources[3], string]> = [
+			[{...unfinished, channelId: '400'}, account, 'set up'],
+			[writer, account, 'a set-up agent'],
+			[{...unfinished, ownerId: '101'}, account, 'another account’s'],
+			[{...unfinished, apiUrl: 'https://other.example.com/api/v10'}, account, 'on another server'],
+			[unfinished, {...account, ownerId: null}, 'signed out'],
+			[undefined, account, 'a new one'],
+		];
+		for (const [record, signedIn, why] of others) {
+			assert.strictEqual(typedUsername(null, null, record, signedIn), null, why);
+			assert.strictEqual(shown(null, null, record, signedIn), 'Scout', why);
+		}
+		// One whose channel exists counts as unfinished again while a try has yet to finish it (newBots).
+		newBots.markToFinish(THIS_MAC, true);
+		assert.strictEqual(typedUsername(null, null, {...unfinished, channelId: '400'}, account), 'Kept_Bot');
 	});
 });
 

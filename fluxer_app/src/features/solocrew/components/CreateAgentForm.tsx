@@ -33,6 +33,7 @@ import {
 	type AgentDevice,
 	AgentStatusView,
 	ClaudeConfigChoice,
+	currentAccount,
 	currentApiUrl,
 	DeviceInstallStatus,
 	SkipPermissionsChoice,
@@ -76,6 +77,7 @@ import {
 	type TypedFolder,
 	typedFolder,
 	typedFolderOptions,
+	typedUsername,
 	UsernameRefused,
 } from '@app/features/solocrew/SpriteSetup';
 import {agentRestarts, agentSetup} from '@app/features/solocrew/SpriteSetupState';
@@ -529,18 +531,22 @@ export function CrewChoice({
 }
 
 /**
- * A new bot's Username field, as Create an Agent and the Steward tab's setups share it: the username typed,
- * a kept try's own when it was typed there, else the one `name` gives (botUsername), else nothing, and
- * Create waits for one. `failure` is the setup's last: the server's refusal of the username the field
- * holds is said under it, else what keeps Create from going ahead.
+ * A new bot's Username field, as Create an Agent and the Steward tab's setups share it: the username typed in
+ * it, a kept try's own when it was typed there, the one typed for the bot of the record the form continues
+ * (`continued`), kept until its setup finishes, which the field follows until a username is typed in it, else
+ * the one `name` gives (botUsername), else nothing, and Create waits for one (typedUsername). `failure` is the
+ * setup's last: the server's refusal of the username the field holds is said under it, else what keeps Create
+ * from going ahead.
  */
 export function useUsernameField(
 	name: string,
 	kept: {readonly username: string; readonly usernameTyped?: boolean} | null,
+	continued: Parameters<typeof typedUsername>[2],
 	failure: unknown,
 ) {
 	const {i18n} = useLingui();
-	const [typed, setTyped] = useState<string | null>(kept?.usernameTyped ? kept.username : null);
+	const [typedHere, setTyped] = useState<string | null>(null);
+	const typed = typedUsername(typedHere, kept, continued, currentAccount());
 	const shown = shownUsername(typed, name);
 	const username = shown.trim();
 	const valid = UsernameType.safeParse(shown).success;
@@ -686,8 +692,16 @@ const NewAgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktop
 	// names that differ only in case or Unicode form share a folder on the Mac's disk.
 	const others = [...agents.filter((agent) => agent.id !== continued?.id), ...(state?.stewards ?? [])];
 	const nameTaken = isNameTaken(trimmed, others);
-	// A username the server refused is said under the field, which stays open to change for Try again.
-	const username = useUsernameField(trimmed, kept, error === null ? null : agentSetup.setup.failure);
+	// A username the server refused is said under the field, which stays open to change for Try again. The
+	// last try, its username and its refusal go with the agent it was for (requestFor); the agent the name
+	// continues gives the username typed for its bot before, as after a restart.
+	const tried = kept === null ? null : agentSetup.requestFor(continued);
+	const username = useUsernameField(
+		trimmed,
+		tried,
+		continued,
+		error === null || tried === null ? null : agentSetup.setup.failure,
+	);
 	const offeredModes = chatModeChoices(continued);
 	// Each field says what keeps Create from going ahead under it; Create waits for all of them.
 	const valid = {

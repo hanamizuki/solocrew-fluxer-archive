@@ -102,6 +102,8 @@ export class AgentSetupState {
 	request: AgentSetupRequest | null = null;
 	/** The agent the last try saved, which the next one continues for the same account and server. */
 	agentId: string | null = null;
+	/** The agent `request` was for, once its try knew: the one it continued, else the one its first save made. */
+	private requestAgent: string | null = null;
 	/** The agent once it is set up and started, until the form that shows it is left. */
 	created: SoloCrewAgent | null = null;
 	/** Why the server refused the bot's nickname in the crew on the last try, which went on without it. */
@@ -124,6 +126,7 @@ export class AgentSetupState {
 	): Promise<boolean> {
 		if (this.setup.running) return false;
 		this.request = request;
+		this.requestAgent = null;
 		this.created = null;
 		this.nicknameRefused = null;
 		return this.setup.run(
@@ -138,8 +141,13 @@ export class AgentSetupState {
 				if (saved?.applicationId != null && saved.name !== request.name) {
 					throw new Error(`The agent’s bot was already made as ${saved.name}, so the agent keeps that name.`);
 				}
+				// The agent this try is for, which what the form shows for its username goes with (requestFor).
+				const id = this.continued(agents, request)?.id;
+				runInAction(() => {
+					this.requestAgent = id ?? null;
+				});
 				return setUpAgent(post, patch, desktop, request, {
-					id: this.continued(agents, request)?.id,
+					id,
 					unsaved: kept,
 					agents,
 					onReplayed: this.forgetUnsaved,
@@ -147,7 +155,10 @@ export class AgentSetupState {
 					onSaved: (agent) =>
 						runInAction(() => {
 							this.seen.set(agent.id, agent);
-							if (isOf(agent, request)) this.agentId = agent.id;
+							if (isOf(agent, request)) {
+								this.agentId = agent.id;
+								this.requestAgent = agent.id;
+							}
 						}),
 					onNicknameRefused: (reason) =>
 						runInAction(() => {
@@ -199,6 +210,18 @@ export class AgentSetupState {
 	}
 
 	/**
+	 * The last try's request when it was for the agent the form continues (`continued`), so what was typed
+	 * there shows only for that agent: a new one (none continued), the one it continued or saved, maybe
+	 * renamed since, or the one of its name. Another unfinished agent the name continues gets null, and shows
+	 * the username typed for its own bot instead (typedUsername).
+	 */
+	requestFor(continued: Pick<SoloCrewAgent, 'id' | 'name'> | undefined): AgentSetupRequest | null {
+		const {request} = this;
+		if (request === null || continued === undefined) return request;
+		return continued.id === this.requestAgent || continued.name === request.name ? request : null;
+	}
+
+	/**
 	 * Create a different agent: forgets the agent that failed, which its name still finishes. What
 	 * the Mac app couldn't save for it is tried once more and let go, as quitting the app would, so
 	 * a save the Mac app keeps refusing can't hold up every other agent. That try isn't waited for:
@@ -223,6 +246,7 @@ export class AgentSetupState {
 	reset(): void {
 		if (this.setup.running) return;
 		this.request = null;
+		this.requestAgent = null;
 		this.agentId = null;
 		this.created = null;
 		this.nicknameRefused = null;

@@ -6,8 +6,10 @@
 // is all that keeps it unfinished (isSetUp) and has the next try send the invite and that overwrite again
 // once the try that made the bot is forgotten. Apart from those (botsToFinish), the ones whose channel exists
 // and whose bot a try has yet to have in its crew with its username: any try once the channel exists, one
-// whose channel was saved late included, as an earlier try made it but couldn't save it. The settings window
-// keeps both in the app's storage, outside any account's, so a restart or signing out does too.
+// whose channel was saved late included, as an earlier try made it but couldn't save it. And the username the
+// user typed for each one's bot, from the try that typed it until a try finishes the setup, so the form that
+// continues it shows that username and Try again sends it, not the one the name gives. The settings window
+// keeps all three in the app's storage, outside any account's, so a restart or signing out does too.
 
 import {makeAutoObservable} from 'mobx';
 
@@ -20,6 +22,8 @@ class NewBots {
 	botsToAdd: ReadonlyArray<string> = [];
 	/** By the same key, the ones a try has yet to finish once their channel exists (its username given). */
 	botsToFinish: ReadonlyArray<string> = [];
+	/** By the same key, the username typed for each one's bot, until a try finishes its setup. */
+	typedUsernames: Readonly<Partial<Record<string, string>>> = {};
 
 	constructor() {
 		makeAutoObservable(this, {}, {autoBind: true, deep: false});
@@ -36,6 +40,14 @@ class NewBots {
 	markToFinish(key: string, toFinish: boolean): void {
 		if (this.botsToFinish.includes(key) === toFinish) return;
 		this.botsToFinish = toFinish ? [...this.botsToFinish, key] : this.botsToFinish.filter((known) => known !== key);
+	}
+
+	/** Remembers the username typed for the bot of the one `key` names, or, with null, forgets it. */
+	keepUsername(key: string, username: string | null): void {
+		if ((this.typedUsernames[key] ?? null) === username) return;
+		// A new object each time: the field is kept shallow, so only a new one is seen and stored.
+		const {[key]: _kept, ...others} = this.typedUsernames;
+		this.typedUsernames = username === null ? others : {...others, [key]: username};
 	}
 }
 

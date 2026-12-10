@@ -149,6 +149,7 @@ export async function setUpDeviceSteward(
 		{
 			name,
 			username,
+			usernameTyped: request.usernameTyped,
 			community: {kind: 'existing', guildId},
 			channelName: name,
 			chatMode: null,
