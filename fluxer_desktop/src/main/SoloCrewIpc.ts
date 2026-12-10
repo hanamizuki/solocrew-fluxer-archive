@@ -15,7 +15,6 @@ import {requirePrivilegedRendererDocumentSender} from '@electron/main/Privileged
 import {chatModeInstructions, stewardInstructions} from '@electron/main/SoloCrewChatModes';
 import {
 	claimsFromScan,
-	crewChange,
 	joinCrewOnDevice,
 	readPicks,
 	scanAgents,
@@ -1081,6 +1080,13 @@ function deviceNamed(config: SoloCrewConfig, value: unknown): SoloCrewDeviceReco
 	return device;
 }
 
+/** The claimed agent a call names by its record's ID, which the handler checked is one. */
+function claimedNamed(config: SoloCrewConfig, value: string): SoloCrewClaimedAgent {
+	const record = config.claimed?.find((each) => each.id === value);
+	if (record === undefined) throw new Error('Unknown claimed agent');
+	return record;
+}
+
 /** The Claude configs the agents and the Steward on a device use, which it keeps offering. */
 function configsOn(config: SoloCrewConfig, deviceId: string): Array<string> {
 	return [...config.agents, ...(config.stewards ?? [])].flatMap((record) =>
@@ -1656,10 +1662,8 @@ function registerClaimHandlers(): void {
 		if (!isAgentId(value)) throw new Error('Invalid claimed agent');
 		const paths = soloCrewPaths();
 		const config = await readSoloCrewConfig(paths);
-		const claimed = config.claimed ?? [];
-		const record = claimed.find((each) => each.id === value);
-		if (record === undefined) throw new Error('Unknown claimed agent');
-		await writeSoloCrewConfig(paths, {...config, claimed: claimed.filter((each) => each !== record)});
+		const record = claimedNamed(config, value);
+		await writeSoloCrewConfig(paths, {...config, claimed: (config.claimed ?? []).filter((each) => each !== record)});
 		forgotten.push(record);
 		return currentState(paths);
 	});
@@ -1671,17 +1675,16 @@ function registerClaimHandlers(): void {
 		if (update === null) throw invalidUpdate(asked, 'claimed agent');
 		const paths = soloCrewPaths();
 		const config = await readSoloCrewConfig(paths);
-		const claimed = config.claimed ?? [];
-		const record = claimed.find((each) => each.id === value);
-		if (record === undefined) throw new Error('Unknown claimed agent');
+		const record = claimedNamed(config, value);
 		// The change is made on its Mac: one removed since can't take it.
 		deviceNamed(config, record.device);
 		const saved = withClaimUpdate(record, update);
-		await writeSoloCrewConfig(paths, {...config, claimed: claimed.map((each) => (each === record ? saved : each))});
+		const claimed = (config.claimed ?? []).map((each) => (each === record ? saved : each));
+		await writeSoloCrewConfig(paths, {...config, claimed});
 		return currentState(paths);
 	});
 	// The device step runs OpenClaw's CLI over SSH or here, which takes seconds to minutes: outside the queue,
-	// one at a time for each gateway, with values from the record alone (crewChange).
+	// one at a time for each gateway, with values from the record alone (joinCrewOnDevice).
 	handle(
 		SOLOCREW_CHANNELS.joinCrewOnDevice,
 		async (_event, value, options) => {
@@ -1690,16 +1693,13 @@ function registerClaimHandlers(): void {
 			if (asked === null || typeof asked.dryRun !== 'boolean') throw new Error('Invalid options');
 			const {dryRun} = asked;
 			const paths = soloCrewPaths();
-			const first = (await readSoloCrewConfig(paths)).claimed?.find((each) => each.id === value);
-			if (first === undefined) throw new Error('Unknown claimed agent');
+			const first = claimedNamed(await readSoloCrewConfig(paths), value);
 			return inAgentOrder(`gateway:${first.device}\n${first.gateway}`, async () => {
 				// Read again once its turn comes: the agent, or its device, may have gone meanwhile.
 				const config = await readSoloCrewConfig(paths);
-				const record = config.claimed?.find((each) => each.id === value);
-				if (record === undefined) throw new Error('Unknown claimed agent');
+				const record = claimedNamed(config, value);
 				const device = deviceNamed(config, record.device);
-				const change = crewChange(record, dryRun);
-				const joined = await joinCrewOnDevice(SYSTEM_OPENSSH, paths, device, change, dryRun);
+				const joined = await joinCrewOnDevice(SYSTEM_OPENSSH, paths, device, record, dryRun);
 				if (joined.outcome !== 'joined') return joined;
 				// Recorded only while the record is still the one the step was made from.
 				await serialized(async () => {

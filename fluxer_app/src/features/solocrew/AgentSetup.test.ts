@@ -1379,7 +1379,8 @@ describe('joinCrew', () => {
 
 	/**
 	 * Records a claimed agent's saves as the Mac app merges them, holding them to their owner, and answers each
-	 * device step with `device`'s outcome for it (by default a dry run that passed, then the change made).
+	 * device step with `device`'s outcome for it (by default a dry run that passed, then the change made). Its
+	 * state has that agent claimed.
 	 */
 	function fakeClaims(
 		options: {
@@ -1396,6 +1397,7 @@ describe('joinCrew', () => {
 			get record() {
 				return record;
 			},
+			state: async (): Promise<SoloCrewState> => ({...(await fakeDesktop().state()), claimed: [record]}),
 			saveClaim: async (id: string, update: SoloCrewClaimUpdate): Promise<SoloCrewState> => {
 				structuredClone(update);
 				assert.strictEqual(id, claim.id);
@@ -1519,7 +1521,60 @@ describe('joinCrew', () => {
 		};
 		await state.join(server.post, server.patch, otherDesktop, other);
 		assert.deepStrictEqual(saves[0], [claim.id, kept]);
+		// Then the next agent's own: its account and crew, then its channel.
+		assert.strictEqual(saves.length, 3);
 		assert.ok(saves.slice(1).every(([id]) => id === 'claim-2'));
+	});
+
+	it('lets a result kept for an agent go once that agent isn’t claimed, and goes on', async () => {
+		const desktop = fakeClaims({failSave: (update) => update.channelId !== undefined});
+		const server = fakeServer();
+		const state = new CrewJoinState();
+		await state.join(server.post, server.patch, desktop, joinRequest);
+		assert.deepStrictEqual(state.setup.unsaved, {channelId: '400', ...owned});
+		const saves: Array<[string, SoloCrewClaimUpdate]> = [];
+		const otherDesktop = {
+			...desktop,
+			// The first agent removed from SoloCrew meanwhile.
+			state: async (): Promise<SoloCrewState> => ({...(await fakeDesktop().state()), claimed: []}),
+			saveClaim: async (id: string, update: SoloCrewClaimUpdate) => {
+				saves.push([id, update]);
+				return {...(await fakeDesktop().state()), claimed: [{...claim, id, ...update}]};
+			},
+		};
+		assert.strictEqual(
+			await state.join(server.post, server.patch, otherDesktop, {...joinRequest, id: 'claim-2'}),
+			true,
+		);
+		assert.strictEqual(saves.length, 2);
+		assert.ok(saves.every(([id]) => id === 'claim-2'));
+		assert.strictEqual(state.setup.unsaved, undefined);
+	});
+
+	it('stops the next agent’s try when a result kept for another can’t be saved, still kept for that one', async () => {
+		const desktop = fakeClaims({failSave: (update) => update.channelId !== undefined});
+		const server = fakeServer();
+		const state = new CrewJoinState();
+		await state.join(server.post, server.patch, desktop, joinRequest);
+		const kept = state.setup.unsaved;
+		const otherDesktop = {
+			...desktop,
+			saveClaim: async (id: string, update: SoloCrewClaimUpdate): Promise<SoloCrewState> => {
+				if (id === claim.id) throw new Error('disk full');
+				return {...(await fakeDesktop().state()), claimed: [{...claim, id, ...update}]};
+			},
+		};
+		assert.strictEqual(
+			await state.join(server.post, server.patch, otherDesktop, {...joinRequest, id: 'claim-2'}),
+			false,
+		);
+		assert.ok(state.setup.failure instanceof SpriteSaveError);
+		assert.deepStrictEqual(state.setup.unsaved, kept);
+		// Its page says why, and its next try saves it first.
+		assert.strictEqual(state.claimId, claim.id);
+		// Nothing more was sent for either agent, or run on a Mac.
+		assert.strictEqual(server.requests.length, 2);
+		assert.deepStrictEqual(desktop.steps, ['dry']);
 	});
 
 	it('leaves an owner’s bot as it is: no other bot, no username', async () => {

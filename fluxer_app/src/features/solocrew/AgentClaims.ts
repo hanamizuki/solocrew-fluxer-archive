@@ -4,8 +4,14 @@
 // agents) and of a scan for more, and how a claimed OpenClaw agent whose bot is on this server is added to a
 // crew, decided outside React so it can be tested on its own.
 
-import {recorder, type SpritePatch, type SpritePost, setUpBot} from '@app/features/solocrew/SpriteSetup';
-import {SetupState} from '@app/features/solocrew/SpriteSetupState';
+import {
+	recorder,
+	type SpritePatch,
+	type SpritePost,
+	SpriteSaveError,
+	setUpBot,
+} from '@app/features/solocrew/SpriteSetup';
+import {isOf, SetupState} from '@app/features/solocrew/SpriteSetupState';
 import {
 	isGatewayAccount,
 	type SoloCrewClaimedAgent,
@@ -181,9 +187,7 @@ export function crewOf(
 	record: Pick<SoloCrewClaimedAgent, 'ownerId' | 'apiUrl' | 'joined'>,
 	account: {readonly ownerId: string | null; readonly apiUrl: string},
 ): 'joined' | 'elsewhere' | 'open' {
-	if (record.ownerId !== undefined && (record.ownerId !== account.ownerId || record.apiUrl !== account.apiUrl)) {
-		return 'elsewhere';
-	}
+	if (record.ownerId !== undefined && !isOf(record, account)) return 'elsewhere';
 	return record.joined === true ? 'joined' : 'open';
 }
 
@@ -351,7 +355,7 @@ export class CrewJoinState {
 	join(
 		post: SpritePost,
 		patch: SpritePatch,
-		desktop: Pick<SoloCrewDesktopAPI, 'saveClaim' | 'joinCrewOnDevice'>,
+		desktop: Pick<SoloCrewDesktopAPI, 'state' | 'saveClaim' | 'joinCrewOnDevice'>,
 		request: CrewJoinRequest,
 	): Promise<boolean> {
 		if (this.setup.running) return Promise.resolve(false);
@@ -365,7 +369,20 @@ export class CrewJoinState {
 		this.wrote = null;
 		return this.setup.run(
 			async (unsaved) => {
-				if (other !== undefined && otherId !== null) await desktop.saveClaim(otherId, other).catch(() => undefined);
+				// Saved first while that agent is still claimed, and let go once it isn't. One that can't be saved
+				// stops this try and stays kept, for that agent, whose page says why.
+				if (other !== undefined && otherId !== null) {
+					try {
+						if ((await desktop.state()).claimed.some((each) => each.id === otherId)) {
+							await desktop.saveClaim(otherId, other);
+						}
+					} catch (error) {
+						runInAction(() => {
+							this.claimId = otherId;
+						});
+						throw new SpriteSaveError(other, error, 'save the agent');
+					}
+				}
 				return joinCrew(post, patch, desktop, request, {
 					unsaved,
 					onStep: (step) =>

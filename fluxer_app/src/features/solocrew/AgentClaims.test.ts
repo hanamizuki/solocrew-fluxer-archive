@@ -215,7 +215,20 @@ describe('crewAccount', () => {
 	});
 
 	it('offers no account OpenClaw would read as another one, or a config path couldn’t hold as it is', () => {
-		for (const account of ['writer "bot"', '寫手', 'writer.bot', '__proto__', 'Constructor', 'a'.repeat(65)]) {
+		for (const account of [
+			'writer "bot"',
+			'寫手',
+			'writer.bot',
+			'__proto__',
+			'Constructor',
+			'a'.repeat(65),
+			'-bot',
+			'bot-',
+		]) {
+			assert.strictEqual(crewAccount([{...joinable, account}]), null, account);
+		}
+		// Nor one whose settings OpenClaw redacts, which would never read back holding the owner.
+		for (const account of ['my-secret', 'api_key']) {
 			assert.strictEqual(crewAccount([{...joinable, account}]), null, account);
 		}
 		assert.deepStrictEqual(crewAccount([{...joinable, account: 'Writer_Bot-2'}]), {

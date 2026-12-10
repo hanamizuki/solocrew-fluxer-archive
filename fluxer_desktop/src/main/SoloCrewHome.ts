@@ -407,8 +407,16 @@ function readClaimedRecord(record: unknown): SoloCrewClaimedAgent | null {
 		return null;
 	}
 	if (typeof claimedAt !== 'string' || Number.isNaN(Date.parse(claimedAt))) return null;
-	// What adding it to a crew saved, each field only when it validates.
-	const {account, botId, guildId, channelId, ownerId, ownerName, apiUrl} = record;
+	// What adding it to a crew saved, each field only when it validates as a save's.
+	const saved = Object.fromEntries(
+		Object.entries(CLAIM_UPDATE_CHECKS)
+			.filter(([key, check]) => check(record[key]))
+			.map(([key]) => [key, record[key]]),
+	) as SoloCrewClaimUpdate;
+	// In its crew only with what that took: its account, bot, crew, channel and whose it is.
+	const crewed = (['account', 'botId', 'guildId', 'channelId', 'ownerId', 'apiUrl'] as const).every(
+		(key) => saved[key] !== undefined,
+	);
 	return {
 		id,
 		device,
@@ -419,18 +427,8 @@ function readClaimedRecord(record: unknown): SoloCrewClaimedAgent | null {
 		mainFolder,
 		home,
 		claimedAt,
-		...(isGatewayAccount(account) && {account}),
-		...(isSnowflake(botId) && {botId}),
-		...(isSnowflake(guildId) && {guildId}),
-		...(isSnowflake(channelId) && {channelId}),
-		...(isSnowflake(ownerId) && {ownerId}),
-		...(isSpriteName(ownerName) && {ownerName}),
-		...(isApiUrl(apiUrl) && {apiUrl}),
-		// In its crew only with what that took: its account, bot, crew, channel and whose it is.
-		...(record.joined === true &&
-			isGatewayAccount(account) &&
-			[botId, guildId, channelId, ownerId].every(isSnowflake) &&
-			isApiUrl(apiUrl) && {joined: true}),
+		...saved,
+		...(record.joined === true && crewed && {joined: true}),
 	};
 }
 

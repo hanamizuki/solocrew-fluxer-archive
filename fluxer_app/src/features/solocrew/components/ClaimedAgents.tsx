@@ -9,11 +9,12 @@
 
 import {ConfirmModal} from '@app/features/app/components/dialogs/ConfirmModal';
 import {Endpoints} from '@app/features/app/constants/Endpoints';
+import type {PublicAppData} from '@app/features/auth/components/pages/oauth_authorize_page/OAuthAuthorizePageShared';
 import Authentication from '@app/features/auth/state/Authentication';
 import Guilds from '@app/features/guild/state/Guilds';
 import {BACK_DESCRIPTOR, TRY_AGAIN_DESCRIPTOR} from '@app/features/i18n/utils/CommonMessageDescriptors';
+import {formatList} from '@app/features/i18n/utils/IntlCache';
 import {http} from '@app/features/platform/transport/RestTransport';
-import {HttpError} from '@app/features/platform/types/EndpointError';
 import {failureCode} from '@app/features/platform/utils/ResponseInspection';
 import {
 	type ClaimedLine,
@@ -37,6 +38,7 @@ import {
 	currentAccount,
 	currentApiUrl,
 	openChannel,
+	ownerAndServer,
 	withSignedInPost,
 } from '@app/features/solocrew/components/SoloCrewSettingsModal';
 import styles from '@app/features/solocrew/components/SoloCrewSettingsModal.module.css';
@@ -215,15 +217,6 @@ export interface CrewJoinTarget extends CrewAccount {
 	readonly id: string;
 	/** The gateway's Discord accounts, with the agents each serves, which an older OpenClaw drops a moment. */
 	readonly accounts: ReturnType<typeof discordAccounts>;
-}
-
-/** The account and server a claimed agent's crew is being added for, as the user knows them. */
-function ownerAndServer(record: SoloCrewClaimedAgent): {owner: string; server: string} {
-	let server = record.apiUrl ?? '?';
-	try {
-		server = new URL(server).host;
-	} catch {}
-	return {owner: record.ownerName ?? record.ownerId ?? '?', server};
 }
 
 interface ClaimedAgentRowProps {
@@ -685,22 +678,20 @@ function joinFailure(
 		// Select keys can't have a hyphen.
 		if (join.step === 'account') {
 			return i18n._(M.JOIN_ACCOUNT_DESCRIPTOR, {
-				found: join.found?.replace('-', '_') ?? 'other',
+				found: join.found?.replaceAll('-', '_') ?? 'other',
 				account: words.account,
 				crew: words.crew,
 				said: join.said,
 			});
 		}
 		return i18n._(M.JOIN_STOPPED_DESCRIPTOR, {
-			step: join.step.replace('-', '_'),
+			step: join.step.replaceAll('-', '_'),
 			device: words.device,
 			said: join.said,
 		});
 	}
 	// The server lets only its owner add a bot that isn't public.
-	if (failure instanceof HttpError && failureCode(failure) === APIErrorCodes.BOT_IS_PRIVATE) {
-		return i18n._(M.BOT_PRIVATE_DESCRIPTOR);
-	}
+	if (failureCode(failure) === APIErrorCodes.BOT_IS_PRIVATE) return i18n._(M.BOT_PRIVATE_DESCRIPTOR);
 	const error = describeSetupError(failure);
 	return step === 'server'
 		? i18n._(M.JOIN_SERVER_FAILED_DESCRIPTOR, {crew: words.crew, error})
@@ -725,42 +716,42 @@ export const JoinCrewPage = observer(function JoinCrewPage({desktop, record, tar
 	const devices = useDevices(desktop);
 	const deviceName = deviceLabel(i18n, devices, record.device);
 	const ownerId = Authentication.currentUserId;
-	const fixedCrew = record.channelId === undefined ? null : (record.guildId ?? null);
+	const mine = crewJoin.claimId === record.id;
+	// Its record with a channel its last try made but couldn't save, which the next try saves first: made too.
+	const unsaved = mine ? crewJoin.setup.unsaved : undefined;
+	const made = unsaved === undefined ? record : {...record, ...unsaved};
+	const fixedCrew = made.channelId === undefined ? null : (made.guildId ?? null);
 	const [picked, setPicked] = useState<string | null>(record.guildId ?? null);
 	const crewId = fixedCrew ?? picked;
 	const crews = addableCrews(ownerId);
 	const crewAllowed = crews.some((guild) => guild.id === crewId);
+	const crewNamed = (id: string) => Guilds.getGuild(id)?.name ?? id;
 	const crew = crewId === null ? undefined : Guilds.getGuild(crewId);
-	const crewName = crewId === null ? '' : (crew?.name ?? crewId);
+	const crewName = crewId === null ? '' : crewNamed(crewId);
 	// The Discord account and bot of its record once its channel is made, which stay; until then the scan's.
 	const {account, botId} =
-		record.channelId !== undefined && record.account !== undefined && record.botId !== undefined
-			? {account: record.account, botId: record.botId}
+		made.channelId !== undefined && made.account !== undefined && made.botId !== undefined
+			? {account: made.account, botId: made.botId}
 			: target;
 	// Its channel is named after it, so the server has to take its name, by the crew's rules, unless the
 	// channel is made already: a name it refuses would stop every try there.
 	const usableName =
-		record.channelId !== undefined ||
+		made.channelId !== undefined ||
 		isChannelName(record.name, crew?.features.has(GuildFeatures.TEXT_CHANNEL_FLEXIBLE_NAMES) ?? false);
 	const [bot, setBot] = useState<BotRead>({status: 'reading'});
 	useEffect(() => {
 		let latest = true;
 		setBot({status: 'reading'});
-		http
-			.get<{name: string; bot_public: boolean; bot?: {username?: string | null} | null}>(
-				Endpoints.OAUTH_PUBLIC_APPLICATION(botId),
-			)
-			.then(
-				({body}) => latest && setBot({status: 'read', name: body.bot?.username ?? body.name, addable: body.bot_public}),
-				(error: unknown) => latest && setBot({status: 'failed', reason: describeSetupError(error)}),
-			);
+		http.get<PublicAppData>(Endpoints.OAUTH_PUBLIC_APPLICATION(botId)).then(
+			({body}) => latest && setBot({status: 'read', name: body.bot?.username ?? body.name, addable: body.bot_public}),
+			(error: unknown) => latest && setBot({status: 'failed', reason: describeSetupError(error)}),
+		);
 		return () => {
 			latest = false;
 		};
 	}, [botId]);
 	const {claimId, wrote, setup} = crewJoin;
 	const page = joinPageState(record, {claimId, wrote, running: setup.running, failure: setup.failure});
-	const mine = crewJoin.claimId === record.id;
 	const failure = page === 'stopped' ? crewJoin.setup.failure : null;
 	const joined = page === 'joined';
 	const ready =
@@ -769,6 +760,7 @@ export const JoinCrewPage = observer(function JoinCrewPage({desktop, record, tar
 		usableName &&
 		ownerId !== null &&
 		(page === 'open' || page === 'stopped') &&
+		bot.status !== 'reading' &&
 		!(bot.status === 'read' && !bot.addable);
 	const add = () => {
 		if (!ready || crewId === null || ownerId === null) return;
@@ -785,7 +777,9 @@ export const JoinCrewPage = observer(function JoinCrewPage({desktop, record, tar
 			}),
 		);
 	};
-	const accounts = target.accounts.map(({account, agents}) => `${account} (${agents.join(', ')})`).join(', ');
+	const list = (items: ReadonlyArray<string>) =>
+		formatList(items, {locale: i18n.locale, style: 'long', type: 'conjunction'});
+	const accounts = list(target.accounts.map(({account, agents}) => `${account} (${list(agents)})`));
 	let label = i18n._(M.JOIN_CREW_DESCRIPTOR);
 	if (failure !== null) label = i18n._(TRY_AGAIN_DESCRIPTOR);
 	else if (crewId !== null) label = i18n._(M.JOIN_TO_DESCRIPTOR, {crew: crewName});
@@ -820,7 +814,7 @@ export const JoinCrewPage = observer(function JoinCrewPage({desktop, record, tar
 					{i18n._(M.CREW_FIXED_DESCRIPTOR, {crew: crewName})}
 				</p>
 			)}
-			{fixedCrew !== null && !crewAllowed && !joined && (
+			{crewId !== null && !crewAllowed && !joined && (
 				<p className={styles.problem} data-flx="solocrew.claimed-agents.join-crew-page.crew-not-allowed">
 					{i18n._(M.COMMUNITY_NOT_ALLOWED_DESCRIPTOR, {permissions: permissionNames(i18n)})}
 				</p>
@@ -875,13 +869,22 @@ export const JoinCrewPage = observer(function JoinCrewPage({desktop, record, tar
 				</p>
 			)}
 			{mine && crewJoin.checked !== null && crewJoin.checked !== '' && (
-				<p className={styles.description} data-flx="solocrew.claimed-agents.join-crew-page.checked">
+				<p className={clsx(styles.description, styles.said)} data-flx="solocrew.claimed-agents.join-crew-page.checked">
 					{i18n._(M.JOIN_CHECKED_DESCRIPTOR, {said: crewJoin.checked})}
 				</p>
 			)}
 			{failure !== null && (
-				<p className={styles.problem} role="alert" data-flx="solocrew.claimed-agents.join-crew-page.failure">
-					{joinFailure(i18n, failure, crewJoin.step, {device: deviceName, crew: crewName, account})}
+				<p
+					className={clsx(styles.problem, styles.said)}
+					role="alert"
+					data-flx="solocrew.claimed-agents.join-crew-page.failure"
+				>
+					{joinFailure(i18n, failure, crewJoin.step, {
+						device: deviceName,
+						// The crew the try was for, which its first save recorded, whatever the field shows now.
+						crew: record.guildId === undefined ? crewName : crewNamed(record.guildId),
+						account,
+					})}
 				</p>
 			)}
 			{failure instanceof CrewJoinStopped && crewJoin.step === 'checking' && (
@@ -895,7 +898,7 @@ export const JoinCrewPage = observer(function JoinCrewPage({desktop, record, tar
 				</p>
 			)}
 			{joined && mine && crewJoin.wrote !== null && crewJoin.wrote !== '' && (
-				<p className={styles.description} data-flx="solocrew.claimed-agents.join-crew-page.wrote">
+				<p className={clsx(styles.description, styles.said)} data-flx="solocrew.claimed-agents.join-crew-page.wrote">
 					{i18n._(M.JOIN_WROTE_DESCRIPTOR, {said: crewJoin.wrote})}
 				</p>
 			)}

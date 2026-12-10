@@ -1822,7 +1822,8 @@ describe.skipIf(!MAC)('adding a claimed agent to a crew', () => {
 	// environment and folder it got. Files beside it change its answers: `older` (an unset path in an older
 	// OpenClaw's words), `get-fail` (the reload mode unreadable), `fail` (a path whose read fails), `dry-fail`,
 	// `write-fail` (refused, nothing written), `write-applied` (written, then reported failed), `hint` (the
-	// line after a write) and `readback` (what a read of a crew's entry prints once it is there).
+	// line after a write), `readback` (what a read of a crew's entry prints once it is there) and `hang` (a
+	// write that waits a minute, once it has written `hung`: its PID and its parent's).
 	const FAKE_OPENCLAW = `#!${process.execPath}
 const fs = require('node:fs');
 const path = require('node:path');
@@ -1868,6 +1869,11 @@ if (command === 'config' && sub === 'set') {
 		process.exit(0);
 	}
 	if (has('write-fail')) { process.stderr.write('Cannot admit config set: the Gateway refused it. No local mutation was attempted.\\n'); process.exit(1); }
+	if (has('hang')) {
+		fs.writeFileSync(path.join(dir, 'hung'), JSON.stringify({pid: process.pid, ppid: process.ppid}));
+		setTimeout(() => process.exit(0), 60_000);
+		return;
+	}
 	const segs = segments(p);
 	const parent = segs.slice(0, -1).reduce((o, k) => (o[k] = isObject(o[k]) ? o[k] : {}), store);
 	parent[segs.at(-1)] = merge(parent[segs.at(-1)], JSON.parse(value));
@@ -2071,7 +2077,7 @@ process.exit(64);
 			found: null,
 			said: 'Error: Config validation failed: gateway.port: Expected number',
 		});
-		expect(commands().every((each) => each === 'config get gateway.reload.mode')).toBe(true);
+		expect(commands()).toEqual(Array(3).fill('config get gateway.reload.mode'));
 	}, 30_000);
 
 	it('changes only an account with settings of its own, and only by adding the crew', async () => {
@@ -2092,6 +2098,12 @@ process.exit(64);
 		expect(await join(record.id)).toEqual(stopped('open'));
 		settings({token: 'kept', groupPolicy: 'disabled', guilds: {[OTHER]: {}}});
 		expect(await join(record.id)).toEqual(stopped('disabled'));
+		// A list of its own naming a crew by its name or with *, whose settings a new entry for the crew's ID
+		// would override there.
+		for (const list of [{'*': {}}, {[OTHER]: {}, 'my-crew': {}}]) {
+			settings({token: 'kept', guilds: list});
+			expect(await join(record.id)).toEqual(stopped('keyed'));
+		}
 		expect(commands().filter((each) => each.startsWith('config set'))).toEqual([]);
 		// With no list anywhere, under allowlist (OpenClaw's default) it answers in no crew yet: only added to.
 		for (const [account, discord] of [
@@ -2105,6 +2117,17 @@ process.exit(64);
 			settings(account, discord);
 			expect(await join(record.id)).toMatchObject({outcome: 'checked'});
 		}
+		// Without a list of its own the crew's entry can't be there, so it isn't read.
+		settings({token: 'kept', guilds: {}});
+		rmSync(log);
+		expect(await join(record.id)).toMatchObject({outcome: 'checked'});
+		expect(commands()).toEqual([
+			'config get gateway.reload.mode',
+			`config get ${guilds}`,
+			`config get ${acct}.groupPolicy`,
+			'config get channels.discord.groupPolicy',
+			`config set ${guilds}`,
+		]);
 		// An answer that isn't a list of crews is no list.
 		settings({token: 'kept', guilds: []}, {groupPolicy: 'open'});
 		expect(await join(record.id)).toEqual({outcome: 'stopped', step: 'account', found: null, said: '[]'});
@@ -2190,6 +2213,23 @@ process.exit(64);
 		expect(await join(record.id, {dryRun: false})).toMatchObject({outcome: 'joined'});
 	}, 30_000);
 
+	it('ends the CLI it waits for when the script is ended, as its time running out does', async () => {
+		gatewayAgent(freshHome());
+		const record = await claimed({...first, channelId: CHANNEL});
+		put(path.join(cli, 'hang'), '');
+		const joining = join(record.id, {dryRun: false});
+		const hung = path.join(cli, 'hung');
+		const {pid, ppid} = await vi.waitFor(
+			() => JSON.parse(readFileSync(hung, 'utf8')) as {readonly pid: number; readonly ppid: number},
+			{timeout: 20_000, interval: 50},
+		);
+		// Its parent is the script, never this test's process.
+		expect(ppid).not.toBe(process.pid);
+		process.kill(ppid, 'SIGTERM');
+		expect(await joining).toMatchObject({outcome: 'stopped', step: 'gateway'});
+		await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow());
+	}, 30_000);
+
 	it('refuses a LaunchAgent that doesn’t run that OpenClaw gateway as a scan finds it, running nothing', async () => {
 		const home = freshHome();
 		const record = await claimed(first);
@@ -2208,12 +2248,11 @@ process.exit(64);
 			launchAgent(home, `${label}.plist`, {Label: label, ProgramArguments: args});
 			expect(await join(record.id)).toEqual(stopped(gone));
 		}
-		// A Program launchd would run instead, or a profile after `gateway` that the CLI would miss.
+		// A Program launchd would run instead, or a profile or container after `gateway` that the CLI would miss.
 		const program = [path.join(cli, 'node'), entry, 'gateway'];
 		for (const plist of [
 			{ProgramArguments: [...program, '--profile', 'work']},
 			{ProgramArguments: [...program, '--profile=work']},
-			{ProgramArguments: [...program, '--dev']},
 			{ProgramArguments: [...program, '--container', 'box']},
 			{ProgramArguments: program, Program: '/bin/sh'},
 		]) {
@@ -2233,6 +2272,11 @@ process.exit(64);
 		});
 		expect(await join(record.id)).toMatchObject({outcome: 'checked'});
 		expect(calls()[0]).toMatch(new RegExp(`^${entry} --profile work config get gateway.reload.mode `));
+		// --dev after `gateway` is the gateway's own option (a dev config at the same path), not a profile's.
+		rmSync(log);
+		launchAgent(home, `${label}.plist`, {Label: label, ProgramArguments: [...program, '--dev']});
+		expect(await join(record.id)).toMatchObject({outcome: 'checked'});
+		expect(calls()[0]).toMatch(new RegExp(`^${entry} config get gateway.reload.mode `));
 		// A Hermes record is no OpenClaw agent.
 		const hermes = await claimed({...first, harness: 'hermes'}, 'local', 'ai.hermes.gateway');
 		await expect(join(hermes.id)).rejects.toThrow('Only an OpenClaw agent can be added to a crew yet');
@@ -2291,6 +2335,11 @@ process.exit(64);
 			// One OpenClaw would read as another account.
 			{...first, account: 'writer.bot'},
 			{...first, account: '__proto__'},
+			{...first, account: '-bot'},
+			{...first, account: 'bot-'},
+			// One whose settings OpenClaw redacts, so its read-back would never show the owner.
+			{...first, account: 'api-key-bot'},
+			{...first, account: 'my-secret'},
 			{...first, botId: 'bot'},
 			{...first, apiUrl: 'ftp://chat.example.com/api/v10'},
 			'first',

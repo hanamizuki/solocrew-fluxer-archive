@@ -258,17 +258,26 @@ export interface SoloCrewClaimPick {
 }
 
 // An OpenClaw account ID that OpenClaw keeps as it is, apart from case, and that a quoted bracket key of a
-// config path holds: 1 to 64 letters, digits, `_` and `-`. A `.` would be another ID once normalized, and
-// OpenClaw takes __proto__, prototype and constructor for its default account.
-const GATEWAY_ACCOUNT = /^[A-Za-z0-9_-]{1,64}$/;
+// config path holds: 1 to 64 letters, digits, `_` and `-`, the first a letter or digit and the last not `-`
+// (OpenClaw drops a leading or trailing `-` when it normalizes one). A `.` would be another ID once
+// normalized, and OpenClaw takes __proto__, prototype and constructor for its default account. Nor one with a
+// word OpenClaw's redaction hides the settings under (as its config's sensitive paths say): its read-back
+// could never show the owner, so every later try would stop as `existing`.
+const GATEWAY_ACCOUNT = /^[A-Za-z0-9](?:[A-Za-z0-9_-]{0,62}[A-Za-z0-9_])?$/;
 const RESERVED_ACCOUNTS = ['__proto__', 'prototype', 'constructor'];
+const REDACTED_ACCOUNT = /password|secret|api.?key|encrypt.?key|private.?key/i;
 
 /**
  * Whether `value` is an OpenClaw account ID a claimed agent may be added to a crew with, as the window and
  * the main process both check it.
  */
 export function isGatewayAccount(value: unknown): value is string {
-	return typeof value === 'string' && GATEWAY_ACCOUNT.test(value) && !RESERVED_ACCOUNTS.includes(value.toLowerCase());
+	return (
+		typeof value === 'string' &&
+		GATEWAY_ACCOUNT.test(value) &&
+		!RESERVED_ACCOUNTS.includes(value.toLowerCase()) &&
+		!REDACTED_ACCOUNT.test(value)
+	);
 }
 
 /**
@@ -326,9 +335,11 @@ export type SoloCrewClaimUpdate = Partial<
  * gateway as a scan finds it, or OpenClaw's command didn't answer; `apply`: written, but OpenClaw says the
  * gateway has to restart to apply it), with what it found there (`found`): for `reload-mode` the mode the
  * change isn't made under (`off`, `restart`, …), for `account` why the change wouldn't only add the crew
- * (`no-entry`: the account has no settings of its own; `shared`: it takes its gateway's shared list of
- * crews; `open`: it answers in every crew; `disabled`: in none; `existing`: it has settings for this crew
- * already), null when OpenClaw's answer couldn't be read. Nothing was written before the `write` step.
+ * (`no-entry`: the account has no settings of its own; `keyed`: its own list names a crew by anything but
+ * its ID, by its name or `*`, whose settings a new entry for the ID would override; `shared`: it takes its
+ * gateway's shared list of crews; `open`: it answers in every crew; `disabled`: in none; `existing`: it has
+ * settings for this crew already), null when OpenClaw's answer couldn't be read. Nothing was written before
+ * the `write` step.
  */
 export type SoloCrewCrewJoin =
 	| {readonly outcome: 'checked' | 'joined'; readonly said: string}

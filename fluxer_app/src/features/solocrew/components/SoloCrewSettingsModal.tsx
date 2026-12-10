@@ -216,8 +216,15 @@ const DEVICE_STEWARD_PROBLEMS: Readonly<Record<SoloCrewProblem, MessageDescripto
 	'window-taken': M.DEVICE_STEWARD_PROBLEM_WINDOW_TAKEN_DESCRIPTOR,
 };
 
-/** The account and server the Steward, an agent or a Steward on a device was set up for, as the user knows them. */
-function ownerAndServer(record: SoloCrewSprite | SoloCrewAgent | SoloCrewDeviceSteward): {
+/**
+ * The account and server the Steward, an agent or a Steward on a device was set up for, or a claimed agent is
+ * added to a crew for, as the user knows them.
+ */
+export function ownerAndServer(record: {
+	readonly apiUrl?: string | null;
+	readonly ownerName?: string | null;
+	readonly ownerId?: string | null;
+}): {
 	owner: string;
 	server: string;
 } {

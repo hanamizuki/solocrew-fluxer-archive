@@ -1715,15 +1715,15 @@ export const JOIN_WROTE_DESCRIPTOR = msg({
 });
 export const JOIN_RELOAD_MODE_DESCRIPTOR = msg({
 	message:
-		'Stopped before anything was sent: this gateway’s reload mode is {mode}, under which OpenClaw restarts it to apply a change, or waits for a restart. SoloCrew doesn’t restart a gateway.',
+		'This gateway’s reload mode is {mode}, under which OpenClaw restarts it to apply a change, or waits for a restart. SoloCrew doesn’t restart a gateway.',
 	comment:
 		'On the Add to a community page for an OpenClaw agent when its gateway’s reload mode (off, restart, …) would restart it or leave the change waiting. {mode} is the mode’s name in OpenClaw; keep it as it is.',
 });
 export const JOIN_ACCOUNT_DESCRIPTOR = msg({
 	message:
-		'{found, select, no_entry {OpenClaw’s Discord account {account} has no settings of its own: it takes them all from the ones its gateway’s Discord accounts share, and SoloCrew doesn’t change those.} shared {OpenClaw’s Discord account {account} answers in the communities its gateway’s Discord accounts share. A list of its own would replace them, so SoloCrew doesn’t add one.} open {OpenClaw’s Discord account {account} answers in every community it is in. Listing {crew} would stop it answering in the others, so SoloCrew doesn’t.} disabled {OpenClaw’s Discord account {account} doesn’t answer in communities: its group policy is disabled.} existing {OpenClaw already has settings for {crew} for its Discord account {account}, which SoloCrew leaves as they are.} other {Couldn’t read OpenClaw’s settings for its Discord account {account}: {said}}}',
+		'{found, select, no_entry {OpenClaw’s Discord account {account} has no settings of its own: it takes them all from the ones its gateway’s Discord accounts share, and SoloCrew doesn’t change those.} keyed {OpenClaw’s Discord account {account} lists communities by name or with “*”, which may cover {crew} already, so SoloCrew doesn’t add another.} shared {OpenClaw’s Discord account {account} answers in the communities its gateway’s Discord accounts share. A list of its own would replace them, so SoloCrew doesn’t add one.} open {OpenClaw’s Discord account {account} answers in every community it is in. Listing {crew} would stop it answering in the others, so SoloCrew doesn’t.} disabled {OpenClaw’s Discord account {account} doesn’t answer in communities: its group policy is disabled.} existing {OpenClaw already has settings for {crew} for its Discord account {account}, which SoloCrew leaves as they are.} other {Couldn’t read OpenClaw’s settings for its Discord account {account}: {said}}}',
 	comment:
-		'On the Add to a community page for an OpenClaw agent when its OpenClaw settings would change more than adding the community, so nothing is changed. {account} is its OpenClaw Discord account’s ID; {crew} the community’s name; {said} what OpenClaw said, in English. OpenClaw is the name of an agent program, and a gateway the program that runs its agents. Translate each branch.',
+		'On the Add to a community page for an OpenClaw agent when its OpenClaw settings would change more than adding the community, so nothing is changed. {account} is its OpenClaw Discord account’s ID; {crew} the community’s name; {said} what OpenClaw said, in English. “*” is OpenClaw’s entry for every community; keep it as it is. OpenClaw is the name of an agent program, and a gateway the program that runs its agents. Translate each branch.',
 });
 export const JOIN_NAME_UNUSABLE_DESCRIPTOR = msg({
 	message: 'Its channel is named after it, and this server can’t name a channel {name} in {crew}.',

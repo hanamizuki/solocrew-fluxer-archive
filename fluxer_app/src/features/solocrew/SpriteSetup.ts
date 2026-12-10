@@ -26,6 +26,7 @@ import {
 	type SoloCrewAgent,
 	type SoloCrewAgentUpdate,
 	type SoloCrewChatMode,
+	type SoloCrewClaimUpdate,
 	type SoloCrewDesktopAPI,
 	type SoloCrewDevice,
 	type SoloCrewDeviceReach,
@@ -285,15 +286,18 @@ function refusesUsername(error: unknown): error is HttpError {
 	);
 }
 
+/** What a setup saves after a server call: the Steward's, an agent's, or a claimed agent's adding it to a crew. */
+export type SetupUpdate = SoloCrewSpriteUpdate | SoloCrewAgentUpdate | SoloCrewClaimUpdate;
+
 /**
  * The Mac app couldn't record something. When it was a server call's result, `update` holds it, with
  * the owner and server it belongs to, and retrying sends it again first.
  */
 export class SpriteSaveError extends Error {
-	readonly update: SoloCrewSpriteUpdate | SoloCrewAgentUpdate | undefined;
+	readonly update: SetupUpdate | undefined;
 
 	/** `action` says what failed, as in "Could not save the Steward on this Mac". */
-	constructor(update: SoloCrewSpriteUpdate | SoloCrewAgentUpdate | undefined, cause: unknown, action: string) {
+	constructor(update: SetupUpdate | undefined, cause: unknown, action: string) {
 		super(`Could not ${action} on this Mac: ${errorReason(cause)}.`, {cause});
 		this.name = 'SpriteSaveError';
 		this.update = update;
@@ -783,7 +787,7 @@ export function strandsBot(
 }
 
 /** `save`, with a failure as a SpriteSaveError; `keep`: the update holds a server result, to send again. */
-export function recorder<U extends SoloCrewSpriteUpdate | SoloCrewAgentUpdate, R>(
+export function recorder<U extends SetupUpdate, R>(
 	save: (update: U) => Promise<R>,
 	action: string,
 ): (update: U, keep: boolean) => Promise<R> {
