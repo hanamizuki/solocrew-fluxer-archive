@@ -347,15 +347,19 @@ describe('the outcomes of saving and applying', () => {
 	it('keeps a Mac’s outcome when one name of the many it is about is tried again', () => {
 		const fixed = {...edited, instructions: 'current' as const};
 		const failed = applied('local', {outcome: 'failed', reason: 'writer: denied', configs: [edited]});
-		assert.deepStrictEqual(mergeApplied(failed, applied('local', {configs: [fixed]}), true), {
+		assert.deepStrictEqual(mergeApplied(failed, applied('local', {configs: [fixed]}), 'builder'), {
 			...failed,
 			configs: [fixed],
 		});
 		// One that fails doesn't take the place of the others' failure either: its own is kept by name.
 		assert.deepStrictEqual(
-			mergeApplied(failed, applied('local', {outcome: 'failed', reason: 'builder: denied'}), true),
+			mergeApplied(failed, applied('local', {outcome: 'failed', reason: 'builder: denied'}), 'builder'),
 			failed,
 		);
+		// Once it applies, that name's configs are the ones it returned, ignoring case: one removed since goes, and
+		// the other names' stay.
+		const both = applied('local', {outcome: 'failed', reason: 'writer: denied', configs: [edited, current]});
+		assert.deepStrictEqual(mergeApplied(both, applied('local'), 'Builder'), {...both, configs: [current]});
 	});
 
 	it('makes one outcome of a Mac’s applies, name by name', () => {

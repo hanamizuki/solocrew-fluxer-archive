@@ -286,17 +286,21 @@ function replaceEntries(
 
 /**
  * A Mac's apply after another try there. A whole one (Apply again) covers every config the Mac's outcome is
- * about, so it takes that outcome's place, and a config gone since goes with it. A `partial` one (Use SoloCrew's
- * on the shared part's results, of one name of the many) only puts its configs in place of those at the same
- * paths: the Mac's outcome is still the one the last whole apply left, about the other names too, and the try's
- * own failure is said by name (PartEdit.retry).
+ * about, so it takes that outcome's place, and a config gone since goes with it. A try of the one name `only` of
+ * the many (Use SoloCrew's on the shared part's results) leaves the Mac's outcome as the last whole apply left
+ * it, about the other names too, and its own failure is said by name (PartEdit.retry). Once it applied, its
+ * configs take the place of that name's, matched ignoring case as the Mac app matches names, so one gone since
+ * goes; one that didn't apply only puts the configs it returned in place of those at the same paths.
  */
 export function mergeApplied(
 	previous: SoloCrewConfigApplied,
 	next: SoloCrewConfigApplied,
-	partial = false,
+	only?: string,
 ): SoloCrewConfigApplied {
-	return partial ? {...previous, configs: replaceEntries(previous.configs, next.configs, true)} : next;
+	if (only === undefined) return next;
+	if (next.outcome !== 'applied') return {...previous, configs: replaceEntries(previous.configs, next.configs, true)};
+	const others = previous.configs.filter((entry) => entry.name === null || foldName(entry.name) !== foldName(only));
+	return {...previous, configs: [...others, ...next.configs]};
 }
 
 /** Several applies on one Mac, one per name, as one: the first that didn't apply says why. */
@@ -493,9 +497,7 @@ class PartEdit {
 		runInAction(() => {
 			this.retrying = null;
 			if (started?.kind !== 'saved' || this.outcome !== started) return;
-			const applied = started.applied.map((each) =>
-				each.device === device ? mergeApplied(each, next, only !== undefined) : each,
-			);
+			const applied = started.applied.map((each) => (each.device === device ? mergeApplied(each, next, only) : each));
 			this.outcome = {kind: 'saved', applied, refused: triedName(started.refused, device, only, next)};
 		});
 		return next;

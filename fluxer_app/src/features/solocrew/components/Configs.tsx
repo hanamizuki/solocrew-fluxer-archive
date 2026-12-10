@@ -806,8 +806,15 @@ const NamedConfigPage = observer(function NamedConfigPage(props: NamedConfigPage
 		}
 		// While this name has no own part, an apply can make one of a CLAUDE.md written by hand (it adopts it): the
 		// editor reads it again then, unless text is typed there or a save runs, which open() leaves as they are.
+		// Once it read one, the name's configs on the other Macs are stale against it, so they are read again,
+		// for their Apply to show.
 		const own = workspace === null ? null : partEdit(workspace, name);
-		if (own?.base?.revision === null) void own.open(desktop);
+		if (own?.base?.revision === null) {
+			void own.open(desktop).then(() => {
+				if (own.base?.revision == null) return;
+				for (const other of page.macs) if (other.device !== device) void onRelist(other.device);
+			});
+		}
 		setApplying(null);
 		setRefused((before) => {
 			const next = new Map(before);

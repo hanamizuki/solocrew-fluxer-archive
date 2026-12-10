@@ -2061,7 +2061,8 @@ Back.
   was changed outside SoloCrew and left as it is, with Use SoloCrew's, which asks first (the file is kept beside
   the new one as `CLAUDE.md.edited-<date and time>`) and then applies with `replaceEdited`; an apply that doesn't
   apply says why. While the name has no own part, an apply makes one of a `CLAUDE.md` written by hand (it adopts
-  it), so the page's editor reads that part again afterwards, unless text is typed there or a save runs. While
+  it), so the page's editor reads that part again afterwards, unless text is typed there or a save runs; once
+  it finds one, the other Macs with that name are read again, as their configs are stale against it. While
   one Mac applies, the other Macs' buttons wait. A Mac whose configs are still being read, or couldn't be, says so. Then:
   - Instructions: the shared part, read-only, its first lines with Show all and Edit shared, and this name's own
     part in a text field with Save.
@@ -2079,8 +2080,9 @@ Back.
   When the file changed since (an agent, or another Mac's sync), the page says so and shows what it holds now
   under the user's text, with Use theirs (which loads it) and Keep mine (which saves again over that revision).
   Once saved, the page says so and what each Mac's apply came to, This Mac first: written (not said of a Mac
-  where each config of that name was left, below); out of reach, with the reason, saying that Mac gets the change
-  the next time SoloCrew starts an agent there (its own start at login doesn't apply it), with Apply again;
+  where each config of that name was left, below); out of reach, with the reason, saying each config there gets
+  the change when SoloCrew next starts an agent that uses it (a start applies only its agent's config, and the
+  Mac's own start at login none), with Apply again;
   failed, with the reason and Apply again; and each config whose
   `CLAUDE.md` was changed outside SoloCrew, naming its Mac, with Use SoloCrew's, as above. A Mac without a config
   of that name isn't listed. The shared part's Apply again reads that Mac's configs again and applies each name
@@ -2088,7 +2090,8 @@ Back.
   any more, and once it ends that Mac's configs are read again for the tab, as some may have come or gone; the
   shared part's Use SoloCrew's replaces one name's file alone, so that Mac's outcome stays as the save or its Apply
   again left it, and one that fails is said under that name's line, until a try of it applies or Apply again
-  answers for that Mac. One try at a time, and no save while one runs. An apply's answer updates the configs the
+  answers for that Mac; once one applies, that name's configs in the results are the ones it returned, so a
+  config removed since isn't offered any more. One try at a time, and no save while one runs. An apply's answer updates the configs the
   tab lists; a Mac being read meanwhile is read again, and so is one that couldn't be read and has just applied,
   as it is back in reach. An apply that ends after its page went away (another tab, settings closed) has its Mac
   read again by the Configs tab open then, as a config being made does. Back
