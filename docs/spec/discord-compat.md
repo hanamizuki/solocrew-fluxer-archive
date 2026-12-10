@@ -50,8 +50,11 @@ The server's address is its public origin, such as `https://chat.example.com`.
 - Guild members carry `flags`, always `0`.
 - Roles carry `colors`, with `primary_color` the same as `color` and the other two null,
   and `managed`, always `false`.
-- Stickers carry `type`, always `2`, a guild sticker, `format_type`, `1` (PNG) for a still
-  sticker and `4` (GIF) for an animated one, `guild_id` and `available`, always `true`.
+- Stickers carry `type`, always `2`, a guild sticker, `format_type`, `guild_id` and
+  `available`, always `true`. `format_type` is the format the sticker was uploaded in: `1`
+  for PNG, `2` for APNG, a PNG that moves, and `4` for GIF. A sticker in WebP, JPEG, AVIF or
+  SVG, which Discord has no type for, or one made before the server recorded formats, is `4`
+  when it is animated and `1` when it is not.
 - Emoji carry `roles`, always empty.
 - Guild Member Remove, Guild Ban Add and Guild Ban Remove carry the whole public user, not
   only its ID. discord.py stops its client on a user without a username. A ban builds it
