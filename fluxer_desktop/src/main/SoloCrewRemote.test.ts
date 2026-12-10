@@ -399,7 +399,23 @@ function setDevice(tools: DeviceWith = {}, address = STUDIO): SoloCrewDeviceReco
 		`PATH='${deviceBin(address)}':/usr/bin:/bin:/usr/sbin:/sbin; export PATH\n`,
 	);
 	writeFileSync(path.join(home, 'plugin-source.ts'), PLUGIN_SOURCE);
-	if (tools.claude !== false) nodeProgram(path.join(deviceBin(address), 'claude'), FAKE_CLAUDE);
+	if (tools.claude !== false) {
+		const claude = path.join(deviceBin(address), 'claude');
+		nodeProgram(claude, FAKE_CLAUDE);
+		// Claude Code leaves its standard output non-blocking when it ends. node sets it back as it exits,
+		// so the fake's wrapper does it after node; an agent's window runs node itself, as it did.
+		executable(
+			claude,
+			[
+				'#!/bin/sh',
+				`case " $* " in *" --channels "*) exec '${process.execPath}' '${claude}.cjs' "$@" ;; esac`,
+				`'${process.execPath}' '${claude}.cjs' "$@"; r=$?`,
+				`/usr/bin/perl -MFcntl -e 'fcntl(STDOUT, F_SETFL, fcntl(STDOUT, F_GETFL, 0) | O_NONBLOCK)'`,
+				'exit $r',
+				'',
+			].join('\n'),
+		);
+	}
 	if (tools.tmux !== false && TMUX !== undefined) symlinkSync(TMUX, path.join(deviceBin(address), 'tmux'));
 	if (tools.brew === true) {
 		// Homebrew's tmux install: this Mac's own tmux, linked into the login PATH.
@@ -1080,10 +1096,11 @@ function startOf(agent: SoloCrewAgent): SpriteStart {
 }
 
 describe.skipIf(!MAC || TMUX === undefined)('an agent on a device', () => {
-	async function started() {
+	async function started(prepare?: (config: string) => void) {
 		const device = setDevice();
 		const home = deviceHome();
 		const config = signedIn(path.join(home, 'SoloCrew', 'harness', 'claude', 'steward'));
+		prepare?.(config);
 		const main = path.join(home, 'SoloCrew', 'workspace', ODD);
 		mkdirSync(main, {recursive: true});
 		const agent = agentOn(device, main, config);
@@ -1168,6 +1185,19 @@ describe.skipIf(!MAC || TMUX === undefined)('an agent on a device', () => {
 		expect(state.pluginInstalls).toBe(1);
 		// The window is the agent's, and the status reads it.
 		expect(tmux('list-panes', '-s', '-t', '=solocrew-test:', '-F', '#{@solocrew_agent}').trim()).toBe(agent.id);
+	});
+
+	it('trusts the main folder however large Claude’s state file is', async () => {
+		// Far past what a pipe holds: read back through an output claude left non-blocking, it would stop short.
+		const padding = 'x'.repeat(2 * 1024 * 1024);
+		const {config, main, status} = await started((folder) =>
+			writeFileSync(path.join(folder, '.claude.json'), JSON.stringify({padding})),
+		);
+		expect(status).toMatchObject({state: 'waiting', problem: null});
+		const state = JSON.parse(readFileSync(path.join(config, '.claude.json'), 'utf8'));
+		expect(state.hasCompletedOnboarding).toBe(true);
+		expect(state.projects[realpathSync(main)]).toEqual({hasTrustDialogAccepted: true});
+		expect(state.padding).toBe(padding);
 	});
 
 	it('comes back at login from its entry on the list, and Stop takes it off', async () => {
@@ -1273,7 +1303,8 @@ describe.skipIf(!MAC || TMUX === undefined)('an agent on a device', () => {
 			state: 'stopped',
 		});
 		expect(existsSync(entry)).toBe(false);
-	});
+		// Several logins and starts: about 4.5 s alone, past vitest's default 5 s beside the other files.
+	}, 15_000);
 
 	it('installs the plugin again when the copy claude lists for the main folder lost its files', async () => {
 		const {device, config, agent} = await started();

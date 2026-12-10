@@ -153,8 +153,11 @@ tools_path() {
 find_tool() {
 	(IFS=:; set -f; for d in $search; do case $d in /*) if [ -f "$d/$1" ] && [ -x "$d/$1" ]; then printf '%s' "$d/$1"; exit 0; fi ;; esac; done; exit 1)
 }
+# claude writes into a pipe of its own: it leaves its standard output non-blocking when it ends, and the
+# script's is shared with every command after it, so a later base64 (the state file, a plugin copy) would
+# stop short once ssh falls behind, and say nothing. Its status is cat's; no caller reads claude's.
 claude_run() {
-	if [ "$config" = "$HOME/.claude" ]; then PATH=$search "$claude" "$@"; else PATH=$search CLAUDE_CONFIG_DIR=$config "$claude" "$@"; fi
+	if [ "$config" = "$HOME/.claude" ]; then PATH=$search "$claude" "$@"; else PATH=$search CLAUDE_CONFIG_DIR=$config "$claude" "$@"; fi | cat
 }
 inside() {
 	r=$(cd -P "$root" 2>/dev/null && pwd -P) || return 1
