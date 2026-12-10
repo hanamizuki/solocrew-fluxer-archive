@@ -276,7 +276,7 @@ describe('the window script, in every login shell', () => {
 			'{',
 			'for a; do printf "arg=%s\\n" "$a"; done',
 			'printf "bun=%s\\n" "$(command -v bun)"',
-			'for name in CLAUDE_CONFIG_DIR DISCORD_BOT_TOKEN SOLOCREW_BOT_TOKEN DISCORD_ACCESS_MODE DISCORD_STATE_DIR CLAUDE_CODE_EFFORT_LEVEL CLAUDE_CODE_PLUGIN_CACHE_DIR CLAUDE_CODE_PLUGIN_SEED_DIR CLAUDE_CODE_PLUGIN_DIRS; do',
+			'for name in CLAUDE_CONFIG_DIR DISCORD_BOT_TOKEN SOLOCREW_BOT_TOKEN DISCORD_ACCESS_MODE DISCORD_STATE_DIR CLAUDE_CODE_EFFORT_LEVEL CLAUDE_CODE_PLUGIN_CACHE_DIR CLAUDE_CODE_PLUGIN_SEED_DIR CLAUDE_CODE_PLUGIN_DIRS GIT_DIR GIT_WORK_TREE; do',
 			// biome-ignore lint/suspicious/noTemplateCurlyInString: a shell script, not a template
 			'  eval "set=\\${$name+x}"; eval "value=\\${$name}"',
 			'  if [ -n "$set" ]; then printf "%s=%s\\n" "$name" "$value"; else printf "%s unset\\n" "$name"; fi',
@@ -296,8 +296,8 @@ describe('the window script, in every login shell', () => {
 	}
 	const shells = ['/bin/sh', '/bin/bash', '/bin/zsh', '/opt/homebrew/bin/fish', '/usr/local/bin/fish', '/usr/bin/fish'];
 	// A tmux server or a startup file left these behind; the Sprite must not run with them, nor load
-	// plugins from anywhere they name, where no copy is patched. The effort is the exception: without an
-	// effort of its own (the Steward), claude keeps the one it inherits.
+	// plugins from anywhere they name, where no copy is patched, nor run in a repository they name. The
+	// effort is the exception: without an effort of its own (the Steward), claude keeps the one it inherits.
 	const inherited = {
 		CLAUDE_CONFIG_DIR: '/somewhere/else',
 		DISCORD_BOT_TOKEN: 'inherited-token',
@@ -308,11 +308,15 @@ describe('the window script, in every login shell', () => {
 		CLAUDE_CODE_PLUGIN_CACHE_DIR: '/somewhere/plugins',
 		CLAUDE_CODE_PLUGIN_SEED_DIR: '/somewhere/seed',
 		CLAUDE_CODE_PLUGIN_DIRS: '/somewhere/discord',
+		GIT_DIR: '/somewhere/workspace.git',
+		GIT_WORK_TREE: '/somewhere/SoloCrew',
 	};
 	const pluginPlacesUnset = [
 		'CLAUDE_CODE_PLUGIN_CACHE_DIR unset',
 		'CLAUDE_CODE_PLUGIN_SEED_DIR unset',
 		'CLAUDE_CODE_PLUGIN_DIRS unset',
+		'GIT_DIR unset',
+		'GIT_WORK_TREE unset',
 	];
 	const channel = ['--allowedTools', 'mcp__plugin_discord_discord', '--channels', `plugin:${DISCORD_PLUGIN}`];
 	const awkward = '/Users/someone/it\'s "mine" $HOME `x` #1';
@@ -1029,8 +1033,9 @@ describe('checking and starting the Steward, with every command answered by the 
 
 	it('adds Anthropic’s plugin marketplace to a fresh config before installing the plugin', async () => {
 		const {tools, paths} = fakeMac({tools: ['tmux', 'claude', 'bun'], marketplaces: []});
-		// Inherited by the app, it doesn't reach claude here, as the window unsets it there.
+		// Inherited by the app, they don't reach claude here, as the window unsets them there.
 		vi.stubEnv('CLAUDE_CODE_PLUGIN_CACHE_DIR', '/elsewhere/cache');
+		vi.stubEnv('GIT_DIR', '/elsewhere/workspace.git');
 		try {
 			await expect(start(paths)).resolves.toMatchObject({problem: null});
 		} finally {
@@ -1048,6 +1053,7 @@ describe('checking and starting the Steward, with every command answered by the 
 			expect(call.env.PATH).toBe(`${tools}:${paths.binDir}`);
 			expect(call.env.CLAUDE_CONFIG_DIR).toBe(config());
 			expect(call.env.CLAUDE_CODE_PLUGIN_CACHE_DIR).toBeUndefined();
+			expect(call.env.GIT_DIR).toBeUndefined();
 		}
 		const window = ran('tmux').find((call) => call.args.includes('new-session'));
 		expect(window?.args).toContain(`SOLOCREW_EXTRA_PATH=${paths.binDir}`);
@@ -1786,10 +1792,11 @@ describe('checking and starting the Steward, with every command answered by the 
 			expect([patched(inRepo), patched(own)]).toEqual([false, true]);
 		});
 
-		// The SoloCrew folder as SoloCrew makes it, a repository: every folder in it is in its checkout.
+		// The SoloCrew folder made a repository by hand (SoloCrew keeps its own history outside it): every
+		// folder in it is in its checkout.
 		const soloCrewRepository = () => mkdirSync(path.join(root, 'SoloCrew', '.git'), {recursive: true});
 
-		it('takes the Steward’s copy for an agent in workspace/ once the SoloCrew folder is a repository', async () => {
+		it('takes the Steward’s copy for an agent in workspace/ while the SoloCrew folder is a repository someone made', async () => {
 			const {paths} = fakeMac({tools: ['tmux', 'claude', 'bun']});
 			soloCrewRepository();
 			mkdirSync(alpha(), {recursive: true});
@@ -1806,7 +1813,7 @@ describe('checking and starting the Steward, with every command answered by the 
 			);
 		});
 
-		it('takes an agent’s copy for the Steward once the SoloCrew folder is a repository', async () => {
+		it('takes an agent’s copy for the Steward while the SoloCrew folder is a repository someone made', async () => {
 			const {paths} = fakeMac({tools: ['tmux', 'claude', 'bun']});
 			soloCrewRepository();
 			const agent = copyFor(alpha(), true);
@@ -1816,7 +1823,7 @@ describe('checking and starting the Steward, with every command answered by the 
 			expect(installsOrEnables()).toEqual([]);
 		});
 
-		it('refuses an agent in workspace/ when the SoloCrew folder’s settings add plugin folders, once it is a repository', async () => {
+		it('refuses an agent in workspace/ when the SoloCrew folder’s settings add plugin folders, once someone made it a repository', async () => {
 			const {paths} = fakeMac({tools: ['tmux', 'claude', 'bun']});
 			listing([copyFor(alpha(), true)]);
 			// Where claude keeps the local scope of every folder in the repository.

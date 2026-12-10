@@ -152,11 +152,12 @@ export async function claudeConfigCandidates(
 }
 
 /**
- * Like Dropbox, the SoloCrew folder exists as soon as the app knows it, and it is a git repository as
- * soon as git is there (SoloCrewGit). One that can't be created, on a drive that isn't mounted say, is
- * only logged and said, so settings still open to pick another; nothing else waits for git either.
+ * Like Dropbox, the SoloCrew folder exists as soon as the app knows it, and SoloCrew keeps its history,
+ * outside it in SoloCrew's own folder, as soon as git is there (SoloCrewGit). One that can't be created,
+ * on a drive that isn't mounted say, is only logged and said, so settings still open to pick another;
+ * nothing else waits for git either.
  */
-async function ensureWorkspace(workspace: string): Promise<SoloCrewGit> {
+async function ensureWorkspace(paths: SoloCrewPaths, workspace: string): Promise<SoloCrewGit> {
 	try {
 		await fs.mkdir(workspace, {recursive: true});
 	} catch (error) {
@@ -164,7 +165,7 @@ async function ensureWorkspace(workspace: string): Promise<SoloCrewGit> {
 		logger.warn('Could not create the SoloCrew folder', {code});
 		return {state: 'failed', reason: `The SoloCrew folder couldn’t be made (${code ?? 'unknown error'})`};
 	}
-	return makeRepository(workspace);
+	return makeRepository(workspace, paths.home);
 }
 
 /**
@@ -211,7 +212,7 @@ async function withToken<R extends {readonly id: string}>(
 
 async function currentState(paths: SoloCrewPaths): Promise<SoloCrewState> {
 	const config = await readSoloCrewConfig(paths);
-	const git = await ensureWorkspace(config.workspace);
+	const git = await ensureWorkspace(paths, config.workspace);
 	const hasToken = (await readSpriteToken(paths.spriteStateDir)) !== null;
 	return {
 		workspace: config.workspace,
@@ -1112,7 +1113,10 @@ function handleRecords<R extends Member>(
 export function registerSoloCrewHandlers(): void {
 	if (registered || process.platform !== 'darwin') return;
 	registered = true;
-	void serialized(async () => ensureWorkspace((await readSoloCrewConfig(soloCrewPaths())).workspace)).catch((error) =>
+	void serialized(async () => {
+		const paths = soloCrewPaths();
+		return ensureWorkspace(paths, (await readSoloCrewConfig(paths)).workspace);
+	}).catch((error) =>
 		logger.warn('Could not read the SoloCrew settings', {code: (error as NodeJS.ErrnoException).code}),
 	);
 	handle(SOLOCREW_CHANNELS.state, () => currentState(soloCrewPaths()));
@@ -1593,15 +1597,15 @@ function registerDeviceHandlers(): void {
 				const {device} = pairing;
 				return writeDevices(paths, (devices) => [...devices, device]).then(
 					() => {
-						// Its SoloCrew folder becomes a git repository right away, without holding up the answer or
-						// the next pairing; how that went is only logged, and the Devices tab says it.
+						// Its SoloCrew folder's history starts right away, without holding up the answer or the next
+						// pairing; how that went is only logged, and the Devices tab says it.
 						void repositoryOnDevice(SYSTEM_OPENSSH, paths, device).then(
 							(git) => {
 								if (git.state !== 'repository') {
-									logger.warn('A paired device’s SoloCrew folder isn’t a git repository', {state: git.state});
+									logger.warn('SoloCrew keeps no history of a paired device’s SoloCrew folder', {state: git.state});
 								}
 							},
-							() => logger.warn('Could not reach a paired device to make its SoloCrew folder a git repository'),
+							() => logger.warn('Could not reach a paired device to start its SoloCrew folder’s history'),
 						);
 						return pairing;
 					},

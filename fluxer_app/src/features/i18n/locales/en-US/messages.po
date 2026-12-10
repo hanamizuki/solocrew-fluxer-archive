@@ -89,20 +89,20 @@ msgstr "Agents"
 msgid "Change…"
 msgstr "Change…"
 
-#. Said under the SoloCrew folder on the Folder tab of SoloCrew settings when the folder is a git repository.
+#. Said under the SoloCrew folder on the Folder tab of SoloCrew settings when SoloCrew keeps its git history. Keep the path as it is.
 #: src/features/solocrew/SoloCrewMessages.ts
-msgid "It’s a git repository."
-msgstr "It’s a git repository."
+msgid "Its history is kept outside it, in SoloCrew’s own folder: ~/.solocrew/workspace.git by default."
+msgstr "Its history is kept outside it, in SoloCrew’s own folder: ~/.solocrew/workspace.git by default."
 
 #. Said under the SoloCrew folder on the Folder tab when git is missing on this Mac; buttons to install the Command Line Tools and to check again follow. Command Line Tools is the name of Apple’s developer tools, keep it as Apple does in your language.
 #: src/features/solocrew/SoloCrewMessages.ts
-msgid "It isn’t a git repository yet: git isn’t installed on this Mac. Install Apple’s Command Line Tools, which include git, then check again. The Steward and agents run without it meanwhile."
-msgstr "It isn’t a git repository yet: git isn’t installed on this Mac. Install Apple’s Command Line Tools, which include git, then check again. The Steward and agents run without it meanwhile."
+msgid "It has no history yet: git isn’t installed on this Mac. Install Apple’s Command Line Tools, which include git, then check again. The Steward and agents run without it meanwhile."
+msgstr "It has no history yet: git isn’t installed on this Mac. Install Apple’s Command Line Tools, which include git, then check again. The Steward and agents run without it meanwhile."
 
-#. Said under the SoloCrew folder on the Folder tab when it couldn’t be made a git repository; a button to check again follows. {reason} is why, in English.
+#. Said under the SoloCrew folder on the Folder tab when SoloCrew couldn’t keep its git history; a button to check again follows. {reason} is why, in English.
 #: src/features/solocrew/SoloCrewMessages.ts
-msgid "It isn’t a git repository: {reason}"
-msgstr "It isn’t a git repository: {reason}"
+msgid "It has no history: {reason}"
+msgstr "It has no history: {reason}"
 
 #. Button on the Folder tab that opens Apple’s installer for the Command Line Tools, which include git.
 #: src/features/solocrew/SoloCrewMessages.ts
@@ -559,13 +559,13 @@ msgstr "Couldn’t check"
 
 #. Shown for a device on the Devices tab when git is missing there. {name} is the Mac’s name; git is a program’s name, keep it as it is.
 #: src/features/solocrew/SoloCrewMessages.ts
-msgid "git isn’t installed on {name}, so its SoloCrew folder isn’t a git repository yet. Creating an agent or a Steward there offers to install it."
-msgstr "git isn’t installed on {name}, so its SoloCrew folder isn’t a git repository yet. Creating an agent or a Steward there offers to install it."
+msgid "git isn’t installed on {name}, so its SoloCrew folder has no history yet. Creating an agent or a Steward there offers to install it."
+msgstr "git isn’t installed on {name}, so its SoloCrew folder has no history yet. Creating an agent or a Steward there offers to install it."
 
-#. Shown for a device on the Devices tab when its SoloCrew folder couldn’t be made a git repository. {name} is the Mac’s name; {reason} is why, in English.
+#. Shown for a device on the Devices tab when SoloCrew couldn’t keep its SoloCrew folder’s git history. {name} is the Mac’s name; {reason} is why, in English.
 #: src/features/solocrew/SoloCrewMessages.ts
-msgid "The SoloCrew folder on {name} isn’t a git repository: {reason}"
-msgstr "The SoloCrew folder on {name} isn’t a git repository: {reason}"
+msgid "The SoloCrew folder on {name} has no history: {reason}"
+msgstr "The SoloCrew folder on {name} has no history: {reason}"
 
 #. Shown in Add a Device when the Mac app couldn’t ask Tailscale for the Macs. {reason} is the error, in English.
 #: src/features/solocrew/SoloCrewMessages.ts
@@ -927,8 +927,8 @@ msgstr "Homebrew, which tmux is installed with, isn’t on {device}. This Mac ca
 
 #. Shown when checking another Mac finds no git there. {device} is that Mac’s name; git is a program’s name, keep it as it is.
 #: src/features/solocrew/SoloCrewMessages.ts
-msgid "git isn’t installed on {device}, so its SoloCrew folder isn’t a git repository yet. Agents and its Steward start there without it."
-msgstr "git isn’t installed on {device}, so its SoloCrew folder isn’t a git repository yet. Agents and its Steward start there without it."
+msgid "git isn’t installed on {device}, so its SoloCrew folder has no history yet. Agents and its Steward start there without it."
+msgstr "git isn’t installed on {device}, so its SoloCrew folder has no history yet. Agents and its Steward start there without it."
 
 #. Shown under the line saying git is missing on another Mac that has no Homebrew either. {device} is that Mac’s name; Command Line Tools is the name of Apple’s developer tools, keep it as Apple does in your language.
 #: src/features/solocrew/SoloCrewMessages.ts

@@ -71,9 +71,6 @@ import {
 } from '@fluxer/desktop_ipc/src/SoloCrewContract';
 import {afterAll, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
 
-// A device's local exclude: the rules, and the folders a try cut short leaves.
-const DEVICE_EXCLUDE = `${GIT_RULES}/.solocrew-git-*/\n`;
-
 const fake = vi.hoisted(() => ({
 	tools: {ssh: '', sshKeygen: '/usr/bin/false'},
 	handlers: new Map<string, (event: unknown, value?: unknown, other?: unknown) => Promise<unknown>>(),
@@ -240,6 +237,8 @@ if (args.includes('--channels')) {
 			CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR ?? null,
 			DISCORD_STATE_DIR: process.env.DISCORD_STATE_DIR ?? null,
 			CLAUDE_CODE_EFFORT_LEVEL: process.env.CLAUDE_CODE_EFFORT_LEVEL ?? null,
+			GIT_DIR: process.env.GIT_DIR ?? null,
+			GIT_WORK_TREE: process.env.GIT_WORK_TREE ?? null,
 			PATH: process.env.PATH,
 		},
 	}) + '\n');
@@ -922,17 +921,19 @@ describe.skipIf(!MAC)('installing on a device', () => {
 	});
 });
 
-describe.skipIf(!MAC || GIT === undefined)('the SoloCrew folder on a device as a git repository', () => {
+describe.skipIf(!MAC || GIT === undefined)('the SoloCrew folder’s history on a device', () => {
 	const folder = () => path.join(deviceHome(), 'SoloCrew');
+	const history = () => path.join(deviceHome(), '.solocrew', 'workspace.git');
+	/** git on the device's history, its work tree ~/SoloCrew as its core.worktree says. */
 	const git = (...args: Array<string>) =>
-		execFileSync(GIT as string, ['-c', 'core.fsmonitor=false', '-C', folder(), ...args], {
+		execFileSync(GIT as string, ['-c', 'core.fsmonitor=false', '-C', folder(), `--git-dir=${history()}`, ...args], {
 			encoding: 'utf8',
 			env: gitEnvironment(),
 		}).trim();
 	const repository = {state: 'repository'};
-	/** Whether the repository there has core.fsmonitor on. */
+	/** Whether the history there has core.fsmonitor on. */
 	const fsmonitor = () =>
-		spawnSync(GIT as string, ['-C', folder(), 'config', '--local', '--get', 'core.fsmonitor'], {
+		spawnSync(GIT as string, [`--git-dir=${history()}`, 'config', '--get', 'core.fsmonitor'], {
 			encoding: 'utf8',
 			env: gitEnvironment(),
 		}).stdout.trim() === 'true';
@@ -943,7 +944,7 @@ describe.skipIf(!MAC || GIT === undefined)('the SoloCrew folder on a device as a
 			`#!/bin/sh\n[ "$1 $2" = 'version --build-options' ] && { printf '%s\\n' '${built}'; exit 0; }\nexec '${GIT}' "$@"\n`,
 		);
 
-	it('makes it one with git there: 0700, the rules in its own exclude, no .gitignore nor commit, on main', async () => {
+	it('keeps it in ~/.solocrew/workspace.git: no .git in ~/SoloCrew (0700), the rules in its exclude, no commit, on main', async () => {
 		const device = setDevice({git: true});
 		await expect(repositoryOnDevice(fake.tools, paths, device, SETTING)).resolves.toEqual(repository);
 		// Made with the device's git, the one in its PATH.
@@ -953,26 +954,37 @@ describe.skipIf(!MAC || GIT === undefined)('the SoloCrew folder on a device as a
 				.filter((line) => line.includes(' init -q '));
 		expect(inits()).toHaveLength(1);
 		expect(statSync(folder()).mode & 0o777).toBe(0o700);
-		expect(readdirSync(folder())).toEqual(['.git']);
-		expect(readFileSync(path.join(folder(), '.git', 'info', 'exclude'), 'utf8')).toBe(DEVICE_EXCLUDE);
+		expect(readdirSync(folder())).toEqual([]);
+		expect(
+			readdirSync(path.join(deviceHome(), '.solocrew')).filter((name) => name.startsWith('.workspace-git-')),
+		).toEqual([]);
+		expect(readFileSync(path.join(history(), 'info', 'exclude'), 'utf8')).toBe(GIT_RULES);
+		expect(git('config', '--get', 'core.worktree')).toBe(realpathSync(folder()));
 		expect(git('config', '--local', '--get', 'core.untrackedCache')).toBe('true');
 		expect(fsmonitor()).toBe(
 			fsmonitorDaemon(execFileSync(GIT as string, ['version', '--build-options'], {encoding: 'utf8'})),
 		);
 		expect(git('symbolic-ref', 'HEAD')).toBe('refs/heads/main');
-		expect(spawnSync(GIT as string, ['-C', folder(), 'rev-parse', '--verify', '-q', 'HEAD']).status).not.toBe(0);
+		expect(spawnSync(GIT as string, [`--git-dir=${history()}`, 'rev-parse', '--verify', '-q', 'HEAD']).status).not.toBe(
+			0,
+		);
 		// The rules work there as a .gitignore would.
 		for (const file of ['harness/claude/steward/CLAUDE.md', 'harness/claude/steward/.credentials.json', '.env']) {
 			mkdirSync(path.dirname(path.join(folder(), file)), {recursive: true});
 			writeFileSync(path.join(folder(), file), '');
 		}
-		// And the folder of a try cut short, with its repository, as git add would otherwise stop at it.
-		git('init', '-q', '.solocrew-git-a1b2c3');
 		expect(git('ls-files', '--others', '--exclude-standard')).toBe('harness/claude/steward/CLAUDE.md');
-		// Asked again, it is one: left as it is.
-		const config = readFileSync(path.join(folder(), '.git', 'config'), 'utf8');
+		// git in the folder finds no repository.
+		const found = spawnSync(GIT as string, ['rev-parse', '--show-toplevel'], {
+			cwd: path.join(folder(), 'harness'),
+			encoding: 'utf8',
+			env: {...gitEnvironment(), GIT_CEILING_DIRECTORIES: deviceHome()},
+		});
+		expect(found.status).toBe(128);
+		// Asked again, it is there: left as it is.
+		const config = readFileSync(path.join(history(), 'config'), 'utf8');
 		await expect(repositoryOnDevice(fake.tools, paths, device, SETTING)).resolves.toEqual(repository);
-		expect(readFileSync(path.join(folder(), '.git', 'config'), 'utf8')).toBe(config);
+		expect(readFileSync(path.join(history(), 'config'), 'utf8')).toBe(config);
 		expect(inits()).toHaveLength(1);
 	});
 
@@ -989,26 +1001,42 @@ describe.skipIf(!MAC || GIT === undefined)('the SoloCrew folder on a device as a
 		expect(git('symbolic-ref', 'HEAD')).toBe('refs/heads/main');
 	});
 
-	it('leaves a repository of its own alone, makes one inside another, and says when git can’t read its .git', async () => {
+	it('makes none for a folder with a .git of its own, nor over another folder’s, and keeps one when home is a repository', async () => {
 		let device = setDevice({git: true});
 		mkdirSync(folder());
-		git('init', '-q');
+		execFileSync(GIT as string, ['init', '-q', folder()], {env: gitEnvironment()});
 		writeFileSync(path.join(folder(), '.git', 'info', 'exclude'), 'mine\n');
-		await expect(repositoryOnDevice(fake.tools, paths, device, SETTING)).resolves.toEqual(repository);
+		const itself = {
+			state: 'failed',
+			reason: `${folder()} is a git repository itself (it has a .git), so SoloCrew can’t keep its history while that’s there`,
+		};
+		await expect(repositoryOnDevice(fake.tools, paths, device, SETTING)).resolves.toEqual(itself);
 		expect(readFileSync(path.join(folder(), '.git', 'info', 'exclude'), 'utf8')).toBe('mine\n');
+		expect(existsSync(history())).toBe(false);
+		device = setDevice({git: true});
+		mkdirSync(folder());
+		writeFileSync(path.join(folder(), '.git'), 'not a repository\n');
+		await expect(repositoryOnDevice(fake.tools, paths, device, SETTING)).resolves.toEqual(itself);
+		expect(readFileSync(path.join(folder(), '.git'), 'utf8')).toBe('not a repository\n');
+		// Another folder's history there is left as it is.
+		device = setDevice({git: true});
+		const elsewhere = path.join(deviceHome(), 'Elsewhere');
+		mkdirSync(elsewhere);
+		mkdirSync(path.dirname(history()), {recursive: true});
+		execFileSync(GIT as string, [`--git-dir=${history()}`, `--work-tree=${elsewhere}`, 'init', '-q'], {
+			env: gitEnvironment(),
+		});
+		await expect(repositoryOnDevice(fake.tools, paths, device, SETTING)).resolves.toEqual({
+			state: 'failed',
+			reason: `${history()} is there, but git doesn’t read it as the history of ${folder()}`,
+		});
+		expect(git('config', '--get', 'core.worktree')).toBe(realpathSync(elsewhere));
 		// The home folder there a repository, as some keep their settings.
 		device = setDevice({git: true});
 		execFileSync(GIT as string, ['init', '-q', deviceHome()], {env: gitEnvironment()});
 		await expect(repositoryOnDevice(fake.tools, paths, device, SETTING)).resolves.toEqual(repository);
 		expect(git('rev-parse', '--show-toplevel')).toBe(folder());
-		device = setDevice({git: true});
-		mkdirSync(folder());
-		writeFileSync(path.join(folder(), '.git'), 'not a repository\n');
-		await expect(repositoryOnDevice(fake.tools, paths, device, SETTING)).resolves.toEqual({
-			state: 'failed',
-			reason: `${folder()}/.git is there, but git doesn’t read it as a repository`,
-		});
-		expect(readFileSync(path.join(folder(), '.git'), 'utf8')).toBe('not a repository\n');
+		expect(existsSync(path.join(folder(), '.git'))).toBe(false);
 	});
 
 	it('turns on fsmonitor only with a git whose daemon has its macOS fixes, as this Mac decides', async () => {
@@ -1026,36 +1054,93 @@ describe.skipIf(!MAC || GIT === undefined)('the SoloCrew folder on a device as a
 		}
 	});
 
-	it('never makes the home folder one, through a link or as the folder holding it', async () => {
-		const device = setDevice({git: true});
+	it('never keeps one of the home folder or ~/.solocrew, through a link or as the folder holding it', async () => {
+		const refused = () => ({
+			state: 'failed',
+			reason: `${folder()} is, or holds, the home folder or ~/.solocrew, where SoloCrew keeps its history`,
+		});
+		let device = setDevice({git: true});
 		symlinkSync(deviceHome(), folder());
+		await expect(repositoryOnDevice(fake.tools, paths, device, SETTING)).resolves.toEqual(refused());
+		expect(existsSync(path.join(deviceHome(), '.git'))).toBe(false);
+		expect(existsSync(history())).toBe(false);
+		device = setDevice({git: true});
+		mkdirSync(path.join(deviceHome(), '.solocrew'));
+		symlinkSync(path.join(deviceHome(), '.solocrew'), folder());
+		await expect(repositoryOnDevice(fake.tools, paths, device, SETTING)).resolves.toEqual(refused());
+		expect(existsSync(history())).toBe(false);
+		// Nor a folder inside ~/.solocrew.
+		device = setDevice({git: true});
+		mkdirSync(path.join(deviceHome(), '.solocrew', 'data'), {recursive: true});
+		symlinkSync(path.join(deviceHome(), '.solocrew', 'data'), folder());
 		await expect(repositoryOnDevice(fake.tools, paths, device, SETTING)).resolves.toEqual({
 			state: 'failed',
-			reason: `${folder()} is, or holds, the home folder, which SoloCrew doesn’t make a git repository`,
+			reason: `${folder()} is inside ~/.solocrew, where SoloCrew keeps its history`,
 		});
-		expect(existsSync(path.join(deviceHome(), '.git'))).toBe(false);
+		expect(existsSync(history())).toBe(false);
+		// The home folder is still found when ~/.solocrew is a link that leads outside it.
+		device = setDevice({git: true});
+		const elsewhere = path.join(world, 'devices', 'solocrew-elsewhere');
+		rmSync(elsewhere, {recursive: true, force: true});
+		mkdirSync(elsewhere);
+		symlinkSync(elsewhere, path.join(deviceHome(), '.solocrew'));
+		symlinkSync(deviceHome(), folder());
+		await expect(repositoryOnDevice(fake.tools, paths, device, SETTING)).resolves.toEqual(refused());
+		expect(readdirSync(elsewhere).filter((name) => name.endsWith('.git'))).toEqual([]);
 	});
 
-	it('reads a repository git spells another way as the same one', async (context) => {
+	it('makes none when ~/SoloCrew gets a .git of its own, or leads elsewhere, while the history is made', async () => {
+		let device = setDevice({git: true});
+		executable(
+			path.join(deviceBin(), 'git'),
+			`#!/bin/sh\ncase " $* " in *" symbolic-ref "*) mkdir -p "$HOME/SoloCrew/.git" ;; esac\nexec '${GIT}' "$@"\n`,
+		);
+		await expect(repositoryOnDevice(fake.tools, paths, device, SETTING)).resolves.toEqual({
+			state: 'failed',
+			reason: `${folder()} is a git repository itself (it has a .git), so SoloCrew can’t keep its history while that’s there`,
+		});
+		expect(existsSync(history())).toBe(false);
+		// A link that another folder takes the place of meanwhile.
+		device = setDevice({git: true});
+		mkdirSync(path.join(deviceHome(), 'First'));
+		mkdirSync(path.join(deviceHome(), 'Second'));
+		symlinkSync(path.join(deviceHome(), 'First'), folder());
+		executable(
+			path.join(deviceBin(), 'git'),
+			`#!/bin/sh\ncase " $* " in *" symbolic-ref "*) ln -sfn "$HOME/Second" "$HOME/SoloCrew" ;; esac\nexec '${GIT}' "$@"\n`,
+		);
+		await expect(repositoryOnDevice(fake.tools, paths, device, SETTING)).resolves.toEqual({
+			state: 'failed',
+			reason: `${folder()} changed while SoloCrew was starting its history; check again`,
+		});
+		expect(existsSync(history())).toBe(false);
+	});
+
+	it('reads a history whose work tree git spells another way as the same one', async (context) => {
 		const device = setDevice({git: true});
 		mkdirSync(path.join(deviceHome(), 'solocrew'));
 		// Only on a disk that doesn't tell the two apart, as a Mac's own is by default.
 		if (!existsSync(folder())) context.skip();
-		execFileSync(GIT as string, ['init', '-q', path.join(deviceHome(), 'solocrew')], {env: gitEnvironment()});
+		mkdirSync(path.dirname(history()), {recursive: true});
+		const solocrew = path.join(deviceHome(), 'solocrew');
+		execFileSync(GIT as string, [`--git-dir=${history()}`, `--work-tree=${solocrew}`, 'init', '-q'], {
+			env: gitEnvironment(),
+		});
+		expect(git('config', '--get', 'core.worktree')).toBe(solocrew);
 		await expect(repositoryOnDevice(fake.tools, paths, device, SETTING)).resolves.toEqual(repository);
 		expect(readFileSync(path.join(deviceHome(), 'git-runs'), 'utf8')).not.toMatch(/ init /);
 	});
 
 	it('takes it as one when another run made it a moment before, and never touches that one', async () => {
 		const device = setDevice({git: true});
-		// Another run's repository appears while this one makes its own, on another branch.
+		// Another run's history appears while this one makes its own, on another branch.
 		executable(
 			path.join(deviceBin(), 'git'),
-			`#!/bin/sh\ncase " $* " in *" symbolic-ref "*) '${GIT}' init -q --initial-branch=trunk "$HOME/SoloCrew" ;; esac\nexec '${GIT}' "$@"\n`,
+			`#!/bin/sh\ncase " $* " in *" symbolic-ref "*) '${GIT}' --git-dir="$HOME/.solocrew/workspace.git" --work-tree="$HOME/SoloCrew" init -q --initial-branch=trunk ;; esac\nexec '${GIT}' "$@"\n`,
 		);
 		await expect(repositoryOnDevice(fake.tools, paths, device, SETTING)).resolves.toEqual(repository);
 		expect(git('symbolic-ref', 'HEAD')).toBe('refs/heads/trunk');
-		expect(readFileSync(path.join(folder(), '.git', 'info', 'exclude'), 'utf8')).not.toContain('/harness/*');
+		expect(readFileSync(path.join(history(), 'info', 'exclude'), 'utf8')).not.toContain('/harness/*');
 		// A branch it couldn't set, though, stays a failure.
 		const unset = setDevice({git: true});
 		executable(
@@ -1082,12 +1167,12 @@ describe.skipIf(!MAC || GIT === undefined)('the SoloCrew folder on a device as a
 		} finally {
 			chmodSync(path.dirname(login), 0o700);
 		}
-		expect(existsSync(path.join(folder(), '.git'))).toBe(false);
+		expect(existsSync(history())).toBe(false);
 		await expect(repositoryOnDevice(fake.tools, paths, device, SETTING)).resolves.toEqual(repository);
 		const current = readFileSync(login, 'utf8');
 		expect(current).toContain('checkout() (');
 		expect(statSync(login).mode & 0o777).toBe(0o700);
-		// Replaced with a repository there already too, and left alone while it is this build's.
+		// Replaced with a history there already too, and left alone while it is this build's.
 		writeFileSync(login, '#!/bin/sh\n# an older app’s\n');
 		await expect(repositoryOnDevice(fake.tools, paths, device, SETTING)).resolves.toEqual(repository);
 		expect(readFileSync(login, 'utf8')).toBe(current);
@@ -1535,12 +1620,14 @@ describe.skipIf(!MAC || TMUX === undefined)('an agent on a device', () => {
 		expect(words.slice(2, 7)).toEqual([SOCKET, 'solocrew-test', agent.id, ODD, agent.claudeConfig]);
 		expect(words).toContain(`SOLOCREW_INSTRUCTIONS=${startOf(agent).instructions}`);
 		expect(statSync(entry).mode & 0o777).toBe(0o600);
+		// A repository named by the login's environment reaches neither the tmux server nor the agent.
+		const repository = {GIT_DIR: path.join(world, 'elsewhere.git'), GIT_WORK_TREE: home};
 		const atLogin = () =>
 			new Promise<void>((resolve, reject) =>
 				execFile(
 					'/bin/sh',
 					[path.join(home, '.solocrew', 'start-agents.sh')],
-					{env: {HOME: home, SHELL: path.join(world, 'login-shell'), PATH: '/usr/bin:/bin'}},
+					{env: {HOME: home, SHELL: path.join(world, 'login-shell'), PATH: '/usr/bin:/bin', ...repository}},
 					(error) => (error === null ? resolve() : reject(error)),
 				),
 			);
@@ -1554,6 +1641,8 @@ describe.skipIf(!MAC || TMUX === undefined)('an agent on a device', () => {
 		await Promise.all([atLogin(), atLogin()]);
 		const runs = await claudeRuns(2);
 		expect(runs[1]).toEqual(runs[0]);
+		expect(runs[1]?.env).toMatchObject({GIT_DIR: null, GIT_WORK_TREE: null});
+		expect(tmux('show-environment', '-g')).not.toMatch(/^GIT_(DIR|WORK_TREE)=/m);
 		expect(windows()).toHaveLength(1);
 		expect(tmux('list-panes', '-s', '-t', '=solocrew-test:', '-F', '#{@solocrew_agent}').trim()).toBe(agent.id);
 		// A plugin copy without SoloCrew's patch (an update since), in the cache or one claude lists now,
@@ -1728,7 +1817,7 @@ describe.skipIf(!MAC || TMUX === undefined)('an agent on a device', () => {
 		});
 	});
 
-	describe.skipIf(GIT === undefined)('in the SoloCrew folder there, made a repository', () => {
+	describe.skipIf(GIT === undefined)('in the SoloCrew folder there, whose history is outside it', () => {
 		/**
 		 * A device with git, a config in its SoloCrew folder whose cache holds the plugin, listed by claude for
 		 * `listed` (a folder and whether it is on), and an agent in `main` (workspace/<name> by default).
@@ -1749,31 +1838,50 @@ describe.skipIf(!MAC || TMUX === undefined)('an agent on a device', () => {
 			return {device, soloCrew, config, copy, agent, start, installs};
 		}
 
-		it('makes it one before the plugin is looked at, and takes the Steward’s copy for an agent in it', async () => {
+		it('makes its history first, and shares nothing of the Steward’s with an agent in workspace/', async () => {
 			const soloCrew = path.join(deviceHome(), 'SoloCrew');
 			// The Steward's, installed for the SoloCrew folder.
-			const {config, agent, copy, start, installs} = agentInRepository([{projectPath: soloCrew, enabled: true}]);
+			const {config, agent, start, installs} = agentInRepository([{projectPath: soloCrew, enabled: true}]);
 			await expect(start()).resolves.toMatchObject({problem: null});
-			expect(readFileSync(path.join(soloCrew, '.git', 'info', 'exclude'), 'utf8')).toBe(DEVICE_EXCLUDE);
+			const history = path.join(deviceHome(), '.solocrew', 'workspace.git');
+			expect(readFileSync(path.join(history, 'info', 'exclude'), 'utf8')).toBe(GIT_RULES);
+			expect(existsSync(path.join(soloCrew, '.git'))).toBe(false);
+			// Not in one checkout with the SoloCrew folder: a copy of its own, and only its folder trusted.
+			const main = realpathSync(agent.mainFolder);
+			expect(JSON.parse(readFileSync(installs, 'utf8'))).toEqual([{projectPath: main, enabled: true}]);
+			const state = JSON.parse(readFileSync(path.join(config, '.claude.json'), 'utf8'));
+			expect(Object.keys(state.projects)).toEqual([main]);
+		});
+
+		it('takes the copy of the clone an agent’s folder is in, and trusts the clone’s top', async () => {
+			const acme = path.join(deviceHome(), 'SoloCrew', 'workspace', 'acme');
+			const {config, agent, copy, start, installs} = agentInRepository(
+				[{projectPath: acme, enabled: true}],
+				path.join(acme, 'app'),
+			);
+			mkdirSync(path.join(acme, '.git'));
+			await expect(start()).resolves.toMatchObject({problem: null});
 			// None installed for the agent's folder: claude loads that one there, which is patched.
 			expect(existsSync(installs)).toBe(false);
 			expect(readFileSync(path.join(copy, 'server.ts'), 'utf8')).toContain(FLUXER_ENDPOINT_MARKER);
 			// Its folder trusted, and the repository's top, where Claude Code keys trust in a repository.
 			const state = JSON.parse(readFileSync(path.join(config, '.claude.json'), 'utf8'));
 			expect(state.projects[realpathSync(agent.mainFolder)]).toEqual({hasTrustDialogAccepted: true});
-			expect(state.projects[realpathSync(soloCrew)]).toEqual({hasTrustDialogAccepted: true});
+			expect(state.projects[realpathSync(acme)]).toEqual({hasTrustDialogAccepted: true});
 		});
 
-		it('installs the plugin for an agent whose folder is in workspace/ by a link to a folder outside it', async () => {
-			const soloCrew = path.join(deviceHome(), 'SoloCrew');
-			const {start, installs} = agentInRepository([{projectPath: soloCrew, enabled: true}]);
-			// workspace/ moved out, and linked back.
+		it('installs the plugin for an agent whose folder is in a clone by a link to a folder outside it', async () => {
+			const acme = path.join(deviceHome(), 'SoloCrew', 'workspace', 'acme');
+			const app = path.join(acme, 'app');
+			const {start, installs} = agentInRepository([{projectPath: acme, enabled: true}], app);
+			mkdirSync(path.join(acme, '.git'));
+			// Its folder moved out, and linked back.
 			const outside = path.join(deviceHome(), 'Work');
-			renameSync(path.join(soloCrew, 'workspace'), outside);
-			symlinkSync(outside, path.join(soloCrew, 'workspace'));
+			renameSync(app, outside);
+			symlinkSync(outside, app);
 			await expect(start()).resolves.toMatchObject({problem: null});
-			// claude in that folder finds no repository: the Steward's copy isn't loaded there.
-			const main = realpathSync(path.join(outside, 'Writer'));
+			// claude in that folder finds no repository: the clone's copy isn't loaded there.
+			const main = realpathSync(outside);
 			expect(JSON.parse(readFileSync(installs, 'utf8'))).toEqual([{projectPath: main, enabled: true}]);
 		});
 
@@ -1803,8 +1911,13 @@ describe.skipIf(!MAC || TMUX === undefined)('an agent on a device', () => {
 		});
 
 		it('turns on another folder’s copy that is off in the agent’s, as claude turns it on for the whole repository', async () => {
-			const ledger = path.join(deviceHome(), 'SoloCrew', 'workspace', 'Ledger');
-			const {config, start, installs} = agentInRepository([{projectPath: ledger, enabled: false}]);
+			const acme = path.join(deviceHome(), 'SoloCrew', 'workspace', 'acme');
+			const ledger = path.join(acme, 'ledger');
+			const {config, start, installs} = agentInRepository(
+				[{projectPath: ledger, enabled: false}],
+				path.join(acme, 'app'),
+			);
+			mkdirSync(path.join(acme, '.git'));
 			mkdirSync(ledger);
 			await expect(start()).resolves.toMatchObject({problem: null});
 			// Turned on, and none installed.
@@ -1812,10 +1925,10 @@ describe.skipIf(!MAC || TMUX === undefined)('an agent on a device', () => {
 			expect(JSON.parse(readFileSync(installs, 'utf8'))).toEqual([]);
 		});
 
-		it('leaves an agent in it to the app at login once its folder is in the repository since its start', async () => {
+		it('starts an agent at login once the history is made, and leaves it to the app once a clone is made around it', async () => {
 			const home = deviceHome();
-			const soloCrew = path.join(home, 'SoloCrew');
-			const {device, start} = agentInRepository([{projectPath: soloCrew, enabled: true}]);
+			const acme = path.join(home, 'SoloCrew', 'workspace', 'acme');
+			const {device, start} = agentInRepository([], path.join(acme, 'app'));
 			const atLogin = () =>
 				new Promise<void>((resolve, reject) =>
 					execFile(
@@ -1826,37 +1939,45 @@ describe.skipIf(!MAC || TMUX === undefined)('an agent on a device', () => {
 					),
 				);
 			const up = () => spawnSync(TMUX as string, ['-L', SOCKET, 'has-session']).status === 0;
-			// Started before git was there, so before the SoloCrew folder was a repository: trusted in its
-			// own folder.
+			// Started before git was there, so before the SoloCrew folder had a history: trusted in its own
+			// folder.
 			const git = path.join(deviceBin(), 'git');
 			renameSync(git, `${git}-later`);
 			await expect(start()).resolves.toMatchObject({problem: null});
 			await claudeRuns(1);
 			tmux('kill-server');
-			// The folder a repository since, where Claude Code keys trust now: not started at login.
+			// The history, kept outside the folder, changes nothing Claude Code keys trust on: started at login.
 			renameSync(`${git}-later`, git);
 			await expect(repositoryOnDevice(fake.tools, paths, device, SETTING)).resolves.toEqual({state: 'repository'});
 			await atLogin();
+			expect(up()).toBe(true);
+			await claudeRuns(2);
+			tmux('kill-server');
+			// Its folder in a repository since, where Claude Code keys trust now: not started at login.
+			mkdirSync(path.join(acme, '.git'));
+			await atLogin();
 			expect(up()).toBe(false);
 			expect(readFileSync(path.join(home, '.solocrew', 'autostart.log'), 'utf8')).toContain(
-				`Claude Code would ask to trust ${realpathSync(soloCrew)} first`,
+				`Claude Code would ask to trust ${realpathSync(acme)} first`,
 			);
 			// Started from the app, which trusts it there: started at login again.
 			await expect(start()).resolves.toMatchObject({problem: null});
-			await claudeRuns(2);
+			await claudeRuns(3);
 			tmux('kill-server');
 			await atLogin();
 			expect(up()).toBe(true);
 		});
 
-		it('refuses an agent in it at start and at login once the folder’s local settings add plugin folders', async () => {
+		it('refuses an agent in a clone at start and at login once the clone’s local settings add plugin folders', async () => {
 			const home = deviceHome();
-			const {soloCrew, start} = agentInRepository([]);
+			const acme = path.join(home, 'SoloCrew', 'workspace', 'acme');
+			const {start} = agentInRepository([], path.join(acme, 'app'));
+			mkdirSync(path.join(acme, '.git'));
 			await expect(start()).resolves.toMatchObject({problem: null});
 			await claudeRuns(1);
 			tmux('kill-server');
 			// Where claude keeps the local settings of every folder in the repository.
-			const local = path.join(soloCrew, '.claude', 'settings.local.json');
+			const local = path.join(acme, '.claude', 'settings.local.json');
 			mkdirSync(path.dirname(local), {recursive: true});
 			writeFileSync(local, JSON.stringify({env: {CLAUDE_CODE_PLUGIN_DIRS: '/plugins'}}));
 			await new Promise<void>((resolve, reject) =>
@@ -1924,11 +2045,11 @@ describe.skipIf(!MAC || TMUX === undefined)('a Steward on a device', () => {
 		const steward = stewardOn(device, config);
 		const status = await startOnDevice(fake.tools, paths, device, agentWindow(steward), stewardStart(steward), SETTING);
 		expect(status).toMatchObject({state: 'waiting', problem: null});
-		// Made under the device scripts' umask, as their other folders in it are. Without git there, it
-		// isn't a repository, which is only logged.
+		// Made under the device scripts' umask, as their other folders in it are. Without git there, it has
+		// no history, which is only logged.
 		expect(statSync(folder).mode & 0o777).toBe(0o700);
 		expect(existsSync(path.join(folder, '.git'))).toBe(false);
-		expect(fake.logs).toContain('A device’s SoloCrew folder isn’t a git repository {"state":"missing"}');
+		expect(fake.logs).toContain('SoloCrew keeps no history of a device’s SoloCrew folder {"state":"missing"}');
 		const [run] = await claudeRuns();
 		expect(run.cwd).toBe(folder);
 		expect(after(run.args, '--add-dir')).toEqual([]);
@@ -1989,7 +2110,7 @@ describe.skipIf(!MAC || TMUX === undefined)('a Steward on a device', () => {
 	});
 
 	it.skipIf(GIT === undefined)(
-		'makes the SoloCrew folder there a repository, and takes an agent’s copy in it',
+		'keeps the SoloCrew folder’s history outside it, and installs its own copy beside an agent’s in it',
 		async () => {
 			const device = setDevice({git: true});
 			const home = deviceHome();
@@ -2009,8 +2130,12 @@ describe.skipIf(!MAC || TMUX === undefined)('a Steward on a device', () => {
 			await expect(
 				startOnDevice(fake.tools, paths, device, agentWindow(steward), stewardStart(steward), SETTING),
 			).resolves.toMatchObject({problem: null});
-			expect(readFileSync(path.join(folder, '.git', 'info', 'exclude'), 'utf8')).toBe(DEVICE_EXCLUDE);
-			expect(existsSync(path.join(config, 'plugins', 'test-installs.json'))).toBe(false);
+			const history = path.join(home, '.solocrew', 'workspace.git');
+			expect(readFileSync(path.join(history, 'info', 'exclude'), 'utf8')).toBe(GIT_RULES);
+			expect(existsSync(path.join(folder, '.git'))).toBe(false);
+			// Not in one checkout with the agent's folder: one installed for its own.
+			const installs = JSON.parse(readFileSync(path.join(config, 'plugins', 'test-installs.json'), 'utf8'));
+			expect(installs).toEqual([{projectPath: folder, enabled: true}]);
 			expect(readFileSync(path.join(copy, 'server.ts'), 'utf8')).toContain(FLUXER_ENDPOINT_MARKER);
 		},
 	);

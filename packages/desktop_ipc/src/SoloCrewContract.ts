@@ -62,8 +62,9 @@ export type SoloCrewTool = 'tmux' | 'claude';
 export type SoloCrewDeviceTool = SoloCrewTool | 'git';
 
 /**
- * Whether a SoloCrew folder, this Mac's or a device's, is a git repository. `missing`: git isn't
- * installed there. `failed`: making it one failed, or it can't be one; `reason` says why.
+ * Whether SoloCrew keeps the history of a SoloCrew folder, this Mac's or a device's. `repository`: in
+ * ~/.solocrew/workspace.git there, a git repository whose work tree is the folder, kept outside it.
+ * `missing`: git isn't installed there. `failed`: making it failed, or it can't be made; `reason` says why.
  */
 export type SoloCrewGit =
 	| {readonly state: 'repository'}
@@ -156,7 +157,7 @@ export interface SoloCrewState {
 	readonly stewards: ReadonlyArray<SoloCrewDeviceSteward>;
 	/** The resident Steward: this Mac's (`local`), a device Steward's ID, or null while none is. */
 	readonly resident: string | null;
-	/** Whether the SoloCrew folder is a git repository, which reading the state makes it when git is there. */
+	/** Whether SoloCrew keeps the SoloCrew folder's history, which reading the state starts when git is there. */
 	readonly git: SoloCrewGit;
 	/** The agents of OpenClaw and Hermes gateways the owner claimed, on this Mac or on devices. */
 	readonly claimed: ReadonlyArray<SoloCrewClaimedAgent>;
@@ -316,7 +317,7 @@ export interface SoloCrewCheck {
 	readonly homebrew?: boolean;
 	/**
 	 * On a device only: whether it has git (Apple's Command Line Tools, or another git), which its
-	 * SoloCrew folder's repository needs; unlike `missing`, nothing waits for it.
+	 * SoloCrew folder's history needs; unlike `missing`, nothing waits for it.
 	 */
 	readonly git?: boolean;
 }
@@ -725,7 +726,7 @@ export interface SoloCrewDesktopAPI {
 	 * in a window of its own. Fails with what `xcode-select --install` said.
 	 */
 	installGit(): Promise<void>;
-	/** Makes a device's SoloCrew folder a git repository unless it is one, and says whether it is. */
+	/** Makes a device's SoloCrew folder's history unless it is there, and says whether it is. */
 	deviceGit(device: string): Promise<SoloCrewGit>;
 	/**
 	 * The Claude configs a Mac offers (`local`, or a paired device's ID), each with what the app makes of

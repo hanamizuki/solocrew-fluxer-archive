@@ -29,19 +29,20 @@ export const CHANGE_FOLDER_DESCRIPTOR = msg({
 	comment: 'Button that opens a folder picker to change the SoloCrew folder.',
 });
 export const FOLDER_GIT_REPOSITORY_DESCRIPTOR = msg({
-	message: 'It’s a git repository.',
-	comment: 'Said under the SoloCrew folder on the Folder tab of SoloCrew settings when the folder is a git repository.',
+	message: 'Its history is kept outside it, in SoloCrew’s own folder: ~/.solocrew/workspace.git by default.',
+	comment:
+		'Said under the SoloCrew folder on the Folder tab of SoloCrew settings when SoloCrew keeps its git history. Keep the path as it is.',
 });
 export const FOLDER_GIT_MISSING_DESCRIPTOR = msg({
 	message:
-		'It isn’t a git repository yet: git isn’t installed on this Mac. Install Apple’s Command Line Tools, which include git, then check again. The Steward and agents run without it meanwhile.',
+		'It has no history yet: git isn’t installed on this Mac. Install Apple’s Command Line Tools, which include git, then check again. The Steward and agents run without it meanwhile.',
 	comment:
 		'Said under the SoloCrew folder on the Folder tab when git is missing on this Mac; buttons to install the Command Line Tools and to check again follow. Command Line Tools is the name of Apple’s developer tools, keep it as Apple does in your language.',
 });
 export const FOLDER_GIT_FAILED_DESCRIPTOR = msg({
-	message: 'It isn’t a git repository: {reason}',
+	message: 'It has no history: {reason}',
 	comment:
-		'Said under the SoloCrew folder on the Folder tab when it couldn’t be made a git repository; a button to check again follows. {reason} is why, in English.',
+		'Said under the SoloCrew folder on the Folder tab when SoloCrew couldn’t keep its git history; a button to check again follows. {reason} is why, in English.',
 });
 export const INSTALL_GIT_DESCRIPTOR = msg({
 	message: 'Install git',
@@ -665,14 +666,14 @@ export const DEVICE_CHECK_FAILED_DESCRIPTOR = msg({
 });
 export const DEVICE_GIT_MISSING_DESCRIPTOR = msg({
 	message:
-		'git isn’t installed on {name}, so its SoloCrew folder isn’t a git repository yet. Creating an agent or a Steward there offers to install it.',
+		'git isn’t installed on {name}, so its SoloCrew folder has no history yet. Creating an agent or a Steward there offers to install it.',
 	comment:
 		'Shown for a device on the Devices tab when git is missing there. {name} is the Mac’s name; git is a program’s name, keep it as it is.',
 });
 export const DEVICE_GIT_FAILED_DESCRIPTOR = msg({
-	message: 'The SoloCrew folder on {name} isn’t a git repository: {reason}',
+	message: 'The SoloCrew folder on {name} has no history: {reason}',
 	comment:
-		'Shown for a device on the Devices tab when its SoloCrew folder couldn’t be made a git repository. {name} is the Mac’s name; {reason} is why, in English.',
+		'Shown for a device on the Devices tab when SoloCrew couldn’t keep its SoloCrew folder’s git history. {name} is the Mac’s name; {reason} is why, in English.',
 });
 export const DEVICE_HOST_KEY_DESCRIPTOR = msg({
 	message: 'Host key',
@@ -923,7 +924,7 @@ export const HOMEBREW_INSTALL_NOTE_DESCRIPTOR = msg({
 });
 export const GIT_MISSING_ON_DEVICE_DESCRIPTOR = msg({
 	message:
-		'git isn’t installed on {device}, so its SoloCrew folder isn’t a git repository yet. Agents and its Steward start there without it.',
+		'git isn’t installed on {device}, so its SoloCrew folder has no history yet. Agents and its Steward start there without it.',
 	comment:
 		'Shown when checking another Mac finds no git there. {device} is that Mac’s name; git is a program’s name, keep it as it is.',
 });

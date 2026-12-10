@@ -90,9 +90,9 @@ The Folder tab shows the SoloCrew folder, by default `~/SoloCrew`, and changes i
 folder picker. Like Dropbox, the folder is there as soon as the app knows it: the macOS app
 creates it when it starts, again whenever settings open, and a newly picked one right away.
 When it can't (a drive that isn't mounted, say), it logs that and settings still open, so
-the user can pick another folder. The Steward runs in this folder. Each time, it also makes the
-folder a git repository once git is there, and the tab says under the folder whether it is one
-(see The SoloCrew folder as a git repository).
+the user can pick another folder. The Steward runs in this folder. Each time, it also starts the
+folder's history once git is there, kept outside the folder, and the tab says under the folder where
+it is, or why there is none (see The SoloCrew folder's history).
 
 When the folder changes and a recorded Steward's Claude config sits inside the old one (as
 its own `harness/claude/steward` does; `~/.claude` never moves), the config follows to the same place in the new
@@ -104,11 +104,24 @@ else stay where they are. A main folder found at its new place follows only when
 folder inside the new `workspace/` once symbolic links are resolved, as saving requires, and
 is saved as that folder; a link there that leads out leaves it at its old path.
 
-### The SoloCrew folder as a git repository
+### The SoloCrew folder's history
 
-The SoloCrew folder is a git repository, on this Mac and on every paired device, so its files can
-be committed there and the folder can later be synced between the Macs through git. Nothing waits
-for git: the Steward and agents run, here and on devices, whether it is there or not.
+SoloCrew keeps the SoloCrew folder's git history, on this Mac and on every paired device, so its files
+can be committed and the folder can later be synced between the Macs through git. Nothing waits for
+git: the Steward and agents run, here and on devices, whether it is there or not.
+
+The history is kept outside the folder, in `~/.solocrew/workspace.git` (on this Mac, in
+`SOLOCREW_HOME`), a git repository whose work tree is the folder: its `core.worktree` records the
+folder's real path. The SoloCrew folder itself is not a git repository: there is no `.git` in it, and
+the app never passes `GIT_DIR` or `GIT_WORK_TREE` to an agent. Claude Code keys several things on the
+git repository a folder is in: auto memory (all worktrees and subdirectories of one repository share
+one auto memory directory; outside a repository, the project root is used), folder trust, the Bash
+commands approved with "don't ask again" and a plugin's local scope. Were the SoloCrew folder a
+repository, every agent in `workspace/` that uses the same Claude config would share one auto memory,
+and lose the memory it kept before, and all of them would share their approvals. With the history
+outside, nothing in the folder looks like a repository, so Claude Code, and anything an agent runs,
+behaves as it would without it. To look at the history by hand:
+`git --git-dir ~/.solocrew/workspace.git log` (git takes the work tree from `core.worktree`).
 
 - What is tracked: everything in the folder except what the rules below leave out, which is the
   same on every Mac: sign-ins, conversation histories, caches and keys (`.env` and the like), and
@@ -160,98 +173,119 @@ for git: the Steward and agents run, here and on devices, whether it is there or
   never `/usr/bin/git` by another name (a link to it, or its folder spelled another way).
   `/usr/bin/git` is never run without them: it would open Apple's installer instead.
 - Whenever the macOS app makes sure the folder is there (when it starts, whenever settings read
-  its state, right after a folder is picked), once git is there it makes a folder that isn't the
-  top of its own work tree (compared by identity, as git may name it by another path) a repository: `git init` on `main`, the rules as its `.gitignore` (after
-  the lines of a `.gitignore` already there, so the rules win where they differ), one commit with
-  that file alone by `SoloCrew <noreply@solocrew.invalid>`, then `core.untrackedCache` turned on,
-  as the folder can hold many thousands of files, and `core.fsmonitor` too when that git's
-  `git version --build-options` lists `fsmonitor--daemon` and it is 2.48 or later (before 2.36 the
-  setting names a hook to run, which makes an older git miss changes; the daemon's macOS fixes
-  run to 2.48). The `.gitignore` already there is kept byte for byte, with its mode, and one that
-  holds the rules already is left as it is; one that isn't a plain file (a link, say) or can't be read is never
-  replaced, and the folder isn't made a repository. It is made in a folder of that try's own inside
-  the SoloCrew folder (`.solocrew-git-<random>`) and then moved in, `.gitignore` first and `.git`
-  last, so a repository that appears there always has the rules as its first commit; every step
-  after `git init` names that folder's `.git`, so none reaches a repository the SoloCrew folder is
-  in. When the `.gitignore` changed meanwhile (edited, or replaced by a link), or a `.git` appeared,
-  nothing is moved in and the tab says so (the next try starts over from them); where there was no
-  `.gitignore`, the new one is copied in only while there still is none, and `.git` is renamed in,
-  which never replaces a folder with something in it. A try removes only
-  the folder it made; one cut short (the app quit midway) leaves it there, and the repository's own
-  `info/exclude` leaves those folders (`/.solocrew-git-*/`) out, so `git add` doesn't stop at one.
-  git runs without the account's own git settings (global and system), hooks or signing, with
-  SHA-1 objects and plain refs, and these steps don't start the fsmonitor daemon. A folder that is
-  the top of its own repository already is left exactly as it is; a folder inside another
-  repository gets one of its own; a `.git` git doesn't read as the folder's repository is left
-  alone; the home folder, or a folder holding it, is never made one, by identity rather than by path
-  (macOS reaches one folder by more than one path, the Data volume's say), its parents walked by
-  `..`. What went wrong is logged (the step, not the path) and said.
-- The Folder tab says under the folder that it is a git repository, or why not: git isn't installed
-  on this Mac, with Install git, which runs `xcode-select --install` (Apple's installer opens in a
-  window of its own and takes a few minutes; what `xcode-select` said shows when it can't), and
-  Check again, which reads the state again and so makes the folder a repository once git is there;
-  or what went wrong, with Check again.
+  its state, right after a folder is picked), once git is there it starts the folder's history
+  unless git reads the one in `workspace.git` as the folder's already (its work tree compared by
+  identity, as git may name it by another path): `git --git-dir=<history> --work-tree=<folder> init`
+  on `main`, the rules as the folder's `.gitignore` (after the lines of a `.gitignore` already there,
+  so the rules win where they differ), one commit with that file alone by
+  `SoloCrew <noreply@solocrew.invalid>`, then `core.untrackedCache` turned on, as the folder can hold
+  many thousands of files, and `core.fsmonitor` too when that git's `git version --build-options`
+  lists `fsmonitor--daemon` and it is 2.48 or later (before 2.36 the setting names a hook to run,
+  which makes an older git miss changes; the daemon's macOS fixes run to 2.48); the daemon watches a
+  work tree whose history is kept elsewhere as well. The `.gitignore` already there is kept byte for
+  byte, with its mode, the rules appended after its lines, and one that holds the rules already is
+  left as it is; one that isn't a plain file of its own (a link, or a hard link another file shares)
+  or can't be read is never changed, and no history is made. The history is made in a folder of that try's own in `~/.solocrew`
+  (`.workspace-git-<random>`), its first commit taken from a `.gitignore` there, then renamed into
+  place, the folder's `.gitignore` first and the history last, so a history in place always has the
+  rules as its first commit, and a try cut short (the app quit midway) leaves nothing in the SoloCrew
+  folder. When the `.gitignore` changed meanwhile (edited, or replaced by a link), or a `.git` or
+  another try's history appeared, nothing is moved in and the tab says so (the next try starts over
+  from them); where there was no `.gitignore`, the new one is copied in only while there still is
+  none, and the history is renamed in, which never replaces a folder with something in it. A try
+  removes only the folder it made. git runs without the account's own git settings (global and
+  system), hooks or signing, with SHA-1 objects and plain refs, and these steps don't start the
+  fsmonitor daemon.
+- A folder that has a `.git` (a file or a folder) is a repository someone made by hand: SoloCrew
+  makes no history for it, deletes nothing, and the Folder tab (or that device's status) says the
+  folder is a git repository itself, so SoloCrew can't keep its history while that's there. A
+  repository the folder is inside doesn't matter to the history, which is outside both; Claude Code
+  then keys on that repository, as it did before SoloCrew kept a history. The home folder, the folder
+  the history is kept in (`~/.solocrew`, or `SOLOCREW_HOME`), a folder holding either, or a folder
+  inside the latter (the history itself, picked by mistake, is never set aside) never gets one, by
+  identity rather than by path (macOS reaches one folder by more than one path, the Data volume's
+  say), their parents walked by `..`. The folder's real path is read once and used for every step, so
+  a link to it that leads elsewhere meanwhile makes none that time. What went wrong is logged (the
+  step, not the path) and said.
+- Another folder: `core.worktree` names the folder the history belongs to. When the app is pointed at
+  a different SoloCrew folder, the history there (or anything at `workspace.git` git doesn't read as a
+  history) is set aside as `~/.solocrew/workspace-<YYYYMMDD-HHMMSS>.git`, in this Mac's time (with
+  `-2`, `-3`… added when that name is taken, so nothing set aside earlier is replaced), kept and never
+  deleted, and a new history starts for the new folder. It is set aside only once the new one is made,
+  right before that is moved in, so a switch that fails leaves it in use; only what was there when it
+  was read is set aside, never a history another try put there since; when git gives no answer,
+  nothing is set aside.
+- Agents never see it: agent and Steward windows start with `GIT_DIR` and `GIT_WORK_TREE` removed from
+  their environment, on this Mac and on devices, as does the device's login script, and the claude
+  this Mac runs to list and install the plugin. An agent's own `git` in `workspace/<name>/` answers
+  "not a git repository", unless its folder is in a repository of its own (a product's clone) or the
+  SoloCrew folder sits inside one (a home folder kept in git, say).
+- The Folder tab says under the folder where its history is (SoloCrew's own folder,
+  `~/.solocrew/workspace.git` by default), or why there is none: git isn't installed on this Mac, with Install git, which runs `xcode-select --install`
+  (Apple's installer opens in a window of its own and takes a few minutes; what `xcode-select` said
+  shows when it can't), and Check again, which reads the state again and so starts the history once
+  git is there; or what went wrong, with Check again.
 - On a device, git is looked for the same way (`/usr/bin/git` while `xcode-select -p` there names
   the Command Line Tools with a git in them, else the first other git in the folders its tools are
   looked for in, looked for only then, never `/usr/bin/git` by another name). Its SoloCrew folder
-  (`~/SoloCrew`, made 0700 when missing) becomes a repository unless git reads it as the top of
-  one (whatever its spelling), by a fixed script: in a folder of its own inside `~/SoloCrew`
-  (`.solocrew-git-<random>`, so on its disk), one `git init` from a template whose config turns
-  `core.untrackedCache` on, and `core.fsmonitor` on the same terms as on this Mac, and whose
-  `info/exclude` holds the rules and `/.solocrew-git-*/` (the folders of tries cut short), then
+  is always `~/SoloCrew` (made 0700 when missing), and its history `~/.solocrew/workspace.git`, made
+  unless git reads the one there as `~/SoloCrew`'s (whatever its spelling), by a fixed script: in a
+  folder of its own inside `~/.solocrew` (`.workspace-git-<random>`), one `git init` with
+  `~/SoloCrew` as its work tree, from a template whose config turns `core.untrackedCache` on, and
+  `core.fsmonitor` on the same terms as on this Mac, and whose `info/exclude` holds the rules, then
   `main` as its branch, without the account's own git settings; then, while nothing is at
-  `~/SoloCrew/.git`, its `.git` is moved there by one rename, so it is there whole or not at all,
+  `~/.solocrew/workspace.git`, it is moved there by one rename, so it is there whole or not at all,
   and one someone else made meanwhile is never touched (one that appeared in the moment before the
-  rename, which `mv` puts this one inside, gets it back out).
-  There is no `.gitignore` and no commit: the device's history starts when it joins the shared
-  repository, which brings the tracked `.gitignore`. Run again, it changes nothing, so rules a
-  later build changes don't rewrite a device's exclude made earlier; a run that finds another one's
-  there says it is one once git reads it so, while a branch it couldn't set stays a failure.
-  A `~/SoloCrew` that is, or holds, the home folder (through a link, say) is never made one, by
-  identity (`-ef`) up the home folder's parents. Each run first replaces a login script there
-  (`~/.solocrew/start-agents.sh`) that isn't this build's, repository or not, as this build's checks
-  the trust and settings a repository brings in (see Agents on devices); while it can't be, the
-  folder isn't made a repository. It runs right after pairing (in the background; how it went is
-  logged), at the start of every start of an agent or a Steward there, before the plugin is looked
-  at (a start that can't make it one logs that and goes on), and when the Devices tab shows the
-  device.
+  rename, which `mv` puts this one inside, gets it back out). A try cut short leaves nothing in
+  `~/SoloCrew`. There is no `.gitignore` and no commit: the device's history starts when it joins the
+  shared one, which brings the tracked `.gitignore`. Run again, it changes nothing, so rules a later
+  build changes don't rewrite a device's exclude made earlier; a run that finds another one's there
+  says it is there once git reads it so, while a branch it couldn't set stays a failure. A
+  `~/SoloCrew` with a `.git` of its own gets none, as on this Mac, also when one appears while the
+  history is made (it is looked for again right before the rename); something else at
+  `~/.solocrew/workspace.git` (another folder's history) is left as it is, and said. A `~/SoloCrew`
+  that is, or holds, `~/.solocrew` or the home folder (through a link, say), or is inside
+  `~/.solocrew`, never gets one, by identity (`-ef`) up the parents of each, walked on their own (a
+  `~/.solocrew` that is a link has the parents of where it leads). `~/SoloCrew`'s real path is read
+  once and taken by every check and by `git init`, and the history isn't moved in when the link
+  leads elsewhere by then. Each run first replaces a login script there (`~/.solocrew/start-agents.sh`)
+  that isn't this build's, history or not; while it can't be, no history is made. It runs right
+  after pairing (in the background; how it went is logged), at the start of every start of an agent
+  or a Steward there (a start that can't make it logs that and goes on), and when the Devices tab
+  shows the device.
 - A device's check (Create an Agent, the form of a Steward on a device) says whether git is there,
   apart from the tools a start waits for. The form then says git is missing and offers to install
   it: with Homebrew there, `brew install git` over SSH after a confirmation, as tmux is installed;
   without it, installing Homebrew brings the Command Line Tools, and git with them, so the form
   says that and offers Homebrew's install (the line about tmux offers it when tmux is missing
   too). The Devices tab says, once a device is reachable, when git is missing there or why its
-  folder isn't a repository, with Check again; when the device can't be asked, it says the device
+  folder has no history, with Check again; when the device can't be asked, it says the device
   couldn't be reached. The Folder tab's Install git shows it is opening the installer until
   `xcode-select` returns, and its Check again says when the settings couldn't be read.
 - The Discord plugin in a repository: Claude Code keeps a folder's local scope in the
   `.claude/settings.local.json` of its checkout (the nearest folder at or above it with a `.git`),
-  which every folder of the checkout reads. In the SoloCrew folder that is the SoloCrew folder's
-  own, so the plugin a start turns on there, for the Steward or for an agent in `workspace/`, is on
-  in every folder of it, and a manual Claude Code session there with a config that has the plugin
-  installed starts it too. Without a token it stops right away (it reads
+  which every folder of the checkout reads. SoloCrew never makes the SoloCrew folder one, so unless
+  the folder sits inside a repository of the user's own, the plugin a start turns on for the Steward
+  is on in the SoloCrew folder alone, and an agent in `workspace/` gets a copy of its own; but an
+  agent whose folder is in a repository (a product's clone in `workspace/`, say) shares the checkout's, and a manual Claude Code session there with a config that has the
+  plugin installed starts it too. Without a token it stops right away (it reads
   `~/.claude/channels/discord/.env` and exits asking for `DISCORD_BOT_TOKEN`), and the session goes
-  on without it. A start counts a copy installed for another folder of the same checkout, the
-  Steward's for an agent in `workspace/` say, as one Claude Code loads there, so it installs no
-  other; a folder in a repository of its own inside the SoloCrew folder isn't in the same checkout.
-  A folder's checkout is found from its real path, as Claude Code, run in it, finds it: an agent
-  whose folder is in `workspace/` through a link to a folder outside the SoloCrew folder isn't in
-  the SoloCrew folder's checkout. On a device, the device finds the main folder's checkout (the
-  nearest `.git` at or above its real path, or the folder itself outside one, a linked worktree
-  counting as a checkout of its own there, so such a folder gets a copy of its own rather than
-  share its main checkout's) and says which listed copies' folders are in the same one. The checks
-  of the settings that add plugin folders read the checkout's `.claude/settings.json` and
-  `.claude/settings.local.json` too (see Security).
-- Trust, memory and approvals in a repository: Claude Code keys a folder's trust on the top of its
-  repository (a linked worktree's main checkout), so a start trusts that folder, where an agent in
-  `workspace/` would otherwise stop at the trust dialog once the SoloCrew folder is a repository,
-  as well as the main folder itself; on a device too, where the device finds a linked worktree's
-  main checkout the same way. Claude
-  Code also keeps auto memory per repository (in each Claude config), and the Bash commands
-  approved with "don't ask again" in the repository's own local settings: once the SoloCrew folder
-  is one, the Steward and every agent in `workspace/` share those approvals, and the ones that use
-  the same Claude config share their auto memory. The memory a folder's sessions kept before stays
-  on disk but isn't loaded.
+  on without it. A start counts a copy installed for another folder of the same checkout as one
+  Claude Code loads there, so it installs no other; a folder in a repository of its own inside the
+  clone isn't in the same checkout. A folder's checkout is found from its real path, as Claude Code,
+  run in it, finds it: an agent whose folder is in a clone through a link to a folder outside it isn't
+  in the clone's checkout. On a device, the device finds the main folder's checkout (the nearest
+  `.git` at or above its real path, or the folder itself outside one, a linked worktree counting as a
+  checkout of its own there, so such a folder gets a copy of its own rather than share its main
+  checkout's) and says which listed copies' folders are in the same one. The checks of the settings
+  that add plugin folders read the checkout's `.claude/settings.json` and `.claude/settings.local.json`
+  too (see Security).
+- Trust in a repository: Claude Code keys a folder's trust on the top of its repository (a linked
+  worktree's main checkout), so a start trusts that folder, where an agent whose folder is in a clone
+  would otherwise stop at the trust dialog, as well as the main folder itself; on a device too, where
+  the device finds a linked worktree's main checkout the same way. Agents in such a clone share its
+  auto memory per Claude config and the Bash commands approved there with "don't ask again"; every
+  other agent in `workspace/` keeps its own, as without SoloCrew's history.
 
 ### Setting up the Steward
 
@@ -394,8 +428,8 @@ through Claude's official Discord channel plugin.
   or `bin/` can't be created, it fails with that error. The app then creates the SoloCrew folder, installs the
   plugin into the config and turns it on for the SoloCrew folder only (Claude Code's local
   scope, kept in the `.claude/settings.local.json` of the folder, or of its git checkout when
-  it is in one; once the SoloCrew folder is a repository, its own, which every folder in it
-  reads, see The SoloCrew folder as a git repository), so the config's other sessions don't start it, patches the copy Claude Code
+  it is in one, a product's clone in `workspace/` say; never the SoloCrew folder's, whose history
+  is kept outside it, see The SoloCrew folder's history), so the config's other sessions don't start it, patches the copy Claude Code
   runs (under the config's `plugins/cache/`), and writes `.env` and `access.json`. Claude Code
   lists every folder's copy of the plugin, each under the real path of the folder it was
   installed for, NFC-normalized, and in a folder loads the first one listed that applies
@@ -1083,8 +1117,8 @@ the user can't see.
   `curl --disable`, so the account's `~/.curlrc` there, which could turn TLS checks off, isn't read.
 - A start, here or on a device, refuses a Claude config whose settings (`settings.json` in it,
   the Mac's managed settings, or the main folder's own `.claude/settings.json` and
-  `.claude/settings.local.json`, and those of its checkout when it is in one, as every folder of the
-  SoloCrew folder is once it is a repository) set `CLAUDE_CODE_PLUGIN_DIRS` or `CLAUDE_CODE_PLUGIN_SEED_DIR` in
+  `.claude/settings.local.json`, and those of its checkout when it is in one, a product's clone say)
+  set `CLAUDE_CODE_PLUGIN_DIRS` or `CLAUDE_CODE_PLUGIN_SEED_DIR` in
   their `env` (a file that isn't JSON counts when it names either): claude would load plugins from folders it doesn't list as installed copies, where a Discord
   plugin isn't patched and would send the bot token to Discord. The window also unsets those
   variables, and `CLAUDE_CODE_PLUGIN_CACHE_DIR`, from the login shell's startup files.
@@ -1129,8 +1163,8 @@ tab).
   the account's shell files), `offline` (the Mac isn't reachable, or Tailscale isn't up on this Mac),
   `key-refused`, `host-key-changed` or `failed`, with ssh's or the script's last error line
   as its reason. A paired outcome carries the device's record; once the record is written, the
-  app makes the device's SoloCrew folder a git repository with its key, in the background (see
-  The SoloCrew folder as a git repository). While Tailscale isn't connected on this Mac, a request fails
+  app starts the device's SoloCrew folder's history with its key, in the background (see
+  The SoloCrew folder's history). While Tailscale isn't connected on this Mac, a request fails
   as `offline` before anything is made or sent. When the address now belongs to another
   node than the one named (another Mac took that name since discovery), it fails as
   `failed`, also before anything is made or sent; looking for Macs again shows the Mac that
@@ -1260,9 +1294,9 @@ Checking… until that answers (a check that fails counts as failed), and keeps 
 reach listed. Reachable and offline are said beside the address; anything else (Remote Login off,
 this Mac's key refused, another host key) on a line of its own with what to do, and a device that
 isn't reachable has Check again. Once a device is reachable, the tab asks the Mac app to make its
-SoloCrew folder a git repository unless it is one, and says on a line of its own when git isn't
-installed there (creating an agent or a Steward there offers to install it) or why the folder isn't
-a repository, with Check again. Add a Device is there, also while there are none, and in the Add a
+SoloCrew folder's history unless it is there, and says on a line of its own when git isn't
+installed there (creating an agent or a Steward there offers to install it) or why the folder has
+no history, with Check again. Add a Device is there, also while there are none, and in the Add a
 crew dialog next to Create an Agent (an instance in single-community mode hides that dialog, so
 there only the tab offers it); both open the same form.
 
@@ -1333,7 +1367,7 @@ here, with the same window, values and plugin patch.
 - Claude configs: a device offers its SoloCrew folder's own (`~/SoloCrew/harness/claude/steward`,
   listed before it exists), `~/.claude` when it exists, the other folders in
   `~/SoloCrew/harness/claude/`, and those its agents and its Steward use. The check runs there as here and also
-  says whether Homebrew and git are there (see The SoloCrew folder as a git repository). Over SSH the device's keychain is locked, so `claude auth login`
+  says whether Homebrew and git are there (see The SoloCrew folder's history). Over SSH the device's keychain is locked, so `claude auth login`
   there keeps the sign-in in the config's `.credentials.json` (Anthropic's authentication docs); the
   check gives a command for this Mac's Terminal that opens an SSH session to the device with this
   Mac's key for it and runs `claude auth login` with that config (for `~/.claude`, with
@@ -1406,11 +1440,11 @@ here, with the same window, values and plugin patch.
   SSH: macOS keeps Desktop, Documents, Downloads and iCloud from SSH sessions unless Remote
   Login's "Allow full disk access for remote users" is on, and from the login script unless the
   user allows it.
-- Starting: a start first makes the device's SoloCrew folder a git repository unless it is one
+- Starting: a start first makes the device's SoloCrew folder's history unless it is there
   (going on when it can't), then checks the window, tools and sign-in there, downloads bun into
   `~/.solocrew/bin` as this Mac does, installs or turns on the plugin for the main folder (installing
   it again when the copy claude lists for that folder lost its files, as here; a copy installed for
-  another folder of its checkout counts, see The SoloCrew folder as a git repository), then reads
+  another folder of its checkout counts, see The SoloCrew folder's history), then reads
   every copy of the plugin in the config's cache, and any other copy claude lists, over SSH, patches
   each here with the same code and writes it back, each only while it is what was read; before the
   window opens, every copy has to carry the patch's address and token parts. It then prepares
@@ -1440,8 +1474,8 @@ here, with the same window, values and plugin patch.
   with the same config has patched the copies; so would one edited to hold both). It checks that
   Claude Code keys the main folder's trust where the start trusted it (the main folder's checkout's
   main checkout, else the folder itself; an entry an older app wrote counts as trusted in the folder
-  itself), so an agent whose folder is in a repository since (the SoloCrew folder's, say) never stops
-  at the trust dialog but waits for a start from the app, which trusts it there. And it checks the
+  itself), so an agent whose folder is in a repository since (a product's clone made around it, say)
+  never stops at the trust dialog but waits for a start from the app, which trusts it there. And it checks the
   plugin as the start left it: no settings file (the config's `settings.json`, the Mac's managed
   settings, the main folder's own and its checkout's) names `CLAUDE_CODE_PLUGIN_DIRS`,
   `CLAUDE_CODE_PLUGIN_SEED_DIR` or `CLAUDE_CODE_PLUGIN_CACHE_DIR`, and every copy claude lists for the

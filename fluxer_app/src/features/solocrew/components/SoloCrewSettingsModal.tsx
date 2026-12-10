@@ -946,7 +946,7 @@ const FolderPage = observer(({desktop, state, onState}: PageProps) => {
 			setInstaller({error: errorReason(error)});
 		}
 	};
-	// Reading the state makes the folder a repository once git is there.
+	// Reading the state starts the folder's history once git is there.
 	const checkAgain = async () => {
 		setChecking('running');
 		try {
