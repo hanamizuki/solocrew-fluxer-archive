@@ -41,6 +41,7 @@ import {
 } from '@app/api/guild/GuildModel';
 import type {GuildRepository} from '@app/api/guild/repositories/GuildRepository';
 import {lookUpMemberEventUser} from '@app/api/guild/services/member/GuildMemberEventService';
+import {withGuildMemberRoleWriteLock} from '@app/api/guild/services/member/GuildMemberRoleWriteLock';
 import {GuildMemberSearchIndexService} from '@app/api/guild/services/member/GuildMemberSearchIndexService';
 import {enqueueEndGuildVisitsForCode} from '@app/api/guild/visits/GuildVisitLifecycle';
 import {resolveSessionGuildVisits} from '@app/api/guild/visits/GuildVisitSession';
@@ -2045,28 +2046,36 @@ export class RpcService {
 
 	private async kickTemporaryMember(params: {userId: UserID; guildIds: Array<GuildID>}): Promise<boolean> {
 		const {userId, guildIds} = params;
-		// One user for every guild, looked up first so that each guild's temporary check is followed
-		// right away by its delete, as before; the lookup can't fail.
+		// One user for every guild, looked up first, before any member role lock is taken, so the lock
+		// covers only each guild's temporary check and delete; the lookup can't fail.
 		const user = await lookUpMemberEventUser(this.userCacheService, userId);
 		try {
 			await Promise.all(
 				guildIds.map(async (guildId) => {
 					try {
-						const [member, guild] = await Promise.all([
-							this.guildRepository.getMember(guildId, userId),
-							this.guildRepository.findUnique(guildId),
-						]);
-						if (member?.isTemporary && guild) {
-							await this.guildRepository.deleteMember(guildId, userId);
-							await new GuildMemberSearchIndexService().deleteMember(guildId, userId);
-							await this.guildRepository.syncMemberCount(guildId);
-							await this.gatewayService.dispatchGuild({
-								guildId,
-								event: 'GUILD_MEMBER_REMOVE',
-								data: {user},
-							});
-							await this.gatewayService.leaveGuild({userId, guildId});
-						}
+						const removed = await withGuildMemberRoleWriteLock(
+							this.apiContext.services.cache,
+							guildId,
+							userId,
+							async () => {
+								const [member, guild] = await Promise.all([
+									this.guildRepository.getMember(guildId, userId),
+									this.guildRepository.findUnique(guildId),
+								]);
+								if (!member?.isTemporary || !guild) return false;
+								await this.guildRepository.deleteMember(guildId, userId);
+								return true;
+							},
+						);
+						if (!removed) return;
+						await new GuildMemberSearchIndexService().deleteMember(guildId, userId);
+						await this.guildRepository.syncMemberCount(guildId);
+						await this.gatewayService.dispatchGuild({
+							guildId,
+							event: 'GUILD_MEMBER_REMOVE',
+							data: {user},
+						});
+						await this.gatewayService.leaveGuild({userId, guildId});
 					} catch (error) {
 						Logger.error(
 							{userId: userId.toString(), guildId: guildId.toString(), error},
