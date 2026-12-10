@@ -72,9 +72,25 @@ export class SetupState<U extends SoloCrewSpriteUpdate | SoloCrewAgentUpdate> {
 
 type Account = Pick<AgentSetupRequest, 'ownerId' | 'apiUrl'>;
 
-/** Whether the agent was saved by this account on this server: another's would be refused. */
-function isOf(agent: SoloCrewAgent, account: Account): boolean {
-	return agent.ownerId === account.ownerId && agent.apiUrl === account.apiUrl;
+/**
+ * Whether the agent, or a Steward on a device, was saved by this account on this server: another's
+ * would be refused.
+ */
+export function isOf(record: Pick<SoloCrewAgent, 'ownerId' | 'apiUrl'>, account: Account): boolean {
+	return record.ownerId === account.ownerId && record.apiUrl === account.apiUrl;
+}
+
+/**
+ * `record` with what the last try made for it that the Mac app has yet to save, `unsaved`, laid over it,
+ * all but the token, which a record only says it has.
+ */
+export function withUnsaved<R extends {readonly id: string}>(
+	record: R | undefined,
+	unsaved: {readonly id?: string; readonly token?: string} | undefined,
+): R | undefined {
+	if (record === undefined || unsaved?.id !== record.id) return record;
+	const {token: _token, ...made} = unsaved;
+	return {...record, ...made};
 }
 
 /**
@@ -167,21 +183,18 @@ export class AgentSetupState {
 		agents: ReadonlyArray<SoloCrewAgent>,
 		request: Pick<AgentSetupRequest, 'name' | 'ownerId' | 'apiUrl'>,
 	): SoloCrewAgent | undefined {
-		return this.withUnsaved(
+		return withUnsaved(
 			agents.find((agent) => agent.name === request.name && !isSetUp(agent) && isOf(agent, request)),
+			this.setup.unsaved,
 		);
 	}
 
 	/** The agent the last try saved, if it is this account's on this server, as `continued` gives it. */
 	saved(agents: ReadonlyArray<SoloCrewAgent>, account: Account): SoloCrewAgent | undefined {
-		return this.withUnsaved(agents.find((agent) => agent.id === this.agentId && isOf(agent, account)));
-	}
-
-	private withUnsaved(agent: SoloCrewAgent | undefined): SoloCrewAgent | undefined {
-		const {unsaved} = this.setup;
-		if (agent === undefined || unsaved?.id !== agent.id) return agent;
-		const {token: _token, ...made} = unsaved;
-		return {...agent, ...made};
+		return withUnsaved(
+			agents.find((agent) => agent.id === this.agentId && isOf(agent, account)),
+			this.setup.unsaved,
+		);
 	}
 
 	/**

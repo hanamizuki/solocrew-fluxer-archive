@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // fork: SoloCrew's settings window on the Mac: the folder the agents work in, the Steward, set up
-// here with the user's sign-in and run by the Mac app (SoloCrewContract), the agents made with
-// Create an Agent, which shares the setup parts exported here and edits them on the Agents tab, and
-// the devices (Devices).
+// here with the user's sign-in and run by the Mac app (SoloCrewContract), the Stewards on paired Macs
+// and which Steward is resident, the agents made with Create an Agent, which shares the setup parts
+// exported here and edits them on the Agents tab, and the devices (Devices).
 
 import {Routes} from '@app/app/Routes';
 import {ConfirmModal} from '@app/features/app/components/dialogs/ConfirmModal';
@@ -19,14 +19,19 @@ import {
 import {isIMEComposing} from '@app/features/messaging/utils/IMECompositionUtils';
 import * as RouterUtils from '@app/features/navigation/utils/RouterUtils';
 import {AccountScopedWork, type AccountScopedWorkTicket} from '@app/features/platform/state/AccountScopedWork';
+import {AppStorageKey} from '@app/features/platform/state/AppStorageKeys';
 import {http} from '@app/features/platform/transport/RestTransport';
+import {makePersistent} from '@app/features/platform/utils/MobXPersistence';
 import {Command} from '@app/features/solocrew/components/Command';
-// ponytail: CreateAgentForm imports this file's shared parts too. Neither uses the other's exports
-// before render, so the cycle is safe; move the shared parts to a file of their own if that changes.
-import {AgentForm} from '@app/features/solocrew/components/CreateAgentForm';
+// ponytail: CreateAgentForm and DeviceStewardForm import this file's shared parts too, and
+// DeviceStewardForm CreateAgentForm's. None uses another's exports before render (nothing at the top
+// level of a module), so the cycles are safe; move the shared parts to a file of their own if that changes.
+import {AgentForm, isMine} from '@app/features/solocrew/components/CreateAgentForm';
+import {DeviceStewardForm} from '@app/features/solocrew/components/DeviceStewardForm';
 import {DevicesPage, deviceLabel, useDevices} from '@app/features/solocrew/components/Devices';
 import styles from '@app/features/solocrew/components/SoloCrewSettingsModal.module.css';
 import {type DeviceInstall, deviceInstalls, type InstallFailure} from '@app/features/solocrew/DeviceInstalls';
+import {deviceStewardSetup, residentMark} from '@app/features/solocrew/DeviceStewardSetup';
 import {forumConversion, oldChannelName} from '@app/features/solocrew/ForumConversion';
 import * as M from '@app/features/solocrew/SoloCrewMessages';
 import {
@@ -61,6 +66,8 @@ import {
 	type SoloCrewCheck,
 	type SoloCrewDesktopAPI,
 	type SoloCrewDevice,
+	type SoloCrewDeviceRecord,
+	type SoloCrewDeviceSteward,
 	type SoloCrewProblem,
 	type SoloCrewSprite,
 	type SoloCrewSpriteState,
@@ -79,6 +86,14 @@ import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 type SettingsTab = 'folder' | 'sprite' | 'agents' | 'devices';
 const NEW_COMMUNITY = 'new';
 const STATUS_POLL_MS = 5000;
+
+// The Stewards on devices whose new bot no try has added to their crew yet, kept in the app's storage
+// outside any account's, so a restart or signing out still finishes them; here, as the app's storage
+// doesn't load outside the app, where the setup's own module is tested. Written at once, not after the
+// usual delay: a try marks a Steward before the Mac app saves its new bot's token.
+void makePersistent(deviceStewardSetup, AppStorageKey.SOLOCREW_DEVICE_STEWARD_SETUP, ['botsToAdd'], {
+	writeDelayMs: 0,
+});
 
 // Copied by the user, never run by the app.
 const INSTALL_COMMANDS: Readonly<Record<SoloCrewTool, string>> = {
@@ -151,8 +166,22 @@ const AGENT_PROBLEMS: Readonly<Record<SoloCrewProblem, MessageDescriptor>> = {
 	'start-error': M.AGENT_PROBLEM_START_ERROR_DESCRIPTOR,
 };
 
-/** The account and server the Steward or an agent was set up for, as the user knows them. */
-function ownerAndServer(record: SoloCrewSprite | SoloCrewAgent): {owner: string; server: string} {
+/**
+ * An agent's problems, naming the Steward on a device where they name the agent's kind or its form, and
+ * its own Mac where they name this one.
+ */
+const DEVICE_STEWARD_PROBLEMS: Readonly<Record<SoloCrewProblem, MessageDescriptor>> = {
+	...AGENT_PROBLEMS,
+	'not-set-up': M.DEVICE_STEWARD_PROBLEM_NOT_SET_UP_DESCRIPTOR,
+	'missing-tools': M.DEVICE_STEWARD_PROBLEM_MISSING_TOOLS_DESCRIPTOR,
+	'window-taken': M.DEVICE_STEWARD_PROBLEM_WINDOW_TAKEN_DESCRIPTOR,
+};
+
+/** The account and server the Steward, an agent or a Steward on a device was set up for, as the user knows them. */
+function ownerAndServer(record: SoloCrewSprite | SoloCrewAgent | SoloCrewDeviceSteward): {
+	owner: string;
+	server: string;
+} {
 	let server = record.apiUrl ?? '?';
 	try {
 		server = new URL(server).host;
@@ -865,7 +894,7 @@ const FolderPage = observer(({desktop, state, onState}: PageProps) => {
 type BotActions = Pick<SoloCrewDesktopAPI, 'status' | 'start' | 'stop' | 'restart'>;
 
 interface BotStatusProps {
-	readonly record: SoloCrewSprite | SoloCrewAgent;
+	readonly record: SoloCrewSprite | SoloCrewAgent | SoloCrewDeviceSteward;
 	readonly actions: BotActions;
 	readonly problems: Readonly<Record<SoloCrewProblem, MessageDescriptor>>;
 	readonly ownedElsewhere: MessageDescriptor;
@@ -884,9 +913,11 @@ interface BotStatusProps {
 	readonly place?: React.ReactNode;
 	/** Leaves out the button that opens its channel, for a page that is that channel's own settings. */
 	readonly hideOpenChannel?: boolean;
+	/** More at the end of its controls: a Steward's resident mark. */
+	readonly extraActions?: React.ReactNode;
 }
 
-/** The Steward's or an agent's status, problem, controls, channel, window and permission choice. */
+/** The Steward's, an agent's or a device Steward's status, problem, controls, channel, window and permission choice. */
 const BotStatusView = observer((props: BotStatusProps) => {
 	const {
 		record,
@@ -899,6 +930,7 @@ const BotStatusView = observer((props: BotStatusProps) => {
 		notice,
 		place,
 		hideOpenChannel,
+		extraActions,
 	} = props;
 	const {i18n} = useLingui();
 	const [status, setStatus] = useState<SoloCrewStatus | null>(null);
@@ -945,8 +977,13 @@ const BotStatusView = observer((props: BotStatusProps) => {
 	const {guildId, channelId} = record;
 	// A setup that stopped part way is said before Start is tried, which would only say the same;
 	// another account's isn't this one's to finish, nor is one still being created.
-	const creating = 'id' in record && agentSetup.setup.running && agentSetup.agentId === record.id;
-	const problem = status.problem ?? (isSetUp(record) || elsewhere || creating ? null : 'not-set-up');
+	const creating =
+		'id' in record &&
+		((agentSetup.setup.running && agentSetup.agentId === record.id) ||
+			(deviceStewardSetup.setup.running && deviceStewardSetup.stewardId === record.id));
+	// A Steward on a device whose new bot no try has added to its crew yet looks set up, but isn't.
+	const setUp = isSetUp(record) && !('id' in record && deviceStewardSetup.botsToAdd.includes(record.id));
+	const problem = status.problem ?? (setUp || elsewhere || creating ? null : 'not-set-up');
 	const notes =
 		onSkipPermissions === undefined
 			? []
@@ -1066,6 +1103,7 @@ const BotStatusView = observer((props: BotStatusProps) => {
 						{i18n._(M.EDIT_AGENT_DESCRIPTOR)}
 					</Button>
 				)}
+				{extraActions}
 			</div>
 			{status.lastLines !== null && status.lastLines !== '' && (
 				<>
@@ -1112,15 +1150,28 @@ const BotStatusView = observer((props: BotStatusProps) => {
 	);
 });
 
+/** The Mac a Steward runs on, said under its crew: This Mac, a paired device's name, or a device removed since. */
+function DeviceLine({device, devices}: {device: SoloCrewDevice; devices: ReadonlyArray<SoloCrewDeviceRecord> | null}) {
+	const {i18n} = useLingui();
+	return (
+		<p className={styles.description} data-flx="solocrew.solo-crew-settings-modal.device-line.description">
+			<strong data-flx="solocrew.solo-crew-settings-modal.device-line.label">{i18n._(M.DEVICE_DESCRIPTOR)}</strong>{' '}
+			<span data-flx="solocrew.solo-crew-settings-modal.device-line.name">{deviceLabel(i18n, devices, device)}</span>
+		</p>
+	);
+}
+
 const SpriteStatusView = observer(
 	({
 		desktop,
 		sprite,
 		onState,
+		extraActions,
 	}: {
 		desktop: SoloCrewDesktopAPI;
 		sprite: SoloCrewSprite;
 		onState: (state: SoloCrewState) => void;
+		extraActions?: React.ReactNode;
 	}) => (
 		<BotStatusView
 			record={sprite}
@@ -1129,10 +1180,69 @@ const SpriteStatusView = observer(
 			ownedElsewhere={M.OWNED_ELSEWHERE_DESCRIPTOR}
 			permissionTexts={PERMISSION_NOTES}
 			onSkipPermissions={async (skipPermissions) => onState(await desktop.saveSprite({skipPermissions}))}
+			place={
+				<DeviceLine
+					device={THIS_MAC}
+					devices={null}
+					data-flx="solocrew.solo-crew-settings-modal.sprite-status-view.device-line"
+				/>
+			}
+			extraActions={extraActions}
 			data-flx="solocrew.solo-crew-settings-modal.sprite-status-view.bot-status-view"
 		/>
 	),
 );
+
+/**
+ * A Steward on a device's status page, on the Steward tab and when Add a Steward on another device has
+ * made it: an agent's on the Agents tab, by the device Steward calls. Given `onSaved`, it also offers
+ * its permission choice and hands `onSaved` the Steward as the Mac app saved it.
+ */
+export function DeviceStewardStatusView({
+	desktop,
+	steward,
+	onSaved,
+	extraActions,
+}: {
+	desktop: SoloCrewDesktopAPI;
+	steward: SoloCrewDeviceSteward;
+	onSaved?: (steward: SoloCrewDeviceSteward) => void;
+	extraActions?: React.ReactNode;
+}) {
+	const devices = useDevices(desktop);
+	// Polled by its status, which asks again whenever these change.
+	const actions = useMemo<BotActions>(
+		() => ({
+			status: () => desktop.deviceStewardStatus(steward.id),
+			start: () => desktop.startDeviceSteward(steward.id),
+			stop: () => desktop.stopDeviceSteward(steward.id),
+			restart: () => desktop.restartDeviceSteward(steward.id),
+		}),
+		[desktop, steward.id],
+	);
+	return (
+		<BotStatusView
+			record={steward}
+			actions={actions}
+			problems={DEVICE_STEWARD_PROBLEMS}
+			ownedElsewhere={M.AGENT_OWNED_ELSEWHERE_DESCRIPTOR}
+			permissionTexts={AGENT_PERMISSION_NOTES}
+			onSkipPermissions={
+				onSaved &&
+				(async (skipPermissions) => onSaved(await desktop.saveDeviceSteward({id: steward.id, skipPermissions})))
+			}
+			place={
+				<DeviceLine
+					device={steward.device}
+					devices={devices}
+					data-flx="solocrew.solo-crew-settings-modal.device-steward-status-view.device-line"
+				/>
+			}
+			extraActions={extraActions}
+			data-flx="solocrew.solo-crew-settings-modal.device-steward-status-view.bot-status-view"
+		/>
+	);
+}
 
 /**
  * An agent's status page, on the Agents tab and when Create an Agent has made it. Given `onSaved`, it
@@ -1152,7 +1262,6 @@ export function AgentStatusView({
 	onEdit?: () => void;
 	hideOpenChannel?: boolean;
 }) {
-	const {i18n} = useLingui();
 	const devices = useDevices(desktop);
 	const actions = useMemo<BotActions>(() => {
 		// A window that starts now reads what is saved, and one seen down starts with it next time, so
@@ -1185,14 +1294,11 @@ export function AgentStatusView({
 			onEdit={onEdit}
 			hideOpenChannel={hideOpenChannel}
 			place={
-				<p className={styles.description} data-flx="solocrew.solo-crew-settings-modal.agent-status-view.device">
-					<strong data-flx="solocrew.solo-crew-settings-modal.agent-status-view.device-label">
-						{i18n._(M.DEVICE_DESCRIPTOR)}
-					</strong>{' '}
-					<span data-flx="solocrew.solo-crew-settings-modal.agent-status-view.device-name">
-						{deviceLabel(i18n, devices, agent.device)}
-					</span>
-				</p>
+				<DeviceLine
+					device={agent.device}
+					devices={devices}
+					data-flx="solocrew.solo-crew-settings-modal.agent-status-view.device-line"
+				/>
 			}
 			notice={
 				<OldChannelNotice
@@ -1463,6 +1569,146 @@ const SpriteSetupView = observer(({desktop, state, onState, picked, onPick}: Set
 	);
 });
 
+interface StewardsPageProps extends SetupProps {
+	/** Puts a Steward on a device as the Mac app saved it into the window's state. */
+	readonly onSteward: (steward: SoloCrewDeviceSteward) => void;
+	/** The Steward whose resident mark is being saved, as setResident names it, or null. */
+	readonly marking: string | null;
+	/** Why the Mac app refused the last move of the mark, naming the Steward it was for. */
+	readonly residentRefused: {readonly name: string; readonly reason: string} | null;
+	readonly onMakeResident: (key: string, name: string) => void;
+}
+
+/**
+ * The Steward tab: this Mac's Steward, set up and then its status as before, each Steward on a device
+ * with its status, the resident mark on each that is set up and on the resident one, and Add a Steward on
+ * another device, whose form takes the tab's place.
+ */
+const StewardsPage = observer((props: StewardsPageProps) => {
+	const {desktop, state, onState, onSteward, picked, onPick, marking, residentRefused, onMakeResident} = props;
+	const {i18n} = useLingui();
+	// Opened on the form while this account's Steward is being added, as after a visit to another tab.
+	const [adding, setAdding] = useState(() => deviceStewardSetup.setup.running && isMine(deviceStewardSetup.request));
+	if (adding) {
+		return (
+			<DeviceStewardForm
+				// Another account or server gets a form of its own.
+				key={`${Authentication.currentUserId}:${currentApiUrl()}`}
+				desktop={desktop}
+				state={state}
+				onState={onState}
+				onBack={() => setAdding(false)}
+				data-flx="solocrew.solo-crew-settings-modal.stewards-page.device-steward-form"
+			/>
+		);
+	}
+	const residentControl = (record: SoloCrewSprite | SoloCrewDeviceSteward, key: string) => {
+		const mark = residentMark(record, key, state.resident);
+		if (mark === 'resident') {
+			return (
+				<span className={styles.mark} data-flx="solocrew.solo-crew-settings-modal.stewards-page.resident">
+					{i18n._(M.RESIDENT_DESCRIPTOR)}
+				</span>
+			);
+		}
+		if (mark === null) return null;
+		return (
+			<Button
+				variant="secondary"
+				small
+				submitting={marking === key}
+				disabled={marking !== null}
+				onClick={() => onMakeResident(key, record.name)}
+				data-flx="solocrew.solo-crew-settings-modal.stewards-page.button.make-resident"
+			>
+				{i18n._(M.MAKE_RESIDENT_DESCRIPTOR)}
+			</Button>
+		);
+	};
+	// This Mac's Steward's status once it is set up, as before; its setup until then.
+	const sprite = isSetUp(state.sprite) && !spriteSetup.running ? state.sprite : null;
+	// The line about the mark goes with the marks: shown once any Steward has one, as this Mac's always
+	// does once its status is shown, which is only when it is set up, and above its setup while resident.
+	const marked =
+		sprite !== null ||
+		state.resident === THIS_MAC ||
+		state.stewards.some((steward) => residentMark(steward, steward.id, state.resident) !== null);
+	return (
+		<>
+			{sprite !== null ? (
+				<SpriteStatusView
+					desktop={desktop}
+					sprite={sprite}
+					onState={onState}
+					extraActions={residentControl(sprite, THIS_MAC)}
+					data-flx="solocrew.solo-crew-settings-modal.stewards-page.sprite-status-view"
+				/>
+			) : (
+				<>
+					{/* The resident one keeps its mark while it isn't set up, or is being set up again; in a
+					    paragraph, so the tab's flex column doesn't center it. */}
+					{state.resident === THIS_MAC && (
+						<p
+							className={styles.description}
+							data-flx="solocrew.solo-crew-settings-modal.stewards-page.sprite-resident"
+						>
+							<span
+								className={styles.mark}
+								data-flx="solocrew.solo-crew-settings-modal.stewards-page.sprite-resident-mark"
+							>
+								{i18n._(M.RESIDENT_DESCRIPTOR)}
+							</span>
+						</p>
+					)}
+					<SpriteSetupView
+						desktop={desktop}
+						state={state}
+						onState={onState}
+						picked={picked}
+						onPick={onPick}
+						data-flx="solocrew.solo-crew-settings-modal.stewards-page.sprite-setup-view"
+					/>
+				</>
+			)}
+			{state.stewards.map((steward) => (
+				<DeviceStewardStatusView
+					key={steward.id}
+					desktop={desktop}
+					steward={steward}
+					// Once set up, as an agent's: an unfinished one's choice, one whose new bot isn't in its crew yet
+					// included, is made when its form finishes it, which would save the form's over this one's.
+					onSaved={isSetUp(steward) && !deviceStewardSetup.botsToAdd.includes(steward.id) ? onSteward : undefined}
+					extraActions={residentControl(steward, steward.id)}
+					data-flx="solocrew.solo-crew-settings-modal.stewards-page.device-steward-status-view"
+				/>
+			))}
+			{marked && (
+				<p className={styles.description} data-flx="solocrew.solo-crew-settings-modal.stewards-page.resident-note">
+					{i18n._(M.RESIDENT_DESCRIPTION_DESCRIPTOR)}
+				</p>
+			)}
+			{residentRefused !== null && (
+				<p
+					className={styles.problem}
+					role="alert"
+					data-flx="solocrew.solo-crew-settings-modal.stewards-page.resident-refused"
+				>
+					{i18n._(M.RESIDENT_FAILED_DESCRIPTOR, residentRefused)}
+				</p>
+			)}
+			<div className={styles.actions} data-flx="solocrew.solo-crew-settings-modal.stewards-page.actions">
+				<Button
+					small
+					onClick={() => setAdding(true)}
+					data-flx="solocrew.solo-crew-settings-modal.stewards-page.button.add-device-steward"
+				>
+					{i18n._(M.ADD_DEVICE_STEWARD_DESCRIPTOR)}
+				</Button>
+			</div>
+		</>
+	);
+});
+
 export const SoloCrewSettingsModal = observer(({desktop}: {desktop: SoloCrewDesktopAPI}) => {
 	const {i18n} = useLingui();
 	const [tab, setTab] = useState<SettingsTab>('folder');
@@ -1473,22 +1719,47 @@ export const SoloCrewSettingsModal = observer(({desktop}: {desktop: SoloCrewDesk
 			(current) =>
 				current && {...current, agents: current.agents.map((agent) => (agent.id === saved.id ? saved : agent))},
 		);
+	const putSteward = (saved: SoloCrewDeviceSteward) =>
+		setState(
+			(current) =>
+				current && {
+					...current,
+					stewards: current.stewards.map((steward) => (steward.id === saved.id ? saved : steward)),
+				},
+		);
 	const [pickedConfig, setPickedConfig] = useState<string | null>(null);
+	// The resident mark's move and its refusal live here, not on the Steward tab, which another tab
+	// unmounts while the call may still wait in the Mac app's queue behind a start.
+	const [marking, setMarking] = useState<string | null>(null);
+	const [residentRefused, setResidentRefused] = useState<{name: string; reason: string} | null>(null);
+	// One call moves the mark; every Make resident waits for it.
+	const makeResident = async (key: string, name: string) => {
+		setMarking(key);
+		setResidentRefused(null);
+		try {
+			setState(await desktop.setResident(key));
+		} catch (error) {
+			setResidentRefused({name, reason: errorReason(error)});
+		} finally {
+			setMarking(null);
+		}
+	};
 	const settingUp = spriteSetup.running;
 	const creatingAgent = agentSetup.setup.running;
 	const movingAgent = forumConversion.running;
+	const addingSteward = deviceStewardSetup.setup.running;
 	// Read again whenever a setup or a move to a forum starts or ends, even one started from an earlier
 	// window.
 	useEffect(() => {
 		void desktop.state().then(setState, () => undefined);
-	}, [desktop, settingUp, creatingAgent, movingAgent]);
+	}, [desktop, settingUp, creatingAgent, movingAgent, addingSteward]);
 	let page: React.ReactNode = <Spinner data-flx="solocrew.solo-crew-settings-modal.spinner" />;
 	// The devices come from their own call, so their tab doesn't wait for the settings.
 	if (tab === 'devices') {
 		page = (
 			<DevicesPage
 				desktop={desktop}
-				agents={state?.agents ?? null}
+				bots={state === null ? null : [...state.agents, ...state.stewards]}
 				data-flx="solocrew.solo-crew-settings-modal.devices-page"
 			/>
 		);
@@ -1510,24 +1781,19 @@ export const SoloCrewSettingsModal = observer(({desktop}: {desktop: SoloCrewDesk
 				data-flx="solocrew.solo-crew-settings-modal.agents-page"
 			/>
 		);
-	} else if (state !== null && isSetUp(state.sprite) && !settingUp) {
-		page = (
-			<SpriteStatusView
-				desktop={desktop}
-				sprite={state.sprite}
-				onState={setState}
-				data-flx="solocrew.solo-crew-settings-modal.sprite-status-view"
-			/>
-		);
 	} else if (state !== null) {
 		page = (
-			<SpriteSetupView
+			<StewardsPage
 				desktop={desktop}
 				state={state}
 				onState={setState}
+				onSteward={putSteward}
 				picked={pickedConfig}
 				onPick={setPickedConfig}
-				data-flx="solocrew.solo-crew-settings-modal.sprite-setup-view"
+				marking={marking}
+				residentRefused={residentRefused}
+				onMakeResident={(key, name) => void makeResident(key, name)}
+				data-flx="solocrew.solo-crew-settings-modal.stewards-page"
 			/>
 		);
 	}

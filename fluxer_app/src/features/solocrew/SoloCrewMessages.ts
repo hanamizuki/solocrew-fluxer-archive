@@ -244,9 +244,9 @@ export const AGENT_NAME_UNUSABLE_DESCRIPTOR = msg({
 		'Under the agent name field in Create an Agent, when the name has a control character, such as a pasted tab, or the server wouldn’t accept it for the agent’s channel, for example because it is too long once lowercased.',
 });
 export const AGENT_NAME_TAKEN_DESCRIPTOR = msg({
-	message: 'Another agent, or the Steward, already has this name.',
+	message: 'Another agent, or a Steward, already has this name.',
 	comment:
-		'Under the agent name field in Create an Agent, when the name is the Steward’s window name or another agent’s, ignoring case.',
+		'Under the agent name field in Create an Agent, when the name is the Steward’s window name, another agent’s or a Steward on another Mac’s, ignoring case.',
 });
 export const AGENT_NAME_FIXED_DESCRIPTOR = msg({
 	message: 'Its bot was already made with this name, so the name stays.',
@@ -1010,5 +1010,89 @@ export const REMOVE_DEVICE_AGENTS_BODY_DESCRIPTOR = msg({
 	message:
 		'This Mac takes its key off {name} when it can reach it, then forgets it; adding it again takes its password. {agents} keep running on {name}, and their data stays, but this Mac can’t reach them any more.',
 	comment:
-		'Body of the confirmation before removing a device that agents run on. {name} is the Mac’s name; {agents} is a list of agent names.',
+		'Body of the confirmation before removing a device with agents or a Steward on it. {name} is the Mac’s name; {agents} is a list of the names of the agents and the Steward on it.',
+});
+export const ADD_DEVICE_STEWARD_DESCRIPTOR = msg({
+	message: 'Add a Steward on another device',
+	comment:
+		'Button on the Steward tab of SoloCrew settings, under the list of Stewards, that opens the form adding a Steward on another Mac paired with this one.',
+});
+export const DEVICE_STEWARD_INTRO_DESCRIPTOR = msg({
+	message:
+		'A Steward on another Mac runs Claude Code there, in that Mac’s SoloCrew folder, with a bot and a channel of its own. It keeps running while this Mac is closed and looks after that Mac’s agents.',
+	comment: 'At the top of the form that adds a Steward on another Mac paired with this one.',
+});
+export const DEVICE_STEWARD_DEVICE_DESCRIPTION_DESCRIPTOR = msg({
+	message:
+		'The Mac it runs on: a paired device this Mac reaches now. Each has one Steward at most, and it stays there.',
+	comment: 'Under the Device field of the form that adds a Steward on another Mac.',
+});
+export const NO_DEVICE_FOR_STEWARD_DESCRIPTOR = msg({
+	message: 'No paired device is left without a Steward. Add a Mac on the Devices tab first.',
+	comment:
+		'Under the Device field of the form that adds a Steward on another Mac, when every paired Mac has a Steward, or none is paired. Devices is the name of a tab in SoloCrew settings.',
+});
+export const STEWARD_COMMUNITY_DESCRIPTION_DESCRIPTOR = msg({
+	message:
+		'Choose the community its bot joins, where its channel is made. Only communities where you can create an agent are listed.',
+	comment: 'Explains the community field of the form that adds a Steward on another Mac.',
+});
+export const NO_STEWARD_COMMUNITIES_DESCRIPTOR = msg({
+	message:
+		'None of your communities lets you add a Steward, which takes these permissions: {permissions}. Create a community of your own, or ask a community’s owner for them.',
+	comment:
+		'Shown in the form that adds a Steward on another Mac when no community the user is in lets them add its bot and make its channel. {permissions} lists the permissions’ names as the permission settings show them.',
+});
+export const STEWARD_COMMUNITY_NOT_ALLOWED_DESCRIPTOR = msg({
+	message: 'You can no longer add a Steward in this community, which takes these permissions: {permissions}.',
+	comment:
+		'Under the community field of the form that adds a Steward on another Mac, when the user lost the permissions to add its bot or make its channel in the community a failed try used. {permissions} lists the permissions’ names as the permission settings show them.',
+});
+export const STEWARD_CHANNEL_COMMUNITY_NOT_ALLOWED_DESCRIPTOR = msg({
+	message:
+		'{name} already has its channel in this community, where you can no longer add a Steward, so it can’t be finished. That takes these permissions: {permissions}.',
+	comment:
+		'Under the community field of the form that adds a Steward on another Mac, when the Steward being finished has its channel in a community where the user lost the permissions to add its bot or make channels. {name} is the Steward’s name; {permissions} lists the permissions’ names as the permission settings show them.',
+});
+export const DEVICE_STEWARD_NAME_DESCRIPTION_DESCRIPTOR = msg({
+	message: 'Its bot, its channel and its window on that Mac are named after it.',
+	comment: 'Under the name field of the form that adds a Steward on another Mac.',
+});
+export const STEWARD_NAME_TAKEN_DESCRIPTOR = msg({
+	message: 'An agent, or another Steward, already has this name.',
+	comment:
+		'Under the name field of the form that adds a Steward on another Mac, when the name is the Steward’s window name, an agent’s or another Steward’s, ignoring case.',
+});
+export const DEVICE_STEWARD_PROBLEM_NOT_SET_UP_DESCRIPTOR = msg({
+	message: '{name} isn’t fully set up. Add a Steward on its device again to finish it.',
+	comment:
+		'Why a Steward on another Mac didn’t start: its setup stopped part way. {name} is the Steward’s name; Add a Steward on another device is the button under the list.',
+});
+export const DEVICE_STEWARD_PROBLEM_MISSING_TOOLS_DESCRIPTOR = msg({
+	message: 'tmux or Claude Code is missing on the Mac {name} runs on.',
+	comment: 'Why a Steward on another Mac didn’t start. {name} is the Steward’s name.',
+});
+export const DEVICE_STEWARD_PROBLEM_WINDOW_TAKEN_DESCRIPTOR = msg({
+	message:
+		'A tmux window called {name} is already open in its session and isn’t this Steward’s, so it’s left alone. Close or rename it, then start the Steward.',
+	comment: 'Why a Steward on another Mac didn’t start: another tmux window there has its name. {name} is its name.',
+});
+export const RESIDENT_DESCRIPTOR = msg({
+	message: 'Resident',
+	comment:
+		'Shown on the Steward tab of SoloCrew settings next to the one Steward marked resident: the one that runs the work only one Steward should do.',
+});
+export const MAKE_RESIDENT_DESCRIPTOR = msg({
+	message: 'Make resident',
+	comment: 'Button on the Steward tab of SoloCrew settings that marks this Steward resident instead of another.',
+});
+export const RESIDENT_DESCRIPTION_DESCRIPTOR = msg({
+	message:
+		'The resident Steward runs the work only one Steward should do, such as keeping project forums in step with the task files (coming next), so it should be on a Mac that stays on.',
+	comment: 'Under the list of Stewards on the Steward tab of SoloCrew settings, explaining the Resident mark.',
+});
+export const RESIDENT_FAILED_DESCRIPTOR = msg({
+	message: 'Couldn’t make {name} resident: {reason}',
+	comment:
+		'Under the list of Stewards when the Mac app refused to mark one resident. {name} is the Steward’s name; {reason} says why, in English.',
 });

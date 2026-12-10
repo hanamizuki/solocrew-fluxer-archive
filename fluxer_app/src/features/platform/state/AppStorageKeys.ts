@@ -26,6 +26,8 @@ export const AppStorageKey = Object.freeze({
 	QUICK_CSS_EDITOR_PANEL_LAYOUT: 'QuickCssEditor:panelLayout',
 	QUICK_CSS_EDITOR_PLACEMENT: 'QuickCssEditor:placement',
 	QUICK_CSS_EDITOR_PREFERENCES: 'QuickCssEditor:preferences',
+	// fork: SoloCrew's Stewards on paired Macs whose new bot no try has added to their crew yet.
+	SOLOCREW_DEVICE_STEWARD_SETUP: 'SoloCrewDeviceStewardSetup',
 	SSO_PENDING_CONTEXT_PREFIX: 'fluxer:sso:pending-context',
 	THEME: 'Theme',
 	THEME_LIBRARY_ACCOUNT_ENABLED_IDS: 'fluxer:theme-library:account-enabled-ids',
@@ -69,6 +71,8 @@ const GLOBAL_APP_STORAGE_KEY_LOOKUP: Readonly<Record<string, true>> = Object.fre
 	[AppStorageKey.QUICK_CSS_EDITOR_PANEL_LAYOUT]: true,
 	[AppStorageKey.QUICK_CSS_EDITOR_PLACEMENT]: true,
 	[AppStorageKey.QUICK_CSS_EDITOR_PREFERENCES]: true,
+	// fork: those Stewards are this Mac's, not an account's, and signing out deletes an account's storage.
+	[AppStorageKey.SOLOCREW_DEVICE_STEWARD_SETUP]: true,
 	[AppStorageKey.INSTALLATION_THEME]: true,
 	[AppStorageKey.THEME_LIBRARY_ENABLED_IDS]: true,
 	[AppStorageKey.THEME_LIBRARY_FOLDERS]: true,
