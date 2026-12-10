@@ -45,6 +45,9 @@ import {useEffect, useId, useState} from 'react';
 /** How long after each scan's answer the Agents tab scans that Mac again. */
 const SCAN_POLL_MS = 15_000;
 
+/** The most picks one claimAgents call takes (1 to 50, as SoloCrewContract says): Add sends more in turns. */
+const CLAIM_PICKS_MAX = 50;
+
 /** What each status says, and its dot's colour. */
 const STATUSES: Readonly<Record<ClaimedLine['status'], {label: MessageDescriptor; dot: string | undefined}>> = {
 	checking: {label: M.DEVICE_CHECKING_DESCRIPTOR, dot: styles.starting},
@@ -85,6 +88,32 @@ function scanOf(desktop: SoloCrewDesktopAPI, device: SoloCrewDevice): Promise<So
 		.finally(() => scansUnderWay.delete(device));
 	scansUnderWay.set(device, {apiUrl, scan});
 	return scan;
+}
+
+// fork: a claim or a removal goes on after the settings window that asked for it closes (a claim scans
+// its Mac first, which can take 30 seconds), so a window opened before it ends reads the settings once it
+// has (recordsSettled), with what it recorded, as the Devices list reads the devices after a removal.
+// ponytail: module-level, as there is one settings window.
+let recordsUnderWay: Promise<unknown> = Promise.resolve();
+
+/** Marks a claim or a removal as under way until it settles, and returns it. */
+function changing<T>(call: Promise<T>): Promise<T> {
+	// Never rejects, so it always settles; an earlier call still under way stays waited for, and no
+	// answer is kept once they have.
+	recordsUnderWay = Promise.all([recordsUnderWay, call.catch(() => undefined)]).then(() => undefined);
+	return call;
+}
+
+/**
+ * Settles once no claim or removal is under way, waiting too for one marked meanwhile, such as the next
+ * 50 agents of an Add.
+ */
+export async function recordsSettled(): Promise<void> {
+	let waited: Promise<unknown>;
+	do {
+		waited = recordsUnderWay;
+		await waited;
+	} while (waited !== recordsUnderWay);
 }
 
 /**
@@ -176,7 +205,7 @@ function ClaimedAgentRow({desktop, record, deviceName, line, onState}: ClaimedAg
 		setRemoving(true);
 		setRefused(null);
 		try {
-			onState(await desktop.unclaimAgent(record.id));
+			onState(await changing(desktop.unclaimAgent(record.id)));
 		} catch (error) {
 			setRefused(errorReason(error));
 			// The list shows what is recorded now: a record forgotten already goes from it.
@@ -253,15 +282,21 @@ interface ClaimedAgentsProps {
 
 /**
  * The claimed agents, under the Claude agents on the Agents tab. Each Mac one is on is scanned when the
- * tab opens and every 15 seconds while it stays open, and each agent shows that Mac's latest scan.
+ * tab opens, a paired device once the paired devices are read, and every 15 seconds while the tab stays
+ * open, and each agent shows that Mac's latest scan.
  */
 export function ClaimedAgents({desktop, claimed, onState}: ClaimedAgentsProps) {
 	const {i18n} = useLingui();
 	const devices = useDevices(desktop);
 	const [scans, setScans] = useState<ReadonlyMap<SoloCrewDevice, SoloCrewScan>>(new Map());
+	// Device unreachable only once the paired devices are read; until then its agents show Checking….
 	const removed = (device: SoloCrewDevice) =>
 		device !== THIS_MAC && devices !== null && !devices.some((each) => each.id === device);
-	const scanned = [...new Set(claimed.map((record) => record.device))].filter((device) => !removed(device));
+	// This Mac at once, a paired device only once the paired devices are read and still list it, so a Mac
+	// being removed (useDevices waits for the removal) or removed since is never scanned.
+	const scanned = [...new Set(claimed.map((record) => record.device))].filter(
+		(device) => device === THIS_MAC || devices?.some((each) => each.id === device) === true,
+	);
 	const putScan = (device: SoloCrewDevice, scan: SoloCrewScan) =>
 		setScans((current) => new Map(current).set(device, scan));
 	return (
@@ -360,7 +395,11 @@ export function AddExistingAgents({desktop, claimed, onState, onDone}: AddExisti
 		setAdding(true);
 		setRefused(null);
 		try {
-			onState(await desktop.claimAgents(device, picks));
+			// 50 at a time, the most one call takes. One refused part way leaves those the calls before it
+			// added, which then show Added (from the records), so Add sends only the rest.
+			for (let start = 0; start < picks.length; start += CLAIM_PICKS_MAX) {
+				onState(await changing(desktop.claimAgents(device, picks.slice(start, start + CLAIM_PICKS_MAX))));
+			}
 			onDone();
 		} catch (error) {
 			setRefused(errorReason(error));

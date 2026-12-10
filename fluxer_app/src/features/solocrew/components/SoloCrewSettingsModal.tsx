@@ -26,7 +26,7 @@ import {makePersistent} from '@app/features/platform/utils/MobXPersistence';
 // ponytail: CreateAgentForm, DeviceStewardForm and ClaimedAgents import this file's shared parts too, and
 // DeviceStewardForm CreateAgentForm's. None uses another's exports before render (nothing at the top
 // level of a module), so the cycles are safe; move the shared parts to a file of their own if that changes.
-import {AddExistingAgents, ClaimedAgents} from '@app/features/solocrew/components/ClaimedAgents';
+import {AddExistingAgents, ClaimedAgents, recordsSettled} from '@app/features/solocrew/components/ClaimedAgents';
 import {Command} from '@app/features/solocrew/components/Command';
 import {
 	AgentForm,
@@ -1955,9 +1955,13 @@ export const SoloCrewSettingsModal = observer(({desktop}: {desktop: SoloCrewDesk
 	const movingAgent = forumConversion.running;
 	const addingSteward = deviceStewardSetup.setup.running;
 	// Read again whenever a setup or a move to a forum starts or ends, even one started from an earlier
-	// window.
+	// window. A window opened while a claim or a removal from an earlier one is under way reads the state
+	// once it has ended, as the Devices list reads the devices after a removal: the Devices tab doesn't
+	// wait, and the other tabs show their spinner meanwhile.
 	useEffect(() => {
-		void desktop.state().then(setState, () => undefined);
+		void recordsSettled()
+			.then(() => desktop.state())
+			.then(setState, () => undefined);
 	}, [desktop, settingUp, creatingAgent, movingAgent, addingSteward]);
 	let page: React.ReactNode = <Spinner data-flx="solocrew.solo-crew-settings-modal.spinner" />;
 	// The devices come from their own call, so their tab doesn't wait for the settings.
