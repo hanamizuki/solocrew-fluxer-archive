@@ -11,9 +11,23 @@ setup. Signing into an existing server account opens its existing conversations.
 Subsequent SoloCrew installs reuse the profile. Portable launches keep the
 profile beside the bundle under `data/SoloCrew/`.
 
-The Help menu links to the build’s source revision. Signed builds and the
-previous installable bundle are staged under the private staging directory’s
-`solocrew/` subdirectory. See the [fork guide](../../fork/README.md) for commands.
+Sign-in opens on the server the build was made for: ours, in builds from
+`fork/desktop-mac.sh`. A new profile goes through the desktop setup (welcome,
+language and theme, macOS permissions) and then signs in there. Choosing another
+server goes through the instance picker, which suggests the build's server, by
+its product name once the app has reached it, and never lists Fluxer's hosted
+instance; any server's address can still be typed, and fluxer.com is then
+called Fluxer. Until the app has reached the server once, an unreachable server
+makes sign-in offer to try again or to choose a different instance; after that,
+the app opens on the server details it remembered and refreshes them in the
+background. A build without a server of its own starts at the instance picker,
+as upstream.
+
+The Help menu links to the build’s source revision, and the macOS About panel and
+the client information at the foot of settings show its short commit, as in
+`2026.1128.359 (abc1234)`. Signed builds and the previous installable bundle are
+staged under the private staging directory’s `solocrew/` subdirectory. See the
+[fork guide](../../fork/README.md) for commands.
 
 ## SoloCrew settings
 
@@ -39,17 +53,27 @@ local half.
   asks before each action, the paired devices (under `devices`; see Devices), the Stewards on
   them (under `stewards`), which Steward is resident (under `resident`; see Stewards on
   devices) and the claimed agents of OpenClaw and Hermes gateways (under `claimed`; see Claimed
-  agents). It never holds a bot token or a password.
+  agents). It never holds a bot token or a password. A save keeps what a later build wrote
+  there and this one doesn't read: other top-level keys, and other fields of the Steward, an
+  agent, a device, a Steward on a device or a claimed agent (matched by ID), so going back to an
+  older build loses none of them. A whole record this build can't read is dropped, as reading it
+  dropped it; a record or key this build removes stays removed, and a file that called the Steward
+  `sprite` is written with it under `steward`.
 - `data/steward/`, the state folder of Claude's Discord channel plugin: `.env` with
-  `DISCORD_BOT_TOKEN` and `DISCORD_API_URL`, `access.json`, which lets only the owner
+  `SOLOCREW_BOT_TOKEN` and `DISCORD_API_URL`, `access.json`, which lets only the owner
   through: by direct message on an allowlist, and in the Steward's channel without having
   to mention it, and `claude-settings.json`, present while "Don't ask before each action" is
   on so only this launch skips Claude Code's bypass-permissions warning. A token the build
   before the rename left in `data/sprite/.env` is still read; the next start writes it into
-  `data/steward/` and removes the old file.
+  `data/steward/` and removes the old file. The token's name is one only SoloCrew's patched
+  plugin reads (see the patch's token part), so a copy of the plugin SoloCrew hasn't patched
+  finds no token and stops rather than send it to Discord. A `.env` written by a build before
+  that name holds `DISCORD_BOT_TOKEN`, which is still read; the next start writes the new name.
 - `data/agents/<agent ID>/`: each agent's own state folder for the plugin, with the same
   `.env`, `access.json` (for that agent's owner and channel) and `claude-settings.json` as
-  the Steward's. A Steward on a device keeps its `.env` in one too, under its own ID.
+  the Steward's. A Steward on a device keeps its `.env` in one too, under its own ID. For an
+  agent or Steward on a device, no plugin reads this copy, and only a saved token rewrites
+  it under the new name; each start writes the new name into the device's own `.env`.
 - `bin/`: the `bun` SoloCrew downloads when the Mac has none (see Running the Steward).
 - `ssh/`: each device's key pair in `<device ID>/` (`id_ed25519` and `id_ed25519.pub`), the
   devices' host keys in `known_hosts`, and `askpass`, the script that hands ssh the password
@@ -66,7 +90,9 @@ The Folder tab shows the SoloCrew folder, by default `~/SoloCrew`, and changes i
 folder picker. Like Dropbox, the folder is there as soon as the app knows it: the macOS app
 creates it when it starts, again whenever settings open, and a newly picked one right away.
 When it can't (a drive that isn't mounted, say), it logs that and settings still open, so
-the user can pick another folder. The Steward runs in this folder.
+the user can pick another folder. The Steward runs in this folder. Each time, it also makes the
+folder a git repository once git is there, and the tab says under the folder whether it is one
+(see The SoloCrew folder as a git repository).
 
 When the folder changes and a recorded Steward's Claude config sits inside the old one (as
 its own `harness/claude/steward` does; `~/.claude` never moves), the config follows to the same place in the new
@@ -78,6 +104,155 @@ else stay where they are. A main folder found at its new place follows only when
 folder inside the new `workspace/` once symbolic links are resolved, as saving requires, and
 is saved as that folder; a link there that leads out leaves it at its old path.
 
+### The SoloCrew folder as a git repository
+
+The SoloCrew folder is a git repository, on this Mac and on every paired device, so its files can
+be committed there and the folder can later be synced between the Macs through git. Nothing waits
+for git: the Steward and agents run, here and on devices, whether it is there or not.
+
+- What is tracked: everything in the folder except what the rules below leave out, which is the
+  same on every Mac: sign-ins, conversation histories, caches and keys (`.env` and the like), and
+  every folder's local Claude Code settings (`.claude/settings.local.json`), which hold one Mac's
+  choices. A Claude config in `harness/claude/<name>/` is one config on every Mac with that name:
+  its instructions, settings and skills are shared, its sign-ins, conversations and caches never
+  are, so it is tracked by allowlist (`CLAUDE.md`, `settings.json`, `skills/`, `agents/`,
+  `commands/`, `hooks/`, `output-styles/`), and a file a later Claude Code adds to a config stays on
+  its Mac unless the rules name it. Other harnesses' folders aren't tracked yet. A repository inside
+  the folder (a project an agent works on, say) stays its own: git doesn't track its files. Which
+  folders each Mac keeps isn't chosen in these rules. A `.gitignore` further down can track a file
+  the rules leave out, as git allows.
+- The rules, after a comment that says what they are:
+
+  ```
+  /harness/*
+  !/harness/claude/
+  /harness/claude/*/*
+  !/harness/claude/*/CLAUDE.md
+  !/harness/claude/*/settings.json
+  !/harness/claude/*/skills/
+  /harness/claude/*/skills/synced/
+  !/harness/claude/*/agents/
+  !/harness/claude/*/commands/
+  !/harness/claude/*/hooks/
+  !/harness/claude/*/output-styles/
+  .env
+  .env.*
+  *.pem
+  *.key
+  *.p8
+  *.p12
+  id_rsa*
+  id_ed25519*
+  .credentials.json
+  **/.claude/settings.local.json
+  .DS_Store
+  node_modules/
+  __pycache__/
+  .cache/
+  .venv/
+  ```
+
+  `skills/synced/` is where Claude Code keeps the skills synced from the signed-in claude.ai account
+  (one folder per account bucket): that account's cache, never tracked. A link in `skills/` (to a
+  skill kept elsewhere in the SoloCrew folder, say) is tracked as the link it is.
+- git on this Mac: `/usr/bin/git` while `xcode-select -p` names Apple's Command Line Tools, or
+  Xcode, with a git in them; else the first other git on the login shell's PATH (Homebrew's, say),
+  never `/usr/bin/git` by another name (a link to it, or its folder spelled another way).
+  `/usr/bin/git` is never run without them: it would open Apple's installer instead.
+- Whenever the macOS app makes sure the folder is there (when it starts, whenever settings read
+  its state, right after a folder is picked), once git is there it makes a folder that isn't the
+  top of its own work tree (compared by identity, as git may name it by another path) a repository: `git init` on `main`, the rules as its `.gitignore` (after
+  the lines of a `.gitignore` already there, so the rules win where they differ), one commit with
+  that file alone by `SoloCrew <noreply@solocrew.invalid>`, then `core.untrackedCache` turned on,
+  as the folder can hold many thousands of files, and `core.fsmonitor` too when that git's
+  `git version --build-options` lists `fsmonitor--daemon` and it is 2.48 or later (before 2.36 the
+  setting names a hook to run, which makes an older git miss changes; the daemon's macOS fixes
+  run to 2.48). The `.gitignore` already there is kept byte for byte, with its mode, and one that
+  holds the rules already is left as it is; one that isn't a plain file (a link, say) or can't be read is never
+  replaced, and the folder isn't made a repository. It is made in a folder of that try's own inside
+  the SoloCrew folder (`.solocrew-git-<random>`) and then moved in, `.gitignore` first and `.git`
+  last, so a repository that appears there always has the rules as its first commit; every step
+  after `git init` names that folder's `.git`, so none reaches a repository the SoloCrew folder is
+  in. When the `.gitignore` changed meanwhile (edited, or replaced by a link), or a `.git` appeared,
+  nothing is moved in and the tab says so (the next try starts over from them); where there was no
+  `.gitignore`, the new one is copied in only while there still is none, and `.git` is renamed in,
+  which never replaces a folder with something in it. A try removes only
+  the folder it made; one cut short (the app quit midway) leaves it there, and the repository's own
+  `info/exclude` leaves those folders (`/.solocrew-git-*/`) out, so `git add` doesn't stop at one.
+  git runs without the account's own git settings (global and system), hooks or signing, with
+  SHA-1 objects and plain refs, and these steps don't start the fsmonitor daemon. A folder that is
+  the top of its own repository already is left exactly as it is; a folder inside another
+  repository gets one of its own; a `.git` git doesn't read as the folder's repository is left
+  alone; the home folder, or a folder holding it, is never made one, by identity rather than by path
+  (macOS reaches one folder by more than one path, the Data volume's say), its parents walked by
+  `..`. What went wrong is logged (the step, not the path) and said.
+- The Folder tab says under the folder that it is a git repository, or why not: git isn't installed
+  on this Mac, with Install git, which runs `xcode-select --install` (Apple's installer opens in a
+  window of its own and takes a few minutes; what `xcode-select` said shows when it can't), and
+  Check again, which reads the state again and so makes the folder a repository once git is there;
+  or what went wrong, with Check again.
+- On a device, git is looked for the same way (`/usr/bin/git` while `xcode-select -p` there names
+  the Command Line Tools with a git in them, else the first other git in the folders its tools are
+  looked for in, looked for only then, never `/usr/bin/git` by another name). Its SoloCrew folder
+  (`~/SoloCrew`, made 0700 when missing) becomes a repository unless git reads it as the top of
+  one (whatever its spelling), by a fixed script: in a folder of its own inside `~/SoloCrew`
+  (`.solocrew-git-<random>`, so on its disk), one `git init` from a template whose config turns
+  `core.untrackedCache` on, and `core.fsmonitor` on the same terms as on this Mac, and whose
+  `info/exclude` holds the rules and `/.solocrew-git-*/` (the folders of tries cut short), then
+  `main` as its branch, without the account's own git settings; then, while nothing is at
+  `~/SoloCrew/.git`, its `.git` is moved there by one rename, so it is there whole or not at all,
+  and one someone else made meanwhile is never touched (one that appeared in the moment before the
+  rename, which `mv` puts this one inside, gets it back out).
+  There is no `.gitignore` and no commit: the device's history starts when it joins the shared
+  repository, which brings the tracked `.gitignore`. Run again, it changes nothing, so rules a
+  later build changes don't rewrite a device's exclude made earlier; a run that finds another one's
+  there says it is one once git reads it so, while a branch it couldn't set stays a failure.
+  A `~/SoloCrew` that is, or holds, the home folder (through a link, say) is never made one, by
+  identity (`-ef`) up the home folder's parents. Each run first replaces a login script there
+  (`~/.solocrew/start-agents.sh`) that isn't this build's, repository or not, as this build's checks
+  the trust and settings a repository brings in (see Agents on devices); while it can't be, the
+  folder isn't made a repository. It runs right after pairing (in the background; how it went is
+  logged), at the start of every start of an agent or a Steward there, before the plugin is looked
+  at (a start that can't make it one logs that and goes on), and when the Devices tab shows the
+  device.
+- A device's check (Create an Agent, the form of a Steward on a device) says whether git is there,
+  apart from the tools a start waits for. The form then says git is missing and offers to install
+  it: with Homebrew there, `brew install git` over SSH after a confirmation, as tmux is installed;
+  without it, installing Homebrew brings the Command Line Tools, and git with them, so the form
+  says that and offers Homebrew's install (the line about tmux offers it when tmux is missing
+  too). The Devices tab says, once a device is reachable, when git is missing there or why its
+  folder isn't a repository, with Check again; when the device can't be asked, it says the device
+  couldn't be reached. The Folder tab's Install git shows it is opening the installer until
+  `xcode-select` returns, and its Check again says when the settings couldn't be read.
+- The Discord plugin in a repository: Claude Code keeps a folder's local scope in the
+  `.claude/settings.local.json` of its checkout (the nearest folder at or above it with a `.git`),
+  which every folder of the checkout reads. In the SoloCrew folder that is the SoloCrew folder's
+  own, so the plugin a start turns on there, for the Steward or for an agent in `workspace/`, is on
+  in every folder of it, and a manual Claude Code session there with a config that has the plugin
+  installed starts it too. Without a token it stops right away (it reads
+  `~/.claude/channels/discord/.env` and exits asking for `DISCORD_BOT_TOKEN`), and the session goes
+  on without it. A start counts a copy installed for another folder of the same checkout, the
+  Steward's for an agent in `workspace/` say, as one Claude Code loads there, so it installs no
+  other; a folder in a repository of its own inside the SoloCrew folder isn't in the same checkout.
+  A folder's checkout is found from its real path, as Claude Code, run in it, finds it: an agent
+  whose folder is in `workspace/` through a link to a folder outside the SoloCrew folder isn't in
+  the SoloCrew folder's checkout. On a device, the device finds the main folder's checkout (the
+  nearest `.git` at or above its real path, or the folder itself outside one, a linked worktree
+  counting as a checkout of its own there, so such a folder gets a copy of its own rather than
+  share its main checkout's) and says which listed copies' folders are in the same one. The checks
+  of the settings that add plugin folders read the checkout's `.claude/settings.json` and
+  `.claude/settings.local.json` too (see Security).
+- Trust, memory and approvals in a repository: Claude Code keys a folder's trust on the top of its
+  repository (a linked worktree's main checkout), so a start trusts that folder, where an agent in
+  `workspace/` would otherwise stop at the trust dialog once the SoloCrew folder is a repository,
+  as well as the main folder itself; on a device too, where the device finds a linked worktree's
+  main checkout the same way. Claude
+  Code also keeps auto memory per repository (in each Claude config), and the Bash commands
+  approved with "don't ask again" in the repository's own local settings: once the SoloCrew folder
+  is one, the Steward and every agent in `workspace/` share those approvals, and the ones that use
+  the same Claude config share their auto memory. The memory a folder's sessions kept before stays
+  on disk but isn't loaded.
+
 ### Setting up the Steward
 
 The Steward is Claude Code running in tmux on this Mac, connected to the server as a bot
@@ -85,9 +260,10 @@ through Claude's official Discord channel plugin.
 
 - Claude configs: first the SoloCrew folder's own, `<SoloCrew folder>/harness/claude/steward`,
   chosen by default and listed even before it exists; then `~/.claude` when it exists; then
-  the configs the recorded Steward and agents use, which stay on offer after the SoloCrew
-  folder moves away from them; then folders the user adds with a folder picker. The disk
-  isn't searched. A choice the list no longer offers (the old folder's own config, after the
+  the other folders in `<SoloCrew folder>/harness/claude/` (hidden ones left out), as a device
+  lists its own; then the configs the recorded Steward and agents use, which stay on offer after
+  the SoloCrew folder moves away from them; then folders the user adds with a folder picker. No
+  other folder is searched. A choice the list no longer offers (the old folder's own config, after the
   SoloCrew folder changed) moves to the recorded Steward's config, or to the first one when
   there is none; any other choice stays.
 - The chosen config is checked: `tmux` and `claude` must be on the PATH of the user's login
@@ -111,14 +287,31 @@ through Claude's official Discord channel plugin.
 - Create makes a bot application named after the Steward (`Steward` unless the user names it
   otherwise), creates the crew if it is new, adds the bot to it with permission to view,
   send, read history, react, attach files and embed links, makes a text channel `steward`,
-  and starts the Steward. Each result is saved
+  and starts the Steward. The channel is the user's and the bot's alone, as the Steward's replies
+  may hold the user's paths and settings: its overwrites deny everyone in the crew View Channel,
+  allow the user, as a member, the permissions the bot got, and allow the bot those plus Create
+  Public Threads and Send Messages in Threads, the overwrite an agent's channel gives its bot, so
+  the phone tells the channel is the bot's whatever the Steward is called. The crew's owner and
+  its administrators see it as they see every channel, and the user can let others in later in
+  the channel's permission settings. The server takes those overwrites from the crew's owner,
+  which the user is in every crew the field offers. A Steward set up before the app kept its
+  channel private keeps that channel as it is, seen by the whole crew; its owner can make it
+  private in the channel's permission settings, letting in both themselves and the Steward's bot,
+  which has no overwrite of its own there. Each result is saved
   on this Mac before the next request, so trying again after a failure continues where it
   stopped: no second bot, community or channel. The exception is a request the server
   carried out whose answer never arrived: with nothing to save, a retry makes that bot,
   community or channel again. Avoiding that needs the server's help and isn't done yet. A
   bot that is already in the community counts as added. When the token is gone but the
   record isn't (only `config.json` restored, say), setup makes a new bot and adds it to the
-  recorded crew. Until the channel exists the user
+  recorded crew, then gives it the bot's overwrite on the recorded channel, which it couldn't see
+  otherwise; the lost bot keeps its own, as it stays in the crew. Saved before it joins the crew,
+  that bot makes the Steward look set up, so the
+  window keeps it in the app's storage, outside any account's, as soon as a try finds the token
+  lost, and until a try has added its bot and given it that overwrite, also after a restart or
+  signing out, the Steward counts as not set up: the Steward tab shows its setup rather than its
+  status, without Make resident, and Create there sends only the invite and the overwrite again,
+  then starts it. Until the channel exists the user
   may switch to another crew: picking another one they own moves the Steward there,
   and picking a new one makes it, unless this setup already made one, which is reused.
 - The Steward belongs to the account that made its bot, on that server. From then on the Mac
@@ -152,11 +345,13 @@ through Claude's official Discord channel plugin.
   as taken, and Start refuses until the user closes or renames it.
 - The window runs the user's login shell in the SoloCrew folder, so the user's PATH
   applies. The shell then hands over to a fixed `/bin/sh` script that removes
-  `DISCORD_BOT_TOKEN`, `DISCORD_ACCESS_MODE` and `CLAUDE_CONFIG_DIR`, whatever the tmux
-  server or the user's startup files set, puts SoloCrew's `bin/` folder last on PATH (the
-  user's own `bun` comes first), changes into the folder claude is to run in, and stops
-  there if it can't (tmux opens the window in the home folder when its folder is gone, and
-  a startup file may change folders), so claude never runs anywhere else, and runs
+  `DISCORD_BOT_TOKEN`, `SOLOCREW_BOT_TOKEN`, `DISCORD_ACCESS_MODE` and `CLAUDE_CONFIG_DIR`,
+  whatever the tmux server or the user's startup files set (the plugin takes a `.env` value
+  only for a name its environment doesn't set, so the token is the state folder's), puts
+  SoloCrew's `bin/` folder last on PATH (the user's own `bun` comes first), changes into the
+  folder claude is to run in, and stops there if it can't (tmux opens the window in the home
+  folder when its folder is gone, and a startup file may change folders), so claude never
+  runs anywhere else, and runs
   `claude --allowedTools mcp__plugin_discord_discord --channels plugin:discord@claude-plugins-official`,
   followed by one `--add-dir` for each extra folder an agent has (the Steward has none),
   then an agent's model and chat-mode instructions (see Agents),
@@ -185,7 +380,8 @@ through Claude's official Discord channel plugin.
   or `bin/` can't be created, it fails with that error. The app then creates the SoloCrew folder, installs the
   plugin into the config and turns it on for the SoloCrew folder only (Claude Code's local
   scope, kept in the `.claude/settings.local.json` of the folder, or of its git checkout when
-  it is in one), so the config's other sessions don't start it, patches the copy Claude Code
+  it is in one; once the SoloCrew folder is a repository, its own, which every folder in it
+  reads, see The SoloCrew folder as a git repository), so the config's other sessions don't start it, patches the copy Claude Code
   runs (under the config's `plugins/cache/`), and writes `.env` and `access.json`. Claude Code
   lists every folder's copy of the plugin, each under the real path of the folder it was
   installed for, NFC-normalized, and in a folder loads the first one listed that applies
@@ -206,7 +402,7 @@ through Claude's official Discord channel plugin.
   marketplace (`anthropics/claude-plugins-official`) when the config doesn't have it yet, as
   a new config doesn't. Every `claude` the app runs gets the login shell's PATH with `bin/`
   last.
-- The patch has three parts, each with its own marker, and is applied on every start, so a
+- The patch has four parts, each with its own marker, and is applied on every start, so a
   plugin update gets it on the next start:
   - The address (`/*fluxer-endpoint*/`): the plugin reads `DISCORD_API_URL` only from the
     state folder's `.env`: the server's public API address plus `/v<n>`, where that address
@@ -216,7 +412,26 @@ through Claude's official Discord channel plugin.
     10 and sends what discord.js needs ([Discord client compatibility](discord-compat.md)),
     so nothing else changes. A file that already has the marker is left alone. When the
     plugin has changed and any place this part expects is missing, nothing is written and
-    the Steward fails to start with the plugin version reported as unsupported.
+    the Steward fails to start with the plugin version reported as unsupported. So does a
+    file with the marker but without this part's code (the address it reads and the client
+    options that use it), whatever other markers it has: it would still log in to Discord
+    with whatever token it reads.
+  - The token (`/*solocrew-bot-token*/`): `.env` holds the bot token as `SOLOCREW_BOT_TOKEN`,
+    a name the plugin as Anthropic ships it never reads; it reads `DISCORD_BOT_TOKEN`. This
+    part hands the token over right before the plugin's own line that reads it, which stays
+    as it is (the address part, and other patches of the plugin, find their place by it),
+    and only once the plugin has read the server's address: a `.env` without
+    `DISCORD_API_URL`, where the plugin would still talk to Discord, gives it no token.
+    Without `SOLOCREW_BOT_TOKEN` the plugin keeps the `DISCORD_BOT_TOKEN` a session sets
+    itself, as another bot sharing the copy does. So a copy SoloCrew hasn't patched, such as a
+    plugin update that a running session loads with `/reload-plugins`, finds no token and
+    stops, instead of sending the server's token to Discord. That holds for a session started
+    since SoloCrew wrote the new name: one already running when SoloCrew was updated keeps the
+    `.env` it started with, old name included, until it is stopped and started again (a start
+    leaves a running window alone). Like the address, this part is required, and is checked
+    on its own marker: a file that has only the address part, as an earlier SoloCrew left it,
+    is given this part on the next start, and when its place in the plugin is missing, nothing
+    is written and the start fails with the plugin version reported as unsupported.
   - Permission requests (`/*fluxer-permission-text*/`): when Claude needs the owner's
     permission, the plugin sends a direct message whose buttons the server drops. Talking
     to SoloCrew, that message instead names the tool, describes it, shows its input (cut to
@@ -230,7 +445,8 @@ through Claude's official Discord channel plugin.
     the marker, as another patch making the same edit leaves it, isn't given the fields again.
     When the message block has moved, it is skipped with a warning in the log, since a Forum
     agent then can't see a post's title, and the rest still applies.
-- Before opening the tmux window, the app marks onboarding complete and trusts the SoloCrew
+- Before opening the tmux window, the app writes the config's instructions and skills into it
+  when it manages the config (see Configs), then marks onboarding complete and trusts the SoloCrew
   folder (by its NFC-normalized real path, unless the folder resolves to the user's home
   directory itself) in the chosen config's active state file (an
   in-use legacy `.config.json` in the config folder when present, else `.claude.json`, or
@@ -594,7 +810,13 @@ Agent again shows it while it runs or after it failed, with Try again, and its s
 is made. Another account or server doesn't see it, and its own creation starts afresh; a
 result the Mac app couldn't save for the first account is still saved for that account first.
 A bot made because an agent's token was lost joins its crew, on a retry too if adding it
-failed. The Mac app doesn't give a running agent another bot, so a window still open on the
+failed. Saved before it joins the crew, that bot makes the agent look set up, so the window keeps
+it in the app's storage, outside any account's, as soon as a try finds the token lost, and until a
+try has added its bot, also after the app restarts, the user signs out or starts over, the agent
+counts as unfinished: the Agents tab says it isn't fully set up and has neither its permission
+choice nor Edit, and Create an Agent with its name continues it without making another bot or
+channel. Once the bot is in the crew it counts as set up again, so a try that then stops at the
+bot's names leaves it to Edit. The Mac app doesn't give a running agent another bot, so a window still open on the
 lost bot is stopped once the server has made the new one, right before it is saved: a failure
 before then leaves the agent running, and a stop that fails keeps the new bot to save on the
 next try. A kept result whose bot the agent already has stops nothing. If the agent's channel
@@ -630,7 +852,7 @@ account or on another server shows whose it is instead of its crew and channel. 
 agent's status is asked for every five seconds, never while a request is pending.
 
 An agent of the signed-in account on this server that is set up (its bot token, crew and
-channel saved) also has Edit, which puts its form in the tab's place, with Back; another
+channel saved, and not one whose new bot is yet to join its crew) also has Edit, which puts its form in the tab's place, with Back; another
 account's agent, one on another server and one whose setup didn't finish, which Create an
 Agent finishes, have none. The form is Create an Agent's page for that agent: the device, its
 crew and name as text, since its bot and channel were made with them, then the same fields,
@@ -692,11 +914,10 @@ Forum and the page's other settings, renames the old channel, takes the bot's ow
 overwrite off it and restarts the agent, which then listens in the forum only, since the plugin's
 access list is written from the record at each start. It is restarted, not started: a Start or
 Restart pressed on the Agents tab while it moved may have opened a window on the old channel,
-which a start would leave running. The phone finds an agent's channel by its
-name first, preferring among channels of that name one with the bot's own overwrite, and only
-then any channel with that overwrite, and a new forum sorts after the old channel. Without the
-overwrite there, the old channel no longer wins when its rename failed, or when the forum is
-renamed later; it still wins when both happen, as it then keeps the agent's name. The bot still
+which a start would leave running. The phone finds an agent's channel by the bot's own
+overwrite first, preferring among channels with it one named after the agent, and only then by
+its name alone, and a new forum sorts after the old channel. Without the overwrite there, the old
+channel no longer wins, whether its rename failed, the forum is renamed later or both. The bot still
 sees the old channel if everyone in the crew does. The overwrite goes with the server's call for one overwrite, so the old channel's others stay as they
 are. The old channel's new name is cut so it stays within the server's 100 characters; a name that
 already ends in `-old` stays as it is, and a channel the server no longer has, or no longer shows
@@ -772,7 +993,9 @@ the user can't see.
   `https`, or `http` to this Mac, and ends in `/v<n>`, the token has only token characters,
   folders are absolute paths without control characters, names have none either, the
   permission and created-community choices are booleans, an agent's chat mode, model and
-  effort come from fixed lists, and the Claude config is one it offered. Agent IDs are ones
+  effort come from fixed lists, and the Claude config is one it offered. A config name is 1 to 40
+  ASCII letters, digits, `-` and `_`, not starting with `-`; a part of the instructions is UTF-8,
+  256 KB at most, without NUL, and its revision a SHA-256 in hex (see Configs). Agent IDs are ones
   the Mac app made. An agent's main folder is a folder inside
   `workspace/` once symbolic links are resolved, never `workspace/` itself; its extra
   folders are existing folders, together short enough for one tmux command (4 KB); a new
@@ -836,7 +1059,8 @@ the user can't see.
   `curl --disable`, so the account's `~/.curlrc` there, which could turn TLS checks off, isn't read.
 - A start, here or on a device, refuses a Claude config whose settings (`settings.json` in it,
   the Mac's managed settings, or the main folder's own `.claude/settings.json` and
-  `.claude/settings.local.json`) set `CLAUDE_CODE_PLUGIN_DIRS` or `CLAUDE_CODE_PLUGIN_SEED_DIR` in
+  `.claude/settings.local.json`, and those of its checkout when it is in one, as every folder of the
+  SoloCrew folder is once it is a repository) set `CLAUDE_CODE_PLUGIN_DIRS` or `CLAUDE_CODE_PLUGIN_SEED_DIR` in
   their `env` (a file that isn't JSON counts when it names either): claude would load plugins from folders it doesn't list as installed copies, where a Discord
   plugin isn't patched and would send the bot token to Discord. The window also unsets those
   variables, and `CLAUDE_CODE_PLUGIN_CACHE_DIR`, from the login shell's startup files.
@@ -880,7 +1104,9 @@ tab).
   ssh's own refusal for that account and the host it was given, not the same words from
   the account's shell files), `offline` (the Mac isn't reachable, or Tailscale isn't up on this Mac),
   `key-refused`, `host-key-changed` or `failed`, with ssh's or the script's last error line
-  as its reason. A paired outcome carries the device's record. While Tailscale isn't connected on this Mac, a request fails
+  as its reason. A paired outcome carries the device's record; once the record is written, the
+  app makes the device's SoloCrew folder a git repository with its key, in the background (see
+  The SoloCrew folder as a git repository). While Tailscale isn't connected on this Mac, a request fails
   as `offline` before anything is made or sent. When the address now belongs to another
   node than the one named (another Mac took that name since discovery), it fails as
   `failed`, also before anything is made or sent; looking for Macs again shows the Mac that
@@ -1009,7 +1235,10 @@ and whether this Mac reaches it now: the tab asks the Mac app's status check onc
 Checking… until that answers (a check that fails counts as failed), and keeps a device it can't
 reach listed. Reachable and offline are said beside the address; anything else (Remote Login off,
 this Mac's key refused, another host key) on a line of its own with what to do, and a device that
-isn't reachable has Check again. Add a Device is there, also while there are none, and in the Add a
+isn't reachable has Check again. Once a device is reachable, the tab asks the Mac app to make its
+SoloCrew folder a git repository unless it is one, and says on a line of its own when git isn't
+installed there (creating an agent or a Steward there offers to install it) or why the folder isn't
+a repository, with Check again. Add a Device is there, also while there are none, and in the Add a
 crew dialog next to Create an Agent (an instance in single-community mode hides that dialog, so
 there only the tab offers it); both open the same form.
 
@@ -1080,7 +1309,7 @@ here, with the same window, values and plugin patch.
 - Claude configs: a device offers its SoloCrew folder's own (`~/SoloCrew/harness/claude/steward`,
   listed before it exists), `~/.claude` when it exists, the other folders in
   `~/SoloCrew/harness/claude/`, and those its agents and its Steward use. The check runs there as here and also
-  says whether Homebrew is there. Over SSH the device's keychain is locked, so `claude auth login`
+  says whether Homebrew and git are there (see The SoloCrew folder as a git repository). Over SSH the device's keychain is locked, so `claude auth login`
   there keeps the sign-in in the config's `.credentials.json` (Anthropic's authentication docs); the
   check gives a command for this Mac's Terminal that opens an SSH session to the device with this
   Mac's key for it and runs `claude auth login` with that config (for `~/.claude`, with
@@ -1099,9 +1328,11 @@ here, with the same window, values and plugin patch.
   sign-in command (checked again when it was the one chosen already). A folder of that name already there (in any case, on a
   volume that ignores case, as macOS's does by default) is left as it is and chosen instead, and the
   field says so while it is chosen. A device that can't be reached, and a folder that can't be made
-  (with mkdir's error), are said under the field.
+  (with mkdir's error), are said under the field. The new config, or the one there already, then gets
+  its name's instructions and skills (see Configs).
 - Installing: Claude Code with Anthropic's native installer (`https://claude.ai/install.sh`,
-  downloaded first, then run with bash), and tmux with Homebrew (`brew install tmux`), each only after
+  downloaded first, then run with bash), and tmux and git with Homebrew (`brew install tmux`,
+  `brew install git`), each only after
   the user confirms, run there as its account with umask 022; when one fails, the form says why, with
   the installer's last line. Without Homebrew, the form offers to install Homebrew there, then tmux
   (Apple's Command Line Tools too, which Homebrew's installer installs when they're missing), and
@@ -1122,7 +1353,7 @@ here, with the same window, values and plugin patch.
   the last lines of their error output, kept in memory there, never in a file), or without an answer
   in 30 minutes, when it may still be running there. An account `dseditgroup` can't look up is a
   failure, with its message, not an account that isn't an administrator. Homebrew's installer and
-  every `brew install tmux` there run under `~/.solocrew/.homebrew-lock` (`lockf -k -t 0`, each step
+  every `brew install tmux` or `brew install git` there run under `~/.solocrew/.homebrew-lock` (`lockf -k -t 0`, each step
   on its own: older macOS versions' `lockf` can't lock a descriptor for the whole script), so while
   one is still running (from a try this Mac stopped waiting for, or another Mac's), a new one stops
   and says so. One install runs on a device at a time from this Mac; another asked for meanwhile is
@@ -1151,14 +1382,17 @@ here, with the same window, values and plugin patch.
   SSH: macOS keeps Desktop, Documents, Downloads and iCloud from SSH sessions unless Remote
   Login's "Allow full disk access for remote users" is on, and from the login script unless the
   user allows it.
-- Starting: a start checks the window, tools and sign-in there, downloads bun into
+- Starting: a start first makes the device's SoloCrew folder a git repository unless it is one
+  (going on when it can't), then checks the window, tools and sign-in there, downloads bun into
   `~/.solocrew/bin` as this Mac does, installs or turns on the plugin for the main folder (installing
-  it again when the copy claude lists for that folder lost its files, as here), then reads
+  it again when the copy claude lists for that folder lost its files, as here; a copy installed for
+  another folder of its checkout counts, see The SoloCrew folder as a git repository), then reads
   every copy of the plugin in the config's cache, and any other copy claude lists, over SSH, patches
   each here with the same code and writes it back, each only while it is what was read; before the
-  window opens, every copy has to carry the patch. It then prepares Claude's state file (onboarding
-  done, the main folder trusted; the config's legacy `.config.json` where Claude Code still keeps it,
-  picked as here) under Claude Code's own lock, writing it only over what it read and
+  window opens, every copy has to carry the patch's address and token parts. It then prepares
+  Claude's state file (onboarding done, the main folder trusted; the config's legacy
+  `.config.json` where Claude Code still keeps it, picked as here) under Claude Code's own lock,
+  writing it only over what it read and
   reading it again after another session's change, three tries at most; writes the agent's state
   folder (`~/.solocrew/data/agents/<agent ID>/`, 0700, with `.env`, `access.json` and, while it
   doesn't ask before each action, `claude-settings.json`, all 0600); and opens the window with the
@@ -1171,16 +1405,27 @@ here, with the same window, values and plugin patch.
   open a window for one agent. The command that opens the agent's window is an ssh command for this
   Mac's Terminal.
 - At login: a start also writes the agent's entry, `~/.solocrew/autostart/<agent ID>` (the claude,
-  tool folders and main folder its check of the plugin runs with, and the window's values, 0600),
+  tool folders and main folder its check of the plugin runs with, the folder where that start trusted
+  the main folder for Claude Code, and the window's values, 0600),
   `~/.solocrew/start-agents.sh`, and the LaunchAgent
   `~/Library/LaunchAgents/tw.hanamizuki.solocrew.agents.plist`, the last only when it changed;
   launchd loads it at the next login, with SessionCreate, so it sees the keychain locked as SSH does.
-  For each entry it checks the plugin as the start left it: no settings file (the config's
-  `settings.json`, the Mac's managed settings, the main folder's own) names `CLAUDE_CODE_PLUGIN_DIRS`,
+  For each entry it checks that the agent's state folder's `.env` holds the token as
+  `SOLOCREW_BOT_TOKEN` and has no `DISCORD_BOT_TOKEN` line (one an earlier SoloCrew wrote holds
+  `DISCORD_BOT_TOKEN`, which an unpatched copy loaded later would read, even once another agent's start
+  with the same config has patched the copies; so would one edited to hold both). It checks that
+  Claude Code keys the main folder's trust where the start trusted it (the main folder's checkout's
+  main checkout, else the folder itself; an entry an older app wrote counts as trusted in the folder
+  itself), so an agent whose folder is in a repository since (the SoloCrew folder's, say) never stops
+  at the trust dialog but waits for a start from the app, which trusts it there. And it checks the
+  plugin as the start left it: no settings file (the config's `settings.json`, the Mac's managed
+  settings, the main folder's own and its checkout's) names `CLAUDE_CODE_PLUGIN_DIRS`,
   `CLAUDE_CODE_PLUGIN_SEED_DIR` or `CLAUDE_CODE_PLUGIN_CACHE_DIR`, and every copy claude lists for the
   main folder now, and every one in the config's cache, where an update puts a new version, has the
-  patch, with at least one there. An agent that fails it (an update, or a change of its config,
-  since; a config whose settings move the plugin cache always does) waits for a start from the app,
+  patch's address and token parts, with at least one there. An agent that fails any of these (an
+  update, or a change of its config, since, or a copy patched by a SoloCrew before the token part, or
+  a `.env` an earlier SoloCrew wrote or one with both names; a config whose settings move the plugin
+  cache always does) waits for a start from the app, which patches the copies and writes the `.env`,
   and what it skips goes to `~/.solocrew/autostart.log`. Then, under the window lock, it reads the
   entry again, so a start or stop meanwhile is never undone, and opens the window unless the agent
   has one. Stop takes the agent off the list, and fails when it can't, since the agent would start
@@ -1259,8 +1504,9 @@ devices and adds one (see The Steward tab).
   -i HOME="$HOME" SHELL="$SHELL" USER="$USER" LOGNAME="$LOGNAME" /bin/sh ~/.solocrew/start-agents.sh`, so
   its own window's `CLAUDE_CONFIG_DIR` doesn't change which plugin copies the script checks), opens the
   window of each agent listed in `~/.solocrew/autostart/` that has none, so closing an agent's window and
-  running that restarts it, except one whose plugin may no longer be patched, which waits for a start
-  from the app and is noted in `~/.solocrew/autostart.log`; that their plugin state is in
+  running that restarts it, except one whose plugin may no longer be patched or whose `.env` an
+  earlier SoloCrew wrote, which waits for a start from the app and is noted in
+  `~/.solocrew/autostart.log`; that their plugin state is in
   `~/.solocrew/data/agents/`; and that making bots or channels, adding them to crews and changing who
   can see a forum need the owner's account in the app on the main Mac, so it says those wait until that
   Mac is open.
@@ -1271,7 +1517,8 @@ devices and adds one (see The Steward tab).
   on a device do (see Agents on devices); a start also waits for that device's other starts.
 - Resident: `config.json` records which Steward is resident under `resident`: this Mac's (`local`), a
   Steward on a device (its ID), or none, the default. `setResident` takes `local` only while this Mac's
-  Steward is set up (its crew, channel and token saved, as the window counts it), a device Steward's ID
+  Steward has its crew, channel and token saved (the window, which alone knows when its new bot is yet to
+  join its crew and channel, doesn't offer it then either), a device Steward's ID
   only while that record exists, and null for none. A Steward whose device was removed keeps the mark.
   Nothing runs differently on the resident Steward yet.
 - Removing the device leaves its Steward running there, as its agents are; this Mac can't reach it any
@@ -1279,8 +1526,8 @@ devices and adds one (see The Steward tab).
 
 ### The Steward tab
 
-The Steward tab shows this Mac's Steward as before: its setup until it is set up (see Setting up the
-Steward), then its status (see Running the Steward), which also names its device, This Mac. Below it,
+The Steward tab shows this Mac's Steward as before: its setup until it is set up, and while its new bot is
+yet to join its crew and channel (see Setting up the Steward), then its status (see Running the Steward), which also names its device, This Mac. Below it,
 each Steward on a device (see Stewards on devices) has its status as an agent has on the Agents tab: its
 name and status (Running, Waiting for you, Starting…, Stopped, Failed to start or Device unreachable),
 its crew, its device (a paired device's name, or a device removed since), why it didn't start (an
@@ -1294,8 +1541,8 @@ its window from this Mac's Terminal, the button that opens its channel and, once
 Steward, or one on another server, shows whose it is instead of its crew and channel. Each Steward's
 status is asked for every five seconds, never while a request is pending.
 
-- Resident: every Steward that is set up (its bot token, crew and channel saved, and not one on a device
-  whose new bot is yet to join its crew), this Mac's included, has Make resident, except the resident
+- Resident: every Steward that is set up (its bot token, crew and channel saved, and not one
+  whose new bot is yet to join its crew and channel), this Mac's included, has Make resident, except the resident
   one, which says Resident instead; a line under the list says what the mark is for: the resident
   Steward does the jobs only one Steward should do, so they aren't done twice (keeping project forums in
   step with the task files, posting tasks that need the owner to their inbox, passing a decision card's
@@ -1313,7 +1560,8 @@ status is asked for every five seconds, never while a request is pending.
      checked as in Create an Agent, so only one this Mac reaches now can be chosen. This Mac isn't
      offered. With none left, the field says so and points to the Devices tab.
   2. Crew: the crews that pass Create an Agent's permission check (adding the bot with the Steward's
-     permissions, making its channel, and Manage Nicknames, which only an agent's bot uses), with this
+     permissions, making its channel, whose overwrites keeping it private take nothing more, and Manage
+     Nicknames, which only an agent's bot uses), with this
      Mac's Steward's crew chosen first when it is one of them. The bot gets no nickname, so unlike
      Create an Agent the user needn't outrank it. A Steward being finished whose channel exists stays
      in that channel's crew, which the field names instead. Every try adds the bot to the crew again,
@@ -1334,19 +1582,23 @@ status is asked for every five seconds, never while a request is pending.
 
   Create saves the Steward (its device, name, Claude config, owner, owner name, server and permission
   choice), makes a bot application named after it, adds the bot to the crew with the Steward's
-  permissions, makes a text channel named after it with the bot's member overwrite, as an agent's text
-  channel gets, and starts it. As for an agent, each result is saved before the next request, so Try
+  permissions, makes a text channel named after it, the user's and the bot's alone with the overwrites
+  this Mac's Steward's channel gets (see Setting up the Steward), and starts it. One set up before the
+  app kept its channel private keeps that channel as it is, seen by the whole crew, with the bot's
+  overwrite already, so its owner can make it private in the channel's permission settings. As for an
+  agent, each result is saved before the next request, so Try
   again continues where it stopped without a second bot or channel, and a request the server carried out
   whose answer never arrived is made again. A try continues this account's Steward on the chosen device,
   since a device has one: one whose setup didn't finish, or the one the last try saved, so Try again
   after the Mac app refused its start starts it again; a start that failed on the device shows on its
   status, with Start, as for an agent. When a Steward being finished lost its bot token, the setup
-  makes it a new bot and stops its window on the old one right before saving it, as for an agent.
+  makes it a new bot and stops its window on the old one right before saving it, as for an agent,
+  then adds it to the crew and gives it the bot's overwrite on the channel, as this Mac's Steward's.
   Saved before it joins the crew, that bot makes the Steward look set up, so the window keeps which
   Stewards have such a bot in the app's storage, outside any account's, as soon as a try finds the
   token lost, and each counts as unfinished (on its status, which then has neither its permission
-  choice nor Make resident, and in the Device field) until a try has added its bot, also after a try on
-  another device, a restart or signing out. A
+  choice nor Make resident, and in the Device field) until a try has added its bot and given it that
+  overwrite, also after a try on another device, a restart or signing out. A
   server result the Mac app couldn't save stays in the window's memory and is saved first by the next
   try for that Steward; one kept for another Steward is tried once and let go, as starting Create an
   Agent over does, unless saving it would make that Steward look set up with a bot outside its crew. The
@@ -1526,10 +1778,112 @@ settings API do this; the Agents tab's list for it comes later.
   or a paired device's ID, and a record's ID is one the Mac app made. A scan reads and writes nothing
   here, so it runs outside the settings queue.
 
+### Configs
+
+Configs with the same name are one config, on any Mac: they share one set of instructions and one set of
+skills, while each config folder keeps its own sign-in, conversation history and caches. The settings API
+lists every Mac's Claude configs and writes the instructions and skills into each config the app manages.
+
+- Sources, in the SoloCrew folder, which its git sync brings to every Mac: `configs/INSTRUCTIONS.md`, the
+  shared part, for every config name; `configs/<name>/INSTRUCTIONS.md`, that name's own part; and
+  `configs/<name>/skills/<skill>/`, each a skill (a folder with a `SKILL.md`). They are named
+  `INSTRUCTIONS.md`, not `CLAUDE.md` or `AGENTS.md`, which harnesses load from folders they read. Names
+  compare ignoring case, as macOS's default volume does: `configs/Builder/` serves `builder`, and a start
+  given `harness/claude/steward` applies the config folder `Steward`. On a case-sensitive volume, where a
+  folder is found only as it is spelled, a config folder and its folder in `configs/` must be spelled
+  alike. A skill named `synced` (in any case) or starting with `anthropic-skills`, names Claude Code keeps
+  for itself in a config's `skills/`, or a hidden one, is never linked.
+- Managed configs: a Claude config whose folder is `<SoloCrew folder>/harness/claude/<name>` on this Mac,
+  or `~/SoloCrew/harness/claude/<name>` on a paired device, with a name of 1 to 40 ASCII letters, digits,
+  `-` and `_`, not starting with `-` (`steward`, the SoloCrew folder's own, among them), whose folder isn't
+  there yet or is, links resolved, that very folder of the SoloCrew folder. A link anywhere on the way to
+  it (the config folder, `harness/` or `harness/claude/`) leads to someone's own files (`~/.claude`,
+  another workspace), so such a config is listed but never written. The app writes into a managed config
+  that is there `CLAUDE.md`, Claude Code's user memory for that config, and a link in `skills/` for each
+  skill; it doesn't make a config to write into one. Every other config (`~/.claude`, a folder the user
+  picked elsewhere) is listed with its path and who uses it, and the app never writes into it.
+- `CLAUDE.md`: a header line, then the shared part, a blank line and the own part, each without trailing
+  whitespace and a blank one left out; with both blank there is no file. The header is an HTML comment,
+  which Claude Code leaves out of what it reads, saying SoloCrew wrote the file from those two files in the
+  SoloCrew folder, that changes belong there (or on the config's page in SoloCrew settings), and the
+  SHA-256 of everything after it. The app never writes over what someone else wrote. A missing or blank
+  file, or one with the header whose hash is that of the rest, is written (or, with nothing to write, a
+  file the app wrote is removed and a blank one left). One without the header, while the name has no own
+  part on this Mac yet, is adopted when its text is one the settings window could save as a part (UTF-8,
+  without NUL, 256 KB at most): that text becomes the own part, saved on this Mac as the window saves one,
+  only while the name still has none, and the file is written from it. Any other (no header while there
+  is an own part, or with a text no part could hold; a text changed since the app wrote it; a link or
+  folder named `CLAUDE.md`; a file the app can't read) is left as it is and listed as `edited`, until the
+  user asks for SoloCrew's (`replaceEdited`): it is then renamed `CLAUDE.md.edited-<YYYYMMDD-HHMMSS>`
+  (this Mac's time) beside it, a link as the link itself, and the file is written. Each write goes to a
+  temporary file beside the file and is moved over it, keeps the file's mode (0644 for a new one), never
+  goes through a link at `CLAUDE.md`, and happens only while the file is what was read. Claude Code reads
+  the file when a session starts, so a running agent gets a change at its next start, and a line in the
+  instructions that imports another file (`@path`) names it from the config folder, where the file is
+  written.
+- Skills: each skill whose source is on that Mac gets `skills/<skill>`, a relative link to
+  `../../../../configs/<name>/skills/<skill>`, right on every Mac and in git: made when nothing is at that
+  name (a name in another case counting, as the volume compares them), and left as it is when it is that
+  link. Anything else there (a folder, a file, another link) is left and listed as `conflict`. The app
+  removes only its own links, with exactly that target, whose source is gone on that Mac, never one at a
+  name Claude Code keeps for itself, whatever it leads to; it removes them before it makes any, so a name
+  one frees is free in the same apply, and a skill whose source is renamed only in case is linked again at
+  once. Nothing else in `skills/` is touched, `skills/synced/` (the skills Claude Code syncs from a
+  claude.ai account) and skills an agent wrote there included. It makes no link while `skills/` is itself
+  a link (to a folder other configs share, say); its skills are listed as `conflict` then. On a device the
+  links lead to its own `~/SoloCrew/configs/`, which comes with the SoloCrew folder's git sync: a source
+  there counts when it is there by the config's own name, `configs/<name>/skills/<skill>/`, as its link
+  will reach it (`configs/Builder/` serves `builder` only on a volume that ignores case), and a skill
+  whose source isn't there yet isn't linked and is listed as `not-here`. Nothing is copied over SSH.
+- When the app applies: after the shared part is saved, to every managed config on this Mac and on every
+  paired device that answers; after an own part is saved, to the configs of that name; to a config New
+  config makes or finds, on this Mac or a device; before every start of this Mac's Steward, an agent or a
+  Steward on a device whose config is managed, to that config alone (the managed config folder whose path
+  is the start's, ignoring case), right before Claude's state file is prepared, where what it
+  leaves undone (`edited`, a skill in the way, a write that failed) is only logged and the start goes on
+  with what the config has; and when the window asks (`applyConfig`). A device's own start at login (its
+  LaunchAgent) runs without the app, so the agents it starts use what their configs had from the last
+  apply. On this Mac the app reads and writes the files itself, one apply or save at a time; a config
+  whose read or write fails doesn't stop the others, and that Mac's outcome is then `failed`, with the
+  first reason, naming its config, and the configs that were applied. On a device the same code decides
+  here: one fixed script reads what is there (each `CLAUDE.md` with its `cksum`, taken before its text,
+  each entry in `skills/` with its link target, and the skills in `~/SoloCrew/configs/<name>/skills/`),
+  and a second fixed script makes the changes, each only while what it changes is what was read (a file by
+  its `cksum`, checked again right before SoloCrew's text, written beside it, is moved over it; a link by
+  its target), with paths and texts only as its values (texts in base64), then reads them again for the
+  answer; a change skipped because something else wrote first is decided again from that answer, three
+  times at most. Each device answers on its own; one that doesn't is `unreachable` and the others still
+  apply.
+- Settings API:
+  - `configs(device)`, for `local` or a paired device's ID: `listed`, with each Claude config that Mac
+    offers (`path`, `platform` `claude`, `name` while the app manages it, `exists`, `instructions`:
+    `current`, `stale` (the app would write something else now), `edited` or `none` (no file and nothing
+    to write), `skills`, each `linked`, `missing`, `not-here` or `conflict`, and `usedBy`: this Mac's
+    Steward, the agents and the Stewards on devices recorded with that device and config, each with its
+    kind, ID and name), or `unreachable` or `failed`, with ssh's or the script's last line. Sign-in isn't
+    in it: the window asks `check` per config, as the forms do.
+  - `configNames()`: every name the app knows (the managed configs on this Mac, the folders in `configs/`
+    and the names recorded for the Steward, agents and Stewards on devices), once each ignoring case, each
+    `shared` when `configs/<name>/` has an own part or a skill.
+  - `configInstructions(name)`, or with null the shared part: its text and `revision`, the SHA-256 of the
+    bytes read (null while the file is missing). `saveConfigInstructions({name, text, revision})` is
+    refused (`changed`, with the text and revision there now) when the file isn't at that revision any
+    more (an agent, or another Mac's sync, changed it); else the text is written as `CLAUDE.md` is, with
+    `configs/` and `configs/<name>/` made 0755 as needed, an empty text removing the file (with none there
+    when read, one a sync made since stays), and then applied as above; it answers with the new revision
+    and what each Mac's apply came to. A name is checked before any file is touched.
+  - `applyConfig(name, {device, replaceEdited})`: that name's managed configs on that Mac, or on every Mac
+    without a device, each Mac's outcome with its configs as listed afterwards.
+  - `newDeviceConfig('local', name)` makes `<SoloCrew folder>/harness/claude/<name>` (0700, with any parent
+    it lacks) unless a folder of that name is there in any case, as a device's New config does (see Agents
+    on devices), and applies it; its `configs` are the ones this Mac offers.
+- Records: nothing new in `config.json`. The sources are files in the SoloCrew folder, and which configs
+  there are is read from the disk on this Mac and over SSH on a device.
+
 ### Not yet
 
 The Steward doesn't start at login and can't be removed from these settings. On this Mac, the app
-doesn't create a Claude config, nor install tmux or Claude Code. Agents run only with Claude
+doesn't install tmux or Claude Code. Agents run only with Claude
 Code; those on this Mac don't start at login, and agents can't be removed from these settings,
 where only their permission choice can be changed. An agent stays on its device once its channel is
 made: one whose device was removed then can't be moved or given another bot. Stewards on devices

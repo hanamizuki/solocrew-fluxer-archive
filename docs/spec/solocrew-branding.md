@@ -80,8 +80,8 @@ API accepts: icon, symbol, logo, wordmark, favicon, dark favicon and sign-in bac
 ## Things upstream offers that SoloCrew does not
 
 On a self-hosted instance the web app does not offer Fluxer's desktop download page or
-its Android app. The sign-in instance picker does not list Fluxer's hosted instance;
-people can still type any instance address.
+its Android app. The sign-in instance picker suggests the server the build opens on and
+does not list Fluxer's hosted instance; people can still type any instance address.
 
 ## Applying the branding to an instance
 

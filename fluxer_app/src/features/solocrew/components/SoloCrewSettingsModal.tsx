@@ -30,9 +30,16 @@ import {AgentForm, isMine} from '@app/features/solocrew/components/CreateAgentFo
 import {DeviceStewardForm} from '@app/features/solocrew/components/DeviceStewardForm';
 import {DevicesPage, deviceLabel, useDevices} from '@app/features/solocrew/components/Devices';
 import styles from '@app/features/solocrew/components/SoloCrewSettingsModal.module.css';
-import {type DeviceInstall, deviceInstalls, type InstallFailure} from '@app/features/solocrew/DeviceInstalls';
+import {
+	type DeviceInstall,
+	deviceInstalls,
+	gitInstall,
+	type InstallFailure,
+	stillMissing,
+} from '@app/features/solocrew/DeviceInstalls';
 import {deviceStewardSetup, residentMark} from '@app/features/solocrew/DeviceStewardSetup';
 import {forumConversion, oldChannelName} from '@app/features/solocrew/ForumConversion';
+import {newBots} from '@app/features/solocrew/NewBots';
 import * as M from '@app/features/solocrew/SoloCrewMessages';
 import {
 	type BotNameProblems,
@@ -45,6 +52,7 @@ import {
 	removeWhile,
 	type SpritePatch,
 	type SpritePost,
+	type SpritePut,
 	type SpriteRemove,
 	setUpSprite,
 	spriteApiUrl,
@@ -68,6 +76,7 @@ import {
 	type SoloCrewDevice,
 	type SoloCrewDeviceRecord,
 	type SoloCrewDeviceSteward,
+	type SoloCrewDeviceTool,
 	type SoloCrewProblem,
 	type SoloCrewSprite,
 	type SoloCrewSpriteState,
@@ -87,11 +96,14 @@ type SettingsTab = 'folder' | 'sprite' | 'agents' | 'devices';
 const NEW_COMMUNITY = 'new';
 const STATUS_POLL_MS = 5000;
 
-// The Stewards on devices whose new bot no try has added to their crew yet, kept in the app's storage
-// outside any account's, so a restart or signing out still finishes them; here, as the app's storage
-// doesn't load outside the app, where the setup's own module is tested. Written at once, not after the
-// usual delay: a try marks a Steward before the Mac app saves its new bot's token.
-void makePersistent(deviceStewardSetup, AppStorageKey.SOLOCREW_DEVICE_STEWARD_SETUP, ['botsToAdd'], {
+// The agents and Stewards whose new bot no try has added to their crew (or, a Steward's, let into its
+// channel) yet, kept in the app's storage outside any account's, so a restart or signing out still
+// finishes them; here, as the app's storage doesn't load outside the app, where the setup's own modules
+// are tested. Written at once, not after the usual delay: a try marks one before the Mac app saves its
+// new bot's token.
+// ponytail: the write is queued, not awaited, a server round trip before that token is saved, so a crash
+// in between loses the mark; keep the mark with the Mac app's record if that ever matters.
+void makePersistent(newBots, AppStorageKey.SOLOCREW_BOTS_TO_ADD, ['botsToAdd'], {
 	writeDelayMs: 0,
 });
 
@@ -100,12 +112,18 @@ const INSTALL_COMMANDS: Readonly<Record<SoloCrewTool, string>> = {
 	tmux: 'brew install tmux',
 	claude: 'curl -fsSL https://claude.ai/install.sh | bash',
 };
-// Claude Code's and tmux's names, which stay as they are in every language.
-const TOOL_NAMES: Readonly<Record<SoloCrewTool, string>> = {claude: 'Claude Code', tmux: 'tmux'};
+// Claude Code's, tmux's and git's names, which stay as they are in every language.
+const TOOL_NAMES: Readonly<Record<SoloCrewDeviceTool, string>> = {claude: 'Claude Code', tmux: 'tmux', git: 'git'};
 const INSTALL_BUTTONS: Readonly<Record<DeviceInstall, MessageDescriptor>> = {
 	claude: M.INSTALL_CLAUDE_ON_DEVICE_DESCRIPTOR,
 	tmux: M.INSTALL_TMUX_ON_DEVICE_DESCRIPTOR,
+	git: M.INSTALL_GIT_ON_DEVICE_DESCRIPTOR,
 	homebrew: M.INSTALL_HOMEBREW_ON_DEVICE_DESCRIPTOR,
+};
+const INSTALL_CONFIRMS: Readonly<Record<SoloCrewDeviceTool, MessageDescriptor>> = {
+	claude: M.INSTALL_CLAUDE_CONFIRM_DESCRIPTOR,
+	tmux: M.INSTALL_TMUX_CONFIRM_DESCRIPTOR,
+	git: M.INSTALL_GIT_CONFIRM_DESCRIPTOR,
 };
 /** Why installing Homebrew and tmux didn't; `error` when the Mac app couldn't run it. */
 const HOMEBREW_PROBLEMS: Readonly<Record<InstallFailure['outcome'], MessageDescriptor>> = {
@@ -200,13 +218,19 @@ export function currentAccount(): {ownerId: string | null; apiUrl: string} {
 }
 
 /**
- * Runs `work` with a post, a patch and a delete bound to the account and server signed in now: once
- * either changes, or an account switch starts, they send nothing more. Does nothing while an account
- * switch is under way.
+ * Runs `work` with a post, a patch, a delete and a put bound to the account and server signed in now:
+ * once either changes, or an account switch starts, they send nothing more. Does nothing while an
+ * account switch is under way.
  */
 export async function withSignedInPost(
 	ownerId: string,
-	work: (post: SpritePost, apiUrl: string, patch: SpritePatch, remove: SpriteRemove) => Promise<unknown>,
+	work: (
+		post: SpritePost,
+		apiUrl: string,
+		patch: SpritePatch,
+		remove: SpriteRemove,
+		put: SpritePut,
+	) => Promise<unknown>,
 ): Promise<void> {
 	const apiUrl = currentApiUrl();
 	let ticket: AccountScopedWorkTicket;
@@ -225,8 +249,16 @@ export async function withSignedInPost(
 	const patch: SpritePatch = async <T,>(path: string, body: Record<string, unknown>) =>
 		(await http.patch<T>(path, {body, suppressContentBlockedModal: true})).body;
 	const remove: SpriteRemove = async (path) => (await http.delete(path)).body;
+	const put: SpritePut = async <T,>(path: string, body: Record<string, unknown>) =>
+		(await http.put<T>(path, {body})).body;
 	try {
-		await work(postWhile(post, signedIn), apiUrl, postWhile(patch, signedIn), removeWhile(remove, signedIn));
+		await work(
+			postWhile(post, signedIn),
+			apiUrl,
+			postWhile(patch, signedIn),
+			removeWhile(remove, signedIn),
+			postWhile(put, signedIn),
+		);
 	} finally {
 		ticket.dispose();
 	}
@@ -499,8 +531,6 @@ export const DeviceInstallStatus = observer(function DeviceInstallStatus({
 }) {
 	const {i18n} = useLingui();
 	const {running, failure} = deviceInstalls(device.id);
-	// Homebrew's install was for tmux.
-	const tool = failure?.install === 'homebrew' ? 'tmux' : (failure?.install ?? null);
 	return (
 		<>
 			{running !== null && (
@@ -515,7 +545,7 @@ export const DeviceInstallStatus = observer(function DeviceInstallStatus({
 				</p>
 			)}
 			{/* While the tool is still missing, or no check says otherwise (it failed, or the configs can't be read). */}
-			{failure !== null && tool !== null && !pending && (checked === null || checked.missing.includes(tool)) && (
+			{failure !== null && !pending && (checked === null || stillMissing(checked, failure.install)) && (
 				<>
 					<p
 						className={styles.problem}
@@ -617,17 +647,12 @@ export const ClaudeConfigChoice = observer(function ClaudeConfigChoice({
 				/>
 			)),
 		);
-	const install = (target: AgentDevice, tool: SoloCrewTool) =>
+	const install = (target: AgentDevice, tool: SoloCrewDeviceTool) =>
 		ModalCommands.push(
 			ModalCommands.modal(() => (
 				<ConfirmModal
 					title={i18n._(M.INSTALL_CONFIRM_TITLE_DESCRIPTOR, {tool: TOOL_NAMES[tool], device: target.name})}
-					description={i18n._(
-						tool === 'claude' ? M.INSTALL_CLAUDE_CONFIRM_DESCRIPTOR : M.INSTALL_TMUX_CONFIRM_DESCRIPTOR,
-						{
-							device: target.name,
-						},
-					)}
+					description={i18n._(INSTALL_CONFIRMS[tool], {device: target.name})}
 					primaryText={i18n._(M.INSTALL_DESCRIPTOR)}
 					// Closes at once, as the install isn't waited for: it takes minutes, and this Mac says when it ends.
 					onPrimary={() => {
@@ -684,6 +709,7 @@ export const ClaudeConfigChoice = observer(function ClaudeConfigChoice({
 				/>
 			)),
 		);
+	const gitBy = gitInstall(checked);
 	return (
 		<>
 			<h3 className={styles.heading} data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.heading">
@@ -824,6 +850,39 @@ export const ClaudeConfigChoice = observer(function ClaudeConfigChoice({
 					</div>
 				</>
 			)}
+			{/* Said apart from the missing tools: nothing waits for git, which the device's SoloCrew folder needs. */}
+			{checked?.git === false && device !== null && (
+				<>
+					<p className={styles.problem} data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.git-missing">
+						{i18n._(M.GIT_MISSING_ON_DEVICE_DESCRIPTOR, {device: device.name})}
+					</p>
+					{checked.homebrew === false && (
+						<p
+							className={styles.description}
+							data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.git-with-homebrew"
+						>
+							{i18n._(M.GIT_WITH_HOMEBREW_DESCRIPTOR, {device: device.name})}
+						</p>
+					)}
+					{gitBy !== null && (
+						<div
+							className={styles.actions}
+							data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.git-install"
+						>
+							<Button
+								variant="secondary"
+								small
+								submitting={installing === gitBy}
+								disabled={disabled || (installing !== null && installing !== gitBy)}
+								onClick={() => (gitBy === 'homebrew' ? installHomebrew(device) : install(device, 'git'))}
+								data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.button.install-git"
+							>
+								{i18n._(INSTALL_BUTTONS[gitBy], {device: device.name})}
+							</Button>
+						</div>
+					)}
+				</>
+			)}
 			{device !== null && (
 				<DeviceInstallStatus
 					device={device}
@@ -865,6 +924,33 @@ interface PageProps {
 
 const FolderPage = observer(({desktop, state, onState}: PageProps) => {
 	const {i18n} = useLingui();
+	// What Install git came to: Apple's installer opening, opened (it runs on its own), or why it couldn't.
+	const [installer, setInstaller] = useState<'opening' | {readonly error: string | null} | null>(null);
+	// Check again running, or failed: the git line still says what the last reading found.
+	const [checking, setChecking] = useState<'running' | 'failed' | null>(null);
+	const installGit = async () => {
+		setInstaller('opening');
+		try {
+			await desktop.installGit();
+			setInstaller({error: null});
+		} catch (error) {
+			setInstaller({error: errorReason(error)});
+		}
+	};
+	// Reading the state makes the folder a repository once git is there.
+	const checkAgain = async () => {
+		setChecking('running');
+		try {
+			onState(await desktop.state());
+			setChecking(null);
+		} catch {
+			setChecking('failed');
+		}
+	};
+	const {git} = state;
+	let gitLine = i18n._(M.FOLDER_GIT_REPOSITORY_DESCRIPTOR);
+	if (git.state === 'missing') gitLine = i18n._(M.FOLDER_GIT_MISSING_DESCRIPTOR);
+	else if (git.state === 'failed') gitLine = i18n._(M.FOLDER_GIT_FAILED_DESCRIPTOR, {reason: git.reason});
 	return (
 		<section className={styles.section} data-flx="solocrew.solo-crew-settings-modal.folder-page.section">
 			<h3 className={styles.heading} data-flx="solocrew.solo-crew-settings-modal.folder-page.heading">
@@ -886,6 +972,59 @@ const FolderPage = observer(({desktop, state, onState}: PageProps) => {
 					{i18n._(M.CHANGE_FOLDER_DESCRIPTOR)}
 				</Button>
 			</div>
+			<p
+				className={git.state === 'repository' ? styles.description : styles.problem}
+				role="status"
+				data-flx="solocrew.solo-crew-settings-modal.folder-page.git"
+			>
+				{gitLine}
+			</p>
+			{git.state !== 'repository' && (
+				<>
+					{checking === 'failed' && (
+						<p
+							className={styles.problem}
+							role="alert"
+							data-flx="solocrew.solo-crew-settings-modal.folder-page.git-check-failed"
+						>
+							{i18n._(M.STATE_FAILED_DESCRIPTOR)}
+						</p>
+					)}
+					{git.state === 'missing' && installer !== null && installer !== 'opening' && (
+						<p
+							className={installer.error === null ? styles.description : styles.problem}
+							role={installer.error === null ? 'status' : 'alert'}
+							data-flx="solocrew.solo-crew-settings-modal.folder-page.git-installer"
+						>
+							{installer.error === null
+								? i18n._(M.GIT_INSTALLER_OPENED_DESCRIPTOR)
+								: i18n._(M.GIT_INSTALLER_FAILED_DESCRIPTOR, {reason: installer.error})}
+						</p>
+					)}
+					<div className={styles.actions} data-flx="solocrew.solo-crew-settings-modal.folder-page.git-actions">
+						{git.state === 'missing' && (
+							<Button
+								variant="secondary"
+								small
+								submitting={installer === 'opening'}
+								onClick={installGit}
+								data-flx="solocrew.solo-crew-settings-modal.folder-page.button.install-git"
+							>
+								{i18n._(M.INSTALL_GIT_DESCRIPTOR)}
+							</Button>
+						)}
+						<Button
+							variant="secondary"
+							small
+							submitting={checking === 'running'}
+							onClick={checkAgain}
+							data-flx="solocrew.solo-crew-settings-modal.folder-page.button.check-git"
+						>
+							{i18n._(M.CHECK_AGAIN_DESCRIPTOR)}
+						</Button>
+					</div>
+				</>
+			)}
 		</section>
 	);
 });
@@ -981,9 +1120,7 @@ const BotStatusView = observer((props: BotStatusProps) => {
 		'id' in record &&
 		((agentSetup.setup.running && agentSetup.agentId === record.id) ||
 			(deviceStewardSetup.setup.running && deviceStewardSetup.stewardId === record.id));
-	// A Steward on a device whose new bot no try has added to its crew yet looks set up, but isn't.
-	const setUp = isSetUp(record) && !('id' in record && deviceStewardSetup.botsToAdd.includes(record.id));
-	const problem = status.problem ?? (setUp || elsewhere || creating ? null : 'not-set-up');
+	const problem = status.problem ?? (isSetUp(record) || elsewhere || creating ? null : 'not-set-up');
 	const notes =
 		onSkipPermissions === undefined
 			? []
@@ -1404,8 +1541,9 @@ const AgentsPage = observer(({desktop, state, onAgent}: AgentsPageProps) => {
 					key={agent.id}
 					desktop={desktop}
 					agent={agent}
-					// Once set up, as on the Steward's page: an unfinished agent's choice is made when Create an
-					// Agent finishes it, whose try would save its own over one made here.
+					// Once set up, as on the Steward's page: an unfinished agent's choice, one whose new bot isn't in
+					// its crew yet included, is made when Create an Agent finishes it, whose try would save its own
+					// over one made here.
 					onSaved={isSetUp(agent) ? onAgent : undefined}
 					// Only this account's set-up agents on this server: Create an Agent finishes an unfinished
 					// one, and another account's isn't this one's to change.
@@ -1453,11 +1591,12 @@ const SpriteSetupView = observer(({desktop, state, onState, picked, onPick}: Set
 
 	const create = async () => {
 		if (!ready || claudeConfig === null || ownerId === null) return;
-		await withSignedInPost(ownerId, (post, apiUrl) =>
+		await withSignedInPost(ownerId, (post, apiUrl, _patch, _remove, put) =>
 			spriteSetup.run(
 				(unsaved) =>
 					setUpSprite(
 						post,
+						put,
 						desktop,
 						{
 							claudeConfig,
@@ -1625,7 +1764,8 @@ const StewardsPage = observer((props: StewardsPageProps) => {
 			</Button>
 		);
 	};
-	// This Mac's Steward's status once it is set up, as before; its setup until then.
+	// This Mac's Steward's status once it is set up, as before; its setup until then, also while its new bot
+	// is yet to join its crew, where Create adds it.
 	const sprite = isSetUp(state.sprite) && !spriteSetup.running ? state.sprite : null;
 	// The line about the mark goes with the marks: shown once any Steward has one, as this Mac's always
 	// does once its status is shown, which is only when it is set up, and above its setup while resident.
@@ -1677,7 +1817,7 @@ const StewardsPage = observer((props: StewardsPageProps) => {
 					steward={steward}
 					// Once set up, as an agent's: an unfinished one's choice, one whose new bot isn't in its crew yet
 					// included, is made when its form finishes it, which would save the form's over this one's.
-					onSaved={isSetUp(steward) && !deviceStewardSetup.botsToAdd.includes(steward.id) ? onSteward : undefined}
+					onSaved={isSetUp(steward) ? onSteward : undefined}
 					extraActions={residentControl(steward, steward.id)}
 					data-flx="solocrew.solo-crew-settings-modal.stewards-page.device-steward-status-view"
 				/>

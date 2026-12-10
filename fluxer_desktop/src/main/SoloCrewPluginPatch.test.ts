@@ -2,7 +2,9 @@
 
 import {readFileSync} from 'node:fs';
 import path from 'node:path';
+import {spriteEnvText} from '@electron/main/SoloCrewHome';
 import {
+	BOT_TOKEN_MARKER,
 	FLUXER_ENDPOINT_MARKER,
 	PERMISSION_TEXT_MARKER,
 	patchDiscordPluginSource,
@@ -13,6 +15,11 @@ import {describe, expect, it} from 'vitest';
 
 const VANILLA = readFileSync(path.join(__dirname, '__fixtures__', 'discord-plugin-server.ts.txt'), 'utf8');
 const ENV_LOOP = '    if (m && process.env[m[1]] === undefined) process.env[m[1]] = m[2]';
+// The plugin's own token line, which every patch leaves as it is.
+const TOKEN_LINE = 'const TOKEN = process.env.DISCORD_BOT_TOKEN';
+const TOKEN = 'MTIzNDU2Nzg5MDEyMzQ1Njc4.GabcDE.fake_token-for-tests_only';
+const OTHER_TOKEN = 'OTg3NjU0MzIxMDk4NzY1NDMy.GxyzAB.another_bot-sharing-the-copy';
+const API_URL = 'https://chat.example.com/api/v10';
 // biome-ignore lint/suspicious/noTemplateCurlyInString: plugin source, not a template
 const PERMISSION_LINE = '    const text = `🔐 Permission: ${tool_name}`';
 // The inbound message's meta as the plugin has it, and with the thread fields.
@@ -32,11 +39,36 @@ function patched(source: string): string {
 	return result.source;
 }
 
-/** Our full patch with the permission text taken out again: what the older private script leaves. */
+/** `source` without the token edit's line: what a SoloCrew before the token's name left. */
+function withoutTokenEdit(source: string): string {
+	return source.replace(/^.*\/\*solocrew-bot-token\*\/\n/m, '');
+}
+
+/** Our full patch without the token edit and the permission text: what the older private script leaves. */
 function endpointOnly(): string {
-	return patched(VANILLA).replace(
+	return withoutTokenEdit(patched(VANILLA)).replace(
 		/ {4}const text = fluxerEndpoint [^\n]*\n[^\n]*\n[^\n]*`🔐 Permission: \$\{tool_name\}`/,
 		PERMISSION_LINE,
+	);
+}
+
+/**
+ * Runs only the plugin's lines from its .env file's name through its token line, with `env` as the
+ * state folder's .env and `environment` as what the session sets itself, and returns the token the
+ * plugin would log in with.
+ */
+function tokenFrom(source: string, env: string, environment: Record<string, string> = {}): unknown {
+	const start = source.indexOf("const ENV_FILE = join(STATE_DIR, '.env')");
+	const end = source.indexOf(TOKEN_LINE);
+	if (start === -1 || end < start) throw new Error('no .env loading before the token line');
+	const {code} = transformSync(source.slice(start, end + TOKEN_LINE.length), {loader: 'ts'});
+	const run = new Function('process', 'join', 'STATE_DIR', 'readFileSync', 'chmodSync', `${code}\nreturn TOKEN`);
+	return run(
+		{env: {...environment}},
+		path.join,
+		'/state',
+		() => env,
+		() => undefined,
 	);
 }
 
@@ -110,14 +142,55 @@ describe('patchDiscordPluginSource', () => {
 
 	it('leaves a fully patched file alone', () => {
 		const full = patched(VANILLA);
-		expect([FLUXER_ENDPOINT_MARKER, PERMISSION_TEXT_MARKER, THREAD_METADATA_MARKER].map((m) => count(full, m))).toEqual(
-			[1, 1, 1],
-		);
+		expect(
+			[FLUXER_ENDPOINT_MARKER, BOT_TOKEN_MARKER, PERMISSION_TEXT_MARKER, THREAD_METADATA_MARKER].map((m) =>
+				count(full, m),
+			),
+		).toEqual([1, 1, 1, 1]);
 		expect(patchDiscordPluginSource(full)).toEqual({
 			status: 'already-patched',
 			permissionText: 'present',
 			threadMetadata: 'present',
 		});
+	});
+
+	it('takes the token from SoloCrew’s name, right before the plugin’s own token line, which stays as it is', () => {
+		const source = patched(VANILLA);
+		expect(count(source, `\n${TOKEN_LINE}\n`)).toBe(1);
+		expect(source).toContain(`${BOT_TOKEN_MARKER}\n${TOKEN_LINE}\n`);
+		// A .env as SoloCrew writes it: the token, under its name only, and the server's address.
+		const env = spriteEnvText(TOKEN, API_URL);
+		expect(tokenFrom(source, env)).toBe(TOKEN);
+		// The plugin as shipped finds no token, and stops before it logs in anywhere.
+		expect(tokenFrom(VANILLA, env)).toBeUndefined();
+		// Nor does the patched one without the address, where its client would still talk to Discord.
+		expect(tokenFrom(source, spriteEnvText(TOKEN, null))).toBeUndefined();
+		// A session that sets DISCORD_BOT_TOKEN itself, as another bot sharing the copy does, keeps it.
+		expect(tokenFrom(source, `DISCORD_BOT_TOKEN=${OTHER_TOKEN}\n`)).toBe(OTHER_TOKEN);
+		expect(tokenFrom(source, '', {DISCORD_BOT_TOKEN: OTHER_TOKEN})).toBe(OTHER_TOKEN);
+		// SoloCrew's name wins over the plugin's own, in the .env or set by the session, so that one never
+		// reaches the server.
+		expect(tokenFrom(source, `DISCORD_BOT_TOKEN=${OTHER_TOKEN}\n${env}`)).toBe(TOKEN);
+		expect(tokenFrom(source, env, {DISCORD_BOT_TOKEN: OTHER_TOKEN})).toBe(TOKEN);
+	});
+
+	it('adds only the token edit to a copy patched before it', () => {
+		const earlier = withoutTokenEdit(patched(VANILLA));
+		expect(earlier).toContain(FLUXER_ENDPOINT_MARKER);
+		expect(patchDiscordPluginSource(earlier)).toMatchObject({
+			status: 'patched',
+			permissionText: 'present',
+			threadMetadata: 'present',
+		});
+		expect(patched(earlier)).toBe(patched(VANILLA));
+	});
+
+	it('refuses a copy with the endpoint marker whose token line is gone or doubled', () => {
+		const earlier = withoutTokenEdit(patched(VANILLA));
+		expect(patchDiscordPluginSource(earlier.replace(TOKEN_LINE, 'const TOKEN = readToken()'))).toEqual({
+			status: 'incompatible',
+		});
+		expect(patchDiscordPluginSource(`${earlier}\n${TOKEN_LINE}\n`)).toEqual({status: 'incompatible'});
 	});
 
 	it('adds the thread fields to each message, and still compiles', () => {
@@ -167,9 +240,10 @@ describe('patchDiscordPluginSource', () => {
 		expect(source).not.toContain(THREAD_METADATA_MARKER);
 	});
 
-	it('adds only the permission text to a file the older script patched', () => {
+	it('adds the token edit and the permission text to a file the older script patched', () => {
 		const older = endpointOnly();
 		expect(older).toContain(FLUXER_ENDPOINT_MARKER);
+		expect(older).not.toContain(BOT_TOKEN_MARKER);
 		expect(older).not.toContain(PERMISSION_TEXT_MARKER);
 		const result = patchDiscordPluginSource(older);
 		expect(result).toMatchObject({status: 'patched', permissionText: 'added'});
@@ -181,23 +255,25 @@ describe('patchDiscordPluginSource', () => {
 		const result = patchDiscordPluginSource(moved);
 		expect(result).toMatchObject({status: 'patched', permissionText: 'unsupported'});
 		expect(patched(moved)).toContain(FLUXER_ENDPOINT_MARKER);
+	});
+
+	it('refuses a copy with the endpoint marker but not the endpoint code, whatever other markers it has', () => {
+		// Such a copy talks to Discord, and would log in there with whatever token it reads.
 		const markerOnly = VANILLA.replace(
 			"const ENV_FILE = join(STATE_DIR, '.env')",
 			`const ENV_FILE = join(STATE_DIR, '.env') ${FLUXER_ENDPOINT_MARKER}`,
 		);
-		expect(patchDiscordPluginSource(markerOnly)).toMatchObject({
-			status: 'patched',
-			permissionText: 'unsupported',
-			threadMetadata: 'added',
+		expect(patchDiscordPluginSource(markerOnly)).toEqual({status: 'incompatible'});
+		const tokenEdit = patched(VANILLA)
+			.split('\n')
+			.find((line) => line.includes(BOT_TOKEN_MARKER));
+		expect(patchDiscordPluginSource(markerOnly.replace(TOKEN_LINE, `${tokenEdit}\n${TOKEN_LINE}`))).toEqual({
+			status: 'incompatible',
 		});
-		// Only the thread fields, which work without the endpoint edit, go in.
-		expect(patched(markerOnly).replace(THREAD_FIELDS, MESSAGE_META)).toBe(markerOnly);
-		const withThreads = markerOnly.replace(MESSAGE_META, THREAD_FIELDS);
-		expect(patchDiscordPluginSource(withThreads)).toEqual({
-			status: 'already-patched',
-			permissionText: 'unsupported',
-			threadMetadata: 'present',
-		});
+		// Fully patched, then without the client options that point it at the server.
+		const unrouted = patched(VANILLA).replace(/^ {2}\.\.\.\(fluxerEndpoint \? \{\n[\s\S]*?^ {2}\} : \{\}\),\n/m, '');
+		expect(unrouted).not.toBe(patched(VANILLA));
+		expect(patchDiscordPluginSource(unrouted)).toEqual({status: 'incompatible'});
 	});
 
 	it('changes nothing when an endpoint anchor is gone', () => {

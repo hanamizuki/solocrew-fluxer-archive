@@ -3,6 +3,7 @@
 import i18n from '@app/app/I18n';
 import Config from '@app/features/app/config/Config';
 import {getTranslationDomGuardStats} from '@app/features/i18n/utils/TranslationDomGuard';
+import {SOLOCREW_BUILD_COMMIT} from '@app/features/platform/types/Env';
 import {Logger} from '@app/features/platform/utils/AppLogger';
 import {getFluxerDebugObject} from '@app/features/platform/utils/FluxerDebugGlobal';
 import {getElectronAPI, isDesktop} from '@app/features/ui/utils/NativeUtils';
@@ -259,6 +260,12 @@ function formatTranslationDomGuardFires(): string {
 	return `Translation guard ${fires} (${guard.lastPath ?? 'unknown'})`;
 }
 
+// fork: the desktop version with the commit our build came from (fork/desktop-mac.sh), as the About panel
+// shows it: "2026.1128.359 (abc1234)".
+export function formatDesktopVersion(version: string): string {
+	return SOLOCREW_BUILD_COMMIT ? `${version} (${SOLOCREW_BUILD_COMMIT})` : version;
+}
+
 export function formatClientBuildInfo(info: ClientInfo, options: {unknownLabel?: string} = {}): string {
 	const releaseChannel = formatReleaseChannelLabel(Config.RELEASE_CHANNEL);
 	const buildVersion = Config.BUILD_VERSION || 'dev';
@@ -275,7 +282,7 @@ export function formatClientBuildInfo(info: ClientInfo, options: {unknownLabel?:
 	const primaryDesktopChannel = desktopChannel ?? releaseChannel;
 	const webChannelPrefix = hasDesktopBuild && primaryDesktopChannel === releaseChannel ? '' : `${releaseChannel} `;
 	const parts = [
-		info.desktopVersion ? `${primaryDesktopChannel} Desktop ${info.desktopVersion}` : '',
+		info.desktopVersion ? `${primaryDesktopChannel} Desktop ${formatDesktopVersion(info.desktopVersion)}` : '',
 		`${webChannelPrefix}Web ${buildVersion}`,
 		osDescription,
 		shouldShowBrowserInfo ? browserInfo : '',

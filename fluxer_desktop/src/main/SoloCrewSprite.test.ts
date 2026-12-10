@@ -276,7 +276,7 @@ describe('the window script, in every login shell', () => {
 			'{',
 			'for a; do printf "arg=%s\\n" "$a"; done',
 			'printf "bun=%s\\n" "$(command -v bun)"',
-			'for name in CLAUDE_CONFIG_DIR DISCORD_BOT_TOKEN DISCORD_ACCESS_MODE DISCORD_STATE_DIR CLAUDE_CODE_EFFORT_LEVEL CLAUDE_CODE_PLUGIN_CACHE_DIR CLAUDE_CODE_PLUGIN_SEED_DIR CLAUDE_CODE_PLUGIN_DIRS; do',
+			'for name in CLAUDE_CONFIG_DIR DISCORD_BOT_TOKEN SOLOCREW_BOT_TOKEN DISCORD_ACCESS_MODE DISCORD_STATE_DIR CLAUDE_CODE_EFFORT_LEVEL CLAUDE_CODE_PLUGIN_CACHE_DIR CLAUDE_CODE_PLUGIN_SEED_DIR CLAUDE_CODE_PLUGIN_DIRS; do',
 			// biome-ignore lint/suspicious/noTemplateCurlyInString: a shell script, not a template
 			'  eval "set=\\${$name+x}"; eval "value=\\${$name}"',
 			'  if [ -n "$set" ]; then printf "%s=%s\\n" "$name" "$value"; else printf "%s unset\\n" "$name"; fi',
@@ -301,6 +301,8 @@ describe('the window script, in every login shell', () => {
 	const inherited = {
 		CLAUDE_CONFIG_DIR: '/somewhere/else',
 		DISCORD_BOT_TOKEN: 'inherited-token',
+		// It would outrank the state folder's .env, whose values the plugin takes only when unset.
+		SOLOCREW_BOT_TOKEN: 'inherited-token',
 		DISCORD_ACCESS_MODE: 'static',
 		CLAUDE_CODE_EFFORT_LEVEL: 'max',
 		CLAUDE_CODE_PLUGIN_CACHE_DIR: '/somewhere/plugins',
@@ -346,6 +348,7 @@ describe('the window script, in every login shell', () => {
 					`bun=${extra}/bun`,
 					`CLAUDE_CONFIG_DIR=${awkward}`,
 					'DISCORD_BOT_TOKEN unset',
+					'SOLOCREW_BOT_TOKEN unset',
 					'DISCORD_ACCESS_MODE unset',
 					`DISCORD_STATE_DIR=${awkward}/state`,
 					'CLAUDE_CODE_EFFORT_LEVEL=max',
@@ -369,6 +372,7 @@ describe('the window script, in every login shell', () => {
 					`bun=${system}/bun`,
 					'CLAUDE_CONFIG_DIR unset',
 					'DISCORD_BOT_TOKEN unset',
+					'SOLOCREW_BOT_TOKEN unset',
 					'DISCORD_ACCESS_MODE unset',
 					'DISCORD_STATE_DIR=/state',
 					'CLAUDE_CODE_EFFORT_LEVEL=max',
@@ -1094,6 +1098,23 @@ describe('checking and starting the Steward, with every command answered by the 
 		expect(existsSync(path.join(config(), '.claude.json'))).toBe(false);
 	});
 
+	it('writes the config’s instructions and skills right before Claude’s state file, and starts when that fails', async () => {
+		const {paths} = fakeMac({tools: ['tmux', 'claude', 'bun']});
+		const stateFile = path.join(config(), '.claude.json');
+		const prepared: Array<boolean> = [];
+		const applyConfig = async () => {
+			prepared.push(existsSync(stateFile));
+		};
+		await expect(start(paths, {applyConfig})).resolves.toMatchObject({problem: null});
+		expect(prepared).toEqual([false]);
+		expect(JSON.parse(readFileSync(stateFile, 'utf8'))).toMatchObject({hasCompletedOnboarding: true});
+		rmSync(stateFile);
+		const failing = () => Promise.reject(new Error('No space left on device'));
+		await expect(start(paths, {applyConfig: failing})).resolves.toMatchObject({problem: null});
+		expect(JSON.parse(readFileSync(stateFile, 'utf8'))).toMatchObject({hasCompletedOnboarding: true});
+		expect(fake.warnings).toContain('Could not write the config’s instructions and skills before a start');
+	});
+
 	it('marks onboarding complete and trusts the resolved SoloCrew folder in a custom config’s .claude.json', async () => {
 		const {paths} = fakeMac({tools: ['tmux', 'claude', 'bun']});
 		const workspace = path.join(root, 'SoloCrew');
@@ -1487,7 +1508,7 @@ describe('checking and starting the Steward, with every command answered by the 
 			const dir = agentStateDir(paths, agent.id);
 			expect(statSync(dir).mode & 0o777).toBe(0o700);
 			expect(statSync(path.join(dir, '.env')).mode & 0o777).toBe(0o600);
-			expect(readFileSync(path.join(dir, '.env'), 'utf8')).toContain(`DISCORD_BOT_TOKEN=${token(agent.id)}\n`);
+			expect(readFileSync(path.join(dir, '.env'), 'utf8')).toContain(`SOLOCREW_BOT_TOKEN=${token(agent.id)}\n`);
 			expect(JSON.parse(readFileSync(path.join(dir, 'access.json'), 'utf8')).groups).toEqual({
 				[agent.channelId]: {requireMention: false, allowFrom: ['5']},
 			});
@@ -1763,6 +1784,49 @@ describe('checking and starting the Steward, with every command answered by the 
 			listing([inRepo, own]);
 			await expect(startAlpha(paths, path.join(worktree, 'notes'))).resolves.toMatchObject({problem: null});
 			expect([patched(inRepo), patched(own)]).toEqual([false, true]);
+		});
+
+		// The SoloCrew folder as SoloCrew makes it, a repository: every folder in it is in its checkout.
+		const soloCrewRepository = () => mkdirSync(path.join(root, 'SoloCrew', '.git'), {recursive: true});
+
+		it('takes the Steward’s copy for an agent in workspace/ once the SoloCrew folder is a repository', async () => {
+			const {paths} = fakeMac({tools: ['tmux', 'claude', 'bun']});
+			soloCrewRepository();
+			mkdirSync(alpha(), {recursive: true});
+			// Installed for the SoloCrew folder, where the Steward runs.
+			const steward = copyFor(path.join(root, 'SoloCrew'), true);
+			listing([steward]);
+			await expect(startAlpha(paths)).resolves.toMatchObject({problem: null});
+			expect(patched(steward)).toBe(true);
+			expect(installsOrEnables()).toEqual([]);
+			// Its folder trusted, and the repository's top, where Claude Code keys trust in a repository.
+			const state = JSON.parse(readFileSync(path.join(config(), '.claude.json'), 'utf8'));
+			expect(Object.keys(state.projects).sort()).toEqual(
+				[realpathSync(alpha()), realpathSync(path.join(root, 'SoloCrew'))].sort(),
+			);
+		});
+
+		it('takes an agent’s copy for the Steward once the SoloCrew folder is a repository', async () => {
+			const {paths} = fakeMac({tools: ['tmux', 'claude', 'bun']});
+			soloCrewRepository();
+			const agent = copyFor(alpha(), true);
+			listing([agent]);
+			await expect(start(paths)).resolves.toMatchObject({problem: null});
+			expect(patched(agent)).toBe(true);
+			expect(installsOrEnables()).toEqual([]);
+		});
+
+		it('refuses an agent in workspace/ when the SoloCrew folder’s settings add plugin folders, once it is a repository', async () => {
+			const {paths} = fakeMac({tools: ['tmux', 'claude', 'bun']});
+			listing([copyFor(alpha(), true)]);
+			// Where claude keeps the local scope of every folder in the repository.
+			const local = path.join(root, 'SoloCrew', '.claude', 'settings.local.json');
+			mkdirSync(path.dirname(local), {recursive: true});
+			writeFileSync(local, JSON.stringify({env: {CLAUDE_CODE_PLUGIN_DIRS: '/Users/someone/plugins'}}));
+			// Not a repository yet: claude reads that file only in the SoloCrew folder itself.
+			await expect(startAlpha(paths)).resolves.toMatchObject({problem: null});
+			soloCrewRepository();
+			await expect(startAlpha(paths)).rejects.toThrow(`${local} sets other folders Claude Code loads plugins from`);
 		});
 
 		it('passes over a listed copy that is gone, as claude does', async () => {

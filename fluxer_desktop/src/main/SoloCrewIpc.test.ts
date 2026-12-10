@@ -17,6 +17,7 @@ import {
 import os from 'node:os';
 import path from 'node:path';
 import {chatModeInstructions, stewardInstructions} from '@electron/main/SoloCrewChatModes';
+import {installGit, makeRepository} from '@electron/main/SoloCrewGit';
 import {
 	mergeAgent,
 	mergeSprite,
@@ -30,6 +31,7 @@ import {
 	deviceAgentStatus,
 	deviceClaudeConfigs,
 	holdOnDevice,
+	repositoryOnDevice,
 	restoreOnDevice,
 	startOnDevice,
 	stopOnDevice,
@@ -114,9 +116,17 @@ vi.mock('@electron/main/SoloCrewRemote', async (importOriginal) => ({
 	deviceAgentStatus: vi.fn(),
 	deviceClaudeConfigs: vi.fn(),
 	holdOnDevice: vi.fn(),
+	repositoryOnDevice: vi.fn(),
 	restoreOnDevice: vi.fn(),
 	startOnDevice: vi.fn(),
 	stopOnDevice: vi.fn(),
+}));
+// The SoloCrew folder made a repository and git's installer, which SoloCrewGit's own tests run: here
+// only the calls.
+vi.mock('@electron/main/SoloCrewGit', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@electron/main/SoloCrewGit')>()),
+	installGit: vi.fn(),
+	makeRepository: vi.fn(async () => ({state: 'repository'})),
 }));
 
 const platform = Object.getOwnPropertyDescriptor(process, 'platform');
@@ -218,10 +228,43 @@ describe('registerSoloCrewHandlers', () => {
 		writeFileSync(file, '');
 		const unreachable = path.join(file, 'SoloCrew');
 		await writeSoloCrewConfig(soloCrewPaths(), {workspace: unreachable, claudeConfigs: [], sprite: null, agents: []});
+		vi.mocked(makeRepository).mockClear();
 		await expect(handlers.get(SOLOCREW_CHANNELS.state)?.({trusted: true})).resolves.toMatchObject({
 			workspace: unreachable,
+			git: {state: 'failed', reason: 'The SoloCrew folder couldn’t be made (ENOTDIR)'},
 		});
+		expect(makeRepository).not.toHaveBeenCalled();
 		await writeSoloCrewConfig(soloCrewPaths(), {workspace: WORKSPACE, claudeConfigs: [], sprite: null, agents: []});
+	});
+
+	it('makes the SoloCrew folder a repository with it, and says whether it is one', async () => {
+		vi.mocked(makeRepository).mockClear();
+		const state = (await handlers.get(SOLOCREW_CHANNELS.state)?.({trusted: true})) as SoloCrewState;
+		expect(state.git).toEqual({state: 'repository'});
+		expect(makeRepository).toHaveBeenCalledWith(WORKSPACE);
+		// Without git, every reading of the state tries again, as once git is installed.
+		vi.mocked(makeRepository).mockResolvedValueOnce({state: 'missing'});
+		await expect(handlers.get(SOLOCREW_CHANNELS.state)?.({trusted: true})).resolves.toMatchObject({
+			git: {state: 'missing'},
+		});
+		// A folder picked is made one as soon as it is.
+		const picked = path.join(home, 'Picked', 'SoloCrew');
+		vi.mocked(dialog.showOpenDialog).mockResolvedValueOnce({canceled: false, filePaths: [picked]});
+		await handlers.get(SOLOCREW_CHANNELS.chooseWorkspace)?.({trusted: true});
+		expect(makeRepository).toHaveBeenLastCalledWith(picked);
+		await writeSoloCrewConfig(soloCrewPaths(), {workspace: WORKSPACE, claudeConfigs: [], sprite: null, agents: []});
+	});
+
+	it('opens Apple’s installer for git when asked, and says why it couldn’t', async () => {
+		vi.mocked(installGit).mockResolvedValueOnce();
+		await expect(handlers.get(SOLOCREW_CHANNELS.installGit)?.({trusted: true})).resolves.toBeUndefined();
+		vi.mocked(installGit).mockRejectedValueOnce(
+			new Error('xcode-select: note: Command line tools are already installed.'),
+		);
+		await expect(handlers.get(SOLOCREW_CHANNELS.installGit)?.({trusted: true})).rejects.toThrow(
+			'Command line tools are already installed',
+		);
+		expect(installGit).toHaveBeenCalledTimes(2);
 	});
 
 	it('offers the SoloCrew folder’s own config first, even before it exists, then ~/.claude, then the user’s', async () => {
@@ -473,7 +516,7 @@ describe('agents', () => {
 		// The token is in the agent's own state folder only.
 		const stateDir = path.join(home, 'data', 'agents', created.id);
 		expect(readFileSync(path.join(stateDir, '.env'), 'utf8')).toBe(
-			`DISCORD_BOT_TOKEN=${TOKEN}\nDISCORD_API_URL=${SERVER}\n`,
+			`SOLOCREW_BOT_TOKEN=${TOKEN}\nDISCORD_API_URL=${SERVER}\n`,
 		);
 		expect(statSync(stateDir).mode & 0o777).toBe(0o700);
 		expect(statSync(path.join(stateDir, '.env')).mode & 0o777).toBe(0o600);
@@ -687,6 +730,8 @@ describe('agents', () => {
 			model: 'sonnet',
 			effort: 'high',
 			instructions: chatModeInstructions('thread', '4'),
+			// What writes its config's instructions and skills right before its state file is prepared.
+			applyConfig: expect.any(Function),
 		};
 		vi.mocked(startSprite).mockResolvedValueOnce(running);
 		await expect(call(SOLOCREW_CHANNELS.startAgent, agent.id)).resolves.toEqual(running);
@@ -1207,7 +1252,7 @@ describe('agents', () => {
 		} finally {
 			atomic.failConfig = null;
 		}
-		expect(readFileSync(env, 'utf8')).toContain(`DISCORD_BOT_TOKEN=${TOKEN}\n`);
+		expect(readFileSync(env, 'utf8')).toContain(`SOLOCREW_BOT_TOKEN=${TOKEN}\n`);
 		const state = (await call(SOLOCREW_CHANNELS.state)) as SoloCrewState;
 		expect(state.agents).toMatchObject([{id: scout.id, applicationId: '1', botId: '12'}]);
 	});
@@ -1223,7 +1268,7 @@ describe('agents', () => {
 		} finally {
 			atomic.failConfig = null;
 		}
-		expect(readFileSync(env, 'utf8')).toContain(`DISCORD_BOT_TOKEN=${TOKEN}\n`);
+		expect(readFileSync(env, 'utf8')).toContain(`SOLOCREW_BOT_TOKEN=${TOKEN}\n`);
 	});
 
 	it('leaves no token for an agent that had none when the save giving it a bot can’t be written', async () => {
@@ -1311,7 +1356,7 @@ describe('agents', () => {
 			atomic.failConfig = null;
 			chmodSync(env, 0o600);
 		}
-		expect(readFileSync(env, 'utf8')).toContain(`DISCORD_BOT_TOKEN=${TOKEN}\n`);
+		expect(readFileSync(env, 'utf8')).toContain(`SOLOCREW_BOT_TOKEN=${TOKEN}\n`);
 	});
 
 	it('puts an agent’s token back when writing the new one fails after replacing it', async () => {
@@ -1328,7 +1373,7 @@ describe('agents', () => {
 		} finally {
 			atomic.failEnv = false;
 		}
-		expect(readFileSync(env, 'utf8')).toContain(`DISCORD_BOT_TOKEN=${TOKEN}\n`);
+		expect(readFileSync(env, 'utf8')).toContain(`SOLOCREW_BOT_TOKEN=${TOKEN}\n`);
 	});
 
 	it('refuses the Steward a bot an agent has on the same server', async () => {
@@ -1404,6 +1449,15 @@ describe('Stewards on devices', () => {
 		vi.mocked(spriteStatus).mockResolvedValue(failedStatus);
 	});
 
+	it('makes a paired device’s SoloCrew folder a repository when asked, and says whether it is one', async () => {
+		vi.mocked(repositoryOnDevice).mockReset().mockResolvedValueOnce({state: 'missing'});
+		await expect(call(SOLOCREW_CHANNELS.deviceGit, STUDIO.id)).resolves.toEqual({state: 'missing'});
+		expect(vi.mocked(repositoryOnDevice).mock.calls.map((args) => args[2])).toEqual([STUDIO]);
+		await expect(call(SOLOCREW_CHANNELS.deviceGit, randomUUID())).rejects.toThrow('Unknown device');
+		await expect(call(SOLOCREW_CHANNELS.deviceGit, 'local')).rejects.toThrow('Invalid device');
+		expect(repositoryOnDevice).toHaveBeenCalledTimes(1);
+	});
+
 	it('adds one Steward per paired device, with a Claude config that device offers, and keeps it there', async () => {
 		const paths = soloCrewPaths();
 		const first = {device: STUDIO.id, name: 'studio-steward', claudeConfig: THERE};
@@ -1464,7 +1518,7 @@ describe('Stewards on devices', () => {
 		// The token is in its own state folder here, which each start sends to the device.
 		const stateDir = path.join(home, 'data', 'agents', id);
 		expect(readFileSync(path.join(stateDir, '.env'), 'utf8')).toBe(
-			`DISCORD_BOT_TOKEN=${TOKEN}\nDISCORD_API_URL=${SERVER}\n`,
+			`SOLOCREW_BOT_TOKEN=${TOKEN}\nDISCORD_API_URL=${SERVER}\n`,
 		);
 		expect(statSync(path.join(stateDir, '.env')).mode & 0o777).toBe(0o600);
 		expect(readFileSync(soloCrewPaths().configFile, 'utf8')).not.toContain(TOKEN);
@@ -1626,6 +1680,7 @@ describe('Stewards on devices', () => {
 			model: null,
 			effort: null,
 			instructions: stewardInstructions('studio'),
+			applyConfig: expect.any(Function),
 		});
 		vi.mocked(deviceAgentStatus).mockResolvedValueOnce(running);
 		await expect(call(SOLOCREW_CHANNELS.deviceStewardStatus, steward.id)).resolves.toEqual(running);
@@ -1713,7 +1768,7 @@ describe('Stewards on devices', () => {
 		await expect(setResident(steward.id)).resolves.toMatchObject({resident: steward.id, stewards: [steward]});
 		for (const value of ['studio', 7, undefined]) await expect(setResident(value)).rejects.toThrow('Invalid Steward');
 		await expect(setResident(randomUUID())).rejects.toThrow('Unknown Steward');
-		// This Mac's Steward once its crew, channel and token are saved, as the window counts it set up.
+		// This Mac's Steward once its crew, channel and token are saved.
 		const config = await readSoloCrewConfig(paths);
 		const bot = {claudeConfig: OWN, applicationId: '8', botId: '82', ownerId: '5', apiUrl: SERVER, channelId: '40'};
 		await writeSoloCrewConfig(paths, {...config, sprite: mergeSprite(null, bot)});
@@ -1748,5 +1803,134 @@ describe('Stewards on devices', () => {
 			}
 			expect(JSON.parse(readFileSync(paths.configFile, 'utf8'))).toHaveProperty('resident', other);
 		}
+	});
+});
+
+describe('configs', () => {
+	const HARNESS = path.join(WORKSPACE, 'harness', 'claude');
+	const SHARED = path.join(WORKSPACE, 'configs', 'INSTRUCTIONS.md');
+	const call = (channel: string, value?: unknown, other?: unknown) =>
+		(handlers.get(channel) as (event: unknown, value?: unknown, other?: unknown) => Promise<unknown>)(
+			{trusted: true},
+			value,
+			other,
+		);
+
+	function shared(text: string): void {
+		mkdirSync(path.dirname(SHARED), {recursive: true});
+		writeFileSync(SHARED, text);
+	}
+
+	beforeEach(async () => {
+		await writeSoloCrewConfig(soloCrewPaths(), {workspace: WORKSPACE, claudeConfigs: [], sprite: null, agents: []});
+		rmSync(path.join(WORKSPACE, 'harness'), {recursive: true, force: true});
+		rmSync(path.join(WORKSPACE, 'configs'), {recursive: true, force: true});
+	});
+
+	it('offers the folders in harness/claude/ after the SoloCrew folder’s own and ~/.claude', async () => {
+		const {claudeConfigCandidates} = await import('@electron/main/SoloCrewIpc');
+		const someone = path.join(home, 'someone-else');
+		mkdirSync(path.join(someone, '.claude'), {recursive: true});
+		for (const name of ['writer', 'builder', '.hidden']) mkdirSync(path.join(HARNESS, name), {recursive: true});
+		writeFileSync(path.join(HARNESS, 'not-a-folder'), '');
+		const added = path.join(home, 'work-config');
+		const config = {workspace: WORKSPACE, claudeConfigs: [added], sprite: null, agents: []};
+		await expect(claudeConfigCandidates(config, someone)).resolves.toEqual([
+			path.join(HARNESS, 'steward'),
+			path.join(someone, '.claude'),
+			path.join(HARNESS, 'builder'),
+			path.join(HARNESS, 'writer'),
+			added,
+		]);
+	});
+
+	it('makes a config on this Mac, writes its name’s instructions into it, and offers it', async () => {
+		shared('Shared.\n');
+		const made = (await call(SOLOCREW_CHANNELS.newDeviceConfig, 'local', 'writer')) as {configs: Array<string>};
+		expect(made).toMatchObject({outcome: 'created', config: path.join(HARNESS, 'writer')});
+		expect(made.configs).toContain(path.join(HARNESS, 'writer'));
+		expect(statSync(path.join(HARNESS, 'writer')).mode & 0o777).toBe(0o700);
+		expect(readFileSync(path.join(HARNESS, 'writer', 'CLAUDE.md'), 'utf8')).toMatch(/\nShared\.\n$/);
+		// A folder of that name in another case is the one; steward is the SoloCrew folder's own already.
+		await expect(call(SOLOCREW_CHANNELS.newDeviceConfig, 'local', 'WRITER')).resolves.toMatchObject({
+			outcome: 'exists',
+			config: path.join(HARNESS, 'writer'),
+		});
+		await expect(call(SOLOCREW_CHANNELS.newDeviceConfig, 'local', 'steward')).rejects.toThrow('Invalid config name');
+	});
+
+	it('hands this Mac’s start what writes a managed config’s instructions, and leaves any other config alone', async () => {
+		const paths = soloCrewPaths();
+		const own = path.join(HARNESS, 'steward');
+		mkdirSync(own, {recursive: true});
+		shared('Shared.\n');
+		const record = {applicationId: '1', botId: '2', guildId: '3', channelId: '4', ownerId: '5'};
+		const apiUrl = 'https://chat.example.com/api/v10';
+		await writeSpriteEnv(paths.spriteStateDir, 'MTIzNDU2Nzg5MDEyMzQ1Njc4.GabcDE.fake_token-for-tests_only', apiUrl);
+		const startWith = async (claudeConfig: string) => {
+			const sprite = mergeSprite(null, {...record, claudeConfig, apiUrl});
+			await writeSoloCrewConfig(paths, {workspace: WORKSPACE, claudeConfigs: [claudeConfig], sprite, agents: []});
+			vi.mocked(startSprite).mockResolvedValueOnce(failedStatus);
+			await call(SOLOCREW_CHANNELS.start);
+			await vi.mocked(startSprite).mock.lastCall?.[1].applyConfig?.();
+		};
+		await startWith(own);
+		expect(readFileSync(path.join(own, 'CLAUDE.md'), 'utf8')).toMatch(/\nShared\.\n$/);
+		const elsewhere = path.join(home, 'elsewhere-config');
+		mkdirSync(elsewhere, {recursive: true});
+		await startWith(elsewhere);
+		expect(readdirSync(elsewhere)).toEqual([]);
+	});
+
+	it('lists this Mac’s configs and the names known, and saves a part only from the revision it was read at', async () => {
+		mkdirSync(path.join(HARNESS, 'builder'), {recursive: true});
+		const listed = (await call(SOLOCREW_CHANNELS.configs, 'local')) as {configs: Array<{name: string | null}>};
+		expect(listed).toMatchObject({outcome: 'listed'});
+		expect(listed.configs.map((entry) => entry.name)).toEqual(['steward', 'builder']);
+		await expect(call(SOLOCREW_CHANNELS.configNames)).resolves.toEqual([
+			{name: 'builder', shared: false},
+			{name: 'steward', shared: false},
+		]);
+		const save = {name: 'builder', text: 'Own.\n', revision: null};
+		const saved = (await call(SOLOCREW_CHANNELS.saveConfigInstructions, save)) as {revision: string};
+		expect(saved).toMatchObject({
+			outcome: 'saved',
+			applied: [{device: 'local', outcome: 'applied', configs: [{name: 'builder', instructions: 'current'}]}],
+		});
+		await expect(call(SOLOCREW_CHANNELS.configInstructions, 'builder')).resolves.toEqual({
+			text: 'Own.\n',
+			revision: saved.revision,
+		});
+		await expect(call(SOLOCREW_CHANNELS.saveConfigInstructions, {...save, text: 'Again.\n'})).resolves.toMatchObject({
+			outcome: 'changed',
+			text: 'Own.\n',
+		});
+		// Edited by hand, it stays until SoloCrew's is asked for, which puts it aside.
+		writeFileSync(path.join(HARNESS, 'builder', 'CLAUDE.md'), 'By hand.\n');
+		await expect(call(SOLOCREW_CHANNELS.applyConfig, 'builder', {device: 'local'})).resolves.toMatchObject([
+			{outcome: 'applied', configs: [{instructions: 'edited'}]},
+		]);
+		await expect(
+			call(SOLOCREW_CHANNELS.applyConfig, 'Builder', {device: 'local', replaceEdited: true}),
+		).resolves.toMatchObject([{outcome: 'applied', configs: [{instructions: 'current'}]}]);
+		expect(readdirSync(path.join(HARNESS, 'builder')).filter((name) => name.includes('.edited-'))).toHaveLength(1);
+	});
+
+	it('refuses a name, options or a device it doesn’t take before touching any file', async () => {
+		await expect(call(SOLOCREW_CHANNELS.configInstructions, '../x')).rejects.toThrow('Invalid config name');
+		await expect(call(SOLOCREW_CHANNELS.configInstructions, undefined)).rejects.toThrow('Invalid config name');
+		await expect(call(SOLOCREW_CHANNELS.applyConfig, 'a b')).rejects.toThrow('Invalid config name');
+		await expect(call(SOLOCREW_CHANNELS.applyConfig, 'builder', 'yes')).rejects.toThrow('Invalid apply options');
+		await expect(call(SOLOCREW_CHANNELS.applyConfig, 'builder', {replaceEdited: 1})).rejects.toThrow(
+			'Invalid apply options',
+		);
+		await expect(call(SOLOCREW_CHANNELS.applyConfig, 'builder', {device: randomUUID()})).rejects.toThrow(
+			'Unknown device',
+		);
+		await expect(call(SOLOCREW_CHANNELS.configs, randomUUID())).rejects.toThrow('Unknown device');
+		await expect(
+			call(SOLOCREW_CHANNELS.saveConfigInstructions, {name: '../x', text: 'x', revision: null}),
+		).rejects.toThrow('Invalid config name');
+		expect(existsSync(path.join(WORKSPACE, 'configs'))).toBe(false);
 	});
 });

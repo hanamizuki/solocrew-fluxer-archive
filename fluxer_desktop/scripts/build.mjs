@@ -76,6 +76,7 @@ function buildInfoDefines() {
 	return {
 		[BUILD_CHANNEL_DEFINE]: JSON.stringify(buildChannel),
 		'process.env.SOLOCREW_SOURCE_URL': JSON.stringify(process.env.SOLOCREW_SOURCE_URL || ''),
+		'process.env.SOLOCREW_INSTANCE_URL': JSON.stringify(process.env.SOLOCREW_INSTANCE_URL || ''),
 		'process.env.BUILD_VERSION': JSON.stringify(embeddedBuildVersion),
 		'process.env.FLUXER_MODULES': JSON.stringify(modulesEnabled ? '1' : ''),
 		'process.env.FLUXER_OFFLINE': JSON.stringify(offlineBuild ? '1' : ''),

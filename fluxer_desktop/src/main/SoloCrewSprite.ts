@@ -12,6 +12,7 @@ import {randomBytes} from 'node:crypto';
 import fs, {type FileHandle} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import {errorMessage} from '@electron/common/ErrorMessage';
 import {createChildLogger} from '@electron/common/Logger';
 import {fsyncDirectory, renameWithRetry, writeFileAtomically} from '@electron/main/AtomicFile';
 import {isDirectory, type SoloCrewPaths, writeSpriteAccess, writeSpriteEnv} from '@electron/main/SoloCrewHome';
@@ -53,7 +54,7 @@ const CLAUDE_WITHOUT_ASKING = `claude --dangerously-skip-permissions --settings 
 // one, which Claude Code finds with CLAUDE_CONFIG_DIR unset. sh has no aliases or functions to
 // slip flags in, and exec makes claude the login shell's own child.
 const LAUNCH_SCRIPT = [
-	'unset DISCORD_BOT_TOKEN DISCORD_ACCESS_MODE CLAUDE_CONFIG_DIR CLAUDE_CODE_PLUGIN_CACHE_DIR CLAUDE_CODE_PLUGIN_SEED_DIR CLAUDE_CODE_PLUGIN_DIRS',
+	'unset DISCORD_BOT_TOKEN SOLOCREW_BOT_TOKEN DISCORD_ACCESS_MODE CLAUDE_CONFIG_DIR CLAUDE_CODE_PLUGIN_CACHE_DIR CLAUDE_CODE_PLUGIN_SEED_DIR CLAUDE_CODE_PLUGIN_DIRS',
 	'[ -n "$SOLOCREW_CLAUDE_CONFIG_DIR" ] && export CLAUDE_CONFIG_DIR="$SOLOCREW_CLAUDE_CONFIG_DIR"',
 	'export DISCORD_STATE_DIR="$SOLOCREW_DISCORD_STATE_DIR"',
 	// Last on PATH, so the user's own bun wins over the one SoloCrew downloaded.
@@ -321,13 +322,25 @@ async function resolveToolchain(): Promise<Toolchain> {
 const STATUS_PROBE_TTL_MS = 60_000;
 let lastToolchain: {readonly at: number; readonly toolchain: Toolchain} | null = null;
 
+/** The last probe's toolchain while it is under a minute old. */
+function freshToolchain(): Toolchain | null {
+	const recent = lastToolchain;
+	return recent !== null && Date.now() - recent.at < STATUS_PROBE_TTL_MS ? recent.toolchain : null;
+}
+
 /** Status polls reuse a recent probe rather than start a login shell every few seconds. */
 export async function recentToolchain(): Promise<Toolchain> {
-	const recent = lastToolchain;
-	if (recent !== null && Date.now() - recent.at < STATUS_PROBE_TTL_MS && recent.toolchain.tools.tmux !== null) {
-		return recent.toolchain;
-	}
-	return resolveToolchain();
+	const fresh = freshToolchain();
+	return fresh !== null && fresh.tools.tmux !== null ? fresh : resolveToolchain();
+}
+
+/**
+ * The login shell's PATH from a recent probe, else a new one's. Unlike recentToolchain, also while tmux
+ * is missing: looking for git at every read of the settings would otherwise start a login shell each
+ * time on a Mac without the Command Line Tools.
+ */
+export async function recentPath(): Promise<string> {
+	return (freshToolchain() ?? (await resolveToolchain())).path;
 }
 
 /** claude runs with the login shell's PATH, then SoloCrew's bin folder, where its own bun may be. */
@@ -380,19 +393,30 @@ interface InstalledPlugin {
 }
 
 /**
- * The repository `folder` is in, as a real NFC path: its checkout, the nearest folder at or above it
- * with a .git in it, as Claude Code finds one, or for a linked worktree its main checkout. Null
- * outside one.
+ * The checkout `folder` is in: the nearest folder at or above its real path with a .git in it, a folder
+ * or, for a linked worktree, a file, as Claude Code finds one from the folder it runs in; null outside
+ * one. Claude Code keeps a folder's local scope in that folder's .claude/settings.local.json.
  */
-async function repositoryOf(folder: string): Promise<string | null> {
-	for (let current = folder; ; current = path.dirname(current)) {
+async function checkoutOf(folder: string): Promise<{readonly root: string; readonly linked: boolean} | null> {
+	// A link on the way (a linked workspace/, say) leads where claude, in the folder itself, looks.
+	const real = await fs.realpath(folder).catch(() => folder);
+	for (let current = real; ; current = path.dirname(current)) {
 		const git = await fs.stat(path.join(current, '.git')).catch(() => null);
 		// A .git folder is never read, only looked at: reading another project's files from the app
 		// can ask the user for access to the folder it is in.
-		if (git?.isDirectory()) return resolveRealPath(current);
-		if (git?.isFile()) return mainCheckout(current);
+		if (git !== null && (git.isDirectory() || git.isFile())) return {root: current, linked: git.isFile()};
 		if (path.dirname(current) === current) return null;
 	}
+}
+
+/**
+ * The repository `folder` is in, as a real NFC path: its checkout, or for a linked worktree its main
+ * checkout. Null outside one.
+ */
+async function repositoryOf(folder: string): Promise<string | null> {
+	const checkout = await checkoutOf(folder);
+	if (checkout === null) return null;
+	return checkout.linked ? mainCheckout(checkout.root) : resolveRealPath(checkout.root);
 }
 
 /**
@@ -730,13 +754,16 @@ export function pluginFoldersProblem(settingsFile: string): string {
 
 /**
  * The settings file that sets other plugin folders for `claudeConfig`'s sessions in `workspace`: the
- * config's, the Mac's managed settings, or the workspace's own; null when none does.
+ * config's, the Mac's managed settings, the workspace's own, or its checkout's when it is in one (as in
+ * the SoloCrew folder, a repository), where Claude Code keeps the local scope of the folders in it;
+ * null when none does.
  */
 async function pluginFoldersSetting(claudeConfig: string, workspace: string): Promise<string | null> {
+	const checkout = (await checkoutOf(workspace))?.root ?? workspace;
 	const files = [
 		path.join(claudeConfig, 'settings.json'),
 		MANAGED_SETTINGS,
-		...PROJECT_SETTINGS.map((file) => path.join(workspace, file)),
+		...[...new Set([workspace, checkout])].flatMap((folder) => PROJECT_SETTINGS.map((file) => path.join(folder, file))),
 	];
 	for (const file of files) {
 		if (settingsAddPluginFolders(await fs.readFile(file, 'utf8').catch(() => ''))) return file;
@@ -761,8 +788,9 @@ async function ensurePatchedPlugin(
 	env: NodeJS.ProcessEnv,
 	workspace: string,
 ): Promise<SoloCrewProblem | null> {
-	// Turned on for the folder claude runs in only (local scope, or its git checkout when it is in
-	// one, as Claude Code keeps it there), so the config's other sessions don't start it.
+	// Turned on for the folder claude runs in only (local scope), so the config's other sessions don't
+	// start it. In a checkout, as in the SoloCrew folder, a repository, Claude Code keeps it in the
+	// checkout's .claude/settings.local.json, which turns it on in every folder of the checkout.
 	let plugin = await installedDiscordPlugin(claude, env, workspace);
 	if (plugin === null || !plugin.enabled) {
 		if (plugin === null) await ensureMarketplace(claude, env, workspace);
@@ -926,7 +954,7 @@ async function readStateObjectFile(file: string): Promise<StateObjectFile | null
 }
 
 /** Explicit chmod after open keeps an existing file's mode intact even under a restrictive umask. */
-async function writeModePreservingAtomically(
+export async function writeModePreservingAtomically(
 	target: string,
 	contents: string,
 	mode: number,
@@ -1056,10 +1084,9 @@ async function withClaudeStateLock(
 
 export function mergeClaudeStateData(
 	data: Record<string, unknown>,
-	realWorkspace: string,
-	trustWorkspace: boolean,
+	trusted: ReadonlyArray<string>,
 ): Record<string, unknown> | 'unchanged' | 'invalid' {
-	if (!trustWorkspace) {
+	if (trusted.length === 0) {
 		return data.hasCompletedOnboarding === true ? 'unchanged' : {...data, hasCompletedOnboarding: true};
 	}
 	let projects: Record<string, unknown> = {};
@@ -1070,32 +1097,36 @@ export function mergeClaudeStateData(
 		}
 		projects = data.projects;
 	}
-	let project: Record<string, unknown> = {};
-	if (Object.hasOwn(projects, realWorkspace)) {
-		const entry = projects[realWorkspace];
+	const entries: Array<Record<string, unknown>> = [];
+	for (const folder of trusted) {
+		const entry = Object.hasOwn(projects, folder) ? projects[folder] : {};
 		if (!isPlainObject(entry)) {
 			logger.warn('Leaving the Claude state file untouched because the folder entry is not a JSON object');
 			return 'invalid';
 		}
-		project = entry;
+		entries.push(entry);
 	}
-	if (data.hasCompletedOnboarding === true && project.hasTrustDialogAccepted === true) return 'unchanged';
-	return {
-		...data,
-		hasCompletedOnboarding: true,
-		projects: {
-			...projects,
-			[realWorkspace]: {
-				...project,
-				hasTrustDialogAccepted: true,
-			},
-		},
-	};
+	if (data.hasCompletedOnboarding === true && entries.every((entry) => entry.hasTrustDialogAccepted === true)) {
+		return 'unchanged';
+	}
+	const trust = trusted.map((folder, at) => [folder, {...entries[at], hasTrustDialogAccepted: true}]);
+	return {...data, hasCompletedOnboarding: true, projects: {...projects, ...Object.fromEntries(trust)}};
 }
 
 /**
- * Marks onboarding complete and trusts the folder claude runs in (except the user's home directory
- * itself, which Claude Code never trusts persistently) in the active Claude state file.
+ * The folders whose trust Claude Code checks for a session in `realWorkspace`: the folder, and in a
+ * repository its top (a linked worktree's main checkout), where Claude Code keys trust, as the SoloCrew
+ * folder is for an agent in workspace/ once it is a repository. Never the home folder, which Claude Code
+ * never trusts for good.
+ */
+export function trustedFolders(realWorkspace: string, repository: string | null, realHome: string): Array<string> {
+	return [...new Set([realWorkspace, repository ?? realWorkspace])].filter((folder) => folder !== realHome);
+}
+
+/**
+ * Marks onboarding complete and trusts the folder claude runs in and, in a repository, its top (except
+ * the user's home directory itself, which Claude Code never trusts persistently) in the active Claude
+ * state file.
  */
 async function prepareClaudeStateFile(claudeConfig: string, workspace: string, homedir: string): Promise<void> {
 	try {
@@ -1104,18 +1135,18 @@ async function prepareClaudeStateFile(claudeConfig: string, workspace: string, h
 			resolveRealPath(workspace),
 			resolveRealPath(homedir),
 		]);
-		const trustWorkspace = realWorkspace !== realHome;
+		const trusted = trustedFolders(realWorkspace, await repositoryOf(realWorkspace), realHome);
 		const initial = await readStateObjectFile(stateFile);
 		if (initial === null) return;
 		if (initial.exists) {
-			const precheck = mergeClaudeStateData(initial.data, realWorkspace, trustWorkspace);
+			const precheck = mergeClaudeStateData(initial.data, trusted);
 			if (precheck === 'unchanged' || precheck === 'invalid') return;
 		}
 		await fs.mkdir(path.dirname(stateFile), {recursive: true, mode: 0o700});
 		const locked = await withClaudeStateLock(stateFile, async (stillOwned) => {
 			const loaded = await readStateObjectFile(stateFile);
 			if (loaded === null) return;
-			const merged = mergeClaudeStateData(loaded.data, realWorkspace, trustWorkspace);
+			const merged = mergeClaudeStateData(loaded.data, trusted);
 			if (merged === 'unchanged' || merged === 'invalid') return;
 			const published = await writeModePreservingAtomically(
 				loaded.target,
@@ -1171,6 +1202,20 @@ export interface SpriteStart {
 	readonly effort: SoloCrewEffort | null;
 	readonly instructions: string;
 	readonly homedir?: string;
+	/**
+	 * fork: writes the config's instructions and skills into it (SoloCrewConfigs) when the app manages it,
+	 * right before Claude's state file is prepared, here or on the device.
+	 */
+	readonly applyConfig?: () => Promise<void>;
+}
+
+/** Runs a start's applyConfig; one that fails is only logged, as the agent starts with what its config has. */
+export async function applyConfigFirst(start: Pick<SpriteStart, 'applyConfig'>): Promise<void> {
+	await start.applyConfig?.().catch((error: unknown) =>
+		logger.warn('Could not write the config’s instructions and skills before a start', {
+			error: errorMessage(error),
+		}),
+	);
 }
 
 export async function startSprite(target: TmuxTarget, start: SpriteStart, owner: WindowOwner): Promise<SoloCrewStatus> {
@@ -1198,6 +1243,7 @@ export async function startSprite(target: TmuxTarget, start: SpriteStart, owner:
 	if (pluginFolders !== null) throw new Error(pluginFoldersProblem(pluginFolders));
 	const problem = await ensurePatchedPlugin(claude, env, start.workspace);
 	if (problem !== null) return status(target, owner, 'failed', problem);
+	await applyConfigFirst(start);
 	await prepareClaudeStateFile(start.claudeConfig, start.workspace, homedir);
 	await writeSpriteEnv(start.stateDir, start.token, start.apiUrl);
 	await writeSpriteAccess(start.stateDir, start.ownerId, start.channelId);
