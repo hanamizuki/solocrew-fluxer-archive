@@ -8,7 +8,7 @@
 import {
 	type AgentSetupRequest,
 	describeSetupError,
-	isSetUp,
+	isFullySetUp,
 	type SpritePatch,
 	type SpritePost,
 	SpriteSaveError,
@@ -169,7 +169,8 @@ export class AgentSetupState {
 	 * The agent a try asking for `request` continues, with what the last try made that the Mac app has
 	 * yet to save. Names are unique, so it is this account's agent of that name whose setup didn't
 	 * finish, whether it stopped just now or before the app quit (another account's would be taken over
-	 * before it has a bot), else the one the last try saved, maybe renamed since.
+	 * before it has a bot), one whose new bot isn't in its crew yet (newBots) included, else the one the
+	 * last try saved, maybe renamed since.
 	 */
 	continued(
 		agents: ReadonlyArray<SoloCrewAgent>,
@@ -184,7 +185,7 @@ export class AgentSetupState {
 		request: Pick<AgentSetupRequest, 'name' | 'ownerId' | 'apiUrl'>,
 	): SoloCrewAgent | undefined {
 		return withUnsaved(
-			agents.find((agent) => agent.name === request.name && !isSetUp(agent) && isOf(agent, request)),
+			agents.find((agent) => agent.name === request.name && !isFullySetUp(agent, agent.id) && isOf(agent, request)),
 			this.setup.unsaved,
 		);
 	}
@@ -202,7 +203,7 @@ export class AgentSetupState {
 	 * the Mac app couldn't save for it is tried once more and let go, as quitting the app would, so
 	 * a save the Mac app keeps refusing can't hold up every other agent. That try isn't waited for:
 	 * the Mac app saves one thing at a time, so the new form's reads and the next try's saves come
-	 * after it. A bot strandsBot says nothing would add to the crew is let go unsaved, judged from
+	 * after it. A bot strandsBot says would be left outside the crew is let go unsaved, judged from
 	 * the agent as the try that kept it saw it last, which no form's older read can contradict.
 	 */
 	startOver(desktop: Pick<SoloCrewDesktopAPI, 'saveAgent'>): void {

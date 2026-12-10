@@ -117,7 +117,11 @@ through Claude's official Discord channel plugin.
   community or channel again. Avoiding that needs the server's help and isn't done yet. A
   bot that is already in the community counts as added. When the token is gone but the
   record isn't (only `config.json` restored, say), setup makes a new bot and adds it to the
-  recorded crew. Until the channel exists the user
+  recorded crew. Saved before it joins the crew, that bot makes the Steward look set up, so the
+  window keeps it in the app's storage, outside any account's, as soon as a try finds the token
+  lost, and until a try has added its bot, also after a restart or signing out, the Steward
+  counts as not set up: the Steward tab shows its setup rather than its status, without Make
+  resident, and Create there sends only the invite again, then starts it. Until the channel exists the user
   may switch to another crew: picking another one they own moves the Steward there,
   and picking a new one makes it, unless this setup already made one, which is reused.
 - The Steward belongs to the account that made its bot, on that server. From then on the Mac
@@ -590,7 +594,13 @@ Agent again shows it while it runs or after it failed, with Try again, and its s
 is made. Another account or server doesn't see it, and its own creation starts afresh; a
 result the Mac app couldn't save for the first account is still saved for that account first.
 A bot made because an agent's token was lost joins its crew, on a retry too if adding it
-failed. The Mac app doesn't give a running agent another bot, so a window still open on the
+failed. Saved before it joins the crew, that bot makes the agent look set up, so the window keeps
+it in the app's storage, outside any account's, as soon as a try finds the token lost, and until a
+try has added its bot, also after the app restarts, the user signs out or starts over, the agent
+counts as unfinished: the Agents tab says it isn't fully set up and has neither its permission
+choice nor Edit, and Create an Agent with its name continues it without making another bot or
+channel. Once the bot is in the crew it counts as set up again, so a try that then stops at the
+bot's names leaves it to Edit. The Mac app doesn't give a running agent another bot, so a window still open on the
 lost bot is stopped once the server has made the new one, right before it is saved: a failure
 before then leaves the agent running, and a stop that fails keeps the new bot to save on the
 next try. A kept result whose bot the agent already has stops nothing. If the agent's channel
@@ -626,7 +636,7 @@ account or on another server shows whose it is instead of its crew and channel. 
 agent's status is asked for every five seconds, never while a request is pending.
 
 An agent of the signed-in account on this server that is set up (its bot token, crew and
-channel saved) also has Edit, which puts its form in the tab's place, with Back; another
+channel saved, and not one whose new bot is yet to join its crew) also has Edit, which puts its form in the tab's place, with Back; another
 account's agent, one on another server and one whose setup didn't finish, which Create an
 Agent finishes, have none. The form is Create an Agent's page for that agent: the device, its
 crew and name as text, since its bot and channel were made with them, then the same fields,
@@ -1265,8 +1275,8 @@ devices and adds one (see The Steward tab).
 
 ### The Steward tab
 
-The Steward tab shows this Mac's Steward as before: its setup until it is set up (see Setting up the
-Steward), then its status (see Running the Steward), which also names its device, This Mac. Below it,
+The Steward tab shows this Mac's Steward as before: its setup until it is set up, and while its new bot is
+yet to join its crew (see Setting up the Steward), then its status (see Running the Steward), which also names its device, This Mac. Below it,
 each Steward on a device (see Stewards on devices) has its status as an agent has on the Agents tab: its
 name and status (Running, Waiting for you, Starting…, Stopped, Failed to start or Device unreachable),
 its crew, its device (a paired device's name, or a device removed since), why it didn't start (an
@@ -1280,7 +1290,7 @@ its window from this Mac's Terminal, the button that opens its channel and, once
 Steward, or one on another server, shows whose it is instead of its crew and channel. Each Steward's
 status is asked for every five seconds, never while a request is pending.
 
-- Resident: every Steward that is set up (its bot token, crew and channel saved, and not one on a device
+- Resident: every Steward that is set up (its bot token, crew and channel saved, and not one
   whose new bot is yet to join its crew), this Mac's included, has Make resident, except the resident
   one, which says Resident instead; a line under the list says what the mark is for: the resident
   Steward does the jobs only one Steward should do, so they aren't done twice (keeping project forums in

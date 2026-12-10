@@ -7,9 +7,10 @@
 // most, so a try continues the Steward on the device it asks for, as Create an Agent continues an agent
 // by its name. The setup outlives the form that started it, which may close while it runs.
 
+import {newBots} from '@app/features/solocrew/NewBots';
 import {
 	givesAnotherBot,
-	isSetUp,
+	isFullySetUp,
 	recorder,
 	type SpritePost,
 	setUpBot,
@@ -41,7 +42,7 @@ export function residentMark(
 	resident: string | null,
 ): 'resident' | 'offer' | null {
 	if (key === resident) return 'resident';
-	return isSetUp(record) && !deviceStewardSetup.botsToAdd.includes(key) ? 'offer' : null;
+	return isFullySetUp(record, key) ? 'offer' : null;
 }
 
 /** What adding a Steward on a device asks for. */
@@ -106,7 +107,7 @@ export async function setUpDeviceSteward(
 		} else if (!strandsBot(known.get(unsaved.id), unsaved)) {
 			// Another Steward's is tried once and let go either way, as starting Create an Agent over does:
 			// choosing another device is how this form moves on, so a save the Mac app keeps refusing
-			// mustn't hold it up. A bot strandsBot says nothing would add to its crew is let go unsaved.
+			// mustn't hold it up. A bot strandsBot says would be left outside its crew is let go unsaved.
 			await save(unsaved, true).catch(() => undefined);
 		}
 		options.onReplayed?.();
@@ -136,7 +137,6 @@ export async function setUpDeviceSteward(
 			community: {kind: 'existing', guildId},
 			channelName: name,
 			chatMode: 'direct',
-			addAgain: true,
 		},
 	);
 }
@@ -152,13 +152,6 @@ export class DeviceStewardSetupState {
 	request: DeviceStewardSetupRequest | null = null;
 	/** The Steward the last try saved, which the next try on its device continues, set up or not. */
 	stewardId: string | null = null;
-	/**
-	 * The Stewards whose token was lost after their channel was made, until a try has added their new bot
-	 * to their crew. That bot is saved before it joins the crew, and from then the Steward looks set up, so
-	 * this is all that keeps a try on its device continuing it after a try on another device; the settings
-	 * window keeps it in the app's storage, outside any account's, so a restart or signing out does too.
-	 */
-	botsToAdd: ReadonlyArray<string> = [];
 	/** The Steward once it is set up and started, until the form that shows it is left. */
 	created: SoloCrewDeviceSteward | null = null;
 
@@ -188,7 +181,7 @@ export class DeviceStewardSetupState {
 					throw new Error(`The Steward’s bot was already made as ${continued.name}, so the Steward keeps that name.`);
 				}
 				// Its channel made and its token lost, it gets a new bot that is saved before it joins the crew.
-				if (continued?.channelId != null && !continued.hasToken) this.markBotToAdd(continued.id, true);
+				if (continued?.channelId != null && !continued.hasToken) newBots.mark(continued.id, true);
 				const made = await setUpDeviceSteward(post, desktop, request, {
 					id: continued?.id,
 					unsaved: kept,
@@ -201,7 +194,7 @@ export class DeviceStewardSetupState {
 						}),
 				});
 				// Every try adds the bot to the crew once its channel exists, so this one just did.
-				this.markBotToAdd(made.id, false);
+				newBots.mark(made.id, false);
 				return made;
 			},
 			async (steward) => {
@@ -217,7 +210,7 @@ export class DeviceStewardSetupState {
 	/**
 	 * The Steward a try asking for `request` continues, with what the last try made that the Mac app has
 	 * yet to save: this account's Steward on that device, one whose setup didn't finish, whether it
-	 * stopped just now or before the app quit, one whose new bot isn't in its crew yet (`botsToAdd`), or
+	 * stopped just now or before the app quit, one whose new bot isn't in its crew yet (newBots), or
 	 * the one the last try saved, so Try again after its start failed starts it again. Another account's,
 	 * or a set-up one, is left alone.
 	 */
@@ -227,7 +220,7 @@ export class DeviceStewardSetupState {
 	): SoloCrewDeviceSteward | undefined {
 		const there = stewards.find((steward) => steward.device === request.device);
 		if (there === undefined || !isOf(there, request)) return undefined;
-		if (isSetUp(there) && !this.botsToAdd.includes(there.id) && there.id !== this.stewardId) return undefined;
+		if (isFullySetUp(there, there.id) && there.id !== this.stewardId) return undefined;
 		return withUnsaved(there, this.setup.unsaved);
 	}
 
@@ -246,11 +239,6 @@ export class DeviceStewardSetupState {
 
 	private forgetUnsaved(): void {
 		this.setup.unsaved = undefined;
-	}
-
-	private markBotToAdd(id: string, toAdd: boolean): void {
-		const others = this.botsToAdd.filter((known) => known !== id);
-		this.botsToAdd = toAdd ? [...others, id] : others;
 	}
 
 	/** Forgets the Steward made, once the form has shown it; nothing while a try runs. */

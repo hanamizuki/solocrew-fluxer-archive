@@ -2,8 +2,9 @@
 
 import assert from 'node:assert/strict';
 import {readdirSync, readFileSync} from 'node:fs';
-import {describe, it} from 'node:test';
+import {beforeEach, describe, it} from 'node:test';
 import {HttpError} from '@app/features/platform/types/EndpointError';
+import {newBots} from '@app/features/solocrew/NewBots';
 import {
 	agentEdit,
 	agentNickname,
@@ -16,6 +17,7 @@ import {
 	describeSetupError,
 	editBotNames,
 	fableIncluded,
+	isFullySetUp,
 	modelProblem,
 	needsRestart,
 	postWhile,
@@ -25,18 +27,20 @@ import {
 	SpriteSaveError,
 	type SpriteSetupRequest,
 	saveAgentEdit,
+	setUpBot,
 	setUpSprite,
 	spriteApiUrl,
 } from '@app/features/solocrew/SpriteSetup';
 import {SetupState} from '@app/features/solocrew/SpriteSetupState';
 import {Permissions} from '@fluxer/constants/src/ChannelConstants';
 import {ThreadPermissionFlags} from '@fluxer/constants/src/ThreadPermissionUtils';
-import type {
-	SoloCrewAgent,
-	SoloCrewAgentUpdate,
-	SoloCrewSprite,
-	SoloCrewSpriteUpdate,
-	SoloCrewState,
+import {
+	type SoloCrewAgent,
+	type SoloCrewAgentUpdate,
+	type SoloCrewSprite,
+	type SoloCrewSpriteUpdate,
+	type SoloCrewState,
+	THIS_MAC,
 } from '@fluxer/desktop_ipc/src/SoloCrewContract';
 
 const request: SpriteSetupRequest = {
@@ -48,6 +52,11 @@ const request: SpriteSetupRequest = {
 	community: {kind: 'new', name: 'SoloCrew'},
 	skipPermissions: false,
 };
+
+// The bots to add (newBots) are the app's, shared by every test here: each starts without any.
+beforeEach(() => {
+	newBots.botsToAdd = [];
+});
 
 /** Records each update the way the Mac app merges it; the token only flips hasToken. */
 function fakeDesktop(failOn?: (update: SoloCrewSpriteUpdate) => boolean) {
@@ -293,12 +302,65 @@ describe('setUpSprite', () => {
 		assert.partialDeepStrictEqual(desktop.sprite, {applicationId: '200', hasToken: true, channelId: '400'});
 	});
 
-	it('does nothing once the Sprite has its channel', async () => {
+	it('remembers a bot made to replace a lost token until a try adds it to the community', async () => {
+		const desktop = fakeDesktop();
+		await desktop.saveSprite({
+			claudeConfig: request.claudeConfig,
+			applicationId: '199',
+			botId: '199',
+			guildId: '300',
+			channelId: '400',
+			ownerId: '100',
+			apiUrl: request.apiUrl,
+		});
+		await assert.rejects(setUpSprite(fakeServer({failConsent: true}).post, desktop, request), HttpError);
+		// Saved with its new bot, it looks set up, but the bot isn't in the community yet.
+		assert.partialDeepStrictEqual(desktop.sprite, {applicationId: '200', hasToken: true, channelId: '400'});
+		assert.deepStrictEqual(newBots.botsToAdd, [THIS_MAC]);
+		assert.strictEqual(isFullySetUp(desktop.sprite, THIS_MAC), false);
+		const retry = fakeServer();
+		await setUpSprite(retry.post, desktop, request);
+		assert.deepStrictEqual(
+			retry.requests.map(({path, body}) => `${path} ${body.client_id}`),
+			['/oauth2/authorize/consent 200'],
+		);
+		assert.deepStrictEqual(newBots.botsToAdd, []);
+		assert.strictEqual(isFullySetUp(desktop.sprite, THIS_MAC), true);
+	});
+
+	it('only adds its bot to the community again once the Steward has its channel', async () => {
 		const desktop = fakeDesktop();
 		await setUpSprite(fakeServer().post, desktop, request);
-		const again = fakeServer();
+		// A bot already there counts as added.
+		const again = fakeServer({botAlreadyInGuild: true});
 		await setUpSprite(again.post, desktop, request);
-		assert.deepStrictEqual(again.requests, []);
+		assert.deepStrictEqual(
+			again.requests.map(({path}) => path),
+			['/oauth2/authorize/consent'],
+		);
+	});
+});
+
+describe('setUpBot', () => {
+	it('adds the bot to its crew again on every try once its channel exists, for every caller', async () => {
+		const recorded = {applicationId: '200', botId: '200', guildId: '300', channelId: '400', hasToken: true};
+		// This Mac's Steward; a Steward on a device or a direct agent; a forum agent.
+		for (const chatMode of [null, 'direct', 'forum'] as const) {
+			const server = fakeServer();
+			const made = await setUpBot(server.post, recorded, () => assert.fail('nothing to save'), {
+				name: 'Sprite',
+				community: {kind: 'existing', guildId: '300'},
+				channelName: 'steward',
+				chatMode,
+			});
+			assert.strictEqual(made, recorded);
+			assert.deepStrictEqual(server.requests, [
+				{
+					path: '/oauth2/authorize/consent',
+					body: {client_id: '200', scope: 'bot', guild_id: '300', permissions: SPRITE_PERMISSIONS},
+				},
+			]);
+		}
 	});
 });
 
@@ -500,6 +562,8 @@ describe('canEdit', () => {
 		assert.strictEqual(canEdit(writer, {...account, ownerId: null}), false, 'signed out');
 		assert.strictEqual(canEdit({...writer, channelId: null}, account), false, 'unfinished: no channel');
 		assert.strictEqual(canEdit({...writer, hasToken: false}, account), false, 'unfinished: no token');
+		newBots.mark(writer.id, true);
+		assert.strictEqual(canEdit(writer, account), false, 'unfinished: its new bot isn’t in its crew yet');
 	});
 });
 

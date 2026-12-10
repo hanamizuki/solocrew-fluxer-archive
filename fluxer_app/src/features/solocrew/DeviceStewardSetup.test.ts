@@ -4,16 +4,16 @@
 // the form offers, and the setup's server calls and resumption, against a fake Mac app and server.
 
 import assert from 'node:assert/strict';
-import {describe, it} from 'node:test';
+import {beforeEach, describe, it} from 'node:test';
 import {HttpError} from '@app/features/platform/types/EndpointError';
 import {
 	type DeviceStewardSetupRequest,
 	DeviceStewardSetupState,
-	deviceStewardSetup,
 	residentMark,
 	setUpDeviceSteward,
 	stewardName,
 } from '@app/features/solocrew/DeviceStewardSetup';
+import {newBots} from '@app/features/solocrew/NewBots';
 import {agentChannelBody, isNameTaken, SPRITE_PERMISSIONS, type SpritePost} from '@app/features/solocrew/SpriteSetup';
 import type {
 	SoloCrewDeviceRecord,
@@ -55,6 +55,12 @@ const request: DeviceStewardSetupRequest = {
 	apiUrl: API_URL,
 	skipPermissions: false,
 };
+
+// The bots to add (newBots) are the app's, shared by every test here, whose fakes reuse IDs: each starts
+// without any.
+beforeEach(() => {
+	newBots.botsToAdd = [];
+});
 
 const RUNNING: SoloCrewStatus = {
 	state: 'running',
@@ -265,13 +271,11 @@ describe('residentMark', () => {
 	});
 
 	it('offers nothing for a Steward whose new bot is yet to join its crew, but keeps saying Resident', () => {
-		deviceStewardSetup.botsToAdd = ['steward-1'];
-		try {
-			assert.strictEqual(residentMark(steward(), 'steward-1', null), null);
-			assert.strictEqual(residentMark(steward(), 'steward-1', 'steward-1'), 'resident');
-		} finally {
-			deviceStewardSetup.botsToAdd = [];
-		}
+		newBots.botsToAdd = ['steward-1', 'local'];
+		assert.strictEqual(residentMark(steward(), 'steward-1', null), null);
+		assert.strictEqual(residentMark(steward(), 'steward-1', 'steward-1'), 'resident');
+		assert.strictEqual(residentMark(sprite, 'local', null), null);
+		assert.strictEqual(residentMark(sprite, 'local', 'local'), 'resident');
 	});
 });
 
@@ -517,9 +521,8 @@ describe('DeviceStewardSetupState', () => {
 		// Saved with its new bot, it looks set up; then a try on another device is the one the last try saved.
 		const studio = {...request, device: STUDIO, name: 'studio-steward'};
 		assert.strictEqual(await creation.create(server.post, desktop, studio), true);
-		// A restart forgets the window's memory, but not what the app's storage kept.
+		// A restart forgets the window's memory, but not what the app's storage kept (newBots).
 		const restarted = new DeviceStewardSetupState();
-		restarted.botsToAdd = creation.botsToAdd;
 		const {stewards} = await desktop.state();
 		const devices = [device(MINI, 'mini'), device(STUDIO, 'studio')];
 		assert.deepStrictEqual(
@@ -533,7 +536,7 @@ describe('DeviceStewardSetupState', () => {
 			server.requests.slice(requests).map(({path, body}) => `${path} ${body.client_id}`),
 			['/oauth2/authorize/consent 200'],
 		);
-		assert.deepStrictEqual(restarted.botsToAdd, []);
+		assert.deepStrictEqual(newBots.botsToAdd, []);
 		assert.deepStrictEqual(restarted.offered(devices, (await desktop.state()).stewards, request), []);
 	});
 
