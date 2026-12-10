@@ -339,9 +339,11 @@ class PartEdit {
 	outcome: SaveOutcome | null = null;
 	/** The Mac another try after the save runs on: one at a time, and never with a save. */
 	retrying: SoloCrewDevice | null = null;
+	/** The read under way, which open() joins meanwhile: one at a time, so no older answer lands over a newer one. */
+	private reading: Promise<void> | null = null;
 
 	constructor(private readonly name: string | null) {
-		makeAutoObservable(this, {}, {autoBind: true, deep: false});
+		makeAutoObservable<PartEdit, 'reading'>(this, {reading: false}, {autoBind: true, deep: false});
 	}
 
 	/** Its text differs from the part as read or saved. */
@@ -349,23 +351,33 @@ class PartEdit {
 		return this.base !== null && this.text !== this.base.text;
 	}
 
-	/** Reads the part afresh as its page opens, unless its text isn't saved or a save runs. */
-	async open(desktop: Pick<SoloCrewDesktopAPI, 'configInstructions'>): Promise<void> {
-		if (this.unsaved || this.saving) return;
+	/**
+	 * Reads the part afresh as a page that shows it opens, unless its text isn't saved or a save runs; while a read
+	 * runs, the same one (its preview and its editor both open it).
+	 */
+	open(desktop: Pick<SoloCrewDesktopAPI, 'configInstructions'>): Promise<void> {
+		if (this.reading !== null) return this.reading;
+		if (this.unsaved || this.saving) return Promise.resolve();
 		this.base = null;
 		this.readFailed = null;
 		this.outcome = null;
-		try {
-			const read = await desktop.configInstructions(this.name);
-			runInAction(() => {
-				this.base = read;
-				this.text = read.text;
+		this.reading = desktop
+			.configInstructions(this.name)
+			.then(
+				(read) =>
+					runInAction(() => {
+						this.base = read;
+						this.text = read.text;
+					}),
+				(error: unknown) =>
+					runInAction(() => {
+						this.readFailed = errorReason(error);
+					}),
+			)
+			.finally(() => {
+				this.reading = null;
 			});
-		} catch (error) {
-			runInAction(() => {
-				this.readFailed = errorReason(error);
-			});
-		}
+		return this.reading;
 	}
 
 	type(text: string): void {
@@ -454,16 +466,27 @@ class PartEdit {
 // Plain, as deviceInstalls' map: each entry is made once and only dropped when its text is discarded.
 // ponytail: module-level, as there is one settings window; a reload of the app drops what isn't saved.
 const parts = new Map<string, PartEdit>();
-const partKey = (name: string | null) => (name === null ? '' : foldName(name));
+// By the SoloCrew folder, whose files the part's save writes, and by the name as spelled, as a case-sensitive volume
+// finds configs/<name>/ only so (null, the shared part, is no name).
+const partKey = (workspace: string | null, name: string | null) => JSON.stringify([workspace, name]);
 
-/** The part `name` (null: the shared one) being edited, the same for each page that shows it, ignoring case. */
-export function partEdit(name: string | null): PartEdit {
-	const part = parts.get(partKey(name)) ?? new PartEdit(name);
-	parts.set(partKey(name), part);
+/**
+ * The part `name` (null: the shared one) of the SoloCrew folder `workspace` being edited, the same for each page
+ * that shows it.
+ */
+export function partEdit(workspace: string | null, name: string | null): PartEdit {
+	const key = partKey(workspace, name);
+	const part = parts.get(key) ?? new PartEdit(name);
+	parts.set(key, part);
 	return part;
 }
 
 /** Drops what the part's editor holds, unsaved text included: its page reads it afresh. */
-export function discardPart(name: string | null): void {
-	parts.delete(partKey(name));
+export function discardPart(workspace: string | null, name: string | null): void {
+	parts.delete(partKey(workspace, name));
+}
+
+/** The saves under way, whichever part and page started them, for a Configs tab that opens meanwhile. */
+export function pendingSaves(): Array<Promise<ReadonlyArray<SoloCrewConfigApplied> | null>> {
+	return [...parts.values()].flatMap(({pending}) => (pending === null ? [] : [pending]));
 }

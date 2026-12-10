@@ -2039,10 +2039,11 @@ Back.
   and never `steward`, each saying which Macs the tab found it on ("same instructions and skills as on
   Studio"), or a new one, typed, with the config-name rule said under the field as it is typed, and not one that
   Mac has already. The field waits for that Mac's configs. Create makes it (`newDeviceConfig`); once it is
-  made, or found there already, that Mac's configs are read again and the config's page opens, without waiting
-  for the checks, the new config checked first, so its sign-in command follows; a device out of reach, or a
-  folder that couldn't be made, is said above Create, which then reads Try again. A config made on This Mac also
-  reads the window's state again, so the other tabs list it.
+  made, or found there already, that Mac's configs are read again and the config's page opens, the one the list
+  opens for that folder (a folder there already may be one SoloCrew doesn't manage, a link elsewhere, say),
+  without waiting for the checks, the new config checked first, so its sign-in command follows; a device out of
+  reach, or a folder that couldn't be made, is said above Create, which then reads Try again. A config made on
+  This Mac also reads the window's state again, so the other tabs list it.
 - A managed config's page: its name and platform, then each Mac that has a config of that name, each config
   with its sign-in, Sign in (when it isn't signed in, its command shows at once) or Sign in again, which shows
   the command from `check` with a copy button, and Check again, which reads that Mac's configs again and checks
@@ -2074,11 +2075,15 @@ Back.
   of that name isn't listed. The shared part's Apply again reads that Mac's configs again and applies each name
   there; its Use SoloCrew's replaces one name's file, so that Mac's failure from another name stays said. One
   try at a time, and no save while one runs. An apply's answer updates the configs the tab lists; a Mac being read
-  meanwhile is read again. Back from a page whose text isn't saved asks first; Edit shared, switching tabs or
-  closing settings keeps that text, with the revision it was edited from, for the page's next opening, until the
-  app reloads, as it keeps a save under way, which Back and the field wait for, and whose answer still updates the
-  tab's configs when the page opened again meanwhile. A page that opens with neither reads its part afresh; what a
-  save that ended meanwhile came to shows on the configs' pages, as each Mac's `CLAUDE.md` state.
+  meanwhile is read again, and so is one that couldn't be read and has just applied, as it is back in reach. Back
+  from a page whose text isn't saved asks first; Edit shared, switching tabs or closing settings keeps that text,
+  with the revision it was edited from, for the page's next opening, until the app reloads, as it keeps a save
+  under way, which Back and the field wait for, and whose answer still updates the tab's configs when the tab
+  opened again meanwhile. Text is kept for this Mac's SoloCrew folder, whose files a save writes, so another
+  folder chosen since starts from its own; and for a name as spelled, as a case-sensitive volume finds
+  `configs/<name>/` only so. A part's preview and its editor read it once between them. A page that opens with
+  neither reads its part afresh; what a save that ended meanwhile came to shows on the configs' pages, as each
+  Mac's `CLAUDE.md` state.
 
 ### Not yet
 

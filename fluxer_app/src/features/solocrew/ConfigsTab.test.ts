@@ -17,6 +17,7 @@ import {
 	newNameProblem,
 	offeredNames,
 	partEdit,
+	pendingSaves,
 	platformLabel,
 	withApplied,
 } from '@app/features/solocrew/ConfigsTab';
@@ -32,6 +33,8 @@ import type {
 } from '@fluxer/desktop_ipc/src/SoloCrewContract';
 
 const HERE = '/Users/someone/SoloCrew';
+/** Another SoloCrew folder this Mac may be switched to. */
+const ELSEWHERE = '/Users/someone/Elsewhere';
 const STUDIO = 'studio-id';
 
 /** A config as `configs` lists it: managed when it has a name. */
@@ -402,7 +405,7 @@ describe('a part being edited', () => {
 
 	it('saves over the revision it was read at, and holds what each Mac’s apply came to', async () => {
 		const mac = fakeMac({text: 'old', revision: 'a'.repeat(64)});
-		const part = partEdit('saved-part');
+		const part = partEdit(HERE, 'saved-part');
 		await part.open(mac.desktop);
 		assert.strictEqual(part.unsaved, false);
 		part.type('new');
@@ -419,12 +422,12 @@ describe('a part being edited', () => {
 		assert.strictEqual(part.unsaved, false);
 		assert.strictEqual(part.pending, null);
 		assert.deepStrictEqual(part.outcome, {kind: 'saved', applied});
-		discardPart('saved-part');
+		discardPart(HERE, 'saved-part');
 	});
 
 	it('shows what changed elsewhere, then uses theirs or saves again over their revision', async () => {
 		const mac = fakeMac({text: 'old', revision: 'a'.repeat(64)});
-		const part = partEdit('changed-part');
+		const part = partEdit(HERE, 'changed-part');
 		await part.open(mac.desktop);
 		part.type('mine');
 		const theirs = {text: 'theirs', revision: 'c'.repeat(64)};
@@ -441,33 +444,66 @@ describe('a part being edited', () => {
 		assert.deepStrictEqual(part.outcome, {kind: 'failed', reason: 'Disk full'});
 		part.useTheirs(theirs);
 		assert.deepStrictEqual([part.text, part.unsaved, part.outcome], ['theirs', false, null]);
-		discardPart('changed-part');
+		discardPart(HERE, 'changed-part');
 	});
 
-	it('keeps unsaved text, and a save under way, when its page opens again, ignoring case', async () => {
+	it('keeps unsaved text, and a save under way, when its page opens again, per SoloCrew folder and spelling', async () => {
 		const mac = fakeMac({text: 'old', revision: null});
-		const part = partEdit('Kept-Part');
+		const part = partEdit(HERE, 'Kept-Part');
 		await part.open(mac.desktop);
 		part.type('typed');
-		await partEdit('kept-part').open(mac.desktop);
-		assert.strictEqual(partEdit('kept-part').text, 'typed');
+		await partEdit(HERE, 'Kept-Part').open(mac.desktop);
+		assert.strictEqual(partEdit(HERE, 'Kept-Part').text, 'typed');
+		// Another spelling is another folder on a case-sensitive volume, and another SoloCrew folder has parts of its own.
+		assert.notStrictEqual(partEdit(HERE, 'kept-part'), part);
+		assert.notStrictEqual(partEdit(ELSEWHERE, 'Kept-Part'), part);
 		const saving = part.save(mac.desktop);
+		// For a Configs tab opened meanwhile.
+		assert.deepStrictEqual(pendingSaves(), [saving]);
 		await part.open(mac.desktop);
 		assert.strictEqual(part.saving, true);
 		mac.answer({outcome: 'saved', revision: 'd'.repeat(64), applied: []});
 		await saving;
 		await settle();
+		assert.deepStrictEqual(pendingSaves(), []);
 		// Saved: the next opening reads the part afresh.
 		await part.open(mac.desktop);
 		assert.deepStrictEqual(part.base, {text: 'old', revision: null});
-		discardPart('kept-part');
-		assert.notStrictEqual(partEdit('kept-part'), part);
-		discardPart('kept-part');
+		discardPart(HERE, 'Kept-Part');
+		assert.notStrictEqual(partEdit(HERE, 'Kept-Part'), part);
+		discardPart(HERE, 'Kept-Part');
+		discardPart(HERE, 'kept-part');
+		discardPart(ELSEWHERE, 'Kept-Part');
+	});
+
+	it('reads a part once while a read runs, so no older answer lands over text typed since', async () => {
+		let reads = 0;
+		let answer: (read: SoloCrewInstructions) => void = () => undefined;
+		const desktop: Pick<SoloCrewDesktopAPI, 'configInstructions'> = {
+			configInstructions: () => {
+				reads += 1;
+				return new Promise((resolve) => {
+					answer = resolve;
+				});
+			},
+		};
+		const part = partEdit(HERE, 'read-part');
+		// Its preview and its editor open it together.
+		const preview = part.open(desktop);
+		const editor = part.open(desktop);
+		assert.strictEqual(editor, preview);
+		assert.strictEqual(reads, 1);
+		answer({text: 'read', revision: null});
+		await editor;
+		part.type('typed');
+		await part.open(desktop);
+		assert.deepStrictEqual([reads, part.text], [1, 'typed']);
+		discardPart(HERE, 'read-part');
 	});
 
 	it('puts another try on a Mac in place of that Mac’s outcome', async () => {
 		const mac = fakeMac({text: '', revision: null});
-		const part = partEdit(null);
+		const part = partEdit(HERE, null);
 		await part.open(mac.desktop);
 		part.type('shared');
 		const saving = part.save(mac.desktop);
@@ -494,12 +530,12 @@ describe('a part being edited', () => {
 			],
 		});
 		assert.strictEqual(part.retrying, null);
-		discardPart(null);
+		discardPart(HERE, null);
 	});
 
 	it('keeps a save and another try apart, and drops a try’s answer once the part has another outcome', async () => {
 		const mac = fakeMac({text: '', revision: null});
-		const part = partEdit('apart-part');
+		const part = partEdit(HERE, 'apart-part');
 		await part.open(mac.desktop);
 		part.type('one');
 		const saving = part.save(mac.desktop);
@@ -532,6 +568,6 @@ describe('a part being edited', () => {
 		assert.deepStrictEqual(await trying, {device: STUDIO, outcome: 'applied', reason: null, configs: []});
 		assert.strictEqual(part.outcome, null);
 		assert.strictEqual(part.retrying, null);
-		discardPart('apart-part');
+		discardPart(HERE, 'apart-part');
 	});
 });

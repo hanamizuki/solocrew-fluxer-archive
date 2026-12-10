@@ -31,6 +31,7 @@ import {
 	notListed,
 	offeredNames,
 	partEdit,
+	pendingSaves,
 	platformLabel,
 	type SignIn,
 	signIn,
@@ -95,11 +96,11 @@ const SKILL_TEXTS: Readonly<Record<SoloCrewSkillState, MessageDescriptor>> = {
 };
 
 /**
- * Leaves the page of part `name` at once, or once the user discards the text typed there and not saved, which
- * switching tabs or closing settings keeps (partEdit).
+ * Leaves the page of part `name` of the SoloCrew folder `workspace` at once, or once the user discards the text
+ * typed there and not saved, which switching tabs or closing settings keeps (partEdit).
  */
-function leave(i18n: I18n, name: string | null, go: () => void): void {
-	if (!partEdit(name).unsaved) {
+function leave(i18n: I18n, workspace: string | null, name: string | null, go: () => void): void {
+	if (!partEdit(workspace, name).unsaved) {
 		go();
 		return;
 	}
@@ -111,7 +112,7 @@ function leave(i18n: I18n, name: string | null, go: () => void): void {
 				primaryText={i18n._(M.DISCARD_DESCRIPTOR)}
 				primaryVariant="danger"
 				onPrimary={() => {
-					discardPart(name);
+					discardPart(workspace, name);
 					go();
 				}}
 				data-flx="solocrew.configs.leave.confirm-modal"
@@ -236,6 +237,8 @@ export function ConfigNameOffers({
 /** Where each Mac's configs and their checks stand, and what changes them. */
 interface Listings {
 	readonly desktop: SoloCrewDesktopAPI;
+	/** This Mac's SoloCrew folder, whose parts the editors keep text for (null until the window's state is read). */
+	readonly workspace: string | null;
 	/** This Mac, then each paired device. */
 	readonly macs: ReadonlyArray<SoloCrewDevice>;
 	readonly label: (device: SoloCrewDevice) => string;
@@ -245,10 +248,10 @@ interface Listings {
 	readonly reading: ReadonlySet<SoloCrewDevice>;
 	readonly checks: ReadonlyMap<string, CheckAnswer>;
 	/**
-	 * Reads a Mac's configs again, done once they are listed; each Claude one there is checked then, one at a time,
-	 * `first` first.
+	 * Reads a Mac's configs again, done once they are listed, with what was listed (null when a later read took its
+	 * place); each Claude one there is checked then, one at a time, `first` first.
 	 */
-	readonly onRelist: (device: SoloCrewDevice, first?: string) => Promise<void>;
+	readonly onRelist: (device: SoloCrewDevice, first?: string) => Promise<SoloCrewConfigs | null>;
 	/** Takes what a save or an apply wrote into the listings. */
 	readonly onApplied: (applied: ReadonlyArray<SoloCrewConfigApplied>) => void;
 }
@@ -260,15 +263,23 @@ type View =
 	| {readonly page: 'named'; readonly name: string}
 	| {readonly page: 'unmanaged'; readonly device: SoloCrewDevice; readonly path: string};
 
+/** A listed config's page: a managed one's by its name, any other's by its Mac and path. */
+function configView(device: SoloCrewDevice, entry: SoloCrewConfigEntry): View {
+	return entry.name === null ? {page: 'unmanaged', device, path: entry.path} : {page: 'named', name: entry.name};
+}
+
 /**
  * The Configs tab: the configs of This Mac and of each paired device, each Mac asked on its own when the tab opens
  * so a slow one holds up only its row, then each Claude config's sign-in; and the pages that take the tab's place.
  */
 export function ConfigsPage({
 	desktop,
+	workspace,
 	onState,
 }: {
 	desktop: SoloCrewDesktopAPI;
+	/** This Mac's SoloCrew folder, from the window's state; null until it is read. */
+	workspace: string | null;
 	/** Takes the window's state read again once a config is made on this Mac, as the other tabs list its configs. */
 	onState: (state: SoloCrewState) => void;
 }) {
@@ -303,10 +314,10 @@ export function ConfigsPage({
 			const listing = await desktop
 				.configs(device)
 				.catch((error: unknown): SoloCrewConfigs => ({outcome: 'failed', reason: errorReason(error)}));
-			if (!current()) return;
+			if (!current()) return null;
 			read(false);
 			setListings((before) => new Map(before).set(device, listing));
-			if (listing.outcome !== 'listed') return;
+			if (listing.outcome !== 'listed') return listing;
 			// `check` is Claude's: another platform's config shows that it can't tell.
 			const paths = listing.configs.flatMap((entry) => (entry.platform === 'claude' ? [entry.path] : []));
 			const order =
@@ -326,6 +337,7 @@ export function ConfigsPage({
 					if (current()) setChecks((before) => new Map(before).set(checkKey(device, path), answer));
 				}
 			})();
+			return listing;
 		},
 		[desktop],
 	);
@@ -337,11 +349,16 @@ export function ConfigsPage({
 	useEffect(() => {
 		for (const device of devices ?? []) void relist(device.id);
 	}, [relist, paired]);
-	// A listed Mac takes the configs an apply returned; one being read is read again, as what that read answers may
-	// be from before the apply.
+	// What the tab last showed, for an apply's answer that comes later.
+	const listingsNow = useRef(listings);
+	listingsNow.current = listings;
+	// A listed Mac takes the configs an apply returned. One being read is read again, as what that read answers may be
+	// from before the apply, and so is one that couldn't be read and has just applied: it is back in reach.
 	const onApplied = (applied: ReadonlyArray<SoloCrewConfigApplied>) => {
+		if (!open.current) return;
 		for (const each of applied) {
-			if (readingNow.current.has(each.device)) void relist(each.device);
+			const listed = listingsNow.current.get(each.device)?.outcome === 'listed';
+			if (readingNow.current.has(each.device) || (!listed && each.outcome === 'applied')) void relist(each.device);
 			else {
 				setListings((before) => {
 					const now = before.get(each.device);
@@ -350,8 +367,18 @@ export function ConfigsPage({
 			}
 		}
 	};
+	// A save that a page of an earlier opening of the tab started still updates these listings once it ends; one
+	// started here does so from its own page.
+	useEffect(() => {
+		for (const saving of pendingSaves()) {
+			void saving.then((applied) => {
+				if (applied !== null) onApplied(applied);
+			});
+		}
+	}, []);
 	const lists: Listings = {
 		desktop,
+		workspace,
 		macs: [THIS_MAC, ...(devices ?? []).map((device) => device.id)],
 		label: (device) => deviceLabel(i18n, devices, device),
 		listings,
@@ -368,12 +395,19 @@ export function ConfigsPage({
 					{...lists}
 					devices={devices}
 					onBack={toList}
-					// Its page opens once its Mac's configs, the new one among them, are read again; it is checked first.
+					// Its page opens once its Mac's configs, the new one among them, are read again; it is checked first. That
+					// page is the one the list opens for it: a folder there already may be a link SoloCrew doesn't manage.
 					onMade={async (device, path) => {
-						await relist(device, path);
+						const listing = await relist(device, path);
 						// This Mac's configs come with the window's state too, which the other tabs list.
 						if (device === THIS_MAC) void desktop.state().then(onState, () => undefined);
-						setView({page: 'named', name: path.slice(path.lastIndexOf('/') + 1)});
+						const entry =
+							listing?.outcome === 'listed' ? listing.configs.find((each) => each.path === path) : undefined;
+						setView(
+							entry === undefined
+								? {page: 'named', name: path.slice(path.lastIndexOf('/') + 1)}
+								: configView(device, entry),
+						);
 					}}
 					data-flx="solocrew.configs.configs-page.new-config-page"
 				/>
@@ -383,7 +417,7 @@ export function ConfigsPage({
 			return (
 				<SharedPage
 					{...lists}
-					onBack={() => leave(i18n, null, () => setView(back))}
+					onBack={() => leave(i18n, workspace, null, () => setView(back))}
 					data-flx="solocrew.configs.configs-page.shared-page"
 				/>
 			);
@@ -394,7 +428,7 @@ export function ConfigsPage({
 				<NamedConfigPage
 					{...lists}
 					name={name}
-					onBack={() => leave(i18n, name, toList)}
+					onBack={() => leave(i18n, workspace, name, toList)}
 					// Not leaving: the text typed here stays, and Back on the shared part's page comes back to it.
 					onEditShared={() => setView({page: 'shared', back: view})}
 					data-flx="solocrew.configs.configs-page.named-config-page"
@@ -417,11 +451,7 @@ export function ConfigsPage({
 					{...lists}
 					onEditShared={() => setView({page: 'shared', back: view})}
 					onNew={() => setView({page: 'new'})}
-					onOpen={(device, entry) =>
-						setView(
-							entry.name === null ? {page: 'unmanaged', device, path: entry.path} : {page: 'named', name: entry.name},
-						)
-					}
+					onOpen={(device, entry) => setView(configView(device, entry))}
 					data-flx="solocrew.configs.configs-page.config-list"
 				/>
 			);
@@ -692,7 +722,8 @@ interface NamedConfigPageProps extends Listings {
  * and skills need, then the instructions, the skills and who uses it.
  */
 const NamedConfigPage = observer(function NamedConfigPage(props: NamedConfigPageProps) {
-	const {desktop, name, macs, label, listings, reading, checks, onRelist, onApplied, onBack, onEditShared} = props;
+	const {desktop, workspace, name, macs, label, listings, reading, checks, onRelist, onApplied, onBack, onEditShared} =
+		props;
 	const {i18n} = useLingui();
 	const page = namedConfig(
 		name,
@@ -726,7 +757,7 @@ const NamedConfigPage = observer(function NamedConfigPage(props: NamedConfigPage
 		<section className={styles.section} data-flx="solocrew.configs.named-config-page.section">
 			<BackButton
 				onBack={onBack}
-				disabled={partEdit(name).saving}
+				disabled={partEdit(workspace, name).saving}
 				data-flx="solocrew.configs.named-config-page.back-button"
 			/>
 			<h3 className={styles.heading} data-flx="solocrew.configs.named-config-page.heading">
@@ -825,7 +856,12 @@ const NamedConfigPage = observer(function NamedConfigPage(props: NamedConfigPage
 			<h3 className={styles.heading} data-flx="solocrew.configs.named-config-page.instructions-heading">
 				{i18n._(M.INSTRUCTIONS_DESCRIPTOR)}
 			</h3>
-			<SharedPart desktop={desktop} onEdit={onEditShared} data-flx="solocrew.configs.named-config-page.shared-part" />
+			<SharedPart
+				desktop={desktop}
+				workspace={workspace}
+				onEdit={onEditShared}
+				data-flx="solocrew.configs.named-config-page.shared-part"
+			/>
 			<InstructionsEditor
 				{...props}
 				title={i18n._(M.OWN_PART_DESCRIPTOR)}
@@ -917,9 +953,17 @@ function UnmanagedConfigPage({
  * The shared part on a config's page, read-only, as its editor holds it (partEdit): its first lines, Show all and
  * Edit shared. While text typed in its editor isn't saved, it shows the part as last read or saved.
  */
-const SharedPart = observer(function SharedPart({desktop, onEdit}: {desktop: SoloCrewDesktopAPI; onEdit: () => void}) {
+const SharedPart = observer(function SharedPart({
+	desktop,
+	workspace,
+	onEdit,
+}: {
+	desktop: SoloCrewDesktopAPI;
+	workspace: string | null;
+	onEdit: () => void;
+}) {
 	const {i18n} = useLingui();
-	const part = partEdit(null);
+	const part = partEdit(workspace, null);
 	const [all, setAll] = useState(false);
 	useEffect(() => {
 		void part.open(desktop);
@@ -975,7 +1019,7 @@ const SharedPage = observer(function SharedPage(props: Listings & {onBack: () =>
 		<section className={styles.section} data-flx="solocrew.configs.shared-page.section">
 			<BackButton
 				onBack={props.onBack}
-				disabled={partEdit(null).saving}
+				disabled={partEdit(props.workspace, null).saving}
 				data-flx="solocrew.configs.shared-page.back-button"
 			/>
 			<h3 className={styles.heading} data-flx="solocrew.configs.shared-page.heading">
@@ -1001,6 +1045,7 @@ const SharedPage = observer(function SharedPage(props: Listings & {onBack: () =>
  */
 const InstructionsEditor = observer(function InstructionsEditor({
 	desktop,
+	workspace,
 	name,
 	title,
 	macs,
@@ -1008,17 +1053,9 @@ const InstructionsEditor = observer(function InstructionsEditor({
 	onApplied,
 }: Listings & {name: string | null; title: string}) {
 	const {i18n} = useLingui();
-	const part = partEdit(name);
+	const part = partEdit(workspace, name);
 	useEffect(() => {
-		let shown = true;
-		// A save of this part started on an earlier opening of its page still updates the tab once it ends.
-		void part.pending?.then((applied) => {
-			if (shown && applied !== null) onApplied(applied);
-		});
 		void part.open(desktop);
-		return () => {
-			shown = false;
-		};
 	}, [part, desktop]);
 	const save = async (revision?: string | null) => {
 		const applied = await part.save(desktop, revision);

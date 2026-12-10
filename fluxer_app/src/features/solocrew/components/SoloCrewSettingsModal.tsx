@@ -2022,7 +2022,12 @@ export const SoloCrewSettingsModal = observer(({desktop}: {desktop: SoloCrewDesk
 	} else if (tab === 'configs') {
 		// Every Mac's configs come from calls of their own too.
 		page = (
-			<ConfigsPage desktop={desktop} onState={setState} data-flx="solocrew.solo-crew-settings-modal.configs-page" />
+			<ConfigsPage
+				desktop={desktop}
+				workspace={state?.workspace ?? null}
+				onState={setState}
+				data-flx="solocrew.solo-crew-settings-modal.configs-page"
+			/>
 		);
 	} else if (state !== null && tab === 'folder') {
 		page = (
