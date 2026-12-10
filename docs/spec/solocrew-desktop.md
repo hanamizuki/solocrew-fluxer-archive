@@ -728,9 +728,11 @@ dialog's menu.
    is transliterated, dropped or cut, so a name in Chinese, or with emoji or other symbols, leaves
    the field empty, with a note asking for one, and Create waits for it. What the field shows is
    checked with the server's username rule, which the field says under it until it passes. Unlike
-   the name, it can still change after a try has made the bot. A failed try keeps whether the
-   username was typed: reopened, a typed one stays when the name changes, and one that followed the
-   name follows it again; the name of another unfinished agent shows that agent's own instead. A
+   the name, it can still change after a try has made the bot. A username typed in the field
+   stays while the form is open, whatever the name. A failed try keeps whether its username
+   was typed: the form opened again shows a typed one, also when the name changes, and one
+   that followed the name follows it again, but only for that try's agent or a new one; the
+   name of another unfinished agent shows the username kept for that agent's bot instead. A
    typed username is also kept until the setup finishes, across a restart and signing out: each try
    records it with the agent, in the app's storage outside any account's, once it has saved the
    agent and before it makes the bot (a try whose username followed the name drops it), and the try
