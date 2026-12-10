@@ -32,6 +32,7 @@ import {
 	applyBeforeStart,
 	applyOnDevice,
 	changeOnDevice,
+	checkConfig,
 	composeInstructions,
 	configsOnDevice,
 	everyConfig,
@@ -41,6 +42,7 @@ import {deviceKey, makeDeviceKey} from '@electron/main/SoloCrewDevices';
 import {fsmonitorDaemon, GIT_RULES, gitEnvironment} from '@electron/main/SoloCrewGit';
 import {readSoloCrewConfig, type SoloCrewConfig, soloCrewPaths, writeSoloCrewConfig} from '@electron/main/SoloCrewHome';
 import {addStartKeys, type KeyPair} from '@electron/main/SoloCrewKeys';
+import {GROK_CONFIG} from '@electron/main/SoloCrewPlatforms';
 import {BOT_TOKEN_MARKER, FLUXER_ENDPOINT_MARKER} from '@electron/main/SoloCrewPluginPatch';
 import {
 	checkOnDevice,
@@ -76,7 +78,7 @@ import {afterAll, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest'
 
 const fake = vi.hoisted(() => ({
 	tools: {ssh: '', sshKeygen: '/usr/bin/false'},
-	handlers: new Map<string, (event: unknown, value?: unknown, other?: unknown) => Promise<unknown>>(),
+	handlers: new Map<string, (event: unknown, value?: unknown, other?: unknown, third?: unknown) => Promise<unknown>>(),
 	logs: [] as Array<string>,
 }));
 
@@ -84,8 +86,10 @@ vi.mock('electron', () => ({
 	BrowserWindow: {fromWebContents: () => null},
 	dialog: {showOpenDialog: vi.fn()},
 	ipcMain: {
-		handle: (channel: string, handler: (event: unknown, value?: unknown, other?: unknown) => Promise<unknown>) =>
-			fake.handlers.set(channel, handler),
+		handle: (
+			channel: string,
+			handler: (event: unknown, value?: unknown, other?: unknown, third?: unknown) => Promise<unknown>,
+		) => fake.handlers.set(channel, handler),
 	},
 }));
 vi.mock('@electron/main/PrivilegedRendererDocuments', () => ({requirePrivilegedRendererDocumentSender: () => {}}));
@@ -552,10 +556,10 @@ function terminalWords(command: string): Array<string> {
 const after = (args: ReadonlyArray<string>, flag: string) =>
 	args.flatMap((arg, index) => (args[index - 1] === flag ? [arg] : []));
 
-const call = (channel: string, value?: unknown, other?: unknown) => {
+const call = (channel: string, value?: unknown, other?: unknown, third?: unknown) => {
 	const handler = fake.handlers.get(channel);
 	if (handler === undefined) throw new Error(`No handler for ${channel}`);
-	return handler({}, value, other);
+	return handler({}, value, other, third);
 };
 
 const platform = Object.getOwnPropertyDescriptor(process, 'platform');
@@ -2431,6 +2435,285 @@ describe.skipIf(!MAC)('configs on a device', () => {
 		]);
 		// A link to configs/builder/ would lead nowhere there.
 		expect(existsSync(path.join(harness('builder'), 'skills'))).toBe(false);
+	});
+});
+
+/**
+ * Codex, Grok and Antigravity on the device as far as SoloCrew asks them, where their installers put them
+ * (Codex on the login PATH, Grok in ~/.grok/bin, agy in ~/.local/bin): each prints what the real one
+ * printed, signed in while its folder holds what a sign-in leaves there (Codex's and Grok's auth.json, a
+ * test file for agy), and notes each run in the world's cli-runs.log, with agy's variables. agy refuses to
+ * run without both of them; it says it is .test-agy-version in the device's home when that is there.
+ */
+function platformClis(address = STUDIO): string {
+	const log = path.join(world, 'cli-runs.log');
+	rmSync(log, {force: true});
+	const home = deviceHome(address);
+	const program = (file: string, lines: ReadonlyArray<string>) => executable(file, `${lines.join('\n')}\n`);
+	program(path.join(deviceBin(address), 'codex'), [
+		'#!/bin/sh',
+		`printf 'codex\\t%s\\t%s\\n' "$*" "$CODEX_HOME" >> '${log}'`,
+		'case "$*" in',
+		"\t--version) echo 'codex-cli 0.174.0' ;;",
+		"\t'login status')",
+		'\t\tif [ -f "$CODEX_HOME/auth.json" ]; then echo \'Logged in using ChatGPT\' >&2; exit 0; fi',
+		"\t\techo 'Not logged in' >&2; exit 1 ;;",
+		'\t*) exit 2 ;;',
+		'esac',
+	]);
+	program(path.join(home, '.grok', 'bin', 'grok'), [
+		'#!/bin/sh',
+		`printf 'grok\\t%s\\t%s\\n' "$*" "$GROK_HOME" >> '${log}'`,
+		'case "$*" in',
+		"\t--version) echo 'grok 1.0.46 (2765805b9442)' ;;",
+		'\tmodels)',
+		"\t\tif [ -f \"$GROK_HOME/auth.json\" ]; then echo 'You are logged in with a Grok account.'; else echo 'You are not authenticated.'; fi",
+		"\t\tprintf '\\nDefault model: grok-4.6\\n\\nAvailable models:\\n  * grok-4.6 (default)\\n' ;;",
+		'\t*) exit 2 ;;',
+		'esac',
+	]);
+	program(path.join(home, '.local', 'bin', 'agy'), [
+		'#!/bin/sh',
+		`printf 'agy\\t%s\\t%s\\t%s\\t%s\\n' "$*" "$HOME" "\${AGY_CLI_FORCE_FILE_TOKEN_STORAGE-unset}" "\${AGY_CLI_DISABLE_AUTO_UPDATE-unset}" >> '${log}'`,
+		'[ "$AGY_CLI_FORCE_FILE_TOKEN_STORAGE" = true ] && [ "$AGY_CLI_DISABLE_AUTO_UPDATE" = true ] || exit 99',
+		'case "$*" in',
+		`\t--version) cat '${home}/.test-agy-version' 2>/dev/null || echo 1.5.28 ;;`,
+		"\t'login --status')",
+		'\t\t[ -f "$HOME/.gemini/test-signed-in" ] && exit 0',
+		'\t\techo "Error: not signed in; run \'agy login\' to sign in" >&2; exit 1 ;;',
+		'\t*) exit 2 ;;',
+		'esac',
+	]);
+	return log;
+}
+
+const cliRuns = (log: string) =>
+	existsSync(log)
+		? readFileSync(log, 'utf8')
+				.trim()
+				.split('\n')
+				.map((line) => line.split('\t'))
+		: [];
+
+describe.skipIf(!MAC)('Codex, Grok and Antigravity configs on a device', () => {
+	const harness = (platform: string, name: string) => path.join(deviceHome(), 'SoloCrew', 'harness', platform, name);
+	const here = () => path.join(root, 'user', 'SoloCrew');
+
+	it('checks a config there: where its CLI is, its version, whether it is signed in, and how to sign it in', async () => {
+		const device = setDevice();
+		const log = platformClis();
+		const codex = harness('codex', 'builder');
+		mkdirSync(codex, {recursive: true});
+		const checked = await checkConfig(fake.tools, paths, device, 'codex', codex, SETTING);
+		expect(checked).toMatchObject({
+			cli: path.join(deviceBin(), 'codex'),
+			version: '0.174.0',
+			signedIn: false,
+			problem: null,
+		});
+		// ssh with a terminal, then the sign-in there with the folder's environment, on the PATH it was found
+		// with: the session's shell doesn't read the account's login files.
+		const words = terminalWords(terminalWords(checked.loginCommand).at(-1) ?? '');
+		expect(words[0]).toBe('/usr/bin/env');
+		expect(words[1]).toMatch(new RegExp(`^PATH=${deviceBin()}:`));
+		expect(words.slice(2)).toEqual([`CODEX_HOME=${codex}`, path.join(deviceBin(), 'codex'), 'login', '--device-auth']);
+		writeFileSync(path.join(codex, 'auth.json'), '{}');
+		await expect(checkConfig(fake.tools, paths, device, 'codex', codex, SETTING)).resolves.toMatchObject({
+			signedIn: true,
+		});
+		const grok = harness('grok', 'builder');
+		mkdirSync(grok, {recursive: true});
+		await expect(checkConfig(fake.tools, paths, device, 'grok', grok, SETTING)).resolves.toMatchObject({
+			cli: path.join(deviceHome(), '.grok', 'bin', 'grok'),
+			version: '1.0.46',
+			signedIn: false,
+		});
+		writeFileSync(path.join(grok, 'auth.json'), '{}');
+		await expect(checkConfig(fake.tools, paths, device, 'grok', grok, SETTING)).resolves.toMatchObject({
+			signedIn: true,
+		});
+		const agy = harness('antigravity', 'builder');
+		mkdirSync(agy, {recursive: true});
+		await expect(checkConfig(fake.tools, paths, device, 'antigravity', agy, SETTING)).resolves.toMatchObject({
+			cli: path.join(deviceHome(), '.local', 'bin', 'agy'),
+			version: '1.5.28',
+			signedIn: false,
+		});
+		mkdirSync(path.join(agy, '.gemini'));
+		writeFileSync(path.join(agy, '.gemini', 'test-signed-in'), '');
+		await expect(checkConfig(fake.tools, paths, device, 'antigravity', agy, SETTING)).resolves.toMatchObject({
+			signedIn: true,
+		});
+		// Its own ~/.gemini, with the account's home; one too old is never asked whether it is signed in.
+		mkdirSync(path.join(deviceHome(), '.gemini'));
+		await expect(
+			checkConfig(fake.tools, paths, device, 'antigravity', path.join(deviceHome(), '.gemini'), SETTING),
+		).resolves.toMatchObject({signedIn: false});
+		writeFileSync(path.join(deviceHome(), '.test-agy-version'), '1.5.25\n');
+		await expect(checkConfig(fake.tools, paths, device, 'antigravity', agy, SETTING)).resolves.toMatchObject({
+			version: '1.5.25',
+			signedIn: null,
+			problem: 'too-old',
+		});
+		const runs = cliRuns(log);
+		const agyRuns = runs.filter(([cli]) => cli === 'agy');
+		expect(agyRuns.map(([, args, agyHome]) => [args, agyHome])).toEqual([
+			['--version', agy],
+			['login --status', agy],
+			['--version', agy],
+			['login --status', agy],
+			['--version', deviceHome()],
+			['login --status', deviceHome()],
+			['--version', agy],
+		]);
+		// Every agy there ran with its sign-in kept in the folder and without updating itself.
+		expect(agyRuns.every(([, , , file, update]) => file === 'true' && update === 'true')).toBe(true);
+		expect(runs.filter(([cli]) => cli === 'codex').every(([, , folder]) => folder === codex)).toBe(true);
+		// The folder and its environment went there only in the script on ssh's standard input.
+		expect(sshCalls().every((ssh) => ssh.command === DEVICE_SHELL)).toBe(true);
+	});
+
+	it('refuses a folder the device doesn’t offer for that platform, and says when the CLI isn’t there', async () => {
+		const device = setDevice();
+		platformClis();
+		const inner = path.join(harness('codex', 'builder'), 'inner');
+		mkdirSync(inner, {recursive: true});
+		mkdirSync(harness('grok', 'builder'), {recursive: true});
+		const elsewhere = path.join(deviceHome(), 'elsewhere');
+		mkdirSync(elsewhere);
+		for (const folder of [inner, elsewhere, harness('codex', 'later'), harness('grok', 'builder')]) {
+			await expect(checkConfig(fake.tools, paths, device, 'codex', folder, SETTING)).rejects.toThrow('Unknown config');
+		}
+		expect(cliRuns(path.join(world, 'cli-runs.log'))).toEqual([]);
+		const bare = setDevice();
+		mkdirSync(harness('codex', 'builder'), {recursive: true});
+		await expect(
+			checkConfig(fake.tools, paths, bare, 'codex', harness('codex', 'builder'), SETTING),
+		).resolves.toMatchObject({
+			cli: null,
+			signedIn: null,
+			problem: 'missing-cli',
+		});
+		await expect(
+			checkConfig(fake.tools, paths, setDevice({offline: true}), 'codex', harness('codex', 'builder'), SETTING),
+		).rejects.toThrow(/^Couldn’t reach studio: /);
+	});
+
+	it('makes harness/<platform>/<name> there, and a Grok config’s config.toml only when none is there', async () => {
+		const device = setDevice();
+		await expect(newDeviceConfig(fake.tools, paths, device, 'writer', [], 'codex')).resolves.toEqual({
+			outcome: 'created',
+			config: harness('codex', 'writer'),
+			configs: [harness('codex', 'writer')],
+		});
+		expect(statSync(harness('codex', 'writer')).mode & 0o777).toBe(0o700);
+		expect(readdirSync(harness('codex', 'writer'))).toEqual([]);
+		await expect(newDeviceConfig(fake.tools, paths, device, 'writer', [], 'grok')).resolves.toMatchObject({
+			outcome: 'created',
+			config: harness('grok', 'writer'),
+		});
+		const toml = path.join(harness('grok', 'writer'), 'config.toml');
+		expect(readFileSync(toml, 'utf8')).toBe(GROK_CONFIG);
+		expect(statSync(toml).mode & 0o777).toBe(0o644);
+		expect(readdirSync(harness('grok', 'writer'))).toEqual(['config.toml']);
+		writeFileSync(toml, '[marketplace]\nmine = true\n');
+		await expect(newDeviceConfig(fake.tools, paths, device, 'writer', [], 'grok')).resolves.toMatchObject({
+			outcome: 'exists',
+		});
+		expect(readFileSync(toml, 'utf8')).toBe('[marketplace]\nmine = true\n');
+		// One made by hand, in another case where the volume ignores it, gets it too.
+		mkdirSync(harness('grok', 'Byhand'));
+		await expect(newDeviceConfig(fake.tools, paths, device, 'byhand', [], 'grok')).resolves.toMatchObject({
+			outcome: CASE_INSENSITIVE ? 'exists' : 'created',
+		});
+		expect(existsSync(path.join(harness('grok', CASE_INSENSITIVE ? 'Byhand' : 'byhand'), 'config.toml'))).toBe(true);
+		// One that leads to the account's own ~/.grok gets none, and that one is offered first.
+		mkdirSync(path.join(deviceHome(), '.grok'));
+		symlinkSync(path.join(deviceHome(), '.grok'), harness('grok', 'linked'));
+		const linked = await newDeviceConfig(fake.tools, paths, device, 'linked', [], 'grok');
+		expect(linked).toMatchObject({outcome: 'exists', config: harness('grok', 'linked')});
+		expect(linked.outcome === 'exists' ? linked.configs[0] : null).toBe(path.join(deviceHome(), '.grok'));
+		expect(readdirSync(path.join(deviceHome(), '.grok'))).toEqual([]);
+	});
+
+	it('lists every platform’s configs there and writes AGENTS.md and .gemini/AGENTS.md, skills linked at each depth', async () => {
+		const device = setDevice();
+		rmSync(here(), {recursive: true, force: true});
+		const config: SoloCrewConfig = {workspace: here(), claudeConfigs: [], sprite: null, agents: [], devices: [device]};
+		await writeSoloCrewConfig(paths, config);
+		mkdirSync(path.join(deviceHome(), '.codex'));
+		for (const platform of ['codex', 'antigravity']) mkdirSync(harness(platform, 'builder'), {recursive: true});
+		mkdirSync(path.join(here(), 'configs'), {recursive: true});
+		writeFileSync(path.join(here(), 'configs', 'INSTRUCTIONS.md'), 'Shared.\n');
+		for (const there of [path.join(here(), 'configs'), path.join(deviceHome(), 'SoloCrew', 'configs')]) {
+			mkdirSync(path.join(there, 'builder', 'skills', 'review'), {recursive: true});
+			writeFileSync(path.join(there, 'builder', 'skills', 'review', 'SKILL.md'), '---\nname: review\n---\n');
+		}
+		const listed = await configsOnDevice(fake.tools, paths, device, config, []);
+		if (listed.outcome !== 'listed') throw new Error(listed.reason);
+		const others = listed.configs.filter(({platform}) => platform !== 'claude');
+		expect(
+			others.map(({path: folder, platform, name, exists, instructions}) => [
+				platform,
+				folder,
+				name,
+				exists,
+				instructions,
+			]),
+		).toEqual([
+			['codex', path.join(deviceHome(), '.codex'), null, true, null],
+			['codex', harness('codex', 'builder'), 'builder', true, 'stale'],
+			['antigravity', harness('antigravity', 'builder'), 'builder', true, 'stale'],
+		]);
+		const applied = await applyOnDevice(fake.tools, paths, device, config, named('builder'));
+		expect(applied).toMatchObject({outcome: 'applied', reason: null});
+		expect(applied.configs.map(({platform, instructions, skills}) => [platform, instructions, skills])).toEqual([
+			['codex', 'current', [{skill: 'review', state: 'linked'}]],
+			['antigravity', 'current', [{skill: 'review', state: 'linked'}]],
+		]);
+		const text = composeInstructions('builder', 'Shared.\n', '');
+		expect(readFileSync(path.join(harness('codex', 'builder'), 'AGENTS.md'), 'utf8')).toBe(text);
+		expect(readFileSync(path.join(harness('antigravity', 'builder'), '.gemini', 'AGENTS.md'), 'utf8')).toBe(text);
+		const deep = path.join(harness('antigravity', 'builder'), '.gemini', 'config', 'skills', 'review');
+		expect(readlinkSync(deep)).toBe('../../../../../../configs/builder/skills/review');
+		expect(readFileSync(path.join(deep, 'SKILL.md'), 'utf8')).toContain('review');
+		expect(readlinkSync(path.join(harness('codex', 'builder'), 'skills', 'review'))).toBe(
+			'../../../../configs/builder/skills/review',
+		);
+		// Applied again, nothing is left to change: one read, no write.
+		rmSync(path.join(world, 'ssh.jsonl'));
+		await applyOnDevice(fake.tools, paths, device, config, named('builder'));
+		expect(sshCalls()).toHaveLength(1);
+	});
+
+	it('never writes through a .gemini there that is a link, nor makes a folder through it', async () => {
+		const device = setDevice();
+		rmSync(here(), {recursive: true, force: true});
+		const config: SoloCrewConfig = {workspace: here(), claudeConfigs: [], sprite: null, agents: [], devices: [device]};
+		await writeSoloCrewConfig(paths, config);
+		mkdirSync(path.join(here(), 'configs'), {recursive: true});
+		writeFileSync(path.join(here(), 'configs', 'INSTRUCTIONS.md'), 'Shared.\n');
+		const theirs = path.join(deviceHome(), '.gemini');
+		mkdirSync(theirs);
+		writeFileSync(path.join(theirs, 'AGENTS.md'), 'Global, by hand.\n');
+		mkdirSync(harness('antigravity', 'builder'), {recursive: true});
+		symlinkSync(theirs, path.join(harness('antigravity', 'builder'), '.gemini'));
+		for (const replaceEdited of [false, true]) {
+			await expect(applyOnDevice(fake.tools, paths, device, config, everyConfig, replaceEdited)).resolves.toMatchObject(
+				{
+					outcome: 'applied',
+					configs: [{platform: 'antigravity', instructions: 'edited'}],
+				},
+			);
+		}
+		expect(readdirSync(theirs)).toEqual(['AGENTS.md']);
+		// A folder change the app planned before the link came stops the script there.
+		const answer = await changeOnDevice(fake.tools, paths, device, [
+			{kind: 'folder', file: path.join(harness('antigravity', 'builder'), '.gemini')},
+			{kind: 'put', file: path.join(theirs, 'AGENTS.md'), sum: 'missing', mode: 0o644, text: 'SoloCrew’s.\n'},
+		]);
+		expect(answer).toMatchObject({ok: false, reason: expect.stringContaining('Couldn’t change')});
+		expect(readFileSync(path.join(theirs, 'AGENTS.md'), 'utf8')).toBe('Global, by hand.\n');
 	});
 });
 

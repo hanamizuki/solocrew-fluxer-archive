@@ -4,9 +4,10 @@
 // session in tmux that talks to the server through Claude's Discord channel plugin) and the
 // agents, more such sessions, each with a bot of its own, on this Mac or on a device, and the devices,
 // other Macs this one reaches over SSH, each with a Steward of its own if the owner adds one, every Mac's
-// Claude configs, with the instructions and skills the app writes into those it manages, and the API keys
-// the user types once, which agents get as environment variables when they start. Only the macOS app
-// exposes this API; the web app shows the settings button only when it exists.
+// configs, Claude Code's, Codex's, Grok's and Antigravity's, with the instructions and skills the app writes
+// into those it manages, and the API keys the user types once, which agents get as environment variables
+// when they start. Only the macOS app exposes this API; the web app shows the settings button only when it
+// exists.
 
 export const SOLOCREW_CHANNELS = {
 	state: 'solocrew:state',
@@ -58,6 +59,7 @@ export const SOLOCREW_CHANNELS = {
 	setKey: 'solocrew:set-key',
 	removeKey: 'solocrew:remove-key',
 	keysOn: 'solocrew:keys-on',
+	checkConfig: 'solocrew:check-config',
 } as const;
 
 /** What the user installs; the macOS app fetches bun itself when the Mac has none. */
@@ -101,6 +103,18 @@ export interface SoloCrewSprite extends SoloCrewSpriteRecord {
 
 /** What runs an agent; Claude Code is the only one so far. */
 export type SoloCrewHarness = 'claude';
+
+/**
+ * What a config is for, also the name of its configs' folder in a SoloCrew folder's harness/: Claude Code,
+ * Codex, Grok or Antigravity (whose CLI is agy). Agents run only with Claude Code so far (SoloCrewHarness);
+ * Codex's, Grok's and Antigravity's configs are for agents that come through OpenAB.
+ */
+export type SoloCrewPlatform = 'claude' | 'codex' | 'grok' | 'antigravity';
+export const SOLOCREW_PLATFORMS: ReadonlyArray<SoloCrewPlatform> = ['claude', 'codex', 'grok', 'antigravity'];
+
+export function isPlatform(value: unknown): value is SoloCrewPlatform {
+	return (SOLOCREW_PLATFORMS as ReadonlyArray<unknown>).includes(value);
+}
 
 /** Where an agent runs: `local` for this Mac, else the ID of a paired device. */
 export type SoloCrewDevice = string;
@@ -327,6 +341,27 @@ export interface SoloCrewCheck {
 	readonly git?: boolean;
 }
 
+/** A Codex, Grok or Antigravity config's check; a Claude config's is SoloCrewCheck. */
+export interface SoloCrewConfigCheck {
+	/** Where the platform's CLI is on that Mac, null when it isn't there. */
+	readonly cli: string | null;
+	/** Its version (X.Y.Z), null when it wasn't asked or didn't say one. */
+	readonly version: string | null;
+	/** null when that isn't known: `problem` says why. A config folder that isn't there isn't signed in. */
+	readonly signedIn: boolean | null;
+	/**
+	 * What to run in this Mac's Terminal to sign the config in; for a device, a command that opens it over
+	 * SSH. Codex on a device signs in with a device code, which the account has to allow first in ChatGPT's
+	 * security settings: the window says so.
+	 */
+	readonly loginCommand: string;
+	/**
+	 * `missing-cli`: the CLI isn't on that Mac. `too-old`: an agy before 1.5.28, which can't say whether it
+	 * is signed in and isn't asked. `unknown`: what the CLI said isn't one of the answers known.
+	 */
+	readonly problem: 'missing-cli' | 'too-old' | 'unknown' | null;
+}
+
 /**
  * `waiting`: claude is on its way in its window, or waits there for an answer. `starting`: a start
  * of an agent was asked for and isn't over, waiting its turn included, and it has no window of its
@@ -468,18 +503,19 @@ export interface SoloCrewHomebrewInstall {
 const CONFIG_NAME = /^[A-Za-z0-9_][A-Za-z0-9_-]{0,39}$/;
 
 /**
- * Whether `value` is a config name: a Claude config the app manages is a folder of that name in a SoloCrew
- * folder's harness/claude/, steward (the SoloCrew folder's own) among them, and configs with one name share
- * their instructions and skills.
+ * Whether `value` is a config name: a config the app manages is a folder of that name in a SoloCrew
+ * folder's harness/<platform>/, harness/claude/steward (the SoloCrew folder's own) among them, and configs
+ * with one name, on any platform, share their instructions and skills.
  */
 export function isConfigName(value: unknown): value is string {
 	return typeof value === 'string' && CONFIG_NAME.test(value);
 }
 
 /**
- * Whether the Mac app makes harness/claude/<name> in a SoloCrew folder, on this Mac or a device, for a new
- * Claude config, as the form and the main process both check it. Not steward, in any case (macOS's file
- * system ignores case by default): that is the SoloCrew folder's own config, which every Mac offers already.
+ * Whether the Mac app makes harness/<platform>/<name> in a SoloCrew folder, on this Mac or a device, for a
+ * new config, as the form and the main process both check it. Not steward, in any case (macOS's file system
+ * ignores case by default), for any platform: that is only Claude's, the SoloCrew folder's own config, which
+ * every Mac offers already.
  */
 export function isNewConfigName(value: unknown): value is string {
 	return isConfigName(value) && value.toLowerCase() !== 'steward';
@@ -503,10 +539,10 @@ export function isFolderPath(value: unknown): value is string {
 }
 
 /**
- * What making a Claude config on this Mac or a device came to. `created`: the folder was made there.
- * `exists`: a folder of that name is there already, and is the one to choose. Either way `configs` is what
- * that Mac offers now, `config` among them. `unreachable`: ssh couldn't reach the device. `failed`: the
- * folder couldn't be made there.
+ * What making a config on this Mac or a device came to. `created`: the folder was made there. `exists`: a
+ * folder of that name is there already, and is the one to choose. Either way `configs` is what that Mac
+ * offers now for that platform, `config` among them. `unreachable`: ssh couldn't reach the device.
+ * `failed`: the folder (or a Grok config's config.toml) couldn't be made there.
  */
 export type SoloCrewNewConfig =
 	| {
@@ -521,10 +557,11 @@ export type SoloCrewNewConfig =
 	  };
 
 /**
- * A managed config's CLAUDE.md next to its sources. `current`: what the app writes. `stale`: the app would
- * write something else now (or remove it, or adopt one someone else wrote into the name's own part).
- * `edited`: someone else wrote it, or changed it since the app did, so the app leaves it. `none`: no file
- * and nothing to write.
+ * A managed config's instructions file (CLAUDE.md, AGENTS.md or .gemini/AGENTS.md) next to its sources.
+ * `current`: what the app writes. `stale`: the app would write something else now (or remove it, or adopt
+ * one someone else wrote into the name's own part). `edited`: someone else wrote it, or changed it since
+ * the app did, so the app leaves it; also one whose folder in the config (.gemini/) leads elsewhere, which
+ * stays as it is even when SoloCrew's is asked for. `none`: no file and nothing to write.
  */
 export type SoloCrewInstructionsState = 'current' | 'stale' | 'edited' | 'none';
 
@@ -547,11 +584,11 @@ export interface SoloCrewConfigUser {
 	readonly name: string;
 }
 
-/** A Claude config a Mac offers. */
+/** A config a Mac offers. */
 export interface SoloCrewConfigEntry {
 	readonly path: string;
-	readonly platform: SoloCrewHarness;
-	/** Its name while the app manages it (a folder of the SoloCrew folder's harness/claude/), else null. */
+	readonly platform: SoloCrewPlatform;
+	/** Its name while the app manages it (a folder of the SoloCrew folder's harness/<platform>/), else null. */
 	readonly name: string | null;
 	/** Whether the folder is there. */
 	readonly exists: boolean;
@@ -583,7 +620,10 @@ export interface SoloCrewInstructions {
 export interface SoloCrewInstructionsSave {
 	/** null: the shared part. */
 	readonly name: string | null;
-	/** UTF-8, 256 KB at most, without NUL; empty removes the file. */
+	/**
+	 * UTF-8, 256 KB at most, without NUL. Empty removes the shared part's file, and leaves a name's own part
+	 * an empty file: no own part on purpose, so an instructions file someone wrote isn't adopted into it.
+	 */
 	readonly text: string;
 	/** The revision the text was edited from. */
 	readonly revision: string | null;
@@ -617,7 +657,10 @@ export type SoloCrewInstructionsSaved =
 export interface SoloCrewApplyOptions {
 	/** That Mac's configs only: `local` or a paired device's ID. Without it, every Mac's. */
 	readonly device?: SoloCrewDevice;
-	/** A CLAUDE.md someone else wrote is put aside as CLAUDE.md.edited-<time>, and SoloCrew's is written. */
+	/**
+	 * An instructions file someone else wrote is put aside as <file>.edited-<time> (CLAUDE.md.edited-<time>,
+	 * say), and SoloCrew's is written.
+	 */
 	readonly replaceEdited?: boolean;
 }
 
@@ -749,12 +792,14 @@ export interface SoloCrewDesktopAPI {
 	 */
 	installHomebrewOnDevice(device: string, password: string): Promise<SoloCrewHomebrewInstall>;
 	/**
-	 * Makes ~/SoloCrew/harness/claude/<name> on a device (0700) for a Claude config of its own, or with
-	 * `local` <SoloCrew folder>/harness/claude/<name> on this Mac, unless a folder of that name is there, and
-	 * reads its configs again; then writes the name's instructions and skills into it. Fails for a name
-	 * isNewConfigName doesn't take, before anything runs there.
+	 * Makes ~/SoloCrew/harness/<platform>/<name> on a device (0700) for a config of its own, or with `local`
+	 * <SoloCrew folder>/harness/<platform>/<name> on this Mac, unless a folder of that name is there, and
+	 * reads that platform's configs there again; then writes the name's instructions and skills into it. A
+	 * Grok config gets a config.toml turning Grok's Claude Code and Cursor compatibility off, unless one is
+	 * there. `platform` is `claude` when not given. Fails for a name isNewConfigName doesn't take, or a
+	 * platform it doesn't know, before anything runs there.
 	 */
-	newDeviceConfig(device: SoloCrewDevice, name: string): Promise<SoloCrewNewConfig>;
+	newDeviceConfig(device: SoloCrewDevice, name: string, platform?: SoloCrewPlatform): Promise<SoloCrewNewConfig>;
 	/**
 	 * Creates a Steward on a device when the update has no id, else merges into it; returns the saved
 	 * Steward. Its permission choice alone is `{id, skipPermissions}`.
@@ -787,8 +832,10 @@ export interface SoloCrewDesktopAPI {
 	/** Makes a device's SoloCrew folder's history unless it is there, and says whether it is. */
 	deviceGit(device: string): Promise<SoloCrewGit>;
 	/**
-	 * The Claude configs a Mac offers (`local`, or a paired device's ID), each with what the app makes of
-	 * it when it manages it, and who uses it. Whether one is signed in is `check`'s.
+	 * The configs a Mac offers (`local`, or a paired device's ID), Claude's first, then Codex's, Grok's and
+	 * Antigravity's (the platform's own folder in the home when it is there, then those in the SoloCrew
+	 * folder's harness/<platform>/), each with its platform, what the app makes of it when it manages it,
+	 * and who uses it. Whether one is signed in is `check`'s for Claude, `checkConfig`'s for the others.
 	 */
 	configs(device: SoloCrewDevice): Promise<SoloCrewConfigs>;
 	/** Every config name the app knows, for giving a config one already in use. */
@@ -800,7 +847,7 @@ export interface SoloCrewDesktopAPI {
 	 * when the SoloCrew folder is no longer the one the text was edited for.
 	 */
 	saveConfigInstructions(save: SoloCrewInstructionsSave): Promise<SoloCrewInstructionsSaved>;
-	/** Writes a name's instructions and skills into its configs, on one Mac or on every one. */
+	/** Writes a name's instructions and skills into its configs, every platform's, on one Mac or on every one. */
 	applyConfig(name: string, options?: SoloCrewApplyOptions): Promise<ReadonlyArray<SoloCrewConfigApplied>>;
 	/** The names of the keys this Mac holds, never a value. */
 	keys(): Promise<ReadonlyArray<string>>;
@@ -819,4 +866,13 @@ export interface SoloCrewDesktopAPI {
 	removeKey(key: string): Promise<ReadonlyArray<SoloCrewKeyChange>>;
 	/** For each of `keys` (100 at most), whether that Mac, `local` or a paired device, holds it. */
 	keysOn(device: SoloCrewDevice, keys: ReadonlyArray<string>): Promise<SoloCrewKeysOn>;
+	/**
+	 * Checks a Codex, Grok or Antigravity config `configs` lists, on this Mac or a paired device: where its
+	 * CLI is, its version, whether it is signed in, and the command that signs it in. Claude's are `check`'s.
+	 */
+	checkConfig(
+		platform: Exclude<SoloCrewPlatform, 'claude'>,
+		path: string,
+		device?: SoloCrewDevice,
+	): Promise<SoloCrewConfigCheck>;
 }

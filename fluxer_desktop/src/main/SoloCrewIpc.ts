@@ -18,7 +18,9 @@ import {
 	applyHere,
 	applyOn,
 	applyOnDevice,
+	atFolder,
 	type ConfigPick,
+	checkConfig,
 	configNames,
 	configsHere,
 	configsOnDevice,
@@ -27,6 +29,7 @@ import {
 	logApplied,
 	named,
 	newConfigHere,
+	platformFolders,
 	readInstructions,
 	readInstructionsSave,
 	saveInstructions,
@@ -114,6 +117,7 @@ import {
 	isKeyName,
 	isKeyValue,
 	isNewConfigName,
+	isPlatform,
 	SOLOCREW_CHANNELS,
 	type SoloCrewAgent,
 	type SoloCrewAgentRecord,
@@ -667,12 +671,12 @@ function agentStart<R extends Member>(
  */
 function handle(
 	channel: string,
-	task: (event: IpcMainInvokeEvent, value: unknown, other: unknown) => Promise<unknown>,
+	task: (event: IpcMainInvokeEvent, value: unknown, other: unknown, third: unknown) => Promise<unknown>,
 	serial = true,
 ): void {
-	ipcMain.handle(channel, (event, value: unknown, other: unknown) => {
+	ipcMain.handle(channel, (event, value: unknown, other: unknown, third: unknown) => {
 		requirePrivilegedRendererDocumentSender(event, channel);
-		return serial ? serialized(() => task(event, value, other)) : task(event, value, other);
+		return serial ? serialized(() => task(event, value, other, third)) : task(event, value, other, third);
 	});
 }
 
@@ -1500,6 +1504,23 @@ function registerConfigHandlers(): void {
 		},
 		false,
 	);
+	// A Codex, Grok or Antigravity config's check (Claude's is `check`), only of one `configs` lists: a device's
+	// script refuses one it doesn't offer, and this Mac's are its platformFolders. It writes nothing here.
+	handle(
+		SOLOCREW_CHANNELS.checkConfig,
+		async (_event, platform, value, asked) => {
+			if (!isPlatform(platform) || platform === 'claude') throw new Error('Invalid platform');
+			if (!isAbsolutePathValue(value)) throw new Error('Unknown config');
+			const paths = soloCrewPaths();
+			const config = await readSoloCrewConfig(paths);
+			const device = deviceNamed(config, asked);
+			if (device === null && !(await platformFolders(config.workspace, platform)).includes(value)) {
+				throw new Error('Unknown config');
+			}
+			return checkConfig(SYSTEM_OPENSSH, paths, device, platform, value);
+		},
+		false,
+	);
 }
 
 // fork: keys are set and removed one call at a time, and copied to a device for a start in the same turns
@@ -1795,24 +1816,32 @@ function registerDeviceHandlers(): void {
 	);
 	handle(
 		SOLOCREW_CHANNELS.newDeviceConfig,
-		async (_event, value, name) => {
-			// Checked before anything runs there: it stays one folder inside harness/claude.
+		async (_event, value, name, asked) => {
+			// Checked before anything runs there: it stays one folder inside harness/<platform>.
 			if (!isNewConfigName(name)) throw new Error('Invalid config name');
+			const platform = asked === undefined ? 'claude' : asked;
+			if (!isPlatform(platform)) throw new Error('Invalid platform');
 			const paths = soloCrewPaths();
 			const config = await readSoloCrewConfig(paths);
 			const device = deviceNamed(config, value);
-			// Either way the new config gets its name's instructions and skills; what that leaves undone is
-			// only logged, and the Configs tab shows it.
+			// Either way the new config gets its name's instructions and skills, it alone; what that leaves
+			// undone is only logged, and the Configs tab shows it.
 			if (device === null) {
-				const made = await newConfigHere(config.workspace, name);
+				const made = await newConfigHere(config.workspace, name, platform);
 				if (made.outcome === 'failed') return made;
-				logApplied(await applyHere(config, named(name)));
-				return {...made, configs: await claudeConfigCandidates(await readSoloCrewConfig(paths))};
+				logApplied(await applyHere(config, atFolder(made.config)));
+				const configs =
+					platform === 'claude'
+						? await claudeConfigCandidates(await readSoloCrewConfig(paths))
+						: await platformFolders(config.workspace, platform);
+				return {...made, configs};
 			}
-			// Over SSH, outside the shared queue, as reading the device's configs is.
-			const made = await newDeviceConfig(SYSTEM_OPENSSH, paths, device, name, configsOn(config, device.id));
+			// Over SSH, outside the shared queue, as reading the device's configs is. Only Claude configs are
+			// recorded with its agents and Steward.
+			const recorded = platform === 'claude' ? configsOn(config, device.id) : [];
+			const made = await newDeviceConfig(SYSTEM_OPENSSH, paths, device, name, recorded, platform);
 			if (made.outcome === 'created' || made.outcome === 'exists') {
-				logApplied(await applyOnDevice(SYSTEM_OPENSSH, paths, device, config, named(name)));
+				logApplied(await applyOnDevice(SYSTEM_OPENSSH, paths, device, config, atFolder(made.config)));
 			}
 			return made;
 		},

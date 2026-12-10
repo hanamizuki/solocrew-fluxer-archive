@@ -17,6 +17,7 @@ import {
 import os from 'node:os';
 import path from 'node:path';
 import {chatModeInstructions, stewardInstructions} from '@electron/main/SoloCrewChatModes';
+import {checkConfig} from '@electron/main/SoloCrewConfigs';
 import {installGit, makeRepository} from '@electron/main/SoloCrewGit';
 import {
 	mergeAgent,
@@ -28,6 +29,7 @@ import {
 	writeSpriteEnv,
 } from '@electron/main/SoloCrewHome';
 import {addStartKeys, type KeyPair, type KeyStart} from '@electron/main/SoloCrewKeys';
+import {GROK_CONFIG} from '@electron/main/SoloCrewPlatforms';
 import {
 	copyKeysTo,
 	deviceAgentStatus,
@@ -51,6 +53,7 @@ import {
 	SOLOCREW_CHANNELS,
 	type SoloCrewAgent,
 	type SoloCrewAgentRecord,
+	type SoloCrewConfigCheck,
 	type SoloCrewDeviceRecord,
 	type SoloCrewDeviceSteward,
 	type SoloCrewState,
@@ -125,6 +128,12 @@ vi.mock('@electron/main/SoloCrewRemote', async (importOriginal) => ({
 	restoreOnDevice: vi.fn(),
 	startOnDevice: vi.fn(),
 	stopOnDevice: vi.fn(),
+}));
+// A Codex, Grok or Antigravity config's check, which runs its CLI and SoloCrewPlatforms' own tests run with
+// fake ones: here only the calls.
+vi.mock('@electron/main/SoloCrewConfigs', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@electron/main/SoloCrewConfigs')>()),
+	checkConfig: vi.fn(),
 }));
 // The SoloCrew folder's history and git's installer, which SoloCrewGit's own tests run: here only the
 // calls.
@@ -1935,11 +1944,12 @@ describe('Stewards on devices', () => {
 describe('configs', () => {
 	const HARNESS = path.join(WORKSPACE, 'harness', 'claude');
 	const SHARED = path.join(WORKSPACE, 'configs', 'INSTRUCTIONS.md');
-	const call = (channel: string, value?: unknown, other?: unknown) =>
-		(handlers.get(channel) as (event: unknown, value?: unknown, other?: unknown) => Promise<unknown>)(
+	const call = (channel: string, value?: unknown, other?: unknown, third?: unknown) =>
+		(handlers.get(channel) as (event: unknown, value?: unknown, other?: unknown, third?: unknown) => Promise<unknown>)(
 			{trusted: true},
 			value,
 			other,
+			third,
 		);
 
 	function shared(text: string): void {
@@ -2063,5 +2073,82 @@ describe('configs', () => {
 			call(SOLOCREW_CHANNELS.saveConfigInstructions, {name: '../x', text: 'x', revision: null, workspace: WORKSPACE}),
 		).rejects.toThrow('Invalid config name');
 		expect(existsSync(path.join(WORKSPACE, 'configs'))).toBe(false);
+	});
+
+	it('makes a Codex, Grok or Antigravity config on this Mac, writes into it alone, and offers that platform’s', async () => {
+		const folder = (platform: string) => path.join(WORKSPACE, 'harness', platform, 'writer');
+		shared('Shared.\n');
+		// Another config of the name, made by hand, is left for the next save or apply.
+		mkdirSync(path.join(HARNESS, 'writer'), {recursive: true});
+		await expect(call(SOLOCREW_CHANNELS.newDeviceConfig, 'local', 'writer', 'antigravity')).resolves.toEqual({
+			outcome: 'created',
+			config: folder('antigravity'),
+			configs: [folder('antigravity')],
+		});
+		expect(readFileSync(path.join(folder('antigravity'), '.gemini', 'AGENTS.md'), 'utf8')).toMatch(/\nShared\.\n$/);
+		expect(readdirSync(path.join(HARNESS, 'writer'))).toEqual([]);
+		mkdirSync(path.join(home, '.grok'));
+		try {
+			await expect(call(SOLOCREW_CHANNELS.newDeviceConfig, 'local', 'writer', 'grok')).resolves.toEqual({
+				outcome: 'created',
+				config: folder('grok'),
+				configs: [path.join(home, '.grok'), folder('grok')],
+			});
+			expect(readFileSync(path.join(folder('grok'), 'config.toml'), 'utf8')).toBe(GROK_CONFIG);
+			expect(readFileSync(path.join(folder('grok'), 'AGENTS.md'), 'utf8')).toMatch(/\nShared\.\n$/);
+			const listed = (await call(SOLOCREW_CHANNELS.configs, 'local')) as {
+				configs: Array<{path: string; platform: string; name: string | null}>;
+			};
+			expect(listed.configs.map(({platform, name}) => [platform, name])).toEqual([
+				['claude', 'steward'],
+				['claude', 'writer'],
+				['grok', null],
+				['grok', 'writer'],
+				['antigravity', 'writer'],
+			]);
+		} finally {
+			rmSync(path.join(home, '.grok'), {recursive: true, force: true});
+		}
+		for (const platform of ['gemini', null, 1]) {
+			await expect(call(SOLOCREW_CHANNELS.newDeviceConfig, 'local', 'other', platform)).rejects.toThrow(
+				'Invalid platform',
+			);
+		}
+		await expect(call(SOLOCREW_CHANNELS.newDeviceConfig, 'local', 'Steward', 'codex')).rejects.toThrow(
+			'Invalid config name',
+		);
+		expect(existsSync(path.join(WORKSPACE, 'harness', 'codex'))).toBe(false);
+	});
+
+	it('checks only a Codex, Grok or Antigravity config this Mac offers, and refuses anything else first', async () => {
+		const folder = path.join(WORKSPACE, 'harness', 'codex', 'writer');
+		mkdirSync(path.join(folder, 'inner'), {recursive: true});
+		mkdirSync(path.join(WORKSPACE, 'harness', 'grok', 'writer'), {recursive: true});
+		const checked: SoloCrewConfigCheck = {
+			cli: '/usr/local/bin/codex',
+			version: '0.174.0',
+			signedIn: false,
+			loginCommand: 'codex login',
+			problem: null,
+		};
+		vi.mocked(checkConfig).mockReset().mockResolvedValueOnce(checked);
+		await expect(call(SOLOCREW_CHANNELS.checkConfig, 'codex', folder)).resolves.toBe(checked);
+		expect(vi.mocked(checkConfig).mock.lastCall?.slice(2)).toEqual([null, 'codex', folder]);
+		vi.mocked(checkConfig).mockClear();
+		const refused: Array<[unknown, unknown, string]> = [
+			['claude', path.join(HARNESS, 'steward'), 'Invalid platform'],
+			['gemini', folder, 'Invalid platform'],
+			[undefined, folder, 'Invalid platform'],
+			['codex', 'harness/codex/writer', 'Unknown config'],
+			['codex', path.join(folder, 'inner'), 'Unknown config'],
+			['codex', path.join(WORKSPACE, 'harness', 'grok', 'writer'), 'Unknown config'],
+			['codex', path.join(home, '.codex'), 'Unknown config'],
+			['grok', '/etc', 'Unknown config'],
+		];
+		for (const [platform, value, error] of refused) {
+			await expect(call(SOLOCREW_CHANNELS.checkConfig, platform, value)).rejects.toThrow(error);
+		}
+		await expect(call(SOLOCREW_CHANNELS.checkConfig, 'codex', folder, randomUUID())).rejects.toThrow('Unknown device');
+		expect(vi.mocked(checkConfig)).not.toHaveBeenCalled();
 	});
 });

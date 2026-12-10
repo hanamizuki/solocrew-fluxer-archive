@@ -81,7 +81,7 @@ describe('createSoloCrewPreloadAPI', () => {
 			[SOLOCREW_CHANNELS.installOnDevice, id, 'tmux'],
 			[SOLOCREW_CHANNELS.installOnDevice, id, 'git'],
 			[SOLOCREW_CHANNELS.installHomebrewOnDevice, id, 'secret'],
-			[SOLOCREW_CHANNELS.newDeviceConfig, id, 'writer'],
+			[SOLOCREW_CHANNELS.newDeviceConfig, id, 'writer', undefined],
 			[SOLOCREW_CHANNELS.deviceGit, id],
 			[SOLOCREW_CHANNELS.installGit],
 		]);
@@ -136,6 +136,9 @@ describe('createSoloCrewPreloadAPI', () => {
 		await api?.applyConfig('builder');
 		await api?.applyConfig('builder', {device: id, replaceEdited: true});
 		await api?.newDeviceConfig('local', 'writer');
+		await api?.newDeviceConfig(id, 'writer', 'grok');
+		await api?.checkConfig('codex', '/Users/someone/SoloCrew/harness/codex/writer');
+		await api?.checkConfig('antigravity', '/Users/someone/.gemini', id);
 		expect(calls).toEqual([
 			[SOLOCREW_CHANNELS.configs, 'local'],
 			[SOLOCREW_CHANNELS.configs, id],
@@ -145,7 +148,10 @@ describe('createSoloCrewPreloadAPI', () => {
 			[SOLOCREW_CHANNELS.saveConfigInstructions, save],
 			[SOLOCREW_CHANNELS.applyConfig, 'builder', undefined],
 			[SOLOCREW_CHANNELS.applyConfig, 'builder', {device: id, replaceEdited: true}],
-			[SOLOCREW_CHANNELS.newDeviceConfig, 'local', 'writer'],
+			[SOLOCREW_CHANNELS.newDeviceConfig, 'local', 'writer', undefined],
+			[SOLOCREW_CHANNELS.newDeviceConfig, id, 'writer', 'grok'],
+			[SOLOCREW_CHANNELS.checkConfig, 'codex', '/Users/someone/SoloCrew/harness/codex/writer', undefined],
+			[SOLOCREW_CHANNELS.checkConfig, 'antigravity', '/Users/someone/.gemini', id],
 		]);
 	});
 

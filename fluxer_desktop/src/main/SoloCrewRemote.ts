@@ -33,6 +33,7 @@ import {
 	spriteEnvText,
 } from '@electron/main/SoloCrewHome';
 import {readKeyHere} from '@electron/main/SoloCrewKeys';
+import {GROK_CONFIG, PLATFORMS} from '@electron/main/SoloCrewPlatforms';
 import {BOT_TOKEN_MARKER, FLUXER_ENDPOINT_MARKER, patchDiscordPluginSource} from '@electron/main/SoloCrewPluginPatch';
 import {
 	AGENT_OPTION,
@@ -43,6 +44,7 @@ import {
 	DISCORD_PLUGIN,
 	discordPluginEntries,
 	findSpriteWindow,
+	HOMEBREW_FOLDERS,
 	isDefaultClaudeConfig,
 	lastLines,
 	loginShell,
@@ -75,6 +77,7 @@ import type {
 	SoloCrewKeyChange,
 	SoloCrewKeysOn,
 	SoloCrewNewConfig,
+	SoloCrewPlatform,
 	SoloCrewProblem,
 	SoloCrewStatus,
 } from '@fluxer/desktop_ipc/src/SoloCrewContract';
@@ -378,26 +381,59 @@ state_values() {
 	elif [ -f "$s" ] && [ ! -L "$s" ]; then say state_kind file; say state_mode "$(stat -f %Lp "$s")"; say state_sum "$(cksum < "$s")"
 	else say state_kind other; fi
 }
-state_body() { if [ -f "$s" ] && [ ! -L "$s" ]; then section state; /usr/bin/base64 < "$s"; fi; }`;
+state_body() { if [ -f "$s" ] && [ ! -L "$s" ]; then section state; /usr/bin/base64 < "$s"; fi; }
+# The configs a device offers for platform $1 besides Claude Code: its own folder in the home ($2) when it
+# is there, then each folder in ~/SoloCrew/harness/$1/ (hidden ones left out, and one whose name has a
+# control character, which would add a line to the values), each said as $3 and as exists.
+list_platform() {
+	[ -d "$HOME/$2" ] && { say "$3" "$HOME/$2"; say exists "$HOME/$2"; }
+	for lp in "$HOME/SoloCrew/harness/$1"/*/; do
+		lp=${'$'}{lp%/}
+		case $lp in *[[:cntrl:]]*) continue ;; esac
+		[ -d "$lp" ] && { say "$3" "$lp"; say exists "$lp"; }
+	done
+}`;
 
 // The Claude configs a device offers: its SoloCrew folder's own, listed before it exists as this Mac
-// lists its own (signing in makes it), ~/.claude, and the other folders in harness/claude/.
+// lists its own (signing in makes it), ~/.claude, and the other folders in harness/claude/, but one whose
+// name has a control character, which would add a line to the values.
 export const LIST_CONFIGS = `h="$HOME/SoloCrew/harness/claude"
 say config "$h/steward"
 [ -d "$HOME/.claude" ] && say config "$HOME/.claude"
-for d in "$h"/*/; do d=${'$'}{d%/}; [ -d "$d" ] && [ "$d" != "$h/steward" ] && say config "$d"; done`;
+for d in "$h"/*/; do
+	d=${'$'}{d%/}
+	case $d in *[[:cntrl:]]*) continue ;; esac
+	[ -d "$d" ] && [ "$d" != "$h/steward" ] && say config "$d"
+done`;
 const CONFIGS = `section values
 ${LIST_CONFIGS}
 finish`;
 
-// A new config's folder, harness/claude/<name>, made with its parents (0700, under the scripts' umask)
-// unless a folder of that name is there; then the configs the device offers, read again. When mkdir
-// fails, its error is the script's last line; two made at once both find the folder there.
-const NEW_CONFIG = `name=$1; h="$HOME/SoloCrew/harness/claude"
+// A new config's folder, harness/<platform>/<name>, made with its parents (0700, under the scripts' umask)
+// unless a folder of that name is there; then the configs the device offers for that platform, read again
+// (for Claude, LIST_CONFIGS; else list_platform with the platform's own folder in the home, $3). With a
+// text ($4), a Grok config gets it as its config.toml, and only while the app manages it: that very folder
+// of the SoloCrew folder, links resolved (PRELUDE's inside), its name in any case. The text is written
+// beside it and linked in place (ln -h), which never goes over anything there, nor through a link there.
+// When mkdir or that write fails, its error is the script's last line; two made at once both find the
+// folder there.
+const NEW_CONFIG = `name=$1 platform=$2 default_home=$3 toml=$4; h="$HOME/SoloCrew/harness/$platform" root="$HOME/SoloCrew"
 section values
 [ -d "$h/$name" ] || { mkdir -p "$h/$name" || exit 3; say made 1; }
+if [ -n "$toml" ] && inside "$h/$name" && [ "${'$'}{kept%/*}" = "$h" ]; then
+	c="$kept/config.toml"
+	if [ ! -e "$c" ] && [ ! -L "$c" ]; then
+		t=$(mktemp "$kept/.config.toml.XXXXXX") || exit 3
+		printf '%s' "$toml" > "$t" && chmod 644 "$t" && { ln -h "$t" "$c" || [ -e "$c" ] || [ -L "$c" ]; }; r=$?
+		rm -f "$t"; [ $r = 0 ] || exit 3
+	fi
+fi
 say new "$h/$name"
+if [ "$platform" = claude ]; then
 ${LIST_CONFIGS}
+else
+	list_platform "$platform" "$default_home" config
+fi
 finish`;
 
 // A config's check, for one the device offers or one of its agents uses (the values after the fourth).
@@ -995,9 +1031,15 @@ export function deviceTerminalCommand(
 	words: ReadonlyArray<string>,
 ): string {
 	const remote = words.map(shellWord).join(' ');
-	const args = ['-t', ...sshArgs(paths, device, {key: deviceKey(paths, device.id)}, remote)];
-	// Quoted where zsh would read something into a word; `=` only after its first character.
-	return [tools.ssh, ...args]
+	return terminalLine([tools.ssh, '-t', ...sshArgs(paths, device, {key: deviceKey(paths, device.id)}, remote)]);
+}
+
+/**
+ * `words` for the user to copy into this Mac's Terminal, each read back as it is: quoted where zsh would
+ * read something into it, `=` only after its first character.
+ */
+export function terminalLine(words: ReadonlyArray<string>): string {
+	return words
 		.map((word) => (/^[A-Za-z0-9_./:@%+,-][A-Za-z0-9_./:@%+,=-]*$/.test(word) ? word : shellWord(word)))
 		.join(' ');
 }
@@ -1050,7 +1092,7 @@ export interface DeviceSetting {
 
 export const DEVICE_SETTING: DeviceSetting = {
 	// Where Homebrew puts tools on Apple silicon and on Intel Macs; a fresh account's PATH may lack them.
-	brewDirs: '/opt/homebrew/bin:/usr/local/bin',
+	brewDirs: HOMEBREW_FOLDERS,
 	bunDownloads: BUN_DOWNLOADS,
 	// Anthropic's native installer for Claude Code (code.claude.com/docs/en/setup), run with bash as the device's account.
 	claudeInstallerUrl: 'https://claude.ai/install.sh',
@@ -1506,9 +1548,11 @@ export async function deviceClaudeConfigs(
 }
 
 /**
- * Makes harness/claude/<name> in the device's SoloCrew folder for a Claude config of its own, unless a
- * folder of that name is there, which is then the one to choose; with the configs the device offers,
- * read again. `name` is one isNewConfigName takes, and goes there only as one of the script's values.
+ * Makes harness/<platform>/<name> in the device's SoloCrew folder for a config of its own, unless a folder
+ * of that name is there, which is then the one to choose; with the configs the device offers for that
+ * platform, read again (for Claude, those its agents use there too). A Grok config the app manages gets
+ * GROK_CONFIG as its config.toml unless something is there by that name. `name` is one isNewConfigName
+ * takes, and goes there only as one of the script's values.
  */
 export async function newDeviceConfig(
 	tools: DeviceTools,
@@ -1516,17 +1560,20 @@ export async function newDeviceConfig(
 	device: SoloCrewDeviceRecord,
 	name: string,
 	recorded: ReadonlyArray<string>,
+	platform: SoloCrewPlatform = 'claude',
 ): Promise<SoloCrewNewConfig> {
-	const answer = await askDevice(tools, paths, device, NEW_CONFIG, [name]);
+	const values = [name, platform, PLATFORMS[platform].defaultHome, platform === 'grok' ? GROK_CONFIG : ''];
+	const answer = await askDevice(tools, paths, device, NEW_CONFIG, values);
 	if (!answer.ok) return {outcome: answer.unreachable ? 'unreachable' : 'failed', reason: answer.reason};
 	const listed = answer.values.get('config') ?? [];
 	const folder = first(answer, 'new');
 	// On a volume that ignores case (macOS's default), Writer there is the folder asked for as writer.
 	const config =
 		listed.find((each) => each === folder) ?? listed.find((each) => each.toLowerCase() === folder.toLowerCase());
-	if (config === undefined) return {outcome: 'failed', reason: `${folder} isn’t among the Claude configs there`};
+	if (config === undefined) return {outcome: 'failed', reason: `${folder} isn’t among the configs there`};
 	const outcome = answer.values.has('made') ? 'created' : 'exists';
-	return {outcome, config, configs: offeredConfigs(answer, recorded)};
+	const configs = platform === 'claude' ? offeredConfigs(answer, recorded) : listed.filter(isAbsolutePathValue);
+	return {outcome, config, configs};
 }
 
 /** A Claude config's check on the device, as checkSprite checks one here, with Homebrew and git besides. */
