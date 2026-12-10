@@ -8,7 +8,7 @@
 import {
 	type AgentSetupRequest,
 	describeSetupError,
-	isFullySetUp,
+	isSetUp,
 	type SpritePatch,
 	type SpritePost,
 	SpriteSaveError,
@@ -185,7 +185,7 @@ export class AgentSetupState {
 		request: Pick<AgentSetupRequest, 'name' | 'ownerId' | 'apiUrl'>,
 	): SoloCrewAgent | undefined {
 		return withUnsaved(
-			agents.find((agent) => agent.name === request.name && !isFullySetUp(agent, agent.id) && isOf(agent, request)),
+			agents.find((agent) => agent.name === request.name && !isSetUp(agent) && isOf(agent, request)),
 			this.setup.unsaved,
 		);
 	}

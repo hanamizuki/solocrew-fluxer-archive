@@ -41,7 +41,7 @@ import {
 	canEdit,
 	chosenClaudeConfig,
 	errorReason,
-	isFullySetUp,
+	isSetUp,
 	postWhile,
 	removeWhile,
 	type SpritePatch,
@@ -982,9 +982,7 @@ const BotStatusView = observer((props: BotStatusProps) => {
 		'id' in record &&
 		((agentSetup.setup.running && agentSetup.agentId === record.id) ||
 			(deviceStewardSetup.setup.running && deviceStewardSetup.stewardId === record.id));
-	// One whose new bot no try has added to its crew yet looks set up, but isn't.
-	const setUp = isFullySetUp(record, 'id' in record ? record.id : THIS_MAC);
-	const problem = status.problem ?? (setUp || elsewhere || creating ? null : 'not-set-up');
+	const problem = status.problem ?? (isSetUp(record) || elsewhere || creating ? null : 'not-set-up');
 	const notes =
 		onSkipPermissions === undefined
 			? []
@@ -1408,7 +1406,7 @@ const AgentsPage = observer(({desktop, state, onAgent}: AgentsPageProps) => {
 					// Once set up, as on the Steward's page: an unfinished agent's choice, one whose new bot isn't in
 					// its crew yet included, is made when Create an Agent finishes it, whose try would save its own
 					// over one made here.
-					onSaved={isFullySetUp(agent, agent.id) ? onAgent : undefined}
+					onSaved={isSetUp(agent) ? onAgent : undefined}
 					// Only this account's set-up agents on this server: Create an Agent finishes an unfinished
 					// one, and another account's isn't this one's to change.
 					onEdit={
@@ -1629,7 +1627,7 @@ const StewardsPage = observer((props: StewardsPageProps) => {
 	};
 	// This Mac's Steward's status once it is set up, as before; its setup until then, also while its new bot
 	// is yet to join its crew, where Create adds it.
-	const sprite = isFullySetUp(state.sprite, THIS_MAC) && !spriteSetup.running ? state.sprite : null;
+	const sprite = isSetUp(state.sprite) && !spriteSetup.running ? state.sprite : null;
 	// The line about the mark goes with the marks: shown once any Steward has one, as this Mac's always
 	// does once its status is shown, which is only when it is set up, and above its setup while resident.
 	const marked =
@@ -1680,7 +1678,7 @@ const StewardsPage = observer((props: StewardsPageProps) => {
 					steward={steward}
 					// Once set up, as an agent's: an unfinished one's choice, one whose new bot isn't in its crew yet
 					// included, is made when its form finishes it, which would save the form's over this one's.
-					onSaved={isFullySetUp(steward, steward.id) ? onSteward : undefined}
+					onSaved={isSetUp(steward) ? onSteward : undefined}
 					extraActions={residentControl(steward, steward.id)}
 					data-flx="solocrew.solo-crew-settings-modal.stewards-page.device-steward-status-view"
 				/>

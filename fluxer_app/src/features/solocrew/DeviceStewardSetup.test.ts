@@ -253,7 +253,9 @@ describe('isNameTaken', () => {
 });
 
 describe('residentMark', () => {
-	const sprite: SoloCrewSprite = {...steward(), name: 'Steward', guildCreated: false};
+	// This Mac's Steward has no ID or device, so newBots knows it as `local`.
+	const {id: _id, device: _device, ...fields} = steward();
+	const sprite: SoloCrewSprite = {...fields, name: 'Steward', guildCreated: false};
 	it('offers Make resident for a set-up Steward and says Resident for the one marked', () => {
 		assert.strictEqual(residentMark(sprite, 'local', null), 'offer');
 		assert.strictEqual(residentMark(steward(), 'steward-1', null), 'offer');

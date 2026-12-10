@@ -1267,7 +1267,8 @@ devices and adds one (see The Steward tab).
   on a device do (see Agents on devices); a start also waits for that device's other starts.
 - Resident: `config.json` records which Steward is resident under `resident`: this Mac's (`local`), a
   Steward on a device (its ID), or none, the default. `setResident` takes `local` only while this Mac's
-  Steward is set up (its crew, channel and token saved, as the window counts it), a device Steward's ID
+  Steward has its crew, channel and token saved (the window, which alone knows when its new bot is yet to
+  join its crew, doesn't offer it then either), a device Steward's ID
   only while that record exists, and null for none. A Steward whose device was removed keeps the mark.
   Nothing runs differently on the resident Steward yet.
 - Removing the device leaves its Steward running there, as its agents are; this Mac can't reach it any

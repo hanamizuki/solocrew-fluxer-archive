@@ -7,10 +7,9 @@
 // most, so a try continues the Steward on the device it asks for, as Create an Agent continues an agent
 // by its name. The setup outlives the form that started it, which may close while it runs.
 
-import {newBots} from '@app/features/solocrew/NewBots';
 import {
 	givesAnotherBot,
-	isFullySetUp,
+	isSetUp,
 	recorder,
 	type SpritePost,
 	setUpBot,
@@ -42,7 +41,7 @@ export function residentMark(
 	resident: string | null,
 ): 'resident' | 'offer' | null {
 	if (key === resident) return 'resident';
-	return isFullySetUp(record, key) ? 'offer' : null;
+	return isSetUp(record) ? 'offer' : null;
 }
 
 /** What adding a Steward on a device asks for. */
@@ -180,9 +179,7 @@ export class DeviceStewardSetupState {
 				if (continued?.applicationId != null && continued.name !== request.name) {
 					throw new Error(`The Steward’s bot was already made as ${continued.name}, so the Steward keeps that name.`);
 				}
-				// Its channel made and its token lost, it gets a new bot that is saved before it joins the crew.
-				if (continued?.channelId != null && !continued.hasToken) newBots.mark(continued.id, true);
-				const made = await setUpDeviceSteward(post, desktop, request, {
+				return setUpDeviceSteward(post, desktop, request, {
 					id: continued?.id,
 					unsaved: kept,
 					stewards,
@@ -193,9 +190,6 @@ export class DeviceStewardSetupState {
 							if (isOf(steward, request)) this.stewardId = steward.id;
 						}),
 				});
-				// Every try adds the bot to the crew once its channel exists, so this one just did.
-				newBots.mark(made.id, false);
-				return made;
 			},
 			async (steward) => {
 				await desktop.startDeviceSteward(steward.id);
@@ -220,7 +214,7 @@ export class DeviceStewardSetupState {
 	): SoloCrewDeviceSteward | undefined {
 		const there = stewards.find((steward) => steward.device === request.device);
 		if (there === undefined || !isOf(there, request)) return undefined;
-		if (isFullySetUp(there, there.id) && there.id !== this.stewardId) return undefined;
+		if (isSetUp(there) && there.id !== this.stewardId) return undefined;
 		return withUnsaved(there, this.setup.unsaved);
 	}
 

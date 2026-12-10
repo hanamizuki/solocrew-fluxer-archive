@@ -17,7 +17,7 @@ import {
 	describeSetupError,
 	editBotNames,
 	fableIncluded,
-	isFullySetUp,
+	isSetUp,
 	modelProblem,
 	needsRestart,
 	postWhile,
@@ -317,7 +317,7 @@ describe('setUpSprite', () => {
 		// Saved with its new bot, it looks set up, but the bot isn't in the community yet.
 		assert.partialDeepStrictEqual(desktop.sprite, {applicationId: '200', hasToken: true, channelId: '400'});
 		assert.deepStrictEqual(newBots.botsToAdd, [THIS_MAC]);
-		assert.strictEqual(isFullySetUp(desktop.sprite, THIS_MAC), false);
+		assert.strictEqual(isSetUp(desktop.sprite), false);
 		const retry = fakeServer();
 		await setUpSprite(retry.post, desktop, request);
 		assert.deepStrictEqual(
@@ -325,7 +325,7 @@ describe('setUpSprite', () => {
 			['/oauth2/authorize/consent 200'],
 		);
 		assert.deepStrictEqual(newBots.botsToAdd, []);
-		assert.strictEqual(isFullySetUp(desktop.sprite, THIS_MAC), true);
+		assert.strictEqual(isSetUp(desktop.sprite), true);
 	});
 
 	it('only adds its bot to the community again once the Steward has its channel', async () => {

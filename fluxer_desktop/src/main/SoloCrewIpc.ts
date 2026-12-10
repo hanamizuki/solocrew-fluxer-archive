@@ -1202,7 +1202,8 @@ export function registerSoloCrewHandlers(): void {
 		const saved = (await readSpriteToken(paths.spriteStateDir)) !== null;
 		let resident: string | undefined;
 		if (value === THIS_MAC) {
-			// Set up as the window counts it: its crew, channel and token saved.
+			// Its crew, channel and token saved; the window, which alone knows when its new bot is yet to join
+			// its crew, doesn't offer it then either.
 			if (config.sprite?.guildId == null || config.sprite.channelId === null || !saved) {
 				throw new Error('This Mac’s Steward isn’t set up');
 			}
