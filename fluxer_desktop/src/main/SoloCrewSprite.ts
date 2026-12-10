@@ -17,12 +17,14 @@ import {createChildLogger} from '@electron/common/Logger';
 import {fsyncDirectory, renameWithRetry, writeFileAtomically} from '@electron/main/AtomicFile';
 import {isDirectory, type SoloCrewPaths, writeSpriteAccess, writeSpriteEnv} from '@electron/main/SoloCrewHome';
 import {type KeyPair, keysOnHere, keysVariable} from '@electron/main/SoloCrewKeys';
+import {PLATFORMS} from '@electron/main/SoloCrewPlatforms';
 import {patchDiscordPluginSource} from '@electron/main/SoloCrewPluginPatch';
 import type {
 	SoloCrewAgentRecord,
 	SoloCrewCheck,
 	SoloCrewEffort,
 	SoloCrewModel,
+	SoloCrewPlatform,
 	SoloCrewProblem,
 	SoloCrewSpriteState,
 	SoloCrewStatus,
@@ -294,9 +296,18 @@ export function run(
 	});
 }
 
-export function loginShell(): string {
+function loginShell(): string {
 	const candidates = [os.userInfo().shell, process.env.SHELL, '/bin/zsh'];
 	return candidates.find((shell): shell is string => typeof shell === 'string' && path.isAbsolute(shell)) ?? '/bin/zsh';
+}
+
+/**
+ * fork: what names the account to a program run with nothing of the app's own environment (an API key,
+ * NODE_OPTIONS): its home, its login shell and its name.
+ */
+export function accountEnvironment(): Record<string, string> {
+	const user = os.userInfo().username;
+	return {HOME: os.homedir(), SHELL: loginShell(), USER: user, LOGNAME: user};
 }
 
 export function parseProbedPath(stdout: string): string | null {
@@ -364,6 +375,33 @@ export async function recentToolchain(): Promise<Toolchain> {
  */
 export async function recentPath(): Promise<string> {
 	return (freshToolchain() ?? (await resolveToolchain())).path;
+}
+
+/** Where Homebrew puts tools on Apple silicon and on Intel Macs; a fresh account's PATH may lack them. */
+export const HOMEBREW_FOLDERS = '/opt/homebrew/bin:/usr/local/bin';
+
+/** A platform's CLI as found: its absolute path, or null, and the PATH it runs with. */
+export interface PlatformCli {
+	readonly cli: string | null;
+	readonly searchPath: string;
+}
+
+/**
+ * Where `platform`'s CLI is on this Mac, as a device script's find_cli finds it there (SoloCrewPlatforms):
+ * on the login shell's PATH (`loginPath`, recentPath's by default), then in Homebrew's folders (`brewDirs`)
+ * and ~/.local/bin, which make the PATH it runs with, then in its own folders (~/.grok/bin, say).
+ */
+export async function findPlatformCli(
+	platform: SoloCrewPlatform,
+	loginPath: () => Promise<string> = recentPath,
+	brewDirs: string = HOMEBREW_FOLDERS,
+	homedir: string = os.homedir(),
+): Promise<PlatformCli> {
+	const {cli, cliFolders} = PLATFORMS[platform];
+	const folders = [...(await loginPath()).split(':'), ...brewDirs.split(':'), path.join(homedir, '.local', 'bin')];
+	const searchPath = [...new Set(folders.filter((folder) => path.isAbsolute(folder)))].join(':');
+	const own = cliFolders.map((folder) => path.join(homedir, folder));
+	return {cli: await findOnPath(cli, [searchPath, ...own].join(':')), searchPath};
 }
 
 /** claude runs with the login shell's PATH, then SoloCrew's bin folder, where its own bun may be. */

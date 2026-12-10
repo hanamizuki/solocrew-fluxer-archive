@@ -11,6 +11,7 @@ import {
 	type SoloCrewCheck,
 	type SoloCrewClaimPick,
 	type SoloCrewConfigApplied,
+	type SoloCrewConfigCheck,
 	type SoloCrewConfigName,
 	type SoloCrewConfigs,
 	type SoloCrewDesktopAPI,
@@ -32,6 +33,7 @@ import {
 	type SoloCrewNewConfig,
 	type SoloCrewPairing,
 	type SoloCrewPairRequest,
+	type SoloCrewPlatform,
 	type SoloCrewRemoval,
 	type SoloCrewScan,
 	type SoloCrewSpriteUpdate,
@@ -97,8 +99,8 @@ export function createSoloCrewPreloadAPI(
 					device,
 					password,
 				) as Promise<SoloCrewHomebrewInstall>,
-			newDeviceConfig: (device: SoloCrewDevice, name: string) =>
-				renderer.invoke(SOLOCREW_CHANNELS.newDeviceConfig, device, name) as Promise<SoloCrewNewConfig>,
+			newDeviceConfig: (device: SoloCrewDevice, name: string, platform?: SoloCrewPlatform) =>
+				renderer.invoke(SOLOCREW_CHANNELS.newDeviceConfig, device, name, platform) as Promise<SoloCrewNewConfig>,
 			saveDeviceSteward: (update: SoloCrewDeviceStewardUpdate) =>
 				renderer.invoke(SOLOCREW_CHANNELS.saveDeviceSteward, update) as Promise<SoloCrewDeviceSteward>,
 			deviceStewardStatus: (id: string) => status(SOLOCREW_CHANNELS.deviceStewardStatus, id),
@@ -129,6 +131,8 @@ export function createSoloCrewPreloadAPI(
 				renderer.invoke(SOLOCREW_CHANNELS.removeKey, key) as Promise<ReadonlyArray<SoloCrewKeyChange>>,
 			keysOn: (device: SoloCrewDevice, keys: ReadonlyArray<string>) =>
 				renderer.invoke(SOLOCREW_CHANNELS.keysOn, device, keys) as Promise<SoloCrewKeysOn>,
+			checkConfig: (platform: Exclude<SoloCrewPlatform, 'claude'>, path: string, device?: SoloCrewDevice) =>
+				renderer.invoke(SOLOCREW_CHANNELS.checkConfig, platform, path, device) as Promise<SoloCrewConfigCheck>,
 		}),
 	});
 }
