@@ -293,8 +293,9 @@ Agent and listed on the Agents tab, both through the settings API.
   refused only when it gives the record
   that bot, so records an older build saved with one bot (it compared servers as written) can
   still be edited. For this check servers are compared by their address in one spelling, so a
-  default port, a capital letter in the host, `localhost` for `127.0.0.1` or another `/v<n>`
-  is still the same one; an address that can't be read as a URL is compared as written. The
+  default port, a capital letter in the host, `localhost` for `127.0.0.1`, a trailing slash or
+  another `/v<n>` is still the same one; an address that can't be read as a URL is compared as
+  written. The
   token is written only to the agent's own `.env`, and a save that would replace one it can't
   read is refused, since it couldn't be put back. When the token or the record can't be
   written, a new agent's token is removed again, since nothing would point to it, an agent
@@ -1425,8 +1426,9 @@ settings API do this; the Agents tab's list for it comes later.
   which could hold a secret; an address that doesn't read cleanly as one (a password with a space or a
   slash in it, say) prints none. It applies to every Discord account of the gateway, as OpenClaw has no
   setting per account. A Discord account is on this server when that address names the server the
-  window asked about, compared as saving compares servers (one spelling; another `/v<n>` is the same
-  server); no other platform is.
+  window asked about, compared as saving compares servers (one spelling; a trailing slash, or another
+  `/v<n>` or none, is the same server); no other platform is. On a paired device a loopback address
+  (`localhost`, `127.0.0.0/8` or `::1`) is that device, so it never names this server.
 - A Hermes gateway's home is its plist's `HERMES_HOME`, else `~/.hermes/profiles/<name>` for a
   `--profile <name>` anywhere in its program arguments (Hermes's plist puts its whole command line
   in one `osascript -e` argument), else `~/.hermes`. It has one agent, its profile, keyed and named

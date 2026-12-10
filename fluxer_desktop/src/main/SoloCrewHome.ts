@@ -157,13 +157,14 @@ export function isSameGatewayAgent(a: GatewayAgentKey, b: GatewayAgentKey): bool
 
 /**
  * A server's API address in one spelling: a default port, a capital in the host, localhost for
- * 127.0.0.1 or another /v<n> still name the same server. One URL can't read stays as written.
+ * 127.0.0.1, a trailing slash (a root address has one once parsed) or another /v<n> still name the
+ * same server. One URL can't read stays as written.
  */
 export function server(apiUrl: string | null): string | null {
 	if (apiUrl === null || !URL.canParse(apiUrl)) return apiUrl;
 	const url = new URL(apiUrl);
 	if (url.hostname === 'localhost') url.hostname = '127.0.0.1';
-	return `${url.origin}${url.pathname.replace(/\/v[0-9]+$/, '')}`;
+	return `${url.origin}${url.pathname.replace(/\/+$/, '').replace(/\/v[0-9]+$/, '')}`;
 }
 
 /**

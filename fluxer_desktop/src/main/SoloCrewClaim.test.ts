@@ -442,6 +442,20 @@ describe.skipIf(!MAC)('scanning for OpenClaw gateways', () => {
 		expect((await gateway('ai.openclaw.none'))?.agents.map((agent) => agent.key)).toEqual(['main']);
 	});
 
+	it('takes a loopback server for the window’s on this Mac only: on a paired device it is that device', async () => {
+		const loopback = 'http://127.0.0.1:8088/api/v1';
+		for (const home of [freshHome(), path.join(world, 'devices', STUDIO.address)]) {
+			mkdirSync(path.join(home, 'Library', 'LaunchAgents'), {recursive: true});
+			const state = path.join(home, '.openclaw');
+			plainGateway(home, 'ai.openclaw.gateway', {OPENCLAW_STATE_DIR: state, DISCORD_API_URL: loopback});
+			put(path.join(state, 'openclaw.json'), JSON.stringify({channels: {discord: {token: 'x'}}}));
+		}
+		const onThisServer = async (device: string) =>
+			(await gateways(device, loopback))[0]?.agents[0]?.platforms?.map((each) => each.onThisServer);
+		expect(await onThisServer('local')).toEqual([true]);
+		expect(await onThisServer(STUDIO.id)).toEqual([false]);
+	});
+
 	it('gives the implicit main agent every account of every channel when there are no bindings', async () => {
 		const home = freshHome();
 		const state = path.join(home, '.openclaw');
@@ -919,6 +933,8 @@ describe('reading what a device sent', () => {
 			at('https://chat.example.com/v10'),
 			at(null),
 			at('https://chat.example.com/api/v1', 'hermes'),
+			// A server whose API is at its root, without a version: the root's slash doesn't count.
+			at('https://chat.example.com'),
 		];
 		const onThisServer = (apiUrl: string | null) => {
 			const read = readScan(answer('', {gateways: servers}), {...context, apiUrl});
@@ -927,8 +943,9 @@ describe('reading what a device sent', () => {
 				: null;
 		};
 		const no = [false, false];
-		expect(onThisServer(API_URL)).toEqual([[true, false], [true, false], no, no, no, no]);
-		expect(onThisServer(null)).toEqual([no, no, no, no, no, no]);
+		expect(onThisServer(API_URL)).toEqual([[true, false], [true, false], no, no, no, no, no]);
+		expect(onThisServer('https://chat.example.com/v10')).toEqual([no, no, no, [true, false], no, no, [true, false]]);
+		expect(onThisServer(null)).toEqual([no, no, no, no, no, no, no]);
 		// This Mac's records name the agent of that gateway on that Mac only.
 		const record = (device: string): SoloCrewClaimedAgent => ({
 			id: randomUUID(),

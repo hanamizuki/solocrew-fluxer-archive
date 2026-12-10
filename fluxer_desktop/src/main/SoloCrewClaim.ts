@@ -12,6 +12,7 @@
 // scan the app makes again itself, and nothing on its Mac changes.
 
 import {randomUUID} from 'node:crypto';
+import net from 'node:net';
 import {readExactPlainRecord} from '@electron/common/PlainRecord';
 import type {DeviceTools} from '@electron/main/SoloCrewDevices';
 import {
@@ -365,6 +366,12 @@ function webAddress(value: unknown): string | null {
 	return (protocol === 'https:' || protocol === 'http:') && username === '' && password === '' ? text : null;
 }
 
+/** Whether an address webAddress took names the Mac it is used on: localhost, 127.0.0.0/8 or ::1. */
+function isLoopback(address: string): boolean {
+	const {hostname} = new URL(address);
+	return hostname === 'localhost' || hostname === '[::1]' || (net.isIPv4(hostname) && hostname.startsWith('127.'));
+}
+
 type Job = Pick<SoloCrewGateway, 'state' | 'pid'>;
 
 /** launchctl's word on each job: `<label><tab><PID>` or `stopped`, the first for a label. */
@@ -434,8 +441,12 @@ function readGateway(value: unknown, jobs: ReadonlyMap<string, Job>, context: Sc
 	if (!isGatewayHarness(harness) || !isGatewayLabel(label) || !isAbsolutePathValue(home)) return null;
 	const discordApiUrl = harness === 'openclaw' ? webAddress(value.discordApiUrl) : null;
 	// OpenClaw has one Discord server address for all its Discord accounts; Hermes talks to Discord itself.
+	// A loopback address on a paired device is that device, never a server on this Mac the window may use.
 	const onServer =
-		discordApiUrl !== null && context.apiUrl !== null && server(discordApiUrl) === server(context.apiUrl);
+		discordApiUrl !== null &&
+		context.apiUrl !== null &&
+		server(discordApiUrl) === server(context.apiUrl) &&
+		(context.device === THIS_MAC || !isLoopback(discordApiUrl));
 	const unreadable = value.problem === 'config-unreadable';
 	const agents = new Map<string, SoloCrewGatewayAgent>();
 	for (const each of !unreadable && Array.isArray(value.agents) ? value.agents : []) {
