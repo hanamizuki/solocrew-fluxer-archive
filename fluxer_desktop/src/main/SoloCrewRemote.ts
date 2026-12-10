@@ -32,6 +32,7 @@ import {
 	spriteAccessText,
 	spriteEnvText,
 } from '@electron/main/SoloCrewHome';
+import {readKeyHere} from '@electron/main/SoloCrewKeys';
 import {BOT_TOKEN_MARKER, FLUXER_ENDPOINT_MARKER, patchDiscordPluginSource} from '@electron/main/SoloCrewPluginPatch';
 import {
 	AGENT_OPTION,
@@ -71,6 +72,8 @@ import type {
 	SoloCrewFolders,
 	SoloCrewGit,
 	SoloCrewHomebrewInstall,
+	SoloCrewKeyChange,
+	SoloCrewKeysOn,
 	SoloCrewNewConfig,
 	SoloCrewProblem,
 	SoloCrewStatus,
@@ -1420,6 +1423,8 @@ export async function startOnDevice(
 		if (patch.status === 'patched') patched.push(copy.path, copy.mode, copy.sum, patch.source);
 	}
 	await applyConfigFirst(start);
+	// The keys the window exports, there before it opens: copied from this Mac where missing.
+	await start.copyKeys?.();
 	await prepareStateOnDevice(tools, paths, device, claudeConfig, realMain, inspected);
 	const stateDir = `${home}/.solocrew/data/agents/${owner.value}`;
 	const window = tmuxArgument(owner.name.replaceAll('#', '##'));
@@ -1438,6 +1443,10 @@ export async function startOnDevice(
 			model: start.model,
 			effort: start.effort,
 			instructions: start.instructions,
+			// The device's own keys, copied there above where they were missing; their names go into the entry
+			// below with the window's other values, so a start at login exports them too.
+			keyDir: `${home}/.solocrew/data/keys`,
+			keys: start.keys ?? [],
 		},
 		home,
 	).map(tmuxArgument);
@@ -1735,4 +1744,109 @@ export async function devicePaths(
 		folders: new Set(answer.values.get('folder') ?? []),
 		unreadable: new Set(answer.values.get('unreadable') ?? []),
 	};
+}
+
+// fork: the device's keys (SoloCrewKeys), in its SoloCrew state folder, one file each, named after the key.
+const KEY_DIR = 'd="$HOME/.solocrew/data/keys"';
+
+// Which of the keys named (each one isKeyName takes, so a plain file name) are there: a file, links followed,
+// as the window script tells one.
+const KEYS_ON = `${KEY_DIR}
+section values
+for k in "$@"; do [ -f "$d/$k" ] && say set "$k"; done
+finish`;
+
+// Keys written there, a name and its value in base64 for each, as setKey writes one and a start copies one:
+// each value goes into a temporary file in the keys folder (mktemp makes it 0600), which is then moved over the
+// key's file, never into a folder a link there leads to (mv -h). A value is never printed, nor in a program's
+// arguments: printf is the shell's own, and base64 reads it on its standard input.
+const PUT_KEYS = `${KEY_DIR}
+mkdir -p "$d" && chmod 700 "$d" || exit 3
+while [ $# -gt 1 ]; do
+	t=$(mktemp "$d/.$1.XXXXXX") || exit 3
+	printf '%s' "$2" | /usr/bin/base64 -D > "$t" && chmod 600 "$t" && mv -fh "$t" "$d/$1" ||
+		{ rm -f "$t"; echo "Couldn’t write the key $1" >&2; exit 3; }
+	shift 2
+done
+finish`;
+
+const REMOVE_KEY = `${KEY_DIR}
+rm -f "$d/$1" || { echo "Couldn’t remove the key $1" >&2; exit 3; }
+finish`;
+
+/** What a key's write or removal on the device came to, as setKey and removeKey answer for each Mac. */
+function keyChange(device: SoloCrewDeviceRecord, answer: DeviceAnswer, done: 'set' | 'removed'): SoloCrewKeyChange {
+	if (answer.ok) return {device: device.id, outcome: done, reason: null};
+	return {device: device.id, outcome: answer.unreachable ? 'unreachable' : 'failed', reason: answer.reason};
+}
+
+/** Which of `keys` (isKeyName's) the device holds, or why it couldn't say. */
+export async function keysOnDevice(
+	tools: DeviceTools,
+	paths: SoloCrewPaths,
+	device: SoloCrewDeviceRecord,
+	keys: ReadonlyArray<string>,
+): Promise<SoloCrewKeysOn> {
+	const answer = await askDevice(tools, paths, device, KEYS_ON, keys);
+	if (!answer.ok) return {outcome: answer.unreachable ? 'unreachable' : 'failed', reason: answer.reason};
+	const set = new Set(answer.values.get('set') ?? []);
+	return {outcome: 'listed', keys: keys.map((key) => ({key, state: set.has(key) ? 'set' : 'missing'}))};
+}
+
+/**
+ * A new value for key `key`, sent to the device only while it holds that key, so a replaced key reaches the
+ * Macs that use it and no other: one that doesn't hold it is `missing`, and gets it with a start that needs
+ * it (copyKeysTo).
+ */
+export async function setKeyOnDevice(
+	tools: DeviceTools,
+	paths: SoloCrewPaths,
+	device: SoloCrewDeviceRecord,
+	key: string,
+	value: string,
+): Promise<SoloCrewKeyChange> {
+	const on = await keysOnDevice(tools, paths, device, [key]);
+	if (on.outcome !== 'listed') return {device: device.id, outcome: on.outcome, reason: on.reason};
+	if (on.keys[0]?.state !== 'set') return {device: device.id, outcome: 'missing', reason: null};
+	const values = [key, Buffer.from(value).toString('base64')];
+	return keyChange(device, await askDevice(tools, paths, device, PUT_KEYS, values), 'set');
+}
+
+/** Takes key `key` off the device. */
+export async function removeKeyOnDevice(
+	tools: DeviceTools,
+	paths: SoloCrewPaths,
+	device: SoloCrewDeviceRecord,
+	key: string,
+): Promise<SoloCrewKeyChange> {
+	return keyChange(device, await askDevice(tools, paths, device, REMOVE_KEY, [key]), 'removed');
+}
+
+/**
+ * Before a start there: each of `keys` the device lacks, copied from this Mac, with the script setKey writes
+ * one with. One that neither Mac holds is logged by name, and the agent starts without it. Nothing here fails
+ * the start, which says itself when it can't reach the device.
+ */
+export async function copyKeysTo(
+	tools: DeviceTools,
+	paths: SoloCrewPaths,
+	device: SoloCrewDeviceRecord,
+	keys: ReadonlyArray<string>,
+): Promise<void> {
+	const on = await keysOnDevice(tools, paths, device, [...new Set(keys)]);
+	if (on.outcome !== 'listed') {
+		logger.warn('Could not ask a device which of a start’s keys it holds', {outcome: on.outcome, reason: on.reason});
+		return;
+	}
+	const missing = on.keys.flatMap((each) => (each.state === 'missing' ? [each.key] : []));
+	const held = await Promise.all(missing.map((key) => readKeyHere(paths, key)));
+	const lacking = missing.filter((_key, at) => held[at] === null);
+	if (lacking.length > 0) logger.warn('Starting without keys neither this Mac nor the device holds', {keys: lacking});
+	const copies = missing.flatMap((key, at) => {
+		const value = held[at];
+		return value == null ? [] : [key, value.toString('base64')];
+	});
+	if (copies.length === 0) return;
+	const put = await askDevice(tools, paths, device, PUT_KEYS, copies);
+	if (!put.ok) logger.warn('Could not copy a start’s keys to its device', {reason: put.reason});
 }

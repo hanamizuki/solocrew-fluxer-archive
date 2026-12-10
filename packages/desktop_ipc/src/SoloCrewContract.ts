@@ -3,9 +3,10 @@
 // fork: SoloCrew's own settings, the workspace folder, the default Sprite (a Claude Code
 // session in tmux that talks to the server through Claude's Discord channel plugin) and the
 // agents, more such sessions, each with a bot of its own, on this Mac or on a device, and the devices,
-// other Macs this one reaches over SSH, each with a Steward of its own if the owner adds one, and every
-// Mac's Claude configs, with the instructions and skills the app writes into those it manages. Only the
-// macOS app exposes this API; the web app shows the settings button only when it exists.
+// other Macs this one reaches over SSH, each with a Steward of its own if the owner adds one, every Mac's
+// Claude configs, with the instructions and skills the app writes into those it manages, and the API keys
+// the user types once, which agents get as environment variables when they start. Only the macOS app
+// exposes this API; the web app shows the settings button only when it exists.
 
 export const SOLOCREW_CHANNELS = {
 	state: 'solocrew:state',
@@ -53,6 +54,10 @@ export const SOLOCREW_CHANNELS = {
 	configInstructions: 'solocrew:config-instructions',
 	saveConfigInstructions: 'solocrew:save-config-instructions',
 	applyConfig: 'solocrew:apply-config',
+	keys: 'solocrew:keys',
+	setKey: 'solocrew:set-key',
+	removeKey: 'solocrew:remove-key',
+	keysOn: 'solocrew:keys-on',
 } as const;
 
 /** What the user installs; the macOS app fetches bun itself when the Mac has none. */
@@ -616,6 +621,53 @@ export interface SoloCrewApplyOptions {
 	readonly replaceEdited?: boolean;
 }
 
+// 1 to 64 capital letters, digits and _, starting with a letter: a file name on every Mac, and a word the
+// window script reads as it is.
+const KEY_NAME = /^[A-Z][A-Z0-9_]{0,63}$/;
+
+/** Whether `value` is a key's name, as the form and the main process both check it. */
+export function isKeyName(value: unknown): value is string {
+	return typeof value === 'string' && KEY_NAME.test(value);
+}
+
+/** The most a key's value holds, in UTF-8 bytes. */
+export const MAX_KEY_BYTES = 8192;
+
+/**
+ * Whether `value` is a key's value as the app keeps it, checked by the form and the main process alike: 1 to
+ * 8,192 bytes of UTF-8, without a NUL or a line break, which the window script couldn't export as typed.
+ */
+export function isKeyValue(value: unknown): value is string {
+	if (typeof value !== 'string' || value === '' || /[\0\n\r]/.test(value)) return false;
+	const bytes = new TextEncoder().encode(value);
+	// A lone surrogate has no UTF-8 form: it would be kept as U+FFFD, not as typed.
+	return bytes.length <= MAX_KEY_BYTES && new TextDecoder().decode(bytes) === value;
+}
+
+/** A key on one Mac: `set`, that Mac holds it; `missing`, it doesn't. */
+export interface SoloCrewKeyHeld {
+	readonly key: string;
+	readonly state: 'set' | 'missing';
+}
+
+/** Which of the keys asked about a Mac holds, or why it couldn't say: ssh's or the script's last line. */
+export type SoloCrewKeysOn =
+	| {readonly outcome: 'listed'; readonly keys: ReadonlyArray<SoloCrewKeyHeld>}
+	| {readonly outcome: 'unreachable' | 'failed'; readonly reason: string};
+
+/** What setting or removing a key came to on one Mac. */
+export interface SoloCrewKeyChange {
+	/** `local` or a paired device's ID. */
+	readonly device: SoloCrewDevice;
+	/**
+	 * `set`: that Mac holds the new value. `removed`: it doesn't hold the key any more. `missing`: it didn't
+	 * hold the key, so the new value wasn't sent there; a start there that needs it copies it. `unreachable`:
+	 * ssh couldn't reach the device. `failed`: writing or removing failed there; `reason` says why.
+	 */
+	readonly outcome: 'set' | 'removed' | 'missing' | 'unreachable' | 'failed';
+	readonly reason: string | null;
+}
+
 /** What removing a device did. */
 export interface SoloCrewRemoval {
 	/** The devices left. */
@@ -749,4 +801,21 @@ export interface SoloCrewDesktopAPI {
 	saveConfigInstructions(save: SoloCrewInstructionsSave): Promise<SoloCrewInstructionsSaved>;
 	/** Writes a name's instructions and skills into its configs, on one Mac or on every one. */
 	applyConfig(name: string, options?: SoloCrewApplyOptions): Promise<ReadonlyArray<SoloCrewConfigApplied>>;
+	/** The names of the keys this Mac holds, never a value. */
+	keys(): Promise<ReadonlyArray<string>>;
+	/**
+	 * Keeps `value` as key `key` on this Mac, then sends it to every paired Mac that answers and holds that key
+	 * already, so a replaced key reaches the Macs that use it: each Mac's outcome, this Mac's first. A name
+	 * isKeyName refuses, or a value isKeyValue refuses, is refused before anything is written, by an error that
+	 * never repeats the value. The window clears the value from its state as it makes the call, whatever comes
+	 * back.
+	 */
+	setKey(key: string, value: string): Promise<ReadonlyArray<SoloCrewKeyChange>>;
+	/**
+	 * Removes the key from this Mac and from every paired Mac that answers: each Mac's outcome, this Mac's first.
+	 * Whether a key is still in use is for the code that uses it to check.
+	 */
+	removeKey(key: string): Promise<ReadonlyArray<SoloCrewKeyChange>>;
+	/** For each of `keys` (100 at most), whether that Mac, `local` or a paired device, holds it. */
+	keysOn(device: SoloCrewDevice, keys: ReadonlyArray<string>): Promise<SoloCrewKeysOn>;
 }

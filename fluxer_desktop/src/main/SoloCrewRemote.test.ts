@@ -11,6 +11,7 @@ import {createHash, randomUUID} from 'node:crypto';
 import {
 	chmodSync,
 	existsSync,
+	linkSync,
 	mkdirSync,
 	mkdtempSync,
 	readdirSync,
@@ -39,6 +40,7 @@ import {
 import {deviceKey, makeDeviceKey} from '@electron/main/SoloCrewDevices';
 import {fsmonitorDaemon, GIT_RULES, gitEnvironment} from '@electron/main/SoloCrewGit';
 import {readSoloCrewConfig, type SoloCrewConfig, soloCrewPaths, writeSoloCrewConfig} from '@electron/main/SoloCrewHome';
+import {addStartKeys, type KeyPair} from '@electron/main/SoloCrewKeys';
 import {BOT_TOKEN_MARKER, FLUXER_ENDPOINT_MARKER} from '@electron/main/SoloCrewPluginPatch';
 import {
 	checkOnDevice,
@@ -239,6 +241,8 @@ if (args.includes('--channels')) {
 			CLAUDE_CODE_EFFORT_LEVEL: process.env.CLAUDE_CODE_EFFORT_LEVEL ?? null,
 			GIT_DIR: process.env.GIT_DIR ?? null,
 			GIT_WORK_TREE: process.env.GIT_WORK_TREE ?? null,
+			EXAMPLE_TOKEN: process.env.EXAMPLE_TOKEN ?? null,
+			GONE_TOKEN: process.env.GONE_TOKEN ?? null,
 			PATH: process.env.PATH,
 		},
 	}) + '\n');
@@ -2640,6 +2644,163 @@ describe.skipIf(!MAC)('the settings API for devices', () => {
 		await expect(call(SOLOCREW_CHANNELS.listFolders, '', 'local')).resolves.toMatchObject({truncated: false});
 		expect(sshCalls().every((ssh) => ssh.command === DEVICE_SHELL)).toBe(true);
 	});
+});
+
+// The pairs the code that hands keys to starts would give every start: none but in the test that sets them.
+let startPairs: ReadonlyArray<KeyPair> = [];
+addStartKeys(() => startPairs);
+
+describe.skipIf(!MAC)('keys on devices', () => {
+	// A value as the user may type one: what a shell would read, a character of three bytes, a space at the end.
+	const VALUE = `sk-"live" it's $HOME \`x\` \\ ; * 金 `;
+	const ENCODED = Buffer.from(VALUE).toString('base64');
+	const LOFT = 'loft.tailnet.example';
+	const AWAY = 'away.tailnet.example';
+	const keysThere = (address: string) => path.join(deviceHome(address), '.solocrew', 'data', 'keys');
+	const mode = (file: string) => statSync(file).mode & 0o777;
+	/** What a value may never be in: ssh's arguments, what the app logged and the files the test's world holds. */
+	const leaked = () =>
+		[JSON.stringify(sshCalls()), fake.logs.join('\n')].some((text) => text.includes(VALUE) || text.includes(ENCODED));
+
+	async function pair(...addresses: Array<string>): Promise<Array<SoloCrewDeviceRecord>> {
+		const devices = addresses.map((address) => setDevice({offline: address === AWAY}, address));
+		await writeSoloCrewConfig(paths, {workspace: root, claudeConfigs: [], sprite: null, agents: [], devices});
+		return devices;
+	}
+
+	it('keeps a replaced key on this Mac and on the Macs that hold it, 0600, written beside it and moved over it', async () => {
+		const [studio, loft, away] = await pair(STUDIO, LOFT, AWAY);
+		// The studio holds the key already; a second name for its file shows whether the file is replaced or
+		// written over in place.
+		mkdirSync(keysThere(STUDIO), {recursive: true});
+		writeFileSync(path.join(keysThere(STUDIO), 'EXAMPLE_KEY'), 'old value');
+		const old = path.join(deviceHome(STUDIO), 'old-link');
+		linkSync(path.join(keysThere(STUDIO), 'EXAMPLE_KEY'), old);
+		fake.logs.length = 0;
+		await expect(call(SOLOCREW_CHANNELS.setKey, 'EXAMPLE_KEY', VALUE)).resolves.toEqual([
+			{device: 'local', outcome: 'set', reason: null},
+			{device: studio.id, outcome: 'set', reason: null},
+			// It doesn't hold the key, so the value isn't sent there.
+			{device: loft.id, outcome: 'missing', reason: null},
+			{device: away.id, outcome: 'unreachable', reason: expect.stringContaining('Operation timed out')},
+		]);
+		expect(readFileSync(path.join(paths.keysDir, 'EXAMPLE_KEY'), 'utf8')).toBe(VALUE);
+		const there = path.join(keysThere(STUDIO), 'EXAMPLE_KEY');
+		expect(readFileSync(there, 'utf8')).toBe(VALUE);
+		expect(readFileSync(old, 'utf8')).toBe('old value');
+		expect([mode(there), mode(keysThere(STUDIO))]).toEqual([0o600, 0o700]);
+		expect(readdirSync(keysThere(STUDIO))).toEqual(['EXAMPLE_KEY']);
+		expect(existsSync(keysThere(LOFT))).toBe(false);
+		await expect(call(SOLOCREW_CHANNELS.keys)).resolves.toEqual(['EXAMPLE_KEY']);
+		const asked = ['EXAMPLE_KEY', 'ABSENT_KEY'];
+		await expect(call(SOLOCREW_CHANNELS.keysOn, studio.id, asked)).resolves.toEqual({
+			outcome: 'listed',
+			keys: [
+				{key: 'EXAMPLE_KEY', state: 'set'},
+				{key: 'ABSENT_KEY', state: 'missing'},
+			],
+		});
+		await expect(call(SOLOCREW_CHANNELS.keysOn, 'local', asked)).resolves.toMatchObject({
+			keys: [{state: 'set'}, {state: 'missing'}],
+		});
+		await expect(call(SOLOCREW_CHANNELS.keysOn, away.id, asked)).resolves.toMatchObject({outcome: 'unreachable'});
+		// Every login ran the fixed line, and the value went only in the script on ssh's standard input.
+		expect(sshCalls().every((ssh) => ssh.command === DEVICE_SHELL)).toBe(true);
+		expect(leaked()).toBe(false);
+		await expect(call(SOLOCREW_CHANNELS.removeKey, 'EXAMPLE_KEY')).resolves.toEqual([
+			{device: 'local', outcome: 'removed', reason: null},
+			{device: studio.id, outcome: 'removed', reason: null},
+			{device: loft.id, outcome: 'removed', reason: null},
+			{device: away.id, outcome: 'unreachable', reason: expect.stringContaining('Operation timed out')},
+		]);
+		expect(existsSync(path.join(paths.keysDir, 'EXAMPLE_KEY'))).toBe(false);
+		expect(existsSync(there)).toBe(false);
+	});
+
+	it('refuses a name or value it doesn’t take before anything is written, without repeating the value', async () => {
+		await pair(STUDIO);
+		for (const [key, value] of [
+			['example', VALUE],
+			['EXAMPLE/KEY', VALUE],
+			['EXAMPLE_KEY', `${VALUE}\nsecond line`],
+			['EXAMPLE_KEY', ''],
+			['EXAMPLE_KEY', 'x'.repeat(8193)],
+		]) {
+			const refusal = await call(SOLOCREW_CHANNELS.setKey, key, value).catch((error: Error) => error.message);
+			expect(refusal).toMatch(/^A key’s (name|value) is /);
+			expect(refusal).not.toContain(VALUE);
+		}
+		await expect(call(SOLOCREW_CHANNELS.removeKey, '../config.json')).rejects.toThrow('A key’s name is');
+		await expect(call(SOLOCREW_CHANNELS.keysOn, 'local', ['lower'])).rejects.toThrow('Invalid keys');
+		await expect(call(SOLOCREW_CHANNELS.keysOn, randomUUID(), [])).rejects.toThrow('Unknown device');
+		expect(sshCalls()).toEqual([]);
+		expect(existsSync(paths.keysDir)).toBe(false);
+	});
+
+	it.skipIf(TMUX === undefined)(
+		'copies the keys a start names there when missing, and its window exports them, at start and at login',
+		async () => {
+			const [device] = await pair(STUDIO);
+			const home = deviceHome();
+			executable(path.join(deviceBin(), 'bun'), '#!/bin/sh\necho 1.4.5\n');
+			// A value the account's startup files give a variable a key goes in, where the key isn't there: the
+			// window unsets it rather than hand claude a stale one.
+			writeFileSync(
+				path.join(home, '.profile'),
+				`${readFileSync(path.join(home, '.profile'), 'utf8')}GONE_TOKEN=stale; export GONE_TOKEN\n`,
+			);
+			const config = signedIn(path.join(home, 'SoloCrew', 'harness', 'claude', 'steward'));
+			const first = {device: device.id, name: 'studio-steward', claudeConfig: config, ownerId: '5', apiUrl: API_URL};
+			const saved = (await call(SOLOCREW_CHANNELS.saveDeviceSteward, first)) as SoloCrewDeviceSteward;
+			const bot = {id: saved.id, applicationId: '7', botId: '7', token: TOKEN, guildId: '3', channelId: '4'};
+			await call(SOLOCREW_CHANNELS.saveDeviceSteward, bot);
+			// This Mac holds the key; the device doesn't yet, and neither holds ABSENT_KEY.
+			await expect(call(SOLOCREW_CHANNELS.setKey, 'EXAMPLE_KEY', VALUE)).resolves.toMatchObject([
+				{outcome: 'set'},
+				{outcome: 'missing'},
+			]);
+			fake.logs.length = 0;
+			startPairs = [
+				{env: 'EXAMPLE_TOKEN', key: 'EXAMPLE_KEY'},
+				{env: 'GONE_TOKEN', key: 'ABSENT_KEY'},
+			];
+			try {
+				await expect(call(SOLOCREW_CHANNELS.startDeviceSteward, saved.id)).resolves.toMatchObject({
+					state: 'waiting',
+					problem: null,
+				});
+			} finally {
+				startPairs = [];
+			}
+			const there = path.join(keysThere(STUDIO), 'EXAMPLE_KEY');
+			expect(readFileSync(there, 'utf8')).toBe(VALUE);
+			expect(mode(there)).toBe(0o600);
+			const [run] = await claudeRuns();
+			expect(run.env).toMatchObject({EXAMPLE_TOKEN: VALUE, GONE_TOKEN: null});
+			// The key neither Mac holds is logged by name; the value is in no log, no ssh argument and no entry.
+			expect(fake.logs.some((line) => line.includes('ABSENT_KEY'))).toBe(true);
+			expect(leaked()).toBe(false);
+			const entry = readFileSync(path.join(home, '.solocrew', 'autostart', saved.id), 'utf8');
+			expect(entry).toContain('SOLOCREW_KEYS=EXAMPLE_TOKEN=EXAMPLE_KEY GONE_TOKEN=ABSENT_KEY');
+			expect(entry).toContain(`SOLOCREW_KEY_DIR=${keysThere(STUDIO)}`);
+			expect(entry).not.toContain(VALUE);
+			expect(entry).not.toContain(ENCODED);
+			// At the next login, the window opens from the entry and exports the key from the device's file.
+			tmux('kill-server');
+			await new Promise<void>((resolve, reject) =>
+				execFile(
+					'/bin/sh',
+					[path.join(home, '.solocrew', 'start-agents.sh')],
+					{env: {HOME: home, SHELL: path.join(world, 'login-shell'), PATH: '/usr/bin:/bin'}},
+					(error) => (error === null ? resolve() : reject(error)),
+				),
+			);
+			const runs = await claudeRuns(2);
+			expect(runs[1]?.env).toMatchObject({EXAMPLE_TOKEN: VALUE, GONE_TOKEN: null});
+			await call(SOLOCREW_CHANNELS.stopDeviceSteward, saved.id);
+		},
+		15_000,
+	);
 });
 
 const SSHD = '/usr/sbin/sshd';

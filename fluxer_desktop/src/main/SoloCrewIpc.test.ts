@@ -27,6 +27,7 @@ import {
 	writeSoloCrewConfig,
 	writeSpriteEnv,
 } from '@electron/main/SoloCrewHome';
+import {addStartKeys, type KeyPair, type KeyStart} from '@electron/main/SoloCrewKeys';
 import {
 	deviceAgentStatus,
 	deviceClaudeConfigs,
@@ -128,6 +129,15 @@ vi.mock('@electron/main/SoloCrewGit', async (importOriginal) => ({
 	installGit: vi.fn(),
 	makeRepository: vi.fn(async () => ({state: 'repository'})),
 }));
+
+// The pairs the code that hands keys to starts would give, and the starts it was told of: no pair but in the
+// tests that set some.
+let startPairs: ReadonlyArray<KeyPair> = [];
+const keyStarts: Array<KeyStart> = [];
+addStartKeys((start) => {
+	keyStarts.push(start);
+	return startPairs;
+});
 
 const platform = Object.getOwnPropertyDescriptor(process, 'platform');
 afterAll(() => {
@@ -468,6 +478,24 @@ describe('registerSoloCrewHandlers', () => {
 			}),
 			STEWARD_WINDOW,
 		);
+	});
+
+	it('hands the Steward’s start the keys its sources give, telling them it is this Mac’s', async () => {
+		await recordSprite();
+		const running: SoloCrewStatus = {...failedStatus, state: 'running'};
+		vi.mocked(startSprite).mockResolvedValueOnce(running);
+		await handlers.get(SOLOCREW_CHANNELS.start)?.({trusted: true});
+		// None until a source gives some: the start goes as it always has.
+		expect(vi.mocked(startSprite).mock.lastCall?.[1]).not.toHaveProperty('keys');
+		expect(keyStarts.at(-1)).toEqual({id: 'local', device: 'local', claudeConfig: CONFIG});
+		startPairs = [{env: 'ANTHROPIC_AUTH_TOKEN', key: 'KIMI_API_KEY'}];
+		try {
+			vi.mocked(startSprite).mockResolvedValueOnce(running);
+			await handlers.get(SOLOCREW_CHANNELS.start)?.({trusted: true});
+			expect(vi.mocked(startSprite).mock.lastCall?.[1]).toMatchObject({keys: startPairs});
+		} finally {
+			startPairs = [];
+		}
 	});
 });
 
@@ -810,6 +838,32 @@ describe('agents', () => {
 		const {id} = await save({name, claudeConfig: OWN, mainFolder, ownerId: '5', apiUrl: SERVER});
 		return save({id, applicationId: bot, botId: `${bot}2`, token: TOKEN, guildId: '3', channelId: '4'});
 	}
+
+	it('hands an agent’s start the keys its sources give, and fails one whose pair the rules refuse', async () => {
+		const agent = await readyAgent('Scout', MAIN);
+		startPairs = [{env: 'SENTRY_TOKEN', key: 'SENTRY_TOKEN'}];
+		try {
+			vi.mocked(startSprite).mockResolvedValueOnce(running);
+			await expect(call(SOLOCREW_CHANNELS.startAgent, agent.id)).resolves.toEqual(running);
+			expect(startSprite).toHaveBeenLastCalledWith(
+				TARGET,
+				expect.objectContaining({keys: startPairs}),
+				windowOf(agent),
+			);
+			expect(keyStarts.at(-1)).toEqual({id: agent.id, device: 'local', claudeConfig: OWN});
+			// The source's mistake, said without the pair; nothing is started.
+			startPairs = [{env: 'GIT_DIR', key: 'SENTRY_TOKEN'}];
+			const starts = vi.mocked(startSprite).mock.calls.length;
+			await expect(call(SOLOCREW_CHANNELS.startAgent, agent.id)).resolves.toMatchObject({
+				state: 'failed',
+				problem: 'start-error',
+				reason: 'A start’s keys name an environment variable, or a key, SoloCrew doesn’t hand on',
+			});
+			expect(vi.mocked(startSprite).mock.calls.length).toBe(starts);
+		} finally {
+			startPairs = [];
+		}
+	});
 
 	it('forgets why an agent couldn’t start, and its sign-in command, once it gets another config', async () => {
 		const other = path.join(home, 'other-claude');
@@ -1447,6 +1501,13 @@ describe('Stewards on devices', () => {
 		vi.mocked(startOnDevice).mockReset().mockResolvedValue(running);
 		vi.mocked(stopOnDevice).mockReset().mockResolvedValue(stopped);
 		vi.mocked(spriteStatus).mockResolvedValue(failedStatus);
+	});
+
+	it('tells the code that adds a start’s keys which device the Steward runs on, and with none copies nothing', async () => {
+		const steward = await readySteward();
+		await expect(call(SOLOCREW_CHANNELS.startDeviceSteward, steward.id)).resolves.toEqual(running);
+		expect(keyStarts.at(-1)).toEqual({id: steward.id, device: STUDIO.id, claudeConfig: THERE});
+		expect(vi.mocked(startOnDevice).mock.lastCall?.[4]).not.toHaveProperty('keys');
 	});
 
 	it('makes a paired device’s SoloCrew folder’s history when asked, and says whether it is there', async () => {
