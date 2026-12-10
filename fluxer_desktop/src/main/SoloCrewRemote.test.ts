@@ -849,11 +849,19 @@ describe.skipIf(!MAC)('making a Claude config on a device', () => {
 			reason: expect.stringContaining('Operation timed out'),
 		});
 		const device = setDevice();
-		mkdirSync(path.dirname(harness()), {recursive: true});
+		// A file by that name: harness/claude itself is a folder, so mkdir runs, and its error is the reason.
+		mkdirSync(harness(), {recursive: true});
+		writeFileSync(path.join(harness(), 'writer'), '');
+		await expect(newDeviceConfig(fake.tools, paths, device, 'writer', [])).resolves.toEqual({
+			outcome: 'failed',
+			reason: `mkdir: ${path.join(harness(), 'writer')}: File exists`,
+		});
+		// A file at harness/claude is no folder of the SoloCrew folder's own: nothing is made through it.
+		rmSync(harness(), {recursive: true});
 		writeFileSync(harness(), '');
 		await expect(newDeviceConfig(fake.tools, paths, device, 'writer', [])).resolves.toEqual({
 			outcome: 'failed',
-			reason: `mkdir: ${harness()}: Not a directory`,
+			reason: `${harness()} isn’t a folder of the SoloCrew folder’s own`,
 		});
 	});
 
@@ -2597,6 +2605,19 @@ describe.skipIf(!MAC)('Codex, Grok and Antigravity configs on a device', () => {
 		await expect(
 			checkConfig(fake.tools, paths, setDevice({offline: true}), 'codex', harness('codex', 'builder'), SETTING),
 		).rejects.toThrow(/^Couldn’t reach studio: /);
+	});
+
+	it('makes no config there through a harness/<platform> that is a link', async () => {
+		const device = setDevice();
+		const outside = path.join(deviceHome(), 'outside');
+		mkdirSync(outside);
+		mkdirSync(path.join(deviceHome(), 'SoloCrew', 'harness'), {recursive: true});
+		symlinkSync(outside, path.join(deviceHome(), 'SoloCrew', 'harness', 'codex'));
+		await expect(newDeviceConfig(fake.tools, paths, device, 'writer', [], 'codex')).resolves.toEqual({
+			outcome: 'failed',
+			reason: `${path.join(deviceHome(), 'SoloCrew', 'harness', 'codex')} isn’t a folder of the SoloCrew folder’s own`,
+		});
+		expect(readdirSync(outside)).toEqual([]);
 	});
 
 	it('makes harness/<platform>/<name> there, and a Grok config’s config.toml only when none is there', async () => {

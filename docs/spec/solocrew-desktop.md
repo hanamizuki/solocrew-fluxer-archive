@@ -1462,10 +1462,12 @@ here, with the same window, values and plugin patch.
   Save wait. The form takes that list and chooses the new config, whose check then gives the
   sign-in command (checked again when it was the one chosen already). A folder of that name already there (in any case, on a
   volume that ignores case, as macOS's does by default) is left as it is and chosen instead, and the
-  field says so while it is chosen. A device that can't be reached, and a folder that can't be made
-  (with mkdir's error), are said under the field. The new config, or the one there already, then gets
-  its name's instructions and skills (see Configs). A name offered under the list (see Creating an
-  agent) is made the same way, without the dialog.
+  field says so while it is chosen. Nothing is made through a link or a file at `harness/` or
+  `harness/claude/` (the SoloCrew folder itself may be a link), which would put the config in someone
+  else's folder. A device that can't be reached, a folder on the way that isn't the SoloCrew folder's own,
+  and a folder that can't be made (with mkdir's error), are said under the field. The new config, or the
+  one there already, then gets its name's instructions and skills (see Configs). A name offered under the
+  list (see Creating an agent) is made the same way, without the dialog.
 - Installing: Claude Code with Anthropic's native installer (`https://claude.ai/install.sh`,
   downloaded first, then run with bash), and tmux and git with Homebrew (`brew install tmux`,
   `brew install git`), each only after
@@ -1980,9 +1982,10 @@ and writes the instructions and skills into each config the app manages.
   in `~/.claude/settings.json`, and `~/.cursor`'s). When the app makes a Grok config, or New config finds
   one there that the app manages, it writes `config.toml` in it (0644, whatever the app's umask) unless
   something is there by that name: every cell of Grok's `[compat.claude]` and `[compat.cursor]` (`skills`,
-  `rules`, `agents`, `mcps`, `hooks` and `sessions`) set to `false`. It never writes over a file or through
-  a link there, nor into a config folder that is itself a link; a `config.toml` already there is left as
-  it is, and Grok adds sections of its own to it later. With them
+  `rules`, `agents`, `mcps`, `hooks` and `sessions`) set to `false`. It is written whole beside it and
+  linked in place, so it is there only complete; it never goes over a file or through a link there, nor
+  into a config folder that is itself a link; a `config.toml` already there is left as it is, and Grok
+  adds sections of its own to it later. With them
   off, Grok 1.0.46 still reads the account's `~/.agents/skills` (as Codex does), the Claude Code plugins
   in `~/.claude/plugins/`, with their skills and agents, and the skills nested in `~/.claude/skills/synced/`:
   no cell turns those off, and they are the account's, not the app's to change.
@@ -2051,7 +2054,8 @@ and writes the instructions and skills into each config the app manages.
   `not-here`. Nothing is copied over SSH.
 - When the app applies: after the shared part is saved, to every managed config on this Mac and on every
   paired device that answers; after an own part is saved, to the configs of that name, every platform's;
-  to the config New config makes or finds, on this Mac or a device, that one alone; before every start of
+  to the config New config makes or finds, on this Mac or a device, that one alone (by its path as the disk
+  spells it: on a volume where case counts, `Writer` and `writer` are two configs); before every start of
   this Mac's Steward, an agent or a Steward on a device whose config is managed, to that config alone (the
   managed config folder whose path is the start's, ignoring case), right before Claude's state file is
   prepared, where what it leaves undone (`edited`, a skill in the way, a write that failed) is only logged
@@ -2097,8 +2101,9 @@ and writes the instructions and skills into each config the app manages.
     with its kind, ID and name (none for the other platforms' configs yet). Or `unreachable` or `failed`,
     with ssh's or the script's last line. Sign-in isn't in it: the window asks `check` per Claude config
     and `checkConfig` per other one, as the forms do.
-  - `configNames()`: every name the app knows (the managed configs on this Mac, every platform's, the
-    folders in `configs/` and the names recorded for the Steward, agents and Stewards on devices), once
+  - `configNames()`: every name the app knows (the managed configs on this Mac, every platform's, so not
+    a link in `harness/<platform>/` that leads elsewhere, the folders in `configs/` and the names recorded
+    for the Steward, agents and Stewards on devices), once
     each ignoring case, each `shared` when `configs/<name>/` has an own part that isn't empty, or a skill.
   - `configInstructions(name)`, or with null the shared part: its text and `revision`, the SHA-256 of the
     bytes read (null while the file is missing). `saveConfigInstructions({name, text, revision, workspace})`
@@ -2118,7 +2123,8 @@ and writes the instructions and skills into each config the app manages.
     with any parent it lacks; `claude` without a platform) unless a folder of that name is there in any
     case, as a device's New config does (see Agents on devices), gives a Grok one its `config.toml`, and
     applies it; its `configs` are the ones this Mac offers for that platform. A name `steward`, in any
-    case, or a platform not in the table is refused before anything is made.
+    case, or a platform not in the table is refused before anything is made, and a link or a file at
+    `harness/` or `harness/<platform>/` makes it `failed`, naming `harness/<platform>/`.
   - `checkConfig(platform, path, device)`: see Checking. It is refused for Claude, a platform not in the
     table, or a path this Mac (or the device, whose script says so) doesn't offer for it, before any CLI
     runs.

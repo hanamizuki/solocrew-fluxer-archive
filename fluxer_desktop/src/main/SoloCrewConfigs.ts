@@ -13,7 +13,7 @@
 // code, and a second fixed script makes the changes, each only while what it changes is as it was read. A
 // Codex, Grok or Antigravity config is also checked here (checkConfig): Claude's keep their own check.
 
-import {createHash} from 'node:crypto';
+import {createHash, randomBytes} from 'node:crypto';
 import fs, {type FileHandle} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -116,9 +116,21 @@ export function named(name: string): ConfigPick {
 	return (other) => fold(other) === fold(name);
 }
 
-/** The config in `folder` alone, by its whole path ignoring case. */
+/**
+ * The config in `folder` alone, by its whole path ignoring case: for a start, whose path may be spelled as it
+ * is offered (harness/claude/steward) for a folder spelled Steward there.
+ */
 export function atFolder(folder: string): ConfigPick {
 	return (_name, other) => fold(other) === fold(folder);
+}
+
+/**
+ * The config in `folder` alone, by its whole path exactly as spelled: for the folder New config made or
+ * found, whose path it has as the disk spells it. On a volume where case counts, Writer and writer are two
+ * configs, and only the one asked for is written.
+ */
+export function atFolderAsSpelled(folder: string): ConfigPick {
+	return (_name, other) => other === folder;
 }
 
 function configsFolder(soloCrewFolder: string): string {
@@ -978,7 +990,7 @@ export async function applyBeforeStart(
 
 /**
  * Every config name known: managed configs here (the Claude configs `offered`, and every other platform's in
- * harness/), folders in configs/, and those recorded anywhere, once each.
+ * harness/, each while the app manages it), folders in configs/, and those recorded anywhere, once each.
  */
 export async function configNames(
 	config: SoloCrewConfig,
@@ -992,12 +1004,22 @@ export async function configNames(
 	const recorded = [...config.agents, ...(config.stewards ?? [])].flatMap((record) =>
 		record.device === THIS_MAC ? [] : (shapedName(record.claudeConfig) ?? []),
 	);
-	const others = await Promise.all(
-		OTHER_PLATFORMS.map(async (platform) =>
-			(await harnessFolders(soloCrew, platform)).flatMap((folder) => managedName(soloCrew, folder, platform) ?? []),
-		),
-	);
-	const managed = [...offered.flatMap((folder) => managedName(soloCrew, folder) ?? []), ...others.flat()];
+	// Only while the app manages it: a link in harness/<platform>/ (to ~/.codex, say) names nothing.
+	const managedNames = async (platform: SoloCrewPlatform, folders: ReadonlyArray<string>) =>
+		(
+			await Promise.all(
+				folders.map(async (folder) => {
+					const name = managedName(soloCrew, folder, platform);
+					return name !== null && (await managedHere(soloCrew, folder, name, platform)) ? [name] : [];
+				}),
+			)
+		).flat();
+	const managed = (
+		await Promise.all([
+			managedNames('claude', offered),
+			...OTHER_PLATFORMS.map(async (platform) => managedNames(platform, await harnessFolders(soloCrew, platform))),
+		])
+	).flat();
 	const names = new Map<string, string>();
 	for (const name of [...managed, ...sources, ...recorded]) {
 		if (!names.has(fold(name))) names.set(fold(name), name);
@@ -1088,8 +1110,9 @@ export function saveInstructions(soloCrewFolder: string, save: PartSave): Promis
 
 /**
  * Makes harness/<platform>/<name> in this Mac's SoloCrew folder (0700, with its parents), unless a folder of
- * that name is there, in any case, which is then the one. A Grok config the app manages gets GROK_CONFIG as
- * its config.toml, unless something is there by that name.
+ * that name is there, in any case, which is then the one; never through a link or a file on the way
+ * (harness/ or harness/<platform>/), which would make it in someone else's folder. A Grok config the app
+ * manages gets GROK_CONFIG as its config.toml, unless something is there by that name.
  */
 export async function newConfigHere(
 	soloCrewFolder: string,
@@ -1104,20 +1127,32 @@ export async function newConfigHere(
 	);
 	const config = there ?? path.join(harnessFolder(soloCrewFolder, platform), name);
 	try {
-		if (there === undefined) await fs.mkdir(config, {recursive: true, mode: 0o700});
+		if (there === undefined) {
+			if (!(await ownPath(soloCrewFolder, path.join('harness', platform)))) {
+				return {
+					outcome: 'failed',
+					reason: `${harnessFolder(soloCrewFolder, platform)} isn’t a folder of the SoloCrew folder’s own`,
+				};
+			}
+			await fs.mkdir(config, {recursive: true, mode: 0o700});
+		}
 		if (platform === 'grok' && (await managedHere(soloCrewFolder, config, path.basename(config), platform))) {
-			// 'wx': never over a file, or through a link, there already; 0644 whatever the app's umask.
-			const handle = await fs.open(path.join(config, GROK_CONFIG_FILE), 'wx', 0o644).catch((error) => {
-				unlessThere(error);
-				return null;
-			});
-			if (handle !== null) {
+			// Written whole beside it (0644 whatever the app's umask), then linked in place (link(2)), which never
+			// goes over anything there, nor through a link there: a config.toml is there only complete. The file
+			// beside it always goes.
+			const temporary = path.join(config, `${GROK_CONFIG_FILE}.${randomBytes(8).toString('hex')}.tmp`);
+			try {
+				const handle = await fs.open(temporary, 'wx', 0o644);
 				try {
 					await handle.chmod(0o644);
 					await handle.writeFile(GROK_CONFIG);
+					await handle.sync();
 				} finally {
 					await handle.close();
 				}
+				await fs.link(temporary, path.join(config, GROK_CONFIG_FILE)).catch(unlessThere);
+			} finally {
+				await fs.rm(temporary, {force: true});
 			}
 		}
 		return {outcome: there === undefined ? 'created' : 'exists', config};

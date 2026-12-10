@@ -776,6 +776,23 @@ describe('configs of other platforms', () => {
 		expect(existsSync(path.join(theirs, 'config.toml'))).toBe(false);
 	});
 
+	it('makes no config through a harness/<platform> that is a link, and names no config a link there leads to', async () => {
+		const outside = path.join(root, 'outside');
+		mkdirSync(outside);
+		mkdirSync(path.join(soloCrew, 'harness'));
+		symlinkSync(outside, path.join(soloCrew, 'harness', 'codex'));
+		await expect(newConfigHere(soloCrew, 'writer', 'codex')).resolves.toEqual({
+			outcome: 'failed',
+			reason: `${path.join(soloCrew, 'harness', 'codex')} isn’t a folder of the SoloCrew folder’s own`,
+		});
+		expect(readdirSync(outside)).toEqual([]);
+		// A link in harness/<platform>/ to someone's own folder is listed, never managed, and names nothing.
+		mkdirSync(path.join(soloCrew, 'harness', 'grok'));
+		mkdirSync(path.join(home(), '.grok'));
+		symlinkSync(path.join(home(), '.grok'), configOf('grok', 'linked'));
+		await expect(configNames(config, [])).resolves.toEqual([]);
+	});
+
 	it('lists every platform’s configs after Claude’s, its own folder in the home first, which it never manages', async () => {
 		for (const folder of ['.codex', '.gemini']) mkdirSync(path.join(home(), folder));
 		mkdirSync(configOf('codex', 'builder'), {recursive: true});

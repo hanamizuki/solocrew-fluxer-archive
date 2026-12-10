@@ -18,7 +18,7 @@ import {
 	applyHere,
 	applyOn,
 	applyOnDevice,
-	atFolder,
+	atFolderAsSpelled,
 	type ConfigPick,
 	checkConfig,
 	configNames,
@@ -1830,7 +1830,7 @@ function registerDeviceHandlers(): void {
 			if (device === null) {
 				const made = await newConfigHere(config.workspace, name, platform);
 				if (made.outcome === 'failed') return made;
-				logApplied(await applyHere(config, atFolder(made.config)));
+				logApplied(await applyHere(config, atFolderAsSpelled(made.config)));
 				const configs =
 					platform === 'claude'
 						? await claudeConfigCandidates(await readSoloCrewConfig(paths))
@@ -1840,7 +1840,7 @@ function registerDeviceHandlers(): void {
 			// Over SSH, outside the shared queue, as reading the device's configs is.
 			const made = await newDeviceConfig(SYSTEM_OPENSSH, paths, device, name, configsOn(config, device.id), platform);
 			if (made.outcome === 'created' || made.outcome === 'exists') {
-				logApplied(await applyOnDevice(SYSTEM_OPENSSH, paths, device, config, atFolder(made.config)));
+				logApplied(await applyOnDevice(SYSTEM_OPENSSH, paths, device, config, atFolderAsSpelled(made.config)));
 			}
 			return made;
 		},

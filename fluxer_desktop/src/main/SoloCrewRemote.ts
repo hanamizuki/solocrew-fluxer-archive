@@ -409,7 +409,9 @@ ${LIST_CONFIGS}
 finish`;
 
 // A new config's folder, harness/<platform>/<name>, made with its parents (0700, under the scripts' umask)
-// unless a folder of that name is there; then the configs the device offers for that platform, read again
+// unless a folder of that name is there, and never through a link or a file at harness/ or
+// harness/<platform>/ (the SoloCrew folder itself may be a link); then the configs the device offers for
+// that platform, read again
 // (for Claude, LIST_CONFIGS; else list_platform with the platform's own folder in the home, $3). With a
 // text ($4), a Grok config gets it as its config.toml, and only while the app manages it: that very folder
 // of the SoloCrew folder, links resolved (PRELUDE's inside), its name in any case, and not a link itself,
@@ -419,7 +421,13 @@ finish`;
 // folder there.
 const NEW_CONFIG = `name=$1 platform=$2 default_home=$3 toml=$4; h="$HOME/SoloCrew/harness/$platform" root="$HOME/SoloCrew"
 section values
-[ -d "$h/$name" ] || { mkdir -p "$h/$name" || exit 3; say made 1; }
+if [ ! -d "$h/$name" ]; then
+	for o in "$root/harness" "$h"; do
+		[ ! -L "$o" ] && { [ ! -e "$o" ] || [ -d "$o" ]; } || { echo "$h isn’t a folder of the SoloCrew folder’s own" >&2; exit 3; }
+	done
+	mkdir -p "$h/$name" || exit 3
+	say made 1
+fi
 if [ -n "$toml" ] && [ ! -L "$h/$name" ] && inside "$h/$name" && [ "${'$'}{kept%/*}" = "$h" ]; then
 	c="$kept/config.toml"
 	if [ ! -e "$c" ] && [ ! -L "$c" ]; then
