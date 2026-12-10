@@ -860,6 +860,22 @@ describe('configs of other platforms', () => {
 		expect(readFileSync(path.join(configOf('grok', 'builder'), 'AGENTS.md'), 'utf8')).toBe('Grok’s, by hand.\n');
 	});
 
+	it('writes the own part a later platform’s file became into a config of that name applied before it', async () => {
+		source('INSTRUCTIONS.md', 'Shared.\n');
+		mkdirSync(configOf('claude', 'builder'), {recursive: true});
+		mkdirSync(configOf('codex', 'builder'), {recursive: true});
+		writeFileSync(path.join(configOf('codex', 'builder'), 'AGENTS.md'), 'Codex’s, by hand.\n');
+		// Claude's comes first, written from the shared part alone before Codex's file is adopted.
+		const result = await applyHere(config, named('builder'));
+		expect(result.configs.map(({platform, instructions}) => [platform, instructions])).toEqual([
+			['claude', 'current'],
+			['codex', 'current'],
+		]);
+		const text = composeInstructions('builder', 'Shared.\n', 'Codex’s, by hand.\n');
+		expect(readFileSync(path.join(configOf('claude', 'builder'), 'CLAUDE.md'), 'utf8')).toBe(text);
+		expect(readFileSync(path.join(configOf('codex', 'builder'), 'AGENTS.md'), 'utf8')).toBe(text);
+	});
+
 	it('links skills at each platform’s depth, links that resolve, the folders on the way made', async () => {
 		skill('builder', 'review');
 		for (const platform of ['codex', 'antigravity']) mkdirSync(configOf(platform, 'builder'), {recursive: true});

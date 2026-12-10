@@ -2634,6 +2634,14 @@ describe.skipIf(!MAC)('Codex, Grok and Antigravity configs on a device', () => {
 		expect(linked).toMatchObject({outcome: 'exists', config: harness('grok', 'linked')});
 		expect(linked.outcome === 'exists' ? linked.configs[0] : null).toBe(path.join(deviceHome(), '.grok'));
 		expect(readdirSync(path.join(deviceHome(), '.grok'))).toEqual([]);
+		// Nor does one that is a link to another folder there, nor that folder.
+		mkdirSync(harness('grok', 'other'));
+		symlinkSync(harness('grok', 'other'), harness('grok', 'alias'));
+		await expect(newDeviceConfig(fake.tools, paths, device, 'alias', [], 'grok')).resolves.toMatchObject({
+			outcome: 'exists',
+			config: harness('grok', 'alias'),
+		});
+		expect(readdirSync(harness('grok', 'other'))).toEqual([]);
 	});
 
 	it('lists every platform’s configs there and writes AGENTS.md and .gemini/AGENTS.md, skills linked at each depth', async () => {

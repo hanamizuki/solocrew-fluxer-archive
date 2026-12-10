@@ -30,18 +30,17 @@ import {
 	type SoloCrewPaths,
 } from '@electron/main/SoloCrewHome';
 import {
+	asksStatus,
 	type CliAnswer,
 	FIND_CLI,
 	GROK_CONFIG,
 	GROK_CONFIG_FILE,
-	isAtLeast,
 	OTHER_PLATFORMS,
 	type OtherPlatform,
 	PLATFORMS,
 	platformEnvironment,
 	readCheck,
 	readVersion,
-	type SoloCrewPlatformRow,
 } from '@electron/main/SoloCrewPlatforms';
 import {
 	askDevice,
@@ -54,8 +53,8 @@ import {
 	terminalLine,
 } from '@electron/main/SoloCrewRemote';
 import {
+	accountEnvironment,
 	findPlatformCli,
-	loginShell,
 	PROBE_SCRIPT,
 	recentPath,
 	run,
@@ -99,6 +98,10 @@ const sha256 = (data: string | Uint8Array) => createHash('sha256').update(data).
 const fold = (name: string) => name.normalize('NFC').toLowerCase();
 const isSkillName = (name: string) => !name.startsWith('.') && !RESERVED_SKILL.test(name);
 const gone = (error: unknown) => ['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException).code ?? '');
+// For a folder or file made only when it isn't there: one there already is fine, any other error isn't.
+const unlessThere = (error: NodeJS.ErrnoException) => {
+	if (error.code !== 'EEXIST') throw error;
+};
 // A text read from an instructions file that the settings window could save as a part, so adopting it loses
 // nothing: UTF-8 (a byte that isn't reads as U+FFFD), without NUL, 256 KB at most.
 const savable = (text: string) =>
@@ -123,7 +126,7 @@ function configsFolder(soloCrewFolder: string): string {
 }
 
 /** Where the SoloCrew folder keeps a platform's configs: harness/<platform>/. */
-function harnessFolder(soloCrewFolder: string, platform: SoloCrewPlatform = 'claude'): string {
+function harnessFolder(soloCrewFolder: string, platform: SoloCrewPlatform): string {
 	return path.join(soloCrewFolder, 'harness', platform);
 }
 
@@ -164,12 +167,8 @@ export async function harnessFolders(
  * The Codex, Grok or Antigravity configs this Mac offers: the platform's own folder in the home (~/.codex,
  * ~/.grok or ~/.gemini) when it is there, then the folders in the SoloCrew folder's harness/<platform>/.
  */
-export async function platformFolders(
-	soloCrewFolder: string,
-	platform: OtherPlatform,
-	homedir: string = os.homedir(),
-): Promise<Array<string>> {
-	const own = path.join(homedir, PLATFORMS[platform].defaultHome);
+export async function platformFolders(soloCrewFolder: string, platform: OtherPlatform): Promise<Array<string>> {
+	const own = path.join(os.homedir(), PLATFORMS[platform].defaultHome);
 	return [...((await isDirectory(own)) ? [own] : []), ...(await harnessFolders(soloCrewFolder, platform))];
 }
 
@@ -198,7 +197,7 @@ async function managedHere(
 	soloCrewFolder: string,
 	folder: string,
 	name: string,
-	platform: SoloCrewPlatform = 'claude',
+	platform: SoloCrewPlatform,
 ): Promise<boolean> {
 	if ((await fs.lstat(folder).catch(() => null)) === null) return true;
 	return (await folderInside(soloCrewFolder, folder)) === path.join(harnessFolder(soloCrewFolder, platform), name);
@@ -547,21 +546,15 @@ export async function changeHere(changes: ReadonlyArray<ConfigChange>): Promise<
 				break;
 			case 'folder':
 				// Alone, never with its parents, as the skills folder below: a config folder gone since stays gone.
-				await fs.mkdir(change.file).catch((error: NodeJS.ErrnoException) => {
-					if (error.code !== 'EEXIST') throw error;
-				});
+				await fs.mkdir(change.file).catch(unlessThere);
 				// A link put there since leads to someone else's files: what would go through it stops here.
 				if (!(await fs.lstat(change.file)).isDirectory()) throw new Error(`${change.file} isn’t a folder`);
 				break;
 			case 'link':
 				// The skills folder alone is made: a config folder gone since stays gone.
-				await fs.mkdir(path.dirname(change.file)).catch((error: NodeJS.ErrnoException) => {
-					if (error.code !== 'EEXIST') throw error;
-				});
+				await fs.mkdir(path.dirname(change.file)).catch(unlessThere);
 				// Something put there since it was read stays.
-				await fs.symlink(change.target, change.file).catch((error: NodeJS.ErrnoException) => {
-					if (error.code !== 'EEXIST') throw error;
-				});
+				await fs.symlink(change.target, change.file).catch(unlessThere);
 				break;
 			case 'unlink':
 				if ((await fs.readlink(change.file).catch(() => null)) === change.target) await fs.unlink(change.file);
@@ -590,15 +583,11 @@ async function entryHere(
  * The configs this Mac offers, each with what the app makes of it and who uses it: the Claude configs
  * `offered`, then every other platform's (platformFolders).
  */
-export async function configsHere(
-	config: SoloCrewConfig,
-	offered: ReadonlyArray<string>,
-	homedir: string = os.homedir(),
-): Promise<SoloCrewConfigs> {
+export async function configsHere(config: SoloCrewConfig, offered: ReadonlyArray<string>): Promise<SoloCrewConfigs> {
 	try {
 		const others = await Promise.all(
 			OTHER_PLATFORMS.map(async (platform) =>
-				(await platformFolders(config.workspace, platform, homedir)).map((folder) => ({platform, folder})),
+				(await platformFolders(config.workspace, platform)).map((folder) => ({platform, folder})),
 			),
 		);
 		const all = [...offered.map((folder) => ({platform: 'claude' as const, folder})), ...others.flat()];
@@ -626,28 +615,36 @@ export function applyHere(
 ): Promise<SoloCrewConfigApplied> {
 	const soloCrew = config.workspace;
 	return oneAtATime(async (): Promise<SoloCrewConfigApplied> => {
-		const configs: Array<SoloCrewConfigEntry> = [];
-		let reason: string | null = null;
-		for (const platform of SOLOCREW_PLATFORMS) {
-			for (const folder of await harnessFolders(soloCrew, platform)) {
-				const name = managedName(soloCrew, folder, platform);
-				if (name === null || !pick(name, folder) || !(await managedHere(soloCrew, folder, name, platform))) continue;
-				try {
-					const plan = await planHere(soloCrew, platform, folder, name, replaceEdited);
-					// Saved as the window saves a part, in this turn already (savePart); an own part that came
-					// meanwhile makes the file one someone else wrote: it stays. A config of that name read after it,
-					// on another platform, has that own part, so only the first one's file is adopted.
-					const adopted =
-						plan.adopt === null ||
-						(await savePart(soloCrew, {name, text: plan.adopt, revision: null})).outcome === 'saved';
-					await changeHere(adopted ? plan.changes : plan.changes.filter(isSkillChange));
-					configs.push(await entryHere(config, platform, folder));
-				} catch (error) {
-					reason ??= `${label(platform, name)}: ${errorMessage(error)}`;
+		// A file adopted as a name's own part changes what that name's configs applied before it get: then the
+		// pass runs once more, and adopts nothing, the own part being there now.
+		for (let pass = 1; ; pass += 1) {
+			const configs: Array<SoloCrewConfigEntry> = [];
+			let reason: string | null = null;
+			let adoptedOne = false;
+			for (const platform of SOLOCREW_PLATFORMS) {
+				for (const folder of await harnessFolders(soloCrew, platform)) {
+					const name = managedName(soloCrew, folder, platform);
+					if (name === null || !pick(name, folder) || !(await managedHere(soloCrew, folder, name, platform))) continue;
+					try {
+						const plan = await planHere(soloCrew, platform, folder, name, replaceEdited);
+						// Saved as the window saves a part, in this turn already (savePart); an own part that came
+						// meanwhile makes the file one someone else wrote: it stays. A config of that name read after
+						// it, on another platform, has that own part, so only the first one's file is adopted.
+						const adopted =
+							plan.adopt === null ||
+							(await savePart(soloCrew, {name, text: plan.adopt, revision: null})).outcome === 'saved';
+						adoptedOne ||= plan.adopt !== null && adopted;
+						await changeHere(adopted ? plan.changes : plan.changes.filter(isSkillChange));
+						configs.push(await entryHere(config, platform, folder));
+					} catch (error) {
+						reason ??= `${label(platform, name)}: ${errorMessage(error)}`;
+					}
 				}
 			}
+			if (!adoptedOne || pass === 2) {
+				return {device: THIS_MAC, outcome: reason === null ? 'applied' : 'failed', reason, configs};
+			}
 		}
-		return {device: THIS_MAC, outcome: reason === null ? 'applied' : 'failed', reason, configs};
 	});
 }
 
@@ -668,12 +665,12 @@ esac`;
 // link or a file is on the way to it inside the config's folder; whether its skills folder and each on the
 // way to it is a folder of its own or not there yet), then the text of each instructions file it can read,
 // each entry in its skills folder with its link target, and the skills in ~/SoloCrew/configs/<name>/skills/
-// with the name as the config spells it, which is what its links reach on that volume (each NUL-separated),
-// all in base64, so each cksum is taken before its text is read. With the configs the device offers
-// (LIST_CONFIGS, then each other platform's, list_platform), and which of them, and of the values, are
-// folders there.
+// with the name as the config spells it, which is what its links reach on that volume (each NUL-separated,
+// once per name), all in base64, so each cksum is taken before its text is read. With the configs the
+// device offers (LIST_CONFIGS, then each other platform's, list_platform), and which of them, and of the
+// values, are folders there.
 const READ = String.raw`${NOW}
-root="$HOME/SoloCrew"
+root="$HOME/SoloCrew" h="$HOME/SoloCrew/harness/claude"
 managed() {
 	mh="$HOME/SoloCrew/harness/$1"
 	for d in "$mh"/*/; do
@@ -689,7 +686,12 @@ own() (
 section values
 say home "$HOME"
 ${LIST_CONFIGS}
-for c in "$h/steward" "$HOME/.claude" "$h"/*/ "$@"; do c=${'$'}{c%/}; [ -d "$c" ] && say exists "$c"; done
+for c in "$h/steward" "$HOME/.claude" "$h"/*/ "$@"; do
+	c=${'$'}{c%/}
+	# One whose name has a control character would add a line to the values.
+	case $c in *[[:cntrl:]]*) continue ;; esac
+	[ -d "$c" ] && say exists "$c"
+done
 ${OTHER_PLATFORMS.map((platform) => `list_platform ${platform} ${PLATFORMS[platform].defaultHome} config:${platform}`).join('\n')}
 for p in ${SOLOCREW_PLATFORMS.join(' ')}; do
 	${PLATFORM_FILES}
@@ -702,6 +704,7 @@ for p in ${SOLOCREW_PLATFORMS.join(' ')}; do
 		own "$d" "$s" && say linkable "$p:$n"
 	done
 done
+seen=
 for p in ${SOLOCREW_PLATFORMS.join(' ')}; do
 	${PLATFORM_FILES}
 	for n in $(managed "$p"); do
@@ -714,6 +717,9 @@ for p in ${SOLOCREW_PLATFORMS.join(' ')}; do
 			if [ -L "$e" ]; then printf '%s\0%s\0' "${'$'}{e##*/}" "$(readlink "$e")"
 			elif [ -e "$e" ]; then printf '%s\0\0' "${'$'}{e##*/}"; fi
 		done | /usr/bin/base64
+		# A name's sources once, however many platforms it has configs on (names are letters, digits, - and _).
+		case " $seen " in *" $n "*) continue ;; esac
+		seen="$seen $n"
 		section "sources:$n"
 		for k in "$HOME/SoloCrew/configs/$n/skills"/*/SKILL.md; do
 			[ -f "$k" ] && { k=${'$'}{k%/*}; printf '%s\0' "${'$'}{k##*/}"; }
@@ -726,9 +732,9 @@ finish`;
 // target. A text comes in base64 and is written beside its file, which is checked right before the text
 // is moved over it: an edit saved meanwhile stays, and the text written beside it goes. A move never goes
 // into a folder a link at its target leads to (mv -h). A folder on the way is made alone, then checked:
-// one that is a link stops the script before anything goes through it. A change whose file changed since is skipped;
-// one that fails stops the script, saying which. Nothing is printed before the configs are read again, the
-// answer.
+// one that is a link stops the script before anything goes through it. A change whose file changed since
+// is skipped; one that fails stops the script, saying which. Nothing is printed before the configs are
+// read again, the answer.
 const WRITE = `${NOW}
 fail() { echo "Couldn’t change $1" >&2; exit 3; }
 while [ $# -gt 0 ]; do
@@ -1100,12 +1106,19 @@ export async function newConfigHere(
 	try {
 		if (there === undefined) await fs.mkdir(config, {recursive: true, mode: 0o700});
 		if (platform === 'grok' && (await managedHere(soloCrewFolder, config, path.basename(config), platform))) {
-			// 'wx': never over a file, or through a link, there already.
-			await fs
-				.writeFile(path.join(config, GROK_CONFIG_FILE), GROK_CONFIG, {flag: 'wx', mode: 0o644})
-				.catch((error: NodeJS.ErrnoException) => {
-					if (error.code !== 'EEXIST') throw error;
-				});
+			// 'wx': never over a file, or through a link, there already; 0644 whatever the app's umask.
+			const handle = await fs.open(path.join(config, GROK_CONFIG_FILE), 'wx', 0o644).catch((error) => {
+				unlessThere(error);
+				return null;
+			});
+			if (handle !== null) {
+				try {
+					await handle.chmod(0o644);
+					await handle.writeFile(GROK_CONFIG);
+				} finally {
+					await handle.close();
+				}
+			}
 		}
 		return {outcome: there === undefined ? 'created' : 'exists', config};
 	} catch (error) {
@@ -1126,10 +1139,11 @@ const NEW_ENOUGH = String.raw`new_enough() {
  * values after the third, each KEY=value) and nothing on standard input: `--version`, then the status
  * command, for agy only from its least version on. Each answer is in base64, its exit code a value.
  */
-function checkScript(row: SoloCrewPlatformRow): string {
+function checkScript(platform: OtherPlatform): string {
+	const row = PLATFORMS[platform];
 	const ask = row.minVersion === null ? 'true' : `new_enough "$v" ${row.minVersion}`;
 	return `config=$1 probe=$2 brew_dirs=$3; shift 3
-h="$HOME/SoloCrew/harness/${row.platform}"
+h="$HOME/SoloCrew/harness/${platform}"
 known=0
 case $config in "$h"/*/* | "$h"/.* | *[[:cntrl:]]*) ;; "$h"/?*) [ -d "$config" ] && known=1 ;; esac
 [ "$config" = "$HOME/${row.defaultHome}" ] && [ -d "$config" ] && known=1
@@ -1138,7 +1152,7 @@ section values
 ${FIND_CLI}
 ${NEW_ENOUGH}
 search=$(tools_path)
-cli=$(find_cli ${row.platform})
+cli=$(find_cli ${platform})
 say cli "$cli"
 say search "$search"
 v= s=
@@ -1151,13 +1165,6 @@ section version; printf '%s' "$v" | /usr/bin/base64
 section status; printf '%s' "$s" | /usr/bin/base64
 finish`;
 }
-
-const CHECKS = Object.fromEntries(
-	OTHER_PLATFORMS.map((platform) => [platform, checkScript(PLATFORMS[platform])]),
-) as Record<OtherPlatform, string>;
-
-const assignments = (environment: Record<string, string>) =>
-	Object.entries(environment).map(([key, value]) => `${key}=${value}`);
 
 /**
  * A Codex, Grok or Antigravity config's check on this Mac (`device` null) or on a paired device: where its
@@ -1175,7 +1182,8 @@ export async function checkConfig(
 	setting: DeviceSetting = DEVICE_SETTING,
 ): Promise<SoloCrewConfigCheck> {
 	const row = PLATFORMS[platform];
-	const environment = assignments(platformEnvironment(platform, folder));
+	const variables = platformEnvironment(platform, folder);
+	const environment = Object.entries(variables).map(([key, value]) => `${key}=${value}`);
 	if (device === null) {
 		const {cli, searchPath} = await findPlatformCli(platform, recentPath, setting.brewDirs);
 		// With the PATH it was found with, which Codex, a node script, needs.
@@ -1184,31 +1192,22 @@ export async function checkConfig(
 		if (cli === null) return {cli, version: null, signedIn: null, loginCommand, problem: 'missing-cli'};
 		// The CLI would make a folder that isn't there yet, or fail (Codex's CODEX_HOME must be there).
 		if (!(await isDirectory(folder))) return {cli, version: null, signedIn: false, loginCommand, problem: null};
-		// Nothing of the app's own environment (an API key, NODE_OPTIONS), as on a device: what names the
-		// account, the PATH it was found with and the folder's.
-		const user = os.userInfo().username;
-		const env = {
-			HOME: os.homedir(),
-			SHELL: loginShell(),
-			USER: user,
-			LOGNAME: user,
-			PATH: searchPath,
-			...platformEnvironment(platform, folder),
-		};
+		// Nothing of the app's own environment, as on a device: the account's, the PATH it was found with and
+		// the folder's.
+		const env = {...accountEnvironment(), PATH: searchPath, ...variables};
 		const ask = async (args: ReadonlyArray<string>): Promise<CliAnswer> => {
 			const {code, stdout, stderr} = await run(cli, args, env, 30_000);
 			return {code, output: `${stdout}\n${stderr}`};
 		};
 		const version = await ask(['--version']);
-		const read = readVersion(version.output);
-		const asked = row.minVersion === null || (read !== null && isAtLeast(read, row.minVersion));
-		return {cli, ...readCheck(platform, version, asked ? await ask(row.status) : null), loginCommand};
+		const status = asksStatus(platform, readVersion(version.output)) ? await ask(row.status) : null;
+		return {cli, ...readCheck(platform, version, status), loginCommand};
 	}
 	const answer = await askDevice(
 		tools,
 		paths,
 		device,
-		CHECKS[platform],
+		checkScript(platform),
 		[folder, PROBE_SCRIPT, setting.brewDirs, ...environment],
 		60_000,
 	);

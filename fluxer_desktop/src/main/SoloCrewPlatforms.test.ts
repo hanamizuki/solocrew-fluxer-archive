@@ -32,8 +32,9 @@ import {
 	readCheck,
 	readVersion,
 } from '@electron/main/SoloCrewPlatforms';
-import {DEVICE_SETTING} from '@electron/main/SoloCrewRemote';
+import {DEVICE_SETTING, deviceScript} from '@electron/main/SoloCrewRemote';
 import {findPlatformCli} from '@electron/main/SoloCrewSprite';
+import {SOLOCREW_PLATFORMS} from '@fluxer/desktop_ipc/src/SoloCrewContract';
 import {afterAll, beforeEach, describe, expect, it, vi} from 'vitest';
 
 const fake = vi.hoisted(() => ({searchPath: ''}));
@@ -150,14 +151,10 @@ const MODELS = '\nDefault model: grok-4.6\n\nAvailable models:\n  * grok-4.6 (de
 describe('the platform table', () => {
 	it('says where each platform’s config keeps its instructions and skills, its own folder and its CLI', () => {
 		expect(OTHER_PLATFORMS).toEqual(['codex', 'grok', 'antigravity']);
-		const rows = Object.values(PLATFORMS).map(({platform, cli, instructions, skills, defaultHome, cliFolders}) => ({
-			platform,
-			cli,
-			instructions,
-			skills,
-			defaultHome,
-			cliFolders,
-		}));
+		const rows = SOLOCREW_PLATFORMS.map((platform) => {
+			const {cli, instructions, skills, defaultHome, cliFolders} = PLATFORMS[platform];
+			return {platform, cli, instructions, skills, defaultHome, cliFolders};
+		});
 		expect(rows).toEqual([
 			{
 				platform: 'claude',
@@ -198,9 +195,9 @@ describe('the platform table', () => {
 	});
 
 	it('links a skill from each platform’s skills folder back to configs/<name>/skills in the SoloCrew folder', () => {
-		for (const row of Object.values(PLATFORMS)) {
-			const skills = path.join(soloCrew, 'harness', row.platform, 'builder', row.skills);
-			expect(path.resolve(skills, skillLink('builder', 'review', row.platform))).toBe(
+		for (const platform of SOLOCREW_PLATFORMS) {
+			const skills = path.join(soloCrew, 'harness', platform, 'builder', PLATFORMS[platform].skills);
+			expect(path.resolve(skills, skillLink('builder', 'review', platform))).toBe(
 				path.join(soloCrew, 'configs', 'builder', 'skills', 'review'),
 			);
 		}
@@ -219,17 +216,10 @@ describe('the platform table', () => {
 	});
 
 	it('finds a CLI in a device script as here: on the PATH, then in its own folders', () => {
-		// find_tool as SoloCrewRemote's PRELUDE has it, which every device script gets.
-		const findTool = `find_tool() { (IFS=:; set -f; for d in $search; do case $d in /*) if [ -f "$d/$1" ] && [ -x "$d/$1" ]; then printf '%s' "$d/$1"; exit 0; fi ;; esac; done; exit 1); }`;
+		// Inside a device script, with the PRELUDE every one of them gets (its find_tool).
+		const script = deviceScript(`${FIND_CLI}\nsearch=/nowhere; find_cli grok; r=$?; printf ' %s %s' "$search" $r`, []);
 		const findGrok = () =>
-			spawnSync(
-				'/bin/sh',
-				['-c', `${findTool}\n${FIND_CLI}\nsearch=/nowhere; find_cli grok; r=$?; printf ' %s %s' "$search" $r`],
-				{
-					encoding: 'utf8',
-					env: {HOME: home, PATH: '/usr/bin:/bin'},
-				},
-			).stdout;
+			spawnSync('/bin/sh', ['-s'], {input: script, encoding: 'utf8', env: {HOME: home, PATH: '/usr/bin:/bin'}}).stdout;
 		expect(findGrok()).toBe(' /nowhere 1');
 		const grok = executable(path.join(home, '.grok', 'bin', 'grok'), ['#!/bin/sh']);
 		// Found in its own folder, which the PATH it runs with doesn't get.

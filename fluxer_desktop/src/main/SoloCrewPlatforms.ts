@@ -8,12 +8,17 @@
 // finds a CLI on this Mac (findPlatformCli), SoloCrewConfigs checks a config (checkConfig).
 
 import path from 'node:path';
-import {SOLOCREW_PLATFORMS, type SoloCrewPlatform} from '@fluxer/desktop_ipc/src/SoloCrewContract';
+import {
+	SOLOCREW_PLATFORMS,
+	type SoloCrewConfigCheck,
+	type SoloCrewPlatform,
+} from '@fluxer/desktop_ipc/src/SoloCrewContract';
 
-/** A platform's row: every path in it is relative, to the config's folder or to the account's home. */
+/**
+ * A platform's row, under its ID (also the name of its configs' folder in the SoloCrew folder's harness/):
+ * every path in it is relative, to the config's folder or to the account's home.
+ */
 export interface SoloCrewPlatformRow {
-	/** Its ID, also the name of its configs' folder in the SoloCrew folder's harness/. */
-	readonly platform: SoloCrewPlatform;
 	/** Its CLI's program name. */
 	readonly cli: string;
 	/** The instructions file the app writes into a config it manages. */
@@ -36,8 +41,9 @@ export interface SoloCrewPlatformRow {
 export type OtherPlatform = Exclude<SoloCrewPlatform, 'claude'>;
 
 export const PLATFORMS: Readonly<Record<SoloCrewPlatform, SoloCrewPlatformRow>> = {
+	// Its CLI's fields describe Claude Code for the table's users; the app's own Claude checks and sign-ins
+	// are SoloCrewSprite's and SoloCrewRemote's.
 	claude: {
-		platform: 'claude',
 		cli: 'claude',
 		instructions: 'CLAUDE.md',
 		skills: 'skills',
@@ -48,7 +54,6 @@ export const PLATFORMS: Readonly<Record<SoloCrewPlatform, SoloCrewPlatformRow>> 
 		minVersion: null,
 	},
 	codex: {
-		platform: 'codex',
 		cli: 'codex',
 		instructions: 'AGENTS.md',
 		skills: 'skills',
@@ -61,7 +66,6 @@ export const PLATFORMS: Readonly<Record<SoloCrewPlatform, SoloCrewPlatformRow>> 
 		minVersion: null,
 	},
 	grok: {
-		platform: 'grok',
 		cli: 'grok',
 		instructions: 'AGENTS.md',
 		skills: 'skills',
@@ -72,7 +76,6 @@ export const PLATFORMS: Readonly<Record<SoloCrewPlatform, SoloCrewPlatformRow>> 
 		minVersion: null,
 	},
 	antigravity: {
-		platform: 'antigravity',
 		cli: 'agy',
 		instructions: '.gemini/AGENTS.md',
 		skills: '.gemini/config/skills',
@@ -164,13 +167,22 @@ export function readVersion(text: string): string | null {
 	return /^[^0-9\n]*(\d+\.\d+\.\d+)/m.exec(text)?.[1] ?? null;
 }
 
-/** Whether version X.Y.Z is `least` or later, each part compared as a number. */
-export function isAtLeast(version: string, least: string): boolean {
+/** Whether version X.Y.Z is `least` or later, each part compared as a number, as new_enough does. */
+function isAtLeast(version: string, least: string): boolean {
 	const [ours, theirs] = [version, least].map((each) => each.split('.').map(Number));
 	for (let index = 0; index < 3; index += 1) {
 		if (ours[index] !== theirs[index]) return ours[index] > theirs[index];
 	}
 	return true;
+}
+
+/**
+ * Whether a CLI whose `--version` read `version` is asked its status command: always, unless its row needs a
+ * least version, which it must then say (a device script's new_enough decides the same way).
+ */
+export function asksStatus(platform: OtherPlatform, version: string | null): boolean {
+	const least = PLATFORMS[platform].minVersion;
+	return least === null || (version !== null && isAtLeast(version, least));
 }
 
 /** What a CLI run printed, both streams, and its exit code (null: it gave no answer in time). */
@@ -209,16 +221,10 @@ export function readCheck(
 	platform: OtherPlatform,
 	version: CliAnswer,
 	status: CliAnswer | null,
-): {
-	readonly version: string | null;
-	readonly signedIn: boolean | null;
-	readonly problem: 'too-old' | 'unknown' | null;
-} {
+): Omit<SoloCrewConfigCheck, 'cli' | 'loginCommand'> {
 	const read = readVersion(version.output);
-	const least = PLATFORMS[platform].minVersion;
-	if (least !== null && read !== null && !isAtLeast(read, least)) {
-		return {version: read, signedIn: null, problem: 'too-old'};
-	}
-	const signedIn = status === null || (least !== null && read === null) ? null : readSignedIn(platform, status);
+	if (!asksStatus(platform, read))
+		return {version: read, signedIn: null, problem: read === null ? 'unknown' : 'too-old'};
+	const signedIn = status === null ? null : readSignedIn(platform, status);
 	return {version: read, signedIn, problem: signedIn === null ? 'unknown' : null};
 }

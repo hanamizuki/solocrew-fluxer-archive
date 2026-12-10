@@ -296,9 +296,18 @@ export function run(
 	});
 }
 
-export function loginShell(): string {
+function loginShell(): string {
 	const candidates = [os.userInfo().shell, process.env.SHELL, '/bin/zsh'];
 	return candidates.find((shell): shell is string => typeof shell === 'string' && path.isAbsolute(shell)) ?? '/bin/zsh';
+}
+
+/**
+ * fork: what names the account to a program run with nothing of the app's own environment (an API key,
+ * NODE_OPTIONS): its home, its login shell and its name.
+ */
+export function accountEnvironment(): Record<string, string> {
+	const user = os.userInfo().username;
+	return {HOME: os.homedir(), SHELL: loginShell(), USER: user, LOGNAME: user};
 }
 
 export function parseProbedPath(stdout: string): string | null {

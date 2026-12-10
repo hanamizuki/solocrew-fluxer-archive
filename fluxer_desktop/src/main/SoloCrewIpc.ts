@@ -1505,7 +1505,8 @@ function registerConfigHandlers(): void {
 		false,
 	);
 	// A Codex, Grok or Antigravity config's check (Claude's is `check`), only of one `configs` lists: a device's
-	// script refuses one it doesn't offer, and this Mac's are its platformFolders. It writes nothing here.
+	// script refuses one it doesn't offer, and this Mac's are its platformFolders. It records nothing in
+	// config.json, so it takes no turn; the CLI it runs writes its own files in that folder.
 	handle(
 		SOLOCREW_CHANNELS.checkConfig,
 		async (_event, platform, value, asked) => {
@@ -1836,10 +1837,8 @@ function registerDeviceHandlers(): void {
 						: await platformFolders(config.workspace, platform);
 				return {...made, configs};
 			}
-			// Over SSH, outside the shared queue, as reading the device's configs is. Only Claude configs are
-			// recorded with its agents and Steward.
-			const recorded = platform === 'claude' ? configsOn(config, device.id) : [];
-			const made = await newDeviceConfig(SYSTEM_OPENSSH, paths, device, name, recorded, platform);
+			// Over SSH, outside the shared queue, as reading the device's configs is.
+			const made = await newDeviceConfig(SYSTEM_OPENSSH, paths, device, name, configsOn(config, device.id), platform);
 			if (made.outcome === 'created' || made.outcome === 'exists') {
 				logApplied(await applyOnDevice(SYSTEM_OPENSSH, paths, device, config, atFolder(made.config)));
 			}

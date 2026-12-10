@@ -12,7 +12,6 @@
 // with the keychain open it would move the sign-in into the keychain at its first renewal, where SSH,
 // and this Mac's checks, no longer find it.
 
-import os from 'node:os';
 import {createChildLogger} from '@electron/common/Logger';
 import {
 	type DeviceTools,
@@ -37,6 +36,7 @@ import {GROK_CONFIG, PLATFORMS} from '@electron/main/SoloCrewPlatforms';
 import {BOT_TOKEN_MARKER, FLUXER_ENDPOINT_MARKER, patchDiscordPluginSource} from '@electron/main/SoloCrewPluginPatch';
 import {
 	AGENT_OPTION,
+	accountEnvironment,
 	applyConfigFirst,
 	BUN_DOWNLOADS,
 	CLAUDE_SETTINGS_TEXT,
@@ -47,7 +47,6 @@ import {
 	HOMEBREW_FOLDERS,
 	isDefaultClaudeConfig,
 	lastLines,
-	loginShell,
 	MANAGED_SETTINGS,
 	mergeClaudeStateData,
 	PANE_FORMAT,
@@ -413,14 +412,15 @@ finish`;
 // unless a folder of that name is there; then the configs the device offers for that platform, read again
 // (for Claude, LIST_CONFIGS; else list_platform with the platform's own folder in the home, $3). With a
 // text ($4), a Grok config gets it as its config.toml, and only while the app manages it: that very folder
-// of the SoloCrew folder, links resolved (PRELUDE's inside), its name in any case. The text is written
+// of the SoloCrew folder, links resolved (PRELUDE's inside), its name in any case, and not a link itself,
+// which would lead to another folder there. The text is written
 // beside it and linked in place (ln -h), which never goes over anything there, nor through a link there.
 // When mkdir or that write fails, its error is the script's last line; two made at once both find the
 // folder there.
 const NEW_CONFIG = `name=$1 platform=$2 default_home=$3 toml=$4; h="$HOME/SoloCrew/harness/$platform" root="$HOME/SoloCrew"
 section values
 [ -d "$h/$name" ] || { mkdir -p "$h/$name" || exit 3; say made 1; }
-if [ -n "$toml" ] && inside "$h/$name" && [ "${'$'}{kept%/*}" = "$h" ]; then
+if [ -n "$toml" ] && [ ! -L "$h/$name" ] && inside "$h/$name" && [ "${'$'}{kept%/*}" = "$h" ]; then
 	c="$kept/config.toml"
 	if [ ! -e "$c" ] && [ ! -L "$c" ]; then
 		t=$(mktemp "$kept/.config.toml.XXXXXX") || exit 3
@@ -1000,8 +1000,7 @@ export async function askHere(
 	values: ReadonlyArray<string>,
 	timeoutMs: number = TIMEOUTS.quick,
 ): Promise<DeviceAnswer> {
-	const user = os.userInfo().username;
-	const env = {HOME: os.homedir(), SHELL: loginShell(), USER: user, LOGNAME: user};
+	const env = accountEnvironment();
 	const result = await run('/bin/sh', ['-s'], env, timeoutMs, undefined, deviceScript(body, values), MAX_OUTPUT);
 	const answer = result.code === 0 ? readAnswer(result.stdout) : null;
 	if (answer !== null) return {ok: true, ...answer};
@@ -1572,8 +1571,8 @@ export async function newDeviceConfig(
 		listed.find((each) => each === folder) ?? listed.find((each) => each.toLowerCase() === folder.toLowerCase());
 	if (config === undefined) return {outcome: 'failed', reason: `${folder} isn’t among the configs there`};
 	const outcome = answer.values.has('made') ? 'created' : 'exists';
-	const configs = platform === 'claude' ? offeredConfigs(answer, recorded) : listed.filter(isAbsolutePathValue);
-	return {outcome, config, configs};
+	// Only Claude configs are recorded with the device's agents and Steward.
+	return {outcome, config, configs: offeredConfigs(answer, platform === 'claude' ? recorded : [])};
 }
 
 /** A Claude config's check on the device, as checkSprite checks one here, with Homebrew and git besides. */

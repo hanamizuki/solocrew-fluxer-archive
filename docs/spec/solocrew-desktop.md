@@ -1978,10 +1978,11 @@ and writes the instructions and skills into each config the app manages.
 - Grok's compatibility: whatever `GROK_HOME` is, Grok also reads the account's Claude Code and Cursor
   files by default (`~/.claude`'s skills, rules and instructions, MCP servers in `~/.claude.json`, hooks
   in `~/.claude/settings.json`, and `~/.cursor`'s). When the app makes a Grok config, or New config finds
-  one there that the app manages, it writes `config.toml` in it, 0644, unless something is there by that
-  name: every cell of Grok's `[compat.claude]` and `[compat.cursor]` (`skills`, `rules`, `agents`, `mcps`,
-  `hooks` and `sessions`) set to `false`. It never writes over a file or through a link there; a
-  `config.toml` already there is left as it is, and Grok adds sections of its own to it later. With them
+  one there that the app manages, it writes `config.toml` in it (0644, whatever the app's umask) unless
+  something is there by that name: every cell of Grok's `[compat.claude]` and `[compat.cursor]` (`skills`,
+  `rules`, `agents`, `mcps`, `hooks` and `sessions`) set to `false`. It never writes over a file or through
+  a link there, nor into a config folder that is itself a link; a `config.toml` already there is left as
+  it is, and Grok adds sections of its own to it later. With them
   off, Grok 1.0.46 still reads the account's `~/.agents/skills` (as Codex does), the Claude Code plugins
   in `~/.claude/plugins/`, with their skills and agents, and the skills nested in `~/.claude/skills/synced/`:
   no cell turns those off, and they are the account's, not the app's to change.
@@ -1996,9 +1997,10 @@ and writes the instructions and skills into each config the app manages.
   for itself in a config's `skills/`, or a hidden one, is never linked, on any platform.
 - Managed configs: a config whose folder is `<SoloCrew folder>/harness/<platform>/<name>` on this Mac, or
   `~/SoloCrew/harness/<platform>/<name>` on a paired device, with a name of 1 to 40 ASCII letters, digits,
-  `-` and `_`, not starting with `-` (Claude's `steward`, the SoloCrew folder's own, among them; no other
-  platform's config is named `steward`), whose folder isn't there yet or is, links resolved, that very
-  folder of the SoloCrew folder. A link anywhere on the way to it (the config folder, `harness/` or
+  `-` and `_`, not starting with `-` (Claude's `steward`, the SoloCrew folder's own, among them; New
+  config makes no `steward` for another platform, while a folder of that name made by hand there is
+  managed like any other), whose folder isn't there yet or is, links resolved, that very folder of the
+  SoloCrew folder. A link anywhere on the way to it (the config folder, `harness/` or
   `harness/<platform>/`) leads to someone's own files (`~/.claude`, `~/.codex`, another workspace), so such
   a config is listed but never written. The app writes into a managed config that is there its platform's
   instructions file and a link in its skills folder for each skill; it doesn't make a config to write into
