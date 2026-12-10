@@ -70,7 +70,7 @@ const request: DeviceStewardSetupRequest = {
 // without any.
 beforeEach(() => {
 	newBots.botsToAdd = [];
-	newBots.botsToLetIn = [];
+	newBots.botsToFinish = [];
 });
 
 const RUNNING: SoloCrewStatus = {
@@ -593,7 +593,7 @@ describe('DeviceStewardSetupState', () => {
 		assert.strictEqual(server.requests.length, requests);
 		const [mini] = desktop.stewards.values();
 		assert.strictEqual(mini.channelId, '400');
-		assert.deepStrictEqual(newBots.botsToAdd, [mini.id]);
+		assert.deepStrictEqual(newBots.botsToFinish, [mini.id]);
 		assert.strictEqual(isSetUp(mini), false);
 		// So its device is still offered after a Steward is set up on another device.
 		refused = null;
@@ -611,7 +611,7 @@ describe('DeviceStewardSetupState', () => {
 			server.requests.slice(before).map(({path}) => path),
 			['/oauth2/authorize/consent'],
 		);
-		assert.deepStrictEqual(newBots.botsToAdd, []);
+		assert.deepStrictEqual(newBots.botsToFinish, []);
 		assert.strictEqual(desktop.stewards.get(mini.id)?.channelId, '400');
 		assert.deepStrictEqual(creation.offered(devices, (await desktop.state()).stewards, request), []);
 	});

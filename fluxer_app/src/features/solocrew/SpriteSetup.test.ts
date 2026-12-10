@@ -62,7 +62,7 @@ const request: SpriteSetupRequest = {
 // The bots to add (newBots) are the app's, shared by every test here: each starts without any.
 beforeEach(() => {
 	newBots.botsToAdd = [];
-	newBots.botsToLetIn = [];
+	newBots.botsToFinish = [];
 });
 
 /** Records each update the way the Mac app merges it; the token only flips hasToken. */
@@ -541,13 +541,13 @@ describe('setUpBot', () => {
 		assert.strictEqual(desktop.sprite?.channelId, '400');
 		// No second channel, and with its channel saved it still isn't set up, so the tab keeps its setup.
 		assert.deepStrictEqual(retry.log, ['POST /oauth2/authorize/consent', 'PATCH /oauth2/applications/200/bot']);
-		assert.deepStrictEqual(newBots.botsToAdd, [THIS_MAC]);
+		assert.deepStrictEqual(newBots.botsToFinish, [THIS_MAC]);
 		assert.strictEqual(isSetUp(desktop.sprite), false);
 		const last = fakeServer({botAlreadyInGuild: true});
 		await setUpSprite(...last.calls, desktop, {...typed, username: 'Sprite_3'});
 		assert.deepStrictEqual(last.log, ['POST /oauth2/authorize/consent', 'PATCH /oauth2/applications/200/bot']);
 		assert.deepStrictEqual(last.patches[0]?.body, {username: 'Sprite_3'});
-		assert.deepStrictEqual(newBots.botsToAdd, []);
+		assert.deepStrictEqual(newBots.botsToFinish, []);
 		assert.strictEqual(isSetUp(desktop.sprite), true);
 		assert.strictEqual(desktop.sprite?.channelId, '400');
 	});
@@ -568,14 +568,14 @@ describe('setUpBot', () => {
 		assert.strictEqual(stopped.update, undefined);
 		assert.deepStrictEqual(retry.log, []);
 		assert.strictEqual(desktop.sprite?.channelId, '400');
-		assert.deepStrictEqual(newBots.botsToAdd, [THIS_MAC]);
+		assert.deepStrictEqual(newBots.botsToFinish, [THIS_MAC]);
 		assert.strictEqual(isSetUp(desktop.sprite), false);
 		// With nothing kept, the next try only adds the bot again and gives its username: no second channel.
 		refused = null;
 		const last = fakeServer({botAlreadyInGuild: true});
 		await setUpSprite(...last.calls, desktop, request);
 		assert.deepStrictEqual(last.log, ['POST /oauth2/authorize/consent', 'PATCH /oauth2/applications/200/bot']);
-		assert.deepStrictEqual(newBots.botsToAdd, []);
+		assert.deepStrictEqual(newBots.botsToFinish, []);
 		assert.strictEqual(isSetUp(desktop.sprite), true);
 		assert.strictEqual(desktop.sprite?.channelId, '400');
 	});

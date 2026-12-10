@@ -1,15 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// fork: the agents and Stewards whose channel exists and whose bot a try has yet to have in its crew with
-// its username and, a Steward's bot made because its token was lost, let into its private channel: one that
-// got a new bot because its token was lost after its channel was made, or one a try is finishing, one whose
-// channel was saved late included, as an earlier try made it but couldn't save it. Once such a record has its
-// token, crew and channel, this is all that keeps it unfinished (isSetUp) and has the next try send the
-// invite, the username and that overwrite again once the try that marked it is forgotten. The settings
-// window keeps it in the app's storage, outside any account's, so a restart or signing out does too.
-// The Stewards whose new bot is yet to get that overwrite are kept apart (botsToLetIn): other tries
-// mark a Steward unfinished too, and a bot that has its overwrite, maybe one its owner changed since,
-// mustn't get the default again.
+// fork: the agents and Stewards that got a new bot because their token was lost after their channel was
+// made, until a try has added that bot to their crew and, a Steward's, let it into its private channel. The
+// bot is saved before it joins the crew, and from then the record has its token, crew and channel, so this
+// is all that keeps it unfinished (isSetUp) and has the next try send the invite and that overwrite again
+// once the try that made the bot is forgotten. Apart from those (botsToFinish), the ones whose channel exists
+// and whose bot a try has yet to have in its crew with its username: any try once the channel exists, one
+// whose channel was saved late included, as an earlier try made it but couldn't save it. The settings window
+// keeps both in the app's storage, outside any account's, so a restart or signing out does too.
 
 import {makeAutoObservable} from 'mobx';
 
@@ -20,27 +18,24 @@ class NewBots {
 	 * storage kept then still loads.
 	 */
 	botsToAdd: ReadonlyArray<string> = [];
-	/** The Stewards, by the same key, whose bot made because the token was lost is yet to see their channel. */
-	botsToLetIn: ReadonlyArray<string> = [];
+	/** By the same key, the ones a try has yet to finish once their channel exists (its username given). */
+	botsToFinish: ReadonlyArray<string> = [];
 
 	constructor() {
 		makeAutoObservable(this, {}, {autoBind: true, deep: false});
 	}
 
-	/**
-	 * Remembers that the one `key` names has its bot yet to have in its crew with its username, or, with
-	 * `toAdd` false, forgets it.
-	 */
+	/** Remembers that the one `key` names has a new bot to add to its crew, or, with `toAdd` false, forgets it. */
 	mark(key: string, toAdd: boolean): void {
 		// Only a change is written: each write goes to the app's storage at once and redraws what reads it.
 		if (this.botsToAdd.includes(key) === toAdd) return;
 		this.botsToAdd = toAdd ? [...this.botsToAdd, key] : this.botsToAdd.filter((known) => known !== key);
 	}
 
-	/** Remembers that the Steward `key` names has a new bot to let into its channel, or forgets it. */
-	markLetIn(key: string, toLetIn: boolean): void {
-		if (this.botsToLetIn.includes(key) === toLetIn) return;
-		this.botsToLetIn = toLetIn ? [...this.botsToLetIn, key] : this.botsToLetIn.filter((known) => known !== key);
+	/** Remembers that a try has yet to finish the one `key` names, or, with `toFinish` false, forgets it. */
+	markToFinish(key: string, toFinish: boolean): void {
+		if (this.botsToFinish.includes(key) === toFinish) return;
+		this.botsToFinish = toFinish ? [...this.botsToFinish, key] : this.botsToFinish.filter((known) => known !== key);
 	}
 }
 

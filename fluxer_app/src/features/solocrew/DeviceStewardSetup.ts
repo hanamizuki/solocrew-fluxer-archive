@@ -114,7 +114,7 @@ export async function setUpDeviceSteward(
 		if (unsaved.id === undefined || unsaved.id === options.id) {
 			// Its kept channel is saved before the settings, so the Steward is marked unfinished (newBots) first:
 			// otherwise it would look set up if this try stopped before giving the bot its username.
-			if (unsaved.id !== undefined && unsaved.channelId !== undefined) newBots.mark(unsaved.id, true);
+			if (unsaved.id !== undefined && unsaved.channelId !== undefined) newBots.markToFinish(unsaved.id, true);
 			// What the last try got for this Steward goes first: going on without it would make it again.
 			await save(unsaved, true);
 		} else if (!strandsBot(known.get(unsaved.id), unsaved)) {

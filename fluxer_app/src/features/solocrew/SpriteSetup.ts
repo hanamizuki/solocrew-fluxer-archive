@@ -364,7 +364,8 @@ export function isSetUp<R extends BotRecord>(record: R | null): record is R & {g
 		record?.hasToken === true &&
 		record.guildId !== null &&
 		record.channelId !== null &&
-		!newBots.botsToAdd.includes(record.id ?? THIS_MAC)
+		!newBots.botsToAdd.includes(record.id ?? THIS_MAC) &&
+		!newBots.botsToFinish.includes(record.id ?? THIS_MAC)
 	);
 }
 
@@ -823,10 +824,10 @@ export async function setUpBot<R extends BotRecord>(
 	// crew with its username: a bot made because the token was lost is saved before it joins the crew, and a
 	// channel an earlier try made but couldn't save is saved before this try gives the username; either
 	// would otherwise look set up.
-	if (recorded.channelId !== null) newBots.mark(key, true);
-	// A Steward's bot made because the token was lost, which its private channel lets in only with its
-	// overwrite (below), until a try has given it.
-	if (plan.chatMode === null && recorded.channelId !== null && !recorded.hasToken) newBots.markLetIn(key, true);
+	if (recorded.channelId !== null) newBots.markToFinish(key, true);
+	// Its channel made and its token lost, it gets a new bot that is saved before it joins the crew:
+	// remembered until a try has added it and, a Steward's, let it into its channel, as it then looks set up.
+	if (recorded.channelId !== null && !recorded.hasToken) newBots.mark(key, true);
 	let record = recorded;
 	if (record.applicationId === null || !record.hasToken) {
 		// Made with the username asked for, so what the server would make of the name doesn't matter.
@@ -894,16 +895,16 @@ export async function setUpBot<R extends BotRecord>(
 		// bot's overwrite there, on each try until one has given it. An agent's channel the crew sees, so its
 		// new bot sees it without one.
 		// ponytail: the lost bot keeps its overwrite, and an agent's new bot gets none; add a DELETE and a PUT if it matters.
-		if (plan.chatMode === null && record.botId !== null && newBots.botsToLetIn.includes(key)) {
+		if (plan.chatMode === null && record.botId !== null && newBots.botsToAdd.includes(key)) {
 			await plan.put(`${Endpoints.CHANNEL(record.channelId)}/permissions/${record.botId}`, {
 				type: ChannelOverwriteTypes.MEMBER,
 				allow: AGENT_CHANNEL_ALLOW,
 			});
-			newBots.markLetIn(key, false);
 		}
 	}
 	// The bot is in the crew now, added or found there, with its username, and a Steward's sees its channel.
 	newBots.mark(key, false);
+	newBots.markToFinish(key, false);
 	return record;
 }
 
@@ -921,7 +922,7 @@ export async function setUpSprite(
 	);
 	// Its kept channel is saved before the settings, so the Steward is marked unfinished (newBots) first:
 	// otherwise it would look set up if this try stopped before giving the bot its username.
-	if (options.unsaved?.channelId !== undefined) newBots.mark(THIS_MAC, true);
+	if (options.unsaved?.channelId !== undefined) newBots.markToFinish(THIS_MAC, true);
 	if (options.unsaved !== undefined) await record(options.unsaved, true);
 	const sprite = await record(
 		{
@@ -998,7 +999,7 @@ export async function setUpAgent(
 		const other = unsaved.id !== undefined && unsaved.id !== options.id;
 		// Its kept channel is saved before the settings, so the agent is marked unfinished (newBots) first:
 		// otherwise it would look set up if this try stopped before giving the bot its username.
-		if (!other && unsaved.id !== undefined && unsaved.channelId !== undefined) newBots.mark(unsaved.id, true);
+		if (!other && unsaved.id !== undefined && unsaved.channelId !== undefined) newBots.markToFinish(unsaved.id, true);
 		if (!other || !strandsBot(known.get(unsaved.id ?? ''), unsaved)) await save(unsaved, true);
 		options.onReplayed?.();
 	}
