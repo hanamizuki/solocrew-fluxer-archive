@@ -99,6 +99,7 @@ function fakeDesktop(
 			agents: [],
 			stewards: [...stewards.values()],
 			resident: null,
+			git: {state: 'repository'},
 		}),
 		saveDeviceSteward: async (update: SoloCrewDeviceStewardUpdate): Promise<SoloCrewDeviceSteward> => {
 			// The Mac app gets a copy, as IPC makes one; a MobX proxy can't be copied.

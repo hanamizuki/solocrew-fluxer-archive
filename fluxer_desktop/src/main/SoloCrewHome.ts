@@ -334,18 +334,23 @@ function readDeviceRecord(record: unknown): SoloCrewDeviceRecord | null {
 	return {id, name, address, user, hostKey, pairedAt};
 }
 
+/** config.json as it is on disk; {} when it is missing or isn't a JSON object. */
+async function readConfigFile(paths: SoloCrewPaths): Promise<Record<string, unknown>> {
+	try {
+		const value: unknown = JSON.parse(await fs.readFile(paths.configFile, 'utf8'));
+		return isRecord(value) ? value : {};
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error;
+		return {};
+	}
+}
+
 /** Reads config.json, dropping anything that doesn't validate. A missing file is an empty config. */
 export async function readSoloCrewConfig(
 	paths: SoloCrewPaths,
 	homedir: string = os.homedir(),
 ): Promise<SoloCrewConfig> {
-	let parsed: Record<string, unknown> = {};
-	try {
-		const value: unknown = JSON.parse(await fs.readFile(paths.configFile, 'utf8'));
-		if (isRecord(value)) parsed = value;
-	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error;
-	}
+	const parsed = await readConfigFile(paths);
 	const claudeConfigs = Array.isArray(parsed.claudeConfigs) ? parsed.claudeConfigs.filter(isAbsolutePathValue) : [];
 	const agents: Array<SoloCrewAgentRecord> = [];
 	for (const value of Array.isArray(parsed.agents) ? parsed.agents : []) {
@@ -388,10 +393,61 @@ export async function readSoloCrewConfig(
 	};
 }
 
+// The top-level keys this build reads, each of SoloCrewConfig's (the compiler holds them to it) and the
+// Steward's name on disk; any other is a later build's.
+const CONFIG_KEYS = new Set(
+	Object.keys({
+		workspace: true,
+		claudeConfigs: true,
+		sprite: true,
+		steward: true,
+		agents: true,
+		devices: true,
+		stewards: true,
+		resident: true,
+	} satisfies Record<keyof SoloCrewConfig | 'steward', true>),
+);
+
+/**
+ * `record` with the fields its copy on disk has and it lacks: a later build's, put back unchanged. Every
+ * field this build knows is in each record it writes, so none of those comes back from the disk.
+ */
+function withFieldsKept(record: unknown, onDisk: unknown): unknown {
+	return isRecord(record) && isRecord(onDisk) ? {...onDisk, ...record} : record;
+}
+
+/** Each record with the fields kept of the one on disk with its ID. */
+function recordsKept(records: ReadonlyArray<{readonly id: string}>, onDisk: unknown): Array<unknown> {
+	const kept = Array.isArray(onDisk) ? onDisk.filter(isRecord) : [];
+	return records.map((record) =>
+		withFieldsKept(
+			record,
+			kept.find((other) => other.id === record.id),
+		),
+	);
+}
+
+/**
+ * Writes config.json. What a later build wrote there, top-level keys and fields of the Steward, agent,
+ * device and device Steward records this build doesn't know, is put back unchanged, so going back to an
+ * older build and saving loses none of it; a whole record this build can't read is dropped, as reading
+ * dropped it. A record this build removed, or a key it no longer writes (`resident`, say), stays gone.
+ */
 export async function writeSoloCrewConfig(paths: SoloCrewPaths, config: SoloCrewConfig): Promise<void> {
 	await fs.mkdir(paths.home, {recursive: true, mode: 0o700});
+	const onDisk = await readConfigFile(paths);
+	const later = Object.fromEntries(Object.entries(onDisk).filter(([key]) => !CONFIG_KEYS.has(key)));
 	const {sprite, agents, ...rest} = config;
-	const contents = `${JSON.stringify({...rest, steward: sprite, agents}, null, '\t')}\n`;
+	const written = {
+		...later,
+		...rest,
+		...(rest.devices !== undefined && {devices: recordsKept(rest.devices, onDisk.devices)}),
+		...(rest.stewards !== undefined && {stewards: recordsKept(rest.stewards, onDisk.stewards)}),
+		// Files written before the rename call the Steward `sprite`.
+		steward: withFieldsKept(sprite, onDisk.steward ?? onDisk.sprite),
+		agents: recordsKept(agents, onDisk.agents),
+	};
+	const contents = `${JSON.stringify(written, null, '\t')}\n`;
 	await writeFileAtomically(paths.configFile, contents, 0o600);
 }
 

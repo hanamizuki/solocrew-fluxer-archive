@@ -21,6 +21,7 @@ import {
 	tailscaleClis,
 	unpairDevice,
 } from '@electron/main/SoloCrewDevices';
+import {installGit, makeRepository} from '@electron/main/SoloCrewGit';
 import {
 	agentStateDir,
 	agentsWorkspace,
@@ -62,6 +63,7 @@ import {
 	listDeviceFolders,
 	newDeviceConfig,
 	removeDeviceFolder,
+	repositoryOnDevice,
 	restoreOnDevice,
 	startOnDevice,
 	stopOnDevice,
@@ -88,14 +90,15 @@ import {
 	type SoloCrewDeviceRecord,
 	type SoloCrewDeviceSteward,
 	type SoloCrewDeviceStewardRecord,
+	type SoloCrewDeviceTool,
 	type SoloCrewDiscovery,
+	type SoloCrewGit,
 	type SoloCrewPairing,
 	type SoloCrewProblem,
 	type SoloCrewRemoval,
 	type SoloCrewSpriteRecord,
 	type SoloCrewState,
 	type SoloCrewStatus,
-	type SoloCrewTool,
 	THIS_MAC,
 } from '@fluxer/desktop_ipc/src/SoloCrewContract';
 import {isRecord} from '@fluxer/record_utils/src/RecordGuards';
@@ -123,15 +126,19 @@ export async function claudeConfigCandidates(
 }
 
 /**
- * Like Dropbox, the SoloCrew folder exists as soon as the app knows it. One that can't be created,
- * on a drive that isn't mounted say, is only logged, so settings still open to pick another.
+ * Like Dropbox, the SoloCrew folder exists as soon as the app knows it, and it is a git repository as
+ * soon as git is there (SoloCrewGit). One that can't be created, on a drive that isn't mounted say, is
+ * only logged and said, so settings still open to pick another; nothing else waits for git either.
  */
-async function ensureWorkspace(workspace: string): Promise<void> {
+async function ensureWorkspace(workspace: string): Promise<SoloCrewGit> {
 	try {
 		await fs.mkdir(workspace, {recursive: true});
 	} catch (error) {
-		logger.warn('Could not create the SoloCrew folder', {code: (error as NodeJS.ErrnoException).code});
+		const code = (error as NodeJS.ErrnoException).code;
+		logger.warn('Could not create the SoloCrew folder', {code});
+		return {state: 'failed', reason: `The SoloCrew folder couldn’t be made (${code ?? 'unknown error'})`};
 	}
+	return makeRepository(workspace);
 }
 
 /**
@@ -178,7 +185,7 @@ async function withToken<R extends {readonly id: string}>(
 
 async function currentState(paths: SoloCrewPaths): Promise<SoloCrewState> {
 	const config = await readSoloCrewConfig(paths);
-	await ensureWorkspace(config.workspace);
+	const git = await ensureWorkspace(config.workspace);
 	const hasToken = (await readSpriteToken(paths.spriteStateDir)) !== null;
 	return {
 		workspace: config.workspace,
@@ -187,6 +194,7 @@ async function currentState(paths: SoloCrewPaths): Promise<SoloCrewState> {
 		agents: await Promise.all(config.agents.map((agent) => withToken(paths, agent))),
 		stewards: await Promise.all((config.stewards ?? []).map((steward) => withToken(paths, steward))),
 		resident: config.resident ?? null,
+		git,
 	};
 }
 
@@ -1335,6 +1343,9 @@ export function registerSoloCrewHandlers(): void {
 		},
 		false,
 	);
+	// Opens Apple's installer, which runs on its own for minutes: the Folder tab reads the state again
+	// once the user says it is done.
+	handle(SOLOCREW_CHANNELS.installGit, () => installGit(), false);
 	registerDeviceHandlers();
 }
 
@@ -1413,7 +1424,19 @@ function registerDeviceHandlers(): void {
 				if (pairing.outcome !== 'paired') return pairing;
 				const {device} = pairing;
 				return writeDevices(paths, (devices) => [...devices, device]).then(
-					() => pairing,
+					() => {
+						// Its SoloCrew folder becomes a git repository right away, without holding up the answer or
+						// the next pairing; how that went is only logged, and the Devices tab says it.
+						void repositoryOnDevice(SYSTEM_OPENSSH, paths, device).then(
+							(git) => {
+								if (git.state !== 'repository') {
+									logger.warn('A paired device’s SoloCrew folder isn’t a git repository', {state: git.state});
+								}
+							},
+							() => logger.warn('Could not reach a paired device to make its SoloCrew folder a git repository'),
+						);
+						return pairing;
+					},
 					async (error: unknown): Promise<SoloCrewPairing> => {
 						// Unless config.json was replaced before the error (syncing its folder failed, say), nothing
 						// points to the new key. When that can't be told, the key stays.
@@ -1467,9 +1490,18 @@ function registerDeviceHandlers(): void {
 		async (_event, value, tool) => {
 			const paths = soloCrewPaths();
 			const device = await findDevice(paths, value);
-			if (tool !== 'claude' && tool !== 'tmux') throw new Error('Invalid tool');
+			if (tool !== 'claude' && tool !== 'tmux' && tool !== 'git') throw new Error('Invalid tool');
 			// Minutes, and on the device alone: nothing here waits for it.
-			return installOnDevice(SYSTEM_OPENSSH, paths, device, tool satisfies SoloCrewTool);
+			return installOnDevice(SYSTEM_OPENSSH, paths, device, tool satisfies SoloCrewDeviceTool);
+		},
+		false,
+	);
+	handle(
+		SOLOCREW_CHANNELS.deviceGit,
+		async (_event, value) => {
+			const paths = soloCrewPaths();
+			// Over SSH, outside the shared queue, as the device's other reads are.
+			return repositoryOnDevice(SYSTEM_OPENSSH, paths, await findDevice(paths, value));
 		},
 		false,
 	);

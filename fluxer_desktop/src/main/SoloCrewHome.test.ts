@@ -86,6 +86,66 @@ describe('config.json', () => {
 		expect((await readSoloCrewConfig(paths)).sprite).toEqual(sprite);
 	});
 
+	it('keeps what a later build wrote, its keys and its fields of each record, but none this build removed', async () => {
+		const paths = soloCrewPaths({SOLOCREW_HOME: root});
+		const studio = '3c2b1a0f-9e8d-4c7b-a6f5-e4d3c2b1a0f9';
+		const sprite = mergeSprite(null, {claudeConfig: CONFIG, botId: '123'});
+		const agent = mergeAgent(null, AGENT, {
+			name: 'Scout',
+			claudeConfig: CONFIG,
+			mainFolder: MAIN,
+		}) as SoloCrewAgentRecord;
+		const steward = mergeDeviceSteward(null, OTHER, {device: studio, name: 'studio-steward', claudeConfig: CONFIG});
+		const device = {
+			id: studio,
+			name: 'studio',
+			address: 'studio.example.ts.net',
+			user: 'someone',
+			hostKey: `SHA256:${'A'.repeat(43)}`,
+			pairedAt: '2026-12-01T00:00:00.000Z',
+		};
+		// As a later build writes it: a key of its own, and a field of its own in each record.
+		const later = {
+			workspace: '/Users/someone/Work',
+			tasks: {board: 'kanban'},
+			steward: {...sprite, mood: 'calm'},
+			agents: [{...agent, voice: 'warm'}],
+			devices: [{...device, chip: 'M4'}],
+			stewards: [{...steward, schedule: 'nightly'}],
+			resident: OTHER,
+		};
+		await writeFile(paths.configFile, JSON.stringify(later));
+		const read = await readSoloCrewConfig(paths);
+		expect(read.agents).toEqual([agent]);
+		// Saved here with a change, and without the resident mark.
+		const {resident: _, ...unmarked} = read;
+		await writeSoloCrewConfig(paths, {...unmarked, agents: [{...agent, effort: 'low'}]});
+		const raw = JSON.parse(await readFile(paths.configFile, 'utf8'));
+		expect(raw).toEqual({
+			...later,
+			agents: [{...agent, effort: 'low', voice: 'warm'}],
+			claudeConfigs: [],
+			resident: undefined,
+		});
+		expect(raw).not.toHaveProperty('resident');
+		// Records removed here stay removed.
+		await writeSoloCrewConfig(paths, {...unmarked, sprite: null, agents: [], stewards: []});
+		expect(JSON.parse(await readFile(paths.configFile, 'utf8'))).toEqual({
+			...later,
+			claudeConfigs: [],
+			steward: null,
+			agents: [],
+			stewards: [],
+			resident: undefined,
+		});
+		// A file that calls the Steward sprite is written with it as steward, what a later build added kept.
+		await writeFile(paths.configFile, JSON.stringify({sprite: {...sprite, mood: 'calm'}}));
+		await writeSoloCrewConfig(paths, await readSoloCrewConfig(paths));
+		const renamed = JSON.parse(await readFile(paths.configFile, 'utf8'));
+		expect(renamed.steward).toEqual({...sprite, mood: 'calm'});
+		expect(renamed).not.toHaveProperty('sprite');
+	});
+
 	it('keeps recorded ids when a retried setup sends more', () => {
 		const first = mergeSprite(null, {claudeConfig: CONFIG, applicationId: '1', botId: '2'});
 		const second = mergeSprite(first, {guildId: '3', channelId: '4'});

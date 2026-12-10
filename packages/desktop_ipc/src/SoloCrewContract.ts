@@ -42,10 +42,24 @@ export const SOLOCREW_CHANNELS = {
 	stopDeviceSteward: 'solocrew:stop-device-steward',
 	restartDeviceSteward: 'solocrew:restart-device-steward',
 	setResident: 'solocrew:set-resident',
+	installGit: 'solocrew:install-git',
+	deviceGit: 'solocrew:device-git',
 } as const;
 
 /** What the user installs; the macOS app fetches bun itself when the Mac has none. */
 export type SoloCrewTool = 'tmux' | 'claude';
+
+/** What the Mac app installs on a device: those tools, and git, which nothing there waits for. */
+export type SoloCrewDeviceTool = SoloCrewTool | 'git';
+
+/**
+ * Whether a SoloCrew folder, this Mac's or a device's, is a git repository. `missing`: git isn't
+ * installed there. `failed`: making it one failed, or it can't be one; `reason` says why.
+ */
+export type SoloCrewGit =
+	| {readonly state: 'repository'}
+	| {readonly state: 'missing'}
+	| {readonly state: 'failed'; readonly reason: string};
 
 /** The Sprite as config.json records it. The bot token is kept only in the plugin's state folder. */
 export interface SoloCrewSpriteRecord {
@@ -133,6 +147,8 @@ export interface SoloCrewState {
 	readonly stewards: ReadonlyArray<SoloCrewDeviceSteward>;
 	/** The resident Steward: this Mac's (`local`), a device Steward's ID, or null while none is. */
 	readonly resident: string | null;
+	/** Whether the SoloCrew folder is a git repository, which reading the state makes it when git is there. */
+	readonly git: SoloCrewGit;
 }
 
 /** What the setup step sends after each server call, so a failed setup resumes where it stopped. */
@@ -200,6 +216,11 @@ export interface SoloCrewCheck {
 	readonly loginCommand: string;
 	/** On a device only: whether it has Homebrew, which tmux is installed with. */
 	readonly homebrew?: boolean;
+	/**
+	 * On a device only: whether it has git (Apple's Command Line Tools, or another git), which its
+	 * SoloCrew folder's repository needs; unlike `missing`, nothing waits for it.
+	 */
+	readonly git?: boolean;
 }
 
 /**
@@ -455,10 +476,10 @@ export interface SoloCrewDesktopAPI {
 	/** Whether `folder`, an absolute path, is a folder on the device: an extra folder typed in. */
 	isDeviceFolder(device: string, folder: string): Promise<boolean>;
 	/**
-	 * Claude Code with Anthropic's native installer, or tmux with Homebrew, on a device over SSH; fails
-	 * with the installer's or ssh's last error line.
+	 * Claude Code with Anthropic's native installer, or tmux or git with Homebrew, on a device over SSH;
+	 * fails with the installer's or ssh's last error line.
 	 */
-	installOnDevice(device: string, tool: SoloCrewTool): Promise<void>;
+	installOnDevice(device: string, tool: SoloCrewDeviceTool): Promise<void>;
 	/**
 	 * Homebrew with its official installer (and Apple's Command Line Tools when missing), then tmux, on a
 	 * device over SSH. `password` is the device account's, for sudo there: used for this one install,
@@ -482,4 +503,11 @@ export interface SoloCrewDesktopAPI {
 	restartDeviceSteward(id: string): Promise<SoloCrewStatus>;
 	/** Marks this Mac's Steward (`local`) or a device Steward (its ID) resident, or none (null). */
 	setResident(resident: string | null): Promise<SoloCrewState>;
+	/**
+	 * Opens Apple's installer for the Command Line Tools, which include git, and returns at once: it runs
+	 * in a window of its own. Fails with what `xcode-select --install` said.
+	 */
+	installGit(): Promise<void>;
+	/** Makes a device's SoloCrew folder a git repository unless it is one, and says whether it is. */
+	deviceGit(device: string): Promise<SoloCrewGit>;
 }

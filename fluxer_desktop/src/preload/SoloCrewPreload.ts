@@ -14,8 +14,10 @@ import {
 	type SoloCrewDeviceRecord,
 	type SoloCrewDeviceSteward,
 	type SoloCrewDeviceStewardUpdate,
+	type SoloCrewDeviceTool,
 	type SoloCrewDiscovery,
 	type SoloCrewFolders,
+	type SoloCrewGit,
 	type SoloCrewHomebrewInstall,
 	type SoloCrewNewConfig,
 	type SoloCrewPairing,
@@ -24,7 +26,6 @@ import {
 	type SoloCrewSpriteUpdate,
 	type SoloCrewState,
 	type SoloCrewStatus,
-	type SoloCrewTool,
 } from '@fluxer/desktop_ipc/src/SoloCrewContract';
 
 interface SoloCrewInvoker {
@@ -77,7 +78,7 @@ export function createSoloCrewPreloadAPI(
 				renderer.invoke(SOLOCREW_CHANNELS.deviceClaudeConfigs, device) as Promise<ReadonlyArray<string>>,
 			isDeviceFolder: (device: string, folder: string) =>
 				renderer.invoke(SOLOCREW_CHANNELS.isDeviceFolder, device, folder) as Promise<boolean>,
-			installOnDevice: (device: string, tool: SoloCrewTool) =>
+			installOnDevice: (device: string, tool: SoloCrewDeviceTool) =>
 				renderer.invoke(SOLOCREW_CHANNELS.installOnDevice, device, tool) as Promise<void>,
 			installHomebrewOnDevice: (device: string, password: string) =>
 				renderer.invoke(
@@ -94,6 +95,8 @@ export function createSoloCrewPreloadAPI(
 			stopDeviceSteward: (id: string) => status(SOLOCREW_CHANNELS.stopDeviceSteward, id),
 			restartDeviceSteward: (id: string) => status(SOLOCREW_CHANNELS.restartDeviceSteward, id),
 			setResident: (resident: string | null) => state(SOLOCREW_CHANNELS.setResident, resident),
+			installGit: () => renderer.invoke(SOLOCREW_CHANNELS.installGit) as Promise<void>,
+			deviceGit: (device: string) => renderer.invoke(SOLOCREW_CHANNELS.deviceGit, device) as Promise<SoloCrewGit>,
 		}),
 	});
 }

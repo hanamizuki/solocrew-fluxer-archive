@@ -28,6 +28,34 @@ export const CHANGE_FOLDER_DESCRIPTOR = msg({
 	message: 'Change…',
 	comment: 'Button that opens a folder picker to change the SoloCrew folder.',
 });
+export const FOLDER_GIT_REPOSITORY_DESCRIPTOR = msg({
+	message: 'It’s a git repository.',
+	comment: 'Said under the SoloCrew folder on the Folder tab of SoloCrew settings when the folder is a git repository.',
+});
+export const FOLDER_GIT_MISSING_DESCRIPTOR = msg({
+	message:
+		'It isn’t a git repository yet: git isn’t installed on this Mac. Install Apple’s Command Line Tools, which include git, then check again. The Steward and agents run without it meanwhile.',
+	comment:
+		'Said under the SoloCrew folder on the Folder tab when git is missing on this Mac; buttons to install the Command Line Tools and to check again follow. Command Line Tools is the name of Apple’s developer tools, keep it as Apple does in your language.',
+});
+export const FOLDER_GIT_FAILED_DESCRIPTOR = msg({
+	message: 'It isn’t a git repository: {reason}',
+	comment:
+		'Said under the SoloCrew folder on the Folder tab when it couldn’t be made a git repository; a button to check again follows. {reason} is why, in English.',
+});
+export const INSTALL_GIT_DESCRIPTOR = msg({
+	message: 'Install git',
+	comment: 'Button on the Folder tab that opens Apple’s installer for the Command Line Tools, which include git.',
+});
+export const GIT_INSTALLER_OPENED_DESCRIPTOR = msg({
+	message: 'Apple’s installer opened in a window of its own. It takes a few minutes; check again once it’s done.',
+	comment: 'Shown on the Folder tab after Install git opened Apple’s installer for the Command Line Tools.',
+});
+export const GIT_INSTALLER_FAILED_DESCRIPTOR = msg({
+	message: 'Couldn’t open Apple’s installer: {reason}',
+	comment:
+		'Shown on the Folder tab when Install git couldn’t open Apple’s installer. {reason} is what macOS said, in English.',
+});
 export const SPRITE_INTRO_DESCRIPTOR = msg({
 	message:
 		'The Steward is Claude Code running on this Mac to set up your SoloCrew agent team. Give it an independent config folder of its own—your agents’ skills and memory will all live there. It also gets its own channel, where you can ask it to create agents or adjust any agent settings. Simply put, it’s the expert that knows SoloCrew’s architecture inside out and tailors an agent team to you.',
@@ -625,6 +653,17 @@ export const DEVICE_CHECK_FAILED_DESCRIPTOR = msg({
 	message: 'Couldn’t check',
 	comment: 'Status of a device on the Devices tab when checking it failed for another reason.',
 });
+export const DEVICE_GIT_MISSING_DESCRIPTOR = msg({
+	message:
+		'git isn’t installed on {name}, so its SoloCrew folder isn’t a git repository yet. Creating an agent or a Steward there offers to install it.',
+	comment:
+		'Shown for a device on the Devices tab when git is missing there. {name} is the Mac’s name; git is a program’s name, keep it as it is.',
+});
+export const DEVICE_GIT_FAILED_DESCRIPTOR = msg({
+	message: 'The SoloCrew folder on {name} isn’t a git repository: {reason}',
+	comment:
+		'Shown for a device on the Devices tab when its SoloCrew folder couldn’t be made a git repository. {name} is the Mac’s name; {reason} is why, in English.',
+});
 export const DEVICE_HOST_KEY_DESCRIPTOR = msg({
 	message: 'Host key',
 	comment:
@@ -821,10 +860,15 @@ export const INSTALL_TMUX_ON_DEVICE_DESCRIPTOR = msg({
 	comment:
 		'Button that installs tmux with Homebrew on another Mac over SSH, after a confirmation. {device} is that Mac’s name.',
 });
+export const INSTALL_GIT_ON_DEVICE_DESCRIPTOR = msg({
+	message: 'Install git on {device}',
+	comment:
+		'Button that installs git with Homebrew on another Mac over SSH, after a confirmation. {device} is that Mac’s name.',
+});
 export const INSTALL_CONFIRM_TITLE_DESCRIPTOR = msg({
 	message: 'Install {tool} on {device}?',
 	comment:
-		'Title of the confirmation before installing a tool on another Mac. {tool} is Claude Code or tmux; {device} is that Mac’s name.',
+		'Title of the confirmation before installing a tool on another Mac. {tool} is Claude Code, tmux or git; {device} is that Mac’s name.',
 });
 export const INSTALL_CLAUDE_CONFIRM_DESCRIPTOR = msg({
 	message:
@@ -837,19 +881,24 @@ export const INSTALL_TMUX_CONFIRM_DESCRIPTOR = msg({
 	comment:
 		'Body of the confirmation before installing tmux with Homebrew on another Mac. {device} is that Mac’s name. Keep the command as it is.',
 });
+export const INSTALL_GIT_CONFIRM_DESCRIPTOR = msg({
+	message: 'This Mac runs brew install git on {device} over SSH. It can take a few minutes.',
+	comment:
+		'Body of the confirmation before installing git with Homebrew on another Mac. {device} is that Mac’s name. Keep the command as it is.',
+});
 export const INSTALL_DESCRIPTOR = msg({
 	message: 'Install',
-	comment: 'Confirms installing Claude Code or tmux, or Homebrew and tmux, on another Mac.',
+	comment: 'Confirms installing Claude Code, tmux or git, or Homebrew and tmux, on another Mac.',
 });
 export const INSTALLING_ON_DEVICE_DESCRIPTOR = msg({
 	message: 'Installing {tool} on {device}…',
 	comment:
-		'Shown while a tool is being installed on another Mac. {tool} is Claude Code or tmux; {device} is that Mac’s name.',
+		'Shown while a tool is being installed on another Mac. {tool} is Claude Code, tmux or git; {device} is that Mac’s name.',
 });
 export const INSTALL_FAILED_DESCRIPTOR = msg({
 	message: 'Couldn’t install {tool} on {device}: {reason}',
 	comment:
-		'Shown when installing a tool on another Mac failed. {tool} is Claude Code or tmux; {device} is that Mac’s name; {reason} is the installer’s last line, in English.',
+		'Shown when installing a tool on another Mac failed. {tool} is Claude Code, tmux or git; {device} is that Mac’s name; {reason} is the installer’s last line, in English.',
 });
 export const INSTALL_HOMEBREW_ON_DEVICE_DESCRIPTOR = msg({
 	message: 'Install Homebrew and tmux on {device}',
@@ -861,6 +910,17 @@ export const HOMEBREW_INSTALL_NOTE_DESCRIPTOR = msg({
 		'Homebrew, which tmux is installed with, isn’t on {device}. This Mac can install Homebrew there, with Apple’s Command Line Tools if they’re missing, then tmux: it asks once for the password of the account it uses on {device}, for the steps that need an administrator, and can take several minutes.',
 	comment:
 		'Shown above the button that installs Homebrew and tmux on another Mac that lacks both. {device} is that Mac’s name; Command Line Tools is the name of Apple’s developer tools, keep it as Apple does in your language.',
+});
+export const GIT_MISSING_ON_DEVICE_DESCRIPTOR = msg({
+	message:
+		'git isn’t installed on {device}, so its SoloCrew folder isn’t a git repository yet. Agents and its Steward start there without it.',
+	comment:
+		'Shown when checking another Mac finds no git there. {device} is that Mac’s name; git is a program’s name, keep it as it is.',
+});
+export const GIT_WITH_HOMEBREW_DESCRIPTOR = msg({
+	message: 'Installing Homebrew on {device} also installs Apple’s Command Line Tools, which include git.',
+	comment:
+		'Shown under the line saying git is missing on another Mac that has no Homebrew either. {device} is that Mac’s name; Command Line Tools is the name of Apple’s developer tools, keep it as Apple does in your language.',
 });
 export const INSTALL_HOMEBREW_TITLE_DESCRIPTOR = msg({
 	message: 'Install Homebrew and tmux on {device}?',

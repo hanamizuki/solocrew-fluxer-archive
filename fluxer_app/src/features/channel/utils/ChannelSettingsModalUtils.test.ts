@@ -77,6 +77,7 @@ async function loadAgents(agents: ReadonlyArray<SoloCrewAgent>): Promise<void> {
 		agents,
 		stewards: [],
 		resident: null,
+		git: {state: 'repository'},
 	};
 	await soloCrewAgents.load({state: async () => state});
 }

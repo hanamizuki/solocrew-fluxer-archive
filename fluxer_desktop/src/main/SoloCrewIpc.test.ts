@@ -17,6 +17,7 @@ import {
 import os from 'node:os';
 import path from 'node:path';
 import {chatModeInstructions, stewardInstructions} from '@electron/main/SoloCrewChatModes';
+import {installGit, makeRepository} from '@electron/main/SoloCrewGit';
 import {
 	mergeAgent,
 	mergeSprite,
@@ -30,6 +31,7 @@ import {
 	deviceAgentStatus,
 	deviceClaudeConfigs,
 	holdOnDevice,
+	repositoryOnDevice,
 	restoreOnDevice,
 	startOnDevice,
 	stopOnDevice,
@@ -114,9 +116,17 @@ vi.mock('@electron/main/SoloCrewRemote', async (importOriginal) => ({
 	deviceAgentStatus: vi.fn(),
 	deviceClaudeConfigs: vi.fn(),
 	holdOnDevice: vi.fn(),
+	repositoryOnDevice: vi.fn(),
 	restoreOnDevice: vi.fn(),
 	startOnDevice: vi.fn(),
 	stopOnDevice: vi.fn(),
+}));
+// The SoloCrew folder made a repository and git's installer, which SoloCrewGit's own tests run: here
+// only the calls.
+vi.mock('@electron/main/SoloCrewGit', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@electron/main/SoloCrewGit')>()),
+	installGit: vi.fn(),
+	makeRepository: vi.fn(async () => ({state: 'repository'})),
 }));
 
 const platform = Object.getOwnPropertyDescriptor(process, 'platform');
@@ -218,10 +228,43 @@ describe('registerSoloCrewHandlers', () => {
 		writeFileSync(file, '');
 		const unreachable = path.join(file, 'SoloCrew');
 		await writeSoloCrewConfig(soloCrewPaths(), {workspace: unreachable, claudeConfigs: [], sprite: null, agents: []});
+		vi.mocked(makeRepository).mockClear();
 		await expect(handlers.get(SOLOCREW_CHANNELS.state)?.({trusted: true})).resolves.toMatchObject({
 			workspace: unreachable,
+			git: {state: 'failed', reason: 'The SoloCrew folder couldn’t be made (ENOTDIR)'},
 		});
+		expect(makeRepository).not.toHaveBeenCalled();
 		await writeSoloCrewConfig(soloCrewPaths(), {workspace: WORKSPACE, claudeConfigs: [], sprite: null, agents: []});
+	});
+
+	it('makes the SoloCrew folder a repository with it, and says whether it is one', async () => {
+		vi.mocked(makeRepository).mockClear();
+		const state = (await handlers.get(SOLOCREW_CHANNELS.state)?.({trusted: true})) as SoloCrewState;
+		expect(state.git).toEqual({state: 'repository'});
+		expect(makeRepository).toHaveBeenCalledWith(WORKSPACE);
+		// Without git, every reading of the state tries again, as once git is installed.
+		vi.mocked(makeRepository).mockResolvedValueOnce({state: 'missing'});
+		await expect(handlers.get(SOLOCREW_CHANNELS.state)?.({trusted: true})).resolves.toMatchObject({
+			git: {state: 'missing'},
+		});
+		// A folder picked is made one as soon as it is.
+		const picked = path.join(home, 'Picked', 'SoloCrew');
+		vi.mocked(dialog.showOpenDialog).mockResolvedValueOnce({canceled: false, filePaths: [picked]});
+		await handlers.get(SOLOCREW_CHANNELS.chooseWorkspace)?.({trusted: true});
+		expect(makeRepository).toHaveBeenLastCalledWith(picked);
+		await writeSoloCrewConfig(soloCrewPaths(), {workspace: WORKSPACE, claudeConfigs: [], sprite: null, agents: []});
+	});
+
+	it('opens Apple’s installer for git when asked, and says why it couldn’t', async () => {
+		vi.mocked(installGit).mockResolvedValueOnce();
+		await expect(handlers.get(SOLOCREW_CHANNELS.installGit)?.({trusted: true})).resolves.toBeUndefined();
+		vi.mocked(installGit).mockRejectedValueOnce(
+			new Error('xcode-select: note: Command line tools are already installed.'),
+		);
+		await expect(handlers.get(SOLOCREW_CHANNELS.installGit)?.({trusted: true})).rejects.toThrow(
+			'Command line tools are already installed',
+		);
+		expect(installGit).toHaveBeenCalledTimes(2);
 	});
 
 	it('offers the SoloCrew folder’s own config first, even before it exists, then ~/.claude, then the user’s', async () => {
@@ -1402,6 +1445,15 @@ describe('Stewards on devices', () => {
 		vi.mocked(startOnDevice).mockReset().mockResolvedValue(running);
 		vi.mocked(stopOnDevice).mockReset().mockResolvedValue(stopped);
 		vi.mocked(spriteStatus).mockResolvedValue(failedStatus);
+	});
+
+	it('makes a paired device’s SoloCrew folder a repository when asked, and says whether it is one', async () => {
+		vi.mocked(repositoryOnDevice).mockReset().mockResolvedValueOnce({state: 'missing'});
+		await expect(call(SOLOCREW_CHANNELS.deviceGit, STUDIO.id)).resolves.toEqual({state: 'missing'});
+		expect(vi.mocked(repositoryOnDevice).mock.calls.map((args) => args[2])).toEqual([STUDIO]);
+		await expect(call(SOLOCREW_CHANNELS.deviceGit, randomUUID())).rejects.toThrow('Unknown device');
+		await expect(call(SOLOCREW_CHANNELS.deviceGit, 'local')).rejects.toThrow('Invalid device');
+		expect(repositoryOnDevice).toHaveBeenCalledTimes(1);
 	});
 
 	it('adds one Steward per paired device, with a Claude config that device offers, and keeps it there', async () => {
