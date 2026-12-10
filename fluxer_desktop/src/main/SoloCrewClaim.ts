@@ -48,6 +48,8 @@ import {isRecord} from '@fluxer/record_utils/src/RecordGuards';
 const MAX_PICKS = 50;
 const MAX_ID_LENGTH = 128;
 const MAX_URL_LENGTH = 1024;
+// The most communities a Discord account's bindings give other agents that a scan's answer may list.
+const MAX_BOUND_GUILDS = 200;
 // Hermes's code for a platform's state or last error: a word, never a message. The program checks it too.
 const CODE = /^[a-z][a-z0-9_]{0,63}$/;
 // Why an OpenClaw config can't be read, by the code the program sends.
@@ -293,10 +295,10 @@ const JXA = String.raw`function run(argv) {
 		const channels = {...record(settings.channels)};
 		const ambient = job.args.includes('--ambient-channels') || job.args.includes('--dev-ambient-channels');
 		if (ambient && discordToken && !has(channels, 'discord')) channels.discord = {};
-		// The bindings OpenClaw routes by (an ACP one, type acp, routes nothing): the agent each points at, and
-		// the channel and account it names (none for the default account, * for every one), the account's ID
-		// normalized. One scoped to a peer, guild, team or roles gets its agent only some of the account's
-		// messages, the owner the rest.
+		// The bindings OpenClaw routes by (an ACP one, type acp, routes nothing): the agent each points at, the
+		// channel and account it names (none for the default account, * for every one), the account's ID
+		// normalized, and the community it names. One scoped to a peer, guild, team or roles gets its agent only
+		// some of the account's messages, the owner the rest.
 		const routes = (Array.isArray(settings.bindings) ? settings.bindings : [])
 			.filter((binding) => record(binding).type !== 'acp')
 			.map((binding) => {
@@ -307,17 +309,19 @@ const JXA = String.raw`function run(argv) {
 					string(match.guildId) !== '' ||
 					string(match.teamId) !== '' ||
 					(Array.isArray(match.roles) && match.roles.length > 0);
+				// For every channel or group chat (peer ID *).
+				const allChats =
+					peer !== null && string(peer.id) === '*' && ['group', 'channel'].includes(string(peer.kind).toLowerCase());
 				return {
 					agent: agentId(record(binding).agentId),
 					channel: string(match.channel).toLowerCase(),
 					account: string(match.accountId) === '*' ? '*' : accountId(match.accountId),
 					scoped: peer !== null || narrowed,
-					// One for every channel or group chat (peer ID *), which OpenClaw tries before the account's.
-					everyChannel:
-						peer !== null &&
-						!narrowed &&
-						string(peer.id) === '*' &&
-						['group', 'channel'].includes(string(peer.kind).toLowerCase()),
+					// One for every channel or group chat of the account, which OpenClaw tries before the account's.
+					everyChannel: allChats && !narrowed,
+					guild: string(match.guildId),
+					// No peer, or one for every channel or group chat: a channel it names is never one SoloCrew makes.
+					anyChannel: peer === null || allChats,
 				};
 			});
 		// The bindings of a channel's account: those naming it (its ID normalized) or every account ('*').
@@ -375,7 +379,17 @@ const JXA = String.raw`function run(argv) {
 			// Whether a community added to its own settings reaches the agent: it has settings of its own (an
 			// entry under accounts), and a community no binding names routes to the agent.
 			const newGuilds = own !== null && newGuildAgent(channel, account) === agent;
-			return {platform: channel, account, on, state: null, error: null, applicationId, newGuilds};
+			// The communities whose every channel a binding of the account gives another agent: OpenClaw tries
+			// those (a community's, its members' roles' too) before the account's own, so in one of them this
+			// agent wouldn't answer, or not to everyone.
+			const boundGuilds = [
+				...new Set(
+					routesFor(channel, account)
+						.filter((route) => route.guild !== '' && route.anyChannel && route.agent !== agent)
+						.map((route) => route.guild),
+				),
+			];
+			return {platform: channel, account, on, state: null, error: null, applicationId, newGuilds, boundGuilds};
 		};
 		const platformsOf = (id) => {
 			const pairs = [];
@@ -584,7 +598,8 @@ function readPlatform(value: unknown, onServer: boolean): SoloCrewGatewayPlatfor
 	const platform = identifier(value.platform);
 	const account = identifier(value.account);
 	if (platform === null || (account === null && value.account !== null)) return null;
-	const {applicationId, state, error} = value;
+	const {applicationId, state, error, boundGuilds} = value;
+	const discord = platform === 'discord';
 	return {
 		platform,
 		account,
@@ -592,9 +607,13 @@ function readPlatform(value: unknown, onServer: boolean): SoloCrewGatewayPlatfor
 		// Hermes's state and error codes: words, never a message.
 		state: typeof state === 'string' && CODE.test(state) ? state : null,
 		error: typeof error === 'string' && CODE.test(error) ? error : null,
-		onThisServer: onServer && platform === 'discord',
+		onThisServer: onServer && discord,
 		applicationId: isSnowflake(applicationId) ? applicationId : null,
-		...(platform === 'discord' && typeof value.newGuilds === 'boolean' && {newGuilds: value.newGuilds}),
+		...(discord && typeof value.newGuilds === 'boolean' && {newGuilds: value.newGuilds}),
+		// Community IDs only: a binding's guildId that isn't one names no community.
+		...(discord &&
+			Array.isArray(boundGuilds) &&
+			boundGuilds.length <= MAX_BOUND_GUILDS && {boundGuilds: boundGuilds.filter(isSnowflake)}),
 	};
 }
 
@@ -813,7 +832,7 @@ interface CrewChange {
 	/** OpenClaw's paths for the account's settings and this crew among its allowed crews. */
 	readonly account: string;
 	readonly entry: string;
-	/** The crew's setting, keyed by its ID, as standard JSON: merged into the account's allowed crews. */
+	/** The crew's setting, as standard JSON: written at its entry, which has to be absent then. */
 	readonly value: string;
 	readonly ownerId: string;
 	readonly channelId: string;
@@ -824,9 +843,10 @@ interface CrewChange {
  * answers every message in its own channel and, in the crew's other channels (`*`, as a crew with a channel
  * list answers in no other), when mentioned. Its values are what reading config.json checked: the label,
  * the account (isGatewayAccount, so a quoted bracket key holds it as it is) and snowflakes. A dry run names
- * a stand-in for a channel the server hasn't made yet. The crew is merged in under the account's `guilds`
- * (the script's own path, from the account's) keyed by its ID: a path segment of digits makes some OpenClaw
- * builds create a list for a missing parent.
+ * a stand-in for a channel the server hasn't made yet. The setting goes at the crew's own entry, create-only:
+ * OpenClaw refuses the write once that entry is there, so it never replaces settings that appeared after the
+ * check, and a build without that option refuses it and changes nothing. A quoted bracket key of digits stays
+ * an object key, in a parent the write makes too.
  */
 function crewChange(record: SoloCrewClaimedAgent, dryRun: boolean): CrewChange {
 	const {gateway: label, account, ownerId, guildId} = record;
@@ -847,7 +867,7 @@ function crewChange(record: SoloCrewClaimedAgent, dryRun: boolean): CrewChange {
 		label,
 		account: settings,
 		entry: `${settings}.guilds["${guildId}"]`,
-		value: JSON.stringify({[guildId]: setting}),
+		value: JSON.stringify(setting),
 		ownerId,
 		channelId,
 	};
@@ -856,8 +876,8 @@ function crewChange(record: SoloCrewClaimedAgent, dryRun: boolean): CrewChange {
 /**
  * The device step, as a device script ($1 the gateway's label, $2 `dry` or `real`, $3 the account's path,
  * $4 this crew's entry in the account's allowed crews, `guilds`, whose path the script makes from the
- * account's, $5 the value). The gateway's LaunchAgent is read again here, as the scan takes it: the first
- * plist with that label whose ProgramArguments have the argument `gateway`, `<label>.plist` before the
+ * account's, $5 the crew's setting). The gateway's LaunchAgent is read again here, as the scan takes it: the
+ * first plist with that label whose ProgramArguments have the argument `gateway`, `<label>.plist` before the
  * others, by name; refused when it names a `Program` (launchd would run that instead) or has, after
  * `gateway`, an option OpenClaw reads as its own root option (`--profile`, `--container`), whose state the
  * CLI would then miss (`--dev` there is the gateway's own: a dev config at the same path). Its
@@ -877,11 +897,12 @@ function crewChange(record: SoloCrewClaimedAgent, dryRun: boolean): CrewChange {
  * - this crew's entry, read only in a list of the account's own (without one it can't be there): written
  *   only when there is none, so the step never changes settings it didn't make, and a try that wrote them
  *   and stopped finds them.
- * Then the dry run, or the write and the read-back, which also follows a write that failed: OpenClaw may
- * have applied one it reports failed. What each step printed, every line marked with `|` so none reads as a
- * section or the end, comes back: in full for the reload mode, this crew's entry and the read-back (IDs
- * only), the last lines for the dry run and the write, and only error output for the other reads, whose
- * settings stay on that Mac; with its exit code, what stopped it (`found`), and whether the entry existed.
+ * Then the dry run, or the write, create-only (`--expect-current-absent`, see crewChange), and the
+ * read-back, which also follows a write that failed: OpenClaw may have applied one it reports failed. What
+ * each step printed, every line marked with `|` so none reads as a section or the end, comes back: in full
+ * for the reload mode, this crew's entry and the read-back (IDs only), the last lines for the dry run and the
+ * write, and only error output for the other reads, whose settings stay on that Mac; with its exit code,
+ * what stopped it (`found`), and whether the entry existed.
  * The script ends itself before the Mac app gives up (JOIN_DEADLINE_S), and the CLI it waits for with it.
  */
 const JOIN = String.raw`label=$1 kind=$2 acct=$3 entry=$4 value=$5; set --
@@ -1034,9 +1055,9 @@ if [ -n "$listed" ]; then
 	case $? in 0) existed=1 ;; 1) ;; *) stop unreadable entry ;; esac
 fi
 if [ "$kind" = dry ]; then
-	run check cli "$@" config set "$guilds" "$value" --strict-json --merge --dry-run
+	run check cli "$@" config set "$entry" "$value" --strict-json --dry-run
 else
-	[ -n "$existed" ] || run write cli "$@" config set "$guilds" "$value" --strict-json --merge
+	[ -n "$existed" ] || run write cli "$@" config set "$entry" "$value" --strict-json --expect-current-absent
 	run read cli "$@" config get "$entry" --json
 fi
 report
@@ -1120,15 +1141,23 @@ function readJoin(answer: Answer, change: CrewChange, dryRun: boolean): SoloCrew
 	const found = value('found');
 	if (FOUND.includes(found)) return stopped('account', '', found);
 	if (found !== '') return stopped('account', why(value('failed')));
-	// The crew holds the owner and the channel, as the write gives them.
+	// The crew's entry says what the write gives it, in the keys OpenClaw's community and channel settings
+	// listen by: only the owner, no roles, and its channel on, answered without a mention, with no list of its
+	// own. Any other is someone else's, read back after a write or found before one.
 	const holds = (step: string) => {
 		const read = printedJson(printed(step));
+		const channel = isRecord(read) && isRecord(read.channels) ? read.channels[change.channelId] : undefined;
 		return (
 			isRecord(read) &&
 			Array.isArray(read.users) &&
-			read.users.map(String).includes(change.ownerId) &&
-			isRecord(read.channels) &&
-			isRecord(read.channels[change.channelId])
+			read.users.length === 1 &&
+			String(read.users[0]) === change.ownerId &&
+			read.roles === undefined &&
+			isRecord(channel) &&
+			channel.requireMention === false &&
+			channel.enabled !== false &&
+			channel.users === undefined &&
+			channel.roles === undefined
 		);
 	};
 	const existed = value('existed') === '1';
@@ -1155,9 +1184,46 @@ function readJoin(answer: Answer, change: CrewChange, dryRun: boolean): SoloCrew
 }
 
 /**
+ * Whether a fresh scan of the record's Mac (one the Mac app makes, with the record's server) still lists its
+ * account as the window offered it, before the device step's check and again before its write: the
+ * window's scan can be out of date, and the bot, the server or the agent a new crew reaches can change
+ * behind an account. Its agent's `discord` account has to be on, on this server, reaching this agent from a
+ * new crew (`newGuilds`), with the record's bot; else `changed`. A binding that gives the record's crew to
+ * another agent outranks the account's own (`bound`). Null when it may go on; a scan that failed stops it
+ * as the device step would, as `device` or `gateway`.
+ */
+export function recheckJoin(scan: SoloCrewScan, record: SoloCrewClaimedAgent): SoloCrewCrewJoin | null {
+	if (scan.outcome !== 'scanned') {
+		return {
+			outcome: 'stopped',
+			step: scan.outcome === 'unreachable' ? 'device' : 'gateway',
+			found: null,
+			said: said(scan.reason),
+		};
+	}
+	const platform = scan.gateways
+		.find((gateway) => gateway.label === record.gateway)
+		?.agents.find((agent) => agent.key === record.agent)
+		?.platforms?.find((each) => each.platform === 'discord' && each.account === record.account);
+	const stopped = (found: string): Stopped => ({outcome: 'stopped', step: 'account', found, said: ''});
+	if (
+		platform === undefined ||
+		platform.on !== true ||
+		!platform.onThisServer ||
+		platform.newGuilds !== true ||
+		platform.applicationId !== record.botId
+	) {
+		return stopped('changed');
+	}
+	const {guildId} = record;
+	return guildId !== undefined && platform.boundGuilds?.includes(guildId) === true ? stopped('bound') : null;
+}
+
+/**
  * The device step for a claimed agent's record on this Mac (`device` null) or a paired device, as every
  * device script runs there: checks, and unless `dryRun` writes and reads back, the record's crew in its
- * OpenClaw account's allowed crews (JOIN), with values from the record alone (crewChange).
+ * OpenClaw account's allowed crews (JOIN), with values from the record alone (crewChange). The settings API
+ * rechecks the account first (recheckJoin).
  */
 export async function joinCrewOnDevice(
 	tools: DeviceTools,

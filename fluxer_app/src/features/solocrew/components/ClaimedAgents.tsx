@@ -289,6 +289,9 @@ const ClaimedAgentRow = observer(function ClaimedAgentRow({
 		);
 	const status = STATUSES[line.status];
 	const problem = line.reason === null ? null : problemText(i18n, line.status, line.reason, deviceName);
+	// Not removed while a try adds it to a crew: without its record, what that try then made on the server
+	// couldn't be resumed or tracked.
+	const joining = crewJoin.setup.running && crewJoin.claimId === record.id;
 	return (
 		<div className={styles.choice} data-flx="solocrew.claimed-agents.claimed-agent-row.choice">
 			<div className={styles.row} data-flx="solocrew.claimed-agents.claimed-agent-row.row">
@@ -355,6 +358,7 @@ const ClaimedAgentRow = observer(function ClaimedAgentRow({
 					variant="secondary"
 					small
 					submitting={removing}
+					disabled={joining}
 					aria-describedby={`${nameId} ${lineId}`}
 					onClick={confirm}
 					data-flx="solocrew.claimed-agents.claimed-agent-row.button.remove"
@@ -738,7 +742,10 @@ export const JoinCrewPage = observer(function JoinCrewPage({desktop, record, tar
 	const usableName =
 		made.channelId !== undefined ||
 		isChannelName(record.name, crew?.features.has(GuildFeatures.TEXT_CHANNEL_FLEXIBLE_NAMES) ?? false);
+	// The bot as the server has it, read as the page opens and again with Try again after a read that failed.
 	const [bot, setBot] = useState<BotRead>({status: 'reading'});
+	const [botReads, setBotReads] = useState(0);
+	const botProblemId = useId();
 	useEffect(() => {
 		let latest = true;
 		setBot({status: 'reading'});
@@ -749,19 +756,20 @@ export const JoinCrewPage = observer(function JoinCrewPage({desktop, record, tar
 		return () => {
 			latest = false;
 		};
-	}, [botId]);
+	}, [botId, botReads]);
 	const {claimId, wrote, setup} = crewJoin;
 	const page = joinPageState(record, {claimId, wrote, running: setup.running, failure: setup.failure});
 	const failure = page === 'stopped' ? crewJoin.setup.failure : null;
 	const joined = page === 'joined';
+	// A first try invites a bot the page names, so it needs the bot read, and one it may add; a try that made
+	// the channel already isn't held up by a read that failed.
 	const ready =
 		crewId !== null &&
 		crewAllowed &&
 		usableName &&
 		ownerId !== null &&
 		(page === 'open' || page === 'stopped') &&
-		bot.status !== 'reading' &&
-		!(bot.status === 'read' && !bot.addable);
+		(bot.status === 'read' ? bot.addable : bot.status === 'failed' && made.channelId !== undefined);
 	const add = () => {
 		if (!ready || crewId === null || ownerId === null) return;
 		void withSignedInPost(ownerId, (post, apiUrl, patch) =>
@@ -830,9 +838,20 @@ export const JoinCrewPage = observer(function JoinCrewPage({desktop, record, tar
 				</p>
 			)}
 			{bot.status === 'failed' && (
-				<p className={styles.problem} data-flx="solocrew.claimed-agents.join-crew-page.bot-failed">
-					{i18n._(M.BOT_READ_FAILED_DESCRIPTOR, {reason: bot.reason})}
-				</p>
+				<div className={styles.row} data-flx="solocrew.claimed-agents.join-crew-page.bot-failed-row">
+					<p id={botProblemId} className={styles.problem} data-flx="solocrew.claimed-agents.join-crew-page.bot-failed">
+						{i18n._(M.BOT_READ_FAILED_DESCRIPTOR, {reason: bot.reason})}
+					</p>
+					<Button
+						variant="secondary"
+						small
+						aria-describedby={botProblemId}
+						onClick={() => setBotReads((current) => current + 1)}
+						data-flx="solocrew.claimed-agents.join-crew-page.button.read-bot-again"
+					>
+						{i18n._(TRY_AGAIN_DESCRIPTOR)}
+					</Button>
+				</div>
 			)}
 			{crewId !== null && !usableName && !joined && (
 				<p className={styles.problem} data-flx="solocrew.claimed-agents.join-crew-page.name-unusable">

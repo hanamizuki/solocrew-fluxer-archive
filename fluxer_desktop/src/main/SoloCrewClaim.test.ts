@@ -23,7 +23,7 @@ import {
 } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {readScan} from '@electron/main/SoloCrewClaim';
+import {joinCrewOnDevice, readScan, recheckJoin} from '@electron/main/SoloCrewClaim';
 import {readSoloCrewConfig, soloCrewPaths, writeSoloCrewConfig} from '@electron/main/SoloCrewHome';
 import {readAnswer} from '@electron/main/SoloCrewRemote';
 import {
@@ -32,6 +32,7 @@ import {
 	type SoloCrewCrewJoin,
 	type SoloCrewDeviceRecord,
 	type SoloCrewGateway,
+	type SoloCrewGatewayPlatform,
 	type SoloCrewScan,
 	type SoloCrewState,
 } from '@fluxer/desktop_ipc/src/SoloCrewContract';
@@ -327,9 +328,18 @@ describe.skipIf(!MAC)('scanning for OpenClaw gateways', () => {
 								onThisServer: true,
 								applicationId: '1576247699278135296',
 								newGuilds: true,
+								boundGuilds: [],
 							},
 							// No entry of its own, so no community can be added to its settings.
-							{...off, platform: 'discord', account: 'gone', on: false, onThisServer: true, newGuilds: false},
+							{
+								...off,
+								platform: 'discord',
+								account: 'gone',
+								on: false,
+								onThisServer: true,
+								newGuilds: false,
+								boundGuilds: [],
+							},
 						],
 						claimed: null,
 					},
@@ -541,8 +551,24 @@ describe.skipIf(!MAC)('scanning for OpenClaw gateways', () => {
 				name: 'main',
 				mainFolder: path.join(state, 'workspace'),
 				platforms: [
-					{...none, platform: 'discord', account: 'second', on: true, applicationId: '456', newGuilds: true},
-					{...none, platform: 'discord', account: 'default', on: true, applicationId: '123', newGuilds: false},
+					{
+						...none,
+						platform: 'discord',
+						account: 'second',
+						on: true,
+						applicationId: '456',
+						newGuilds: true,
+						boundGuilds: [],
+					},
+					{
+						...none,
+						platform: 'discord',
+						account: 'default',
+						on: true,
+						applicationId: '123',
+						newGuilds: false,
+						boundGuilds: [],
+					},
 					{...none, platform: 'telegram', account: 't', on: true, applicationId: null},
 				],
 				claimed: null,
@@ -594,6 +620,36 @@ describe.skipIf(!MAC)('scanning for OpenClaw gateways', () => {
 			coder: {b: true, d: false},
 		});
 		expect(reach('ai.openclaw.other')).toEqual({main: {}, writer: {c: true}, coder: {c: false, f: true}});
+	});
+
+	it('lists the communities a binding of a Discord account gives another agent, which OpenClaw routes by first', async () => {
+		const home = freshHome();
+		const discord = (accountId: string, scope: object) => ({channel: 'discord', accountId, ...scope});
+		openclawGateway(home, 'ai.openclaw.gateway', {
+			agents: {entries: {main: {default: true}, writer: {}}},
+			bindings: [
+				// Another agent's for a community, for its members with a role, or for every channel there.
+				{agentId: 'writer', match: discord('a', {guildId: '1'})},
+				{agentId: 'writer', match: discord('a', {guildId: '2', roles: ['9']})},
+				{agentId: 'writer', match: discord('*', {guildId: '3', peer: {kind: 'channel', id: '*'}})},
+				// Not the agent's own, one for a channel it names or for every direct chat, nor another account's.
+				{agentId: 'main', match: discord('a', {guildId: '4'})},
+				{agentId: 'writer', match: discord('a', {guildId: '5', peer: {kind: 'channel', id: '6'}})},
+				{agentId: 'writer', match: discord('a', {guildId: '7', peer: {kind: 'direct', id: '*'}})},
+				{agentId: 'writer', match: discord('b', {guildId: '8'})},
+				// A community named again is listed once.
+				{agentId: 'writer', match: discord('a', {guildId: '1', roles: ['9']})},
+			],
+			channels: {discord: {accounts: {a: {token: 'a'}, b: {token: 'b'}}}},
+		});
+		const [found] = await gateways('local', null);
+		const main = found?.agents.find((agent) => agent.key === 'main');
+		expect(Object.fromEntries((main?.platforms ?? []).map(({account, boundGuilds}) => [account, boundGuilds]))).toEqual(
+			{
+				a: ['1', '2', '3'],
+				b: ['3', '8'],
+			},
+		);
 	});
 
 	it('takes a Discord account’s application ID from its token of this server’s, and none beside another’s', async () => {
@@ -1496,6 +1552,20 @@ describe('reading what a device sent', () => {
 		});
 	});
 
+	it('takes the communities bound to other agents for a Discord account only, as community IDs', () => {
+		const platforms = [
+			{...platform, boundGuilds: ['1575000000000000002', 'my-crew', 7, '1'.repeat(21)]},
+			// More than an answer lists, or no list.
+			{...platform, boundGuilds: Array(201).fill('1575000000000000002')},
+			{...platform, boundGuilds: '1575000000000000002'},
+			{...platform, platform: 'telegram', boundGuilds: ['1575000000000000002']},
+		];
+		const read = readScan(answer('', {gateways: [{...openclaw, agents: [{key: 'a', name: 'A', platforms}]}]}), context);
+		expect(
+			read.outcome === 'scanned' && read.gateways[0]?.agents[0]?.platforms?.map((each) => each.boundGuilds),
+		).toEqual([['1575000000000000002'], undefined, undefined, undefined]);
+	});
+
 	it('words a config’s problem from the code the device sent, and lists no agent for it', () => {
 		const agents = [{key: 'a', name: 'A', mainFolder: null, platforms: []}];
 		const gateways = [
@@ -1573,6 +1643,91 @@ describe('reading what a device sent', () => {
 		expect(claimedIn('local')).toBe(here.id);
 		expect(claimedIn(STUDIO.id)).toBe(there.id);
 		expect(claimedIn(randomUUID())).toBeNull();
+	});
+});
+
+describe('rechecking a claimed agent’s account before the device step', () => {
+	const record: SoloCrewClaimedAgent = {
+		id: randomUUID(),
+		device: 'local',
+		harness: 'openclaw',
+		gateway: 'ai.openclaw.gateway',
+		agent: 'writer',
+		name: 'Writer',
+		mainFolder: null,
+		home: '/Users/someone/.openclaw',
+		claimedAt: '2026-12-11T00:00:00.000Z',
+		account: 'writer-bot',
+		botId: '1576000000000000001',
+		guildId: '1575000000000000002',
+		ownerId: '1575000000000000001',
+		apiUrl: API_URL,
+	};
+	const discord: SoloCrewGatewayPlatform = {
+		platform: 'discord',
+		account: 'writer-bot',
+		on: true,
+		state: null,
+		error: null,
+		onThisServer: true,
+		applicationId: '1576000000000000001',
+		newGuilds: true,
+		boundGuilds: ['1575000000000000009'],
+	};
+	// The agent's other platforms don't count, even one of that account's ID that says the same.
+	const telegram: SoloCrewGatewayPlatform = {...discord, platform: 'telegram'};
+	const scanned = (...platforms: Array<SoloCrewGatewayPlatform>): SoloCrewScan => ({
+		outcome: 'scanned',
+		gateways: [
+			{
+				harness: 'openclaw',
+				label: 'ai.openclaw.gateway',
+				state: 'running',
+				pid: 12,
+				home: '/Users/someone/.openclaw',
+				problem: null,
+				reason: null,
+				discordApiUrl: 'https://chat.example.com/api/v1',
+				agents: [
+					{key: 'writer', name: 'Writer', mainFolder: null, platforms: [telegram, ...platforms], claimed: record.id},
+				],
+			},
+		],
+	});
+	const stopped = (found: string) => ({outcome: 'stopped', step: 'account', found, said: ''});
+
+	it('stops as the device step does when its Mac can’t be scanned', () => {
+		const reason = 'ssh: connect to host studio.tailnet.example port 22: Operation timed out';
+		expect(recheckJoin({outcome: 'unreachable', reason}, record)).toEqual({
+			outcome: 'stopped',
+			step: 'device',
+			found: null,
+			said: reason,
+		});
+		expect(recheckJoin({outcome: 'failed', reason: 'The scan’s answer couldn’t be read'}, record)).toEqual({
+			outcome: 'stopped',
+			step: 'gateway',
+			found: null,
+			said: 'The scan’s answer couldn’t be read',
+		});
+	});
+
+	it('goes on only for the account the window offered, and not where a binding gives the crew to another agent', () => {
+		expect(recheckJoin(scanned(discord), record)).toBeNull();
+		for (const scan of [
+			{outcome: 'scanned', gateways: []} as const,
+			scanned(),
+			scanned({...discord, account: 'other-bot'}),
+			scanned({...discord, on: false}),
+			scanned({...discord, onThisServer: false}),
+			scanned({...discord, newGuilds: false}),
+			scanned({...discord, applicationId: '1576000000000000099'}),
+		]) {
+			expect(recheckJoin(scan, record)).toEqual(stopped('changed'));
+		}
+		expect(
+			recheckJoin(scanned({...discord, boundGuilds: ['1575000000000000009', record.guildId ?? '']}), record),
+		).toEqual(stopped('bound'));
 	});
 });
 
@@ -1819,13 +1974,20 @@ describe.skipIf(!MAC)('adding a claimed agent to a crew', () => {
 	const log = path.join(world, 'openclaw.log');
 	const config = path.join(cli, 'config.json');
 	const entry = path.join(cli, 'index.js');
+	// Where a scan of a fixture gateway finds the fake's config, and this server: in the gateway's environment.
+	const toScan = {OPENCLAW_CONFIG_PATH: config, DISCORD_API_URL: API_URL};
+	// What OpenClaw says when a create-only write finds its path set.
+	const DECLINED =
+		'Config change declined (conditional config set expectation did not match the authored config). No settings were saved. Review the current config and any conditional expectations before retrying.';
 	// OpenClaw's CLI as a gateway's command line runs it (the entry, then what to do), over a config of its
-	// own in world/openclaw/config.json, its paths and merges as OpenClaw's. Each call is logged with the
-	// environment and folder it got. Files beside it change its answers: `older` (an unset path in an older
-	// OpenClaw's words), `get-fail` (the reload mode unreadable), `fail` (a path whose read fails), `dry-fail`,
-	// `write-fail` (refused, nothing written), `write-applied` (written, then reported failed), `hint` (the
-	// line after a write), `readback` (what a read of a crew's entry prints once it is there) and `hang` (a
-	// write that waits a minute, once it has written `hung`: its PID and its parent's).
+	// own in world/openclaw/config.json, its paths as OpenClaw's: a write sets its path, making missing
+	// parents, and one with --expect-current-absent is refused, as OpenClaw refuses it, while the path is set.
+	// Each call is logged with the environment and folder it got. Files beside it change its answers: `older`
+	// (an unset path in an older OpenClaw's words), `get-fail` (the reload mode unreadable), `fail` (a path
+	// whose read fails), `dry-fail`, `write-fail` (refused, nothing written), `write-applied` (written, then
+	// reported failed), `race` (another writer's settings for the path, there before a write checks it),
+	// `hint` (the line after a write), `readback` (what a read of a crew's entry prints once it is there) and
+	// `hang` (a write that waits a minute, once it has written `hung`: its PID and its parent's).
 	const FAKE_OPENCLAW = `#!${process.execPath}
 const fs = require('node:fs');
 const path = require('node:path');
@@ -1840,11 +2002,11 @@ const store = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : 
 const segments = (p) => [...p.matchAll(/([^.[\\]"]+)|\\["([^"]*)"\\]/g)].map((m) => m[1] ?? m[2]);
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const at = (p) => segments(p).reduce((o, k) => (isObject(o) && Object.hasOwn(o, k) ? o[k] : undefined), store);
-const merge = (target, value) => {
-	if (!isObject(target) || !isObject(value)) return value;
-	const out = {...target};
-	for (const [k, v] of Object.entries(value)) out[k] = merge(out[k], v);
-	return out;
+const setAt = (p, v) => {
+	const segs = segments(p);
+	const parent = segs.slice(0, -1).reduce((o, k) => (o[k] = isObject(o[k]) ? o[k] : {}), store);
+	parent[segs.at(-1)] = v;
+	fs.writeFileSync(file, JSON.stringify(store));
 };
 const fail = (message) => { process.stdout.write(JSON.stringify({ok: false, error: {type: 'cli_error', message}}) + '\\n'); process.exit(1); };
 // A profile is OpenClaw's root option, before the command.
@@ -1876,10 +2038,12 @@ if (command === 'config' && sub === 'set') {
 		setTimeout(() => process.exit(0), 60_000);
 		return;
 	}
-	const segs = segments(p);
-	const parent = segs.slice(0, -1).reduce((o, k) => (o[k] = isObject(o[k]) ? o[k] : {}), store);
-	parent[segs.at(-1)] = merge(parent[segs.at(-1)], JSON.parse(value));
-	fs.writeFileSync(file, JSON.stringify(store));
+	if (has('race')) setAt(p, {users: ['42']});
+	if (args.includes('--expect-current-absent') && at(p) !== undefined) {
+		process.stderr.write('${DECLINED}\\n');
+		process.exit(1);
+	}
+	setAt(p, JSON.parse(value));
 	if (has('write-applied')) { process.stderr.write('The Gateway closed the connection after applying the patch.\\n'); process.exit(1); }
 	process.stdout.write('\\u001b[32mUpdated ' + p + '. ' + (has('hint') ? read('hint').trim() : 'No gateway restart needed.') + '\\u001b[0m\\n');
 	process.exit(0);
@@ -1909,24 +2073,42 @@ process.exit(64);
 		return record;
 	}
 
-	/** OpenClaw's gateway LaunchAgent in `home`, its env wrapper sourcing the env file, running the fake CLI. */
+	/**
+	 * OpenClaw's gateway LaunchAgent in `home`, its env wrapper sourcing the env file, running the fake CLI;
+	 * the env file points a scan at the fake's config too, and at this server.
+	 */
 	function gatewayAgent(home: string, label = 'ai.openclaw.gateway'): string {
 		const state = path.join(home, `${label}-state`);
 		const folder = path.join(state, 'service-env');
 		const wrapper = path.join(folder, `${label}-env-wrapper.sh`);
 		const envFile = path.join(folder, `${label}.env`);
 		put(wrapper, '#!/bin/sh\nset -eu\nenv_file="$1"\nshift\n. "$env_file"\nexec "$@"\n');
-		put(envFile, `# Generated by OpenClaw.\nexport OPENCLAW_STATE_DIR='${state}'\n`);
+		const lines = Object.entries({OPENCLAW_STATE_DIR: state, ...toScan}).map(
+			([key, value]) => `export ${key}='${value}'`,
+		);
+		put(envFile, `# Generated by OpenClaw.\n${lines.join('\n')}\n`);
 		const args = ['/bin/sh', wrapper, envFile, path.join(cli, 'node'), entry, 'gateway'];
 		launchAgent(home, `${label}.plist`, {Label: label, ProgramArguments: [...args, '--port', '18789']});
 		return state;
 	}
 
-	/** The fake OpenClaw's config: the account writer-bot's settings, and the Discord channel's other ones. */
-	function settings(account: object | null = {token: 'kept', guilds: {[OTHER]: {requireMention: true}}}, discord = {}) {
+	/**
+	 * The fake OpenClaw's config: the account writer-bot's settings, and the Discord channel's other ones, with
+	 * the bot's application ID, which the account inherits; the writer the only agent, so its owner; and `top`
+	 * beside them. A scan reads it as the account the window offered.
+	 */
+	function settings(
+		account: object = {token: 'kept', guilds: {[OTHER]: {requireMention: true}}},
+		discord = {},
+		top = {},
+	) {
 		put(
 			config,
-			JSON.stringify({channels: {discord: {...discord, accounts: account === null ? {} : {'writer-bot': account}}}}),
+			JSON.stringify({
+				agents: {entries: {writer: {}}},
+				...top,
+				channels: {discord: {applicationId: BOT, ...discord, accounts: {'writer-bot': account}}},
+			}),
 		);
 	}
 	const stored = () => JSON.parse(readFileSync(config, 'utf8'));
@@ -1935,6 +2117,10 @@ process.exit(64);
 		call(SOLOCREW_CHANNELS.saveClaim, id, update) as Promise<SoloCrewState>;
 	const join = (id: unknown, options: unknown = {dryRun: true}) =>
 		call(SOLOCREW_CHANNELS.joinCrewOnDevice, id, options) as Promise<SoloCrewCrewJoin>;
+	// The device step on this Mac alone, without the scan the settings API makes first, for what the step
+	// refuses by itself where that scan would stop it already.
+	const step = (record: SoloCrewClaimedAgent, dryRun = true) =>
+		joinCrewOnDevice(fake.tools, paths, null, record, dryRun);
 	const calls = () => (existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n') : []);
 	// Each call's command and path.
 	const commands = () => calls().map((each) => each.split(' ').slice(1, 4).join(' '));
@@ -1974,10 +2160,11 @@ process.exit(64);
 		const state = gatewayAgent(freshHome());
 		const record = await claimed();
 		// Its account and owner, then its crew, aren't saved yet: nothing runs.
-		await expect(join(record.id)).rejects.toThrow('The agent’s Discord account isn’t saved yet');
+		await expect(step(record)).rejects.toThrow('The agent’s Discord account isn’t saved yet');
 		const {guildId: _, ...noCrew} = first;
 		await save(record.id, noCrew);
-		await expect(join(record.id)).rejects.toThrow('The agent’s crew isn’t saved yet');
+		await expect(step({...record, ...noCrew})).rejects.toThrow('The agent’s crew isn’t saved yet');
+		expect(calls()).toEqual([]);
 		await save(record.id, first);
 		const before = stored();
 		expect(await join(record.id)).toEqual({
@@ -1987,7 +2174,7 @@ process.exit(64);
 		const env = `STATE=${state} COLOR=1 FORCE=0 NOTES=1 ZED= CWD=/`;
 		expect(calls()).toEqual([
 			...reads.map((each) => `${entry} ${each} --json ${env}`),
-			`${entry} config set ${guilds} ${JSON.stringify({[CREW]: setting('0')})} --strict-json --merge --dry-run ${env}`,
+			`${entry} config set ${crewEntry} ${JSON.stringify(setting('0'))} --strict-json --dry-run ${env}`,
 		]);
 		expect(stored()).toEqual(before);
 		// A real step needs the channel the server made.
@@ -1995,7 +2182,7 @@ process.exit(64);
 	});
 
 	it('adds the crew to the account’s own for real, reads it back, records it, and then takes no other save', async () => {
-		gatewayAgent(freshHome());
+		const state = gatewayAgent(freshHome());
 		const record = await claimed();
 		await save(record.id, first);
 		const saved = await save(record.id, {channelId: CHANNEL, ...owned});
@@ -2003,9 +2190,13 @@ process.exit(64);
 		// The write's own words, colours off.
 		expect(await join(record.id, {dryRun: false})).toEqual({
 			outcome: 'joined',
-			said: `Updated ${guilds}. No gateway restart needed.`,
+			said: `Updated ${crewEntry}. No gateway restart needed.`,
 		});
-		expect(commands()).toEqual([...reads, `config set ${guilds}`, `config get ${crewEntry}`]);
+		expect(commands()).toEqual([...reads, `config set ${crewEntry}`, `config get ${crewEntry}`]);
+		// The setting alone at the crew's own entry, written only where none is.
+		expect(calls()[reads.length]).toBe(
+			`${entry} config set ${crewEntry} ${JSON.stringify(setting())} --strict-json --expect-current-absent STATE=${state} COLOR=1 FORCE=0 NOTES=1 ZED= CWD=/`,
+		);
 		// Beside the account's other crew, which stays as it was.
 		expect(stored().channels.discord.accounts['writer-bot']).toEqual({
 			token: 'kept',
@@ -2027,6 +2218,7 @@ process.exit(64);
 		// script's own; colours stay off.
 		const env = {
 			OPENCLAW_STATE_DIR: state,
+			...toScan,
 			PATH: '/nowhere',
 			FORCE_COLOR: '1',
 			ZED: 'last',
@@ -2053,10 +2245,7 @@ process.exit(64);
 		const record = await claimed(first);
 		const account = {token: 'kept', guilds: {[OTHER]: {}}};
 		for (const mode of ['hybrid', 'hot']) {
-			put(
-				config,
-				JSON.stringify({gateway: {reload: {mode}}, channels: {discord: {accounts: {'writer-bot': account}}}}),
-			);
+			settings(account, {}, {gateway: {reload: {mode}}});
 			expect(await join(record.id)).toMatchObject({outcome: 'checked'});
 		}
 		settings();
@@ -2065,10 +2254,7 @@ process.exit(64);
 		expect(await join(record.id)).toMatchObject({outcome: 'checked'});
 		rmSync(log);
 		for (const mode of ['off', 'restart']) {
-			put(
-				config,
-				JSON.stringify({gateway: {reload: {mode}}, channels: {discord: {accounts: {'writer-bot': account}}}}),
-			);
+			settings(account, {}, {gateway: {reload: {mode}}});
 			expect(await join(record.id)).toEqual({outcome: 'stopped', step: 'reload-mode', found: mode, said: `"${mode}"`});
 		}
 		// One it can't read stops it too, with OpenClaw's words.
@@ -2087,9 +2273,9 @@ process.exit(64);
 		const record = await claimed(first);
 		const stopped = (found: string) => ({outcome: 'stopped', step: 'account', found, said: ''});
 		// The default account of the channel's own token, which has no entry of its own: a new one would be a
-		// new account to OpenClaw.
+		// new account to OpenClaw. (The settings API's scan doesn't offer such an account: the step alone.)
 		put(config, JSON.stringify({channels: {discord: {token: 'x', accounts: {other: {token: 'y'}}}}}));
-		expect(await join(record.id)).toEqual(stopped('no-entry'));
+		expect(await step(record)).toEqual(stopped('no-entry'));
 		// It takes the crews its gateway's accounts share, which a list of its own would replace.
 		settings({token: 'kept'}, {guilds: {[OTHER]: {}}});
 		expect(await join(record.id)).toEqual(stopped('shared'));
@@ -2128,7 +2314,7 @@ process.exit(64);
 			`config get ${guilds}`,
 			`config get ${acct}.groupPolicy`,
 			'config get channels.discord.groupPolicy',
-			`config set ${guilds}`,
+			`config set ${crewEntry}`,
 		]);
 		// An answer that isn't a list of crews is no list.
 		settings({token: 'kept', guilds: []}, {groupPolicy: 'open'});
@@ -2153,6 +2339,20 @@ process.exit(64);
 		await save(record.id, {channelId: CHANNEL, ...owned});
 		expect(await join(record.id, {dryRun: false})).toEqual(existing);
 		expect(stored().channels.discord.accounts['writer-bot'].guilds).toEqual({[CREW]: {users: ['42']}});
+		// Nor one that says more than the write gives: another user, roles, or its channel answered only when
+		// mentioned, turned off, or with a list of its own.
+		const ours = setting();
+		for (const theirs of [
+			{...ours, users: [OWNER, '42']},
+			{...ours, roles: ['7']},
+			{...ours, channels: {...ours.channels, [CHANNEL]: {requireMention: true}}},
+			{...ours, channels: {...ours.channels, [CHANNEL]: {requireMention: false, enabled: false}}},
+			{...ours, channels: {...ours.channels, [CHANNEL]: {requireMention: false, roles: ['7']}}},
+		]) {
+			settings({token: 'kept', guilds: {[CREW]: theirs}});
+			expect(await join(record.id, {dryRun: false})).toEqual(existing);
+			expect(stored().channels.discord.accounts['writer-bot'].guilds).toEqual({[CREW]: theirs});
+		}
 		// Its own, which a try wrote before its read-back failed: in its crew without another write.
 		settings({token: 'kept', guilds: {[CREW]: setting()}});
 		rmSync(log);
@@ -2160,6 +2360,47 @@ process.exit(64);
 		expect(await join(record.id, {dryRun: false})).toEqual({outcome: 'joined', said: ''});
 		expect(calls().filter((each) => each.includes(' config set ') && !each.includes(' --dry-run '))).toEqual([]);
 		expect((await readSoloCrewConfig(paths)).claimed?.[0]?.joined).toBe(true);
+	}, 30_000);
+
+	it('writes its crew’s entry only while there is none, making the list it goes in', async () => {
+		gatewayAgent(freshHome());
+		// No list of the account's own yet: the write makes it, holding the crew's entry.
+		settings({token: 'kept'});
+		let record = await claimed({...first, channelId: CHANNEL});
+		expect(await join(record.id, {dryRun: false})).toMatchObject({outcome: 'joined'});
+		expect(stored().channels.discord.accounts['writer-bot']).toEqual({token: 'kept', guilds: {[CREW]: setting()}});
+		// Settings for the crew someone else writes between the check and the write: OpenClaw refuses the write,
+		// and theirs stay as they are.
+		settings();
+		record = await claimed({...first, channelId: CHANNEL});
+		put(path.join(cli, 'race'), '');
+		expect(await join(record.id, {dryRun: false})).toEqual({
+			outcome: 'stopped',
+			step: 'write',
+			found: null,
+			said: DECLINED,
+		});
+		expect(stored().channels.discord.accounts['writer-bot'].guilds).toEqual({
+			[OTHER]: {requireMention: true},
+			[CREW]: {users: ['42']},
+		});
+		expect((await readSoloCrewConfig(paths)).claimed?.[0]?.joined).toBeUndefined();
+	}, 30_000);
+
+	it('scans its Mac first, and stops before anything runs there when the account changed or a binding takes the crew', async () => {
+		gatewayAgent(freshHome());
+		const record = await claimed({...first, channelId: CHANNEL});
+		const stopped = (found: string) => ({outcome: 'stopped', step: 'account', found, said: ''});
+		// Another bot behind the account since the page read it: before the check, and again before the write.
+		settings({token: 'kept', applicationId: '1576000000000000099', guilds: {[OTHER]: {}}});
+		expect(await join(record.id)).toEqual(stopped('changed'));
+		expect(await join(record.id, {dryRun: false})).toEqual(stopped('changed'));
+		// A binding of the account that gives the crew to another agent, which OpenClaw routes by first.
+		const bindings = [{agentId: 'coder', match: {channel: 'discord', accountId: 'writer-bot', guildId: CREW}}];
+		settings(undefined, {}, {bindings});
+		expect(await join(record.id)).toEqual(stopped('bound'));
+		expect(calls()).toEqual([]);
+		expect(stored().channels.discord.accounts['writer-bot'].guilds).toEqual({[OTHER]: {requireMention: true}});
 	}, 30_000);
 
 	it('says what OpenClaw said when its dry run, the write or the read-back fails, secrets masked', async () => {
@@ -2197,7 +2438,7 @@ process.exit(64);
 			outcome: 'stopped',
 			step: 'apply',
 			found: null,
-			said: `Updated ${guilds}. Restart the gateway to apply.`,
+			said: `Updated ${crewEntry}. Restart the gateway to apply.`,
 		});
 		expect((await readSoloCrewConfig(paths)).claimed?.[0]?.joined).toBeUndefined();
 		rmSync(path.join(cli, 'hint'));
@@ -2239,16 +2480,18 @@ process.exit(64);
 		const gone = 'Its LaunchAgent doesn’t run an OpenClaw gateway any more';
 		const unfollowed = 'Its LaunchAgent runs the gateway in a way SoloCrew doesn’t follow';
 		const label = 'ai.openclaw.gateway';
-		expect(await join(record.id)).toEqual(stopped(gone));
+		// The device step alone: the settings API's scan, which reads a LaunchAgent the same way, stops most of
+		// these first, and the step reads it again as it runs.
+		expect(await step(record)).toEqual(stopped(gone));
 		// Another label in the file named after this one; no argument `gateway`, or nothing before it.
 		launchAgent(home, `${label}.plist`, {Label: 'ai.openclaw.node', ProgramArguments: ['/bin/sh']});
-		expect(await join(record.id)).toEqual(stopped(gone));
+		expect(await step(record)).toEqual(stopped(gone));
 		for (const args of [
 			[path.join(cli, 'node'), entry, 'node', 'run'],
 			['gateway', '--port', '1'],
 		]) {
 			launchAgent(home, `${label}.plist`, {Label: label, ProgramArguments: args});
-			expect(await join(record.id)).toEqual(stopped(gone));
+			expect(await step(record)).toEqual(stopped(gone));
 		}
 		// A Program launchd would run instead, or a profile or container after `gateway` that the CLI would miss.
 		const program = [path.join(cli, 'node'), entry, 'gateway'];
@@ -2259,29 +2502,29 @@ process.exit(64);
 			{ProgramArguments: program, Program: '/bin/sh'},
 		]) {
 			launchAgent(home, `${label}.plist`, {Label: label, ...plist});
-			expect(await join(record.id)).toEqual(stopped(unfollowed));
+			expect(await step(record)).toEqual(stopped(unfollowed));
 		}
 		expect(calls()).toEqual([]);
 		// The one the scan takes: a gateway's, in a file of another name when the one named after it isn't.
 		launchAgent(home, `${label}.plist`, {Label: label, ProgramArguments: [path.join(cli, 'node'), entry, 'node']});
 		launchAgent(home, 'openclaw.plist', {Label: label, ProgramArguments: program});
-		expect(await join(record.id)).toMatchObject({outcome: 'checked'});
+		expect(await step(record)).toMatchObject({outcome: 'checked'});
 		// A profile before `gateway` is part of OpenClaw's command line.
 		rmSync(log);
 		launchAgent(home, `${label}.plist`, {
 			Label: label,
 			ProgramArguments: [path.join(cli, 'node'), entry, '--profile', 'work', 'gateway'],
 		});
-		expect(await join(record.id)).toMatchObject({outcome: 'checked'});
+		expect(await step(record)).toMatchObject({outcome: 'checked'});
 		expect(calls()[0]).toMatch(new RegExp(`^${entry} --profile work config get gateway.reload.mode `));
 		// --dev after `gateway` is the gateway's own option (a dev config at the same path), not a profile's.
 		rmSync(log);
 		launchAgent(home, `${label}.plist`, {Label: label, ProgramArguments: [...program, '--dev']});
-		expect(await join(record.id)).toMatchObject({outcome: 'checked'});
+		expect(await step(record)).toMatchObject({outcome: 'checked'});
 		expect(calls()[0]).toMatch(new RegExp(`^${entry} config get gateway.reload.mode `));
 		// A Hermes record is no OpenClaw agent.
 		const hermes = await claimed({...first, harness: 'hermes'}, 'local', 'ai.hermes.gateway');
-		await expect(join(hermes.id)).rejects.toThrow('Only an OpenClaw agent can be added to a crew yet');
+		await expect(step(hermes)).rejects.toThrow('Only an OpenClaw agent can be added to a crew yet');
 	}, 30_000);
 
 	it('changes the setting on a paired device over SSH, and says so when it can’t be reached', async () => {

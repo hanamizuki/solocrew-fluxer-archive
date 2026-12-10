@@ -1233,7 +1233,8 @@ SoloCrew asks first, naming the agent and saying it stays as it is on its Mac an
 SoloCrew's record of it goes; for one added, or being added, to a crew, also that its bot stays in
 that crew and what SoloCrew changed in its OpenClaw settings stays, and that the bot is removed in
 the crew's own settings. Confirming calls `unclaimAgent`; meanwhile the button shows it working,
-and a refusal says why under the agent.
+and a refusal says why under the agent. It can't be pressed while a try adds that agent to a crew:
+without its record, what the try then made on the server couldn't be resumed or tracked.
 
 A claimed OpenClaw agent added to a crew by the signed-in account on this server shows In <crew> and a
 button that opens its channel; one another account, or this one on another server, added or is adding
@@ -1244,24 +1245,26 @@ Crew field is Create an Agent's (the crews where the user can create an agent, w
 without a new crew, and a chosen crew the user can't create an agent in any more says so; once a try has
 made the agent's channel (saved, or kept in the window's memory for the next try), the crew is that
 channel's, and the field says so. It names the bot as the server has it (its name and ID, read when the
-page opens, which Add waits for; once a try has made the channel, the account and bot of its record),
-and when the server lets only the bot's owner add it (a bot another account made that isn't public), it
-says so and Add can't be pressed; so too when the server can't name a channel after the agent in that
-crew, until its channel is made. What happens is said before anything is sent: on this server, the bot
-joins the crew with the permissions agents get and a text channel named after the agent is made there;
-on its Mac, the account gets the crew among its allowed ones, where it listens only to the owner,
-answers every message in its channel and, in the crew's other channels, when mentioned, changed with
-OpenClaw's own command only under a reload mode that applies it without a restart, when that only adds
-the crew for the account, and after OpenClaw's dry run of it; current OpenClaw applies it at once, and
-an older one may reload its Discord connection, dropping the gateway's Discord accounts, listed from the
-scan with their agents, for a few seconds. Add to <crew> runs the try (see Claimed agents): while it runs
-the page says its step and, once the check passed, what OpenClaw's dry run said; a failure says why, at
-which step and for which crew (stopped before anything was sent, for the check; what in the account's
-settings the change would do besides adding the crew), with Try again; once the agent is in the crew, it
-says so, with what OpenClaw printed of the write and the button that opens its channel. What OpenClaw or
-the device said keeps its lines. The try goes on when the page or the window closes, and one at a time:
-the page of another agent meanwhile waits for it. The window reads the settings again when a try starts
-or ends.
+page opens, which Add waits for; once a try has made the channel, the account and bot of its record). A
+first try needs that read: when it fails, the page says why, with Try again, which reads it again, and
+Add can't be pressed until the channel is made. When the server lets only the bot's owner add it (a bot
+another account made that isn't public), it says so and Add can't be pressed; so too when the server
+can't name a channel after the agent in that crew, until its channel is made. What happens is said
+before anything is sent: on this server, the bot joins the crew with the permissions agents get and a
+text channel named after the agent is made there; on its Mac, the account gets the crew among its
+allowed ones, where it listens only to the owner, answers every message in its channel and, in the
+crew's other channels, when mentioned, changed with OpenClaw's own command only under a reload mode that
+applies it without a restart, when that only adds the crew for the account, and after OpenClaw's dry run
+of it; current OpenClaw applies it at once, and an older one may reload its Discord connection, dropping
+the gateway's Discord accounts, listed from the scan with their agents, for a few seconds. Add to <crew>
+runs the try (see Claimed agents): while it runs the page says its step and, once the check passed, what
+OpenClaw's dry run said; a failure says why, at which step and for which crew (stopped before anything
+was sent, for the check; what in the account's settings the change would do besides adding the crew,
+that the account isn't as the page read it any more, or that a binding gives the crew to another agent),
+with Try again; once the agent is in the crew, it says so, with what OpenClaw printed of the write and
+the button that opens its channel. What OpenClaw or the device said keeps its lines. The try goes on
+when the page or the window closes, and one at a time: the page of another agent meanwhile waits for it.
+The window reads the settings again when a try starts or ends.
 
 Add existing agents, under the list and in the tab's empty state (no agents and no claimed agents),
 puts a page in the tab's place, with Back, as Edit does. The page says once what adding does: SoloCrew
@@ -1409,9 +1412,11 @@ the user can't see.
   settings for that community, which `config get` keeps redacted of secrets and the window doesn't show),
   otherwise the last lines of the dry run and the write, and the error output of the other reads, whose
   settings stay on that Mac. What the window shows has its control characters dropped, and anything
-  shaped like a bot token or a long secret masked, as a validation error can quote a value. It changes one setting through OpenClaw, never editing `openclaw.json` itself, only by
-  adding settings for one community that weren't there, and only under a reload mode that applies it
-  without restarting the gateway.
+  shaped like a bot token or a long secret masked, as a validation error can quote a value. It changes
+  one setting through OpenClaw, never editing `openclaw.json` itself, only by adding settings for one
+  community that weren't there (a write OpenClaw refuses once they are), only under a reload mode that
+  applies it without restarting the gateway, and only after the macOS app's own scan of that Mac lists
+  the account as the window offered it.
 - What a device downloads to run (Claude Code's and Homebrew's installers, bun) comes through
   `curl --disable`, so the account's `~/.curlrc` there, which could turn TLS checks off, isn't read.
 - A start, here or on a device, refuses a Claude config whose settings (`settings.json` in it,
@@ -2290,19 +2295,31 @@ which changes one setting of its gateway, with OpenClaw's own command (below).
   `accounts`, and OpenClaw's routing sends a message in a community's channel that no binding names to
   this agent (the first binding for every channel or group chat of the account, else the first for the
   account alone, else the first for every account, else the owner), as an account bound to the agent only
-  for some communities or chats would answer as another agent there. Its application ID is the one the
-  config names, which a token of this server's (`<application ID>.<secret>`) has to name too, else none;
-  with none named, the token's. The token is the one OpenClaw takes: the account's own, else the
-  channel's, else, for the default account (its ID normalized), `DISCORD_BOT_TOKEN`, a `Bot ` prefix
-  dropped, and only one in plain text is read.
+  for some communities or chats would answer as another agent there. It also gives it `boundGuilds`: the
+  communities whose every channel a binding of the account gives another agent (one naming the
+  community, with or without roles, and no peer or one for every channel or group chat; one for a
+  channel it names can't name a channel SoloCrew makes), which OpenClaw's routing tries before the
+  account's own binding, so there this agent wouldn't answer, or not to everyone; the Mac app keeps
+  community IDs only, and none from a list of more than 200. Its application ID is the one the config
+  names, which a token of this server's (`<application ID>.<secret>`) has to name too, else none; with
+  none named, the token's. The token is the one OpenClaw takes: the account's own, else the channel's,
+  else, for the default account (its ID normalized), `DISCORD_BOT_TOKEN`, a `Bot ` prefix dropped, and
+  only one in plain text is read.
 - The device step: on the agent's device, as a fixed script over SSH (on this Mac, as a scan runs), with
   five minutes to answer, as OpenClaw's CLI starts node up to three times for each read; the script ends
   itself before the Mac app gives up, and the CLI it waits for with it, as over SSH no signal comes when
   the session drops (it has no terminal). One at a time for each gateway, the record read again once its
-  turn comes. Every value comes from the record, never from the window, and reaches the script as one of
-  its single-quoted values: the gateway's label, the account's path
-  (`channels.discord.accounts["<account>"]`, whose `guilds` the script reads and writes) and
-  `guilds["<community ID>"]` in it, and the community's setting, `{"users": ["<owner ID>"],
+  turn comes. Before the check (so before any request to the server) and again before the write, the Mac
+  app scans the device itself first, as a scan runs, for the record's server, as the window's scan may be
+  out of date: the step goes on only when that scan lists the record's agent with a `discord` platform of
+  the record's account that is on, on this server, with `newGuilds` and the record's bot as its
+  application ID (else what it found is `changed`: its bot, its server or the agent a new community
+  reaches changed since), and whose `boundGuilds` don't hold the record's community (`bound`); a device
+  that scan can't reach, or a scan that fails, stops it at the device or the gateway. Every value comes
+  from the record, never from the window, and reaches the script as one of its single-quoted values: the
+  gateway's label, the account's path (`channels.discord.accounts["<account>"]`, whose `guilds` the
+  script reads), the community's entry in it, `guilds["<community ID>"]`, which it writes, and the
+  community's setting, `{"users": ["<owner ID>"],
   "requireMention": true, "channels": {"<channel ID>": {"requireMention": false}, "*":
   {"requireMention": true}}}`, so there only the owner is listened to, and the bot answers every message
   in its own channel and, in the community's other channels (`*`: a community with a channel list
@@ -2341,22 +2358,26 @@ which changes one setting of its gateway, with OpenClaw's own command (below).
     answers in every community it is in), and under `disabled`.
   - The community's own entry, read only when the account has a list of its own (without one it can't be
     there): the change is written only when there is none, so the step never changes settings it didn't
-    write. One that holds the owner and the record's channel is an earlier try's:
-    the agent is in its community without another write. Any other stops it, before any request to the
-    server when the check finds it.
-  Then, for the check, `config set <guilds> {"<community ID>": <setting>} --strict-json --merge
-  --dry-run`, with a stand-in for a channel the server hasn't made yet, as OpenClaw's validation doesn't
-  depend on it (the community goes in keyed under `guilds`, as a path segment of digits makes some
-  OpenClaw builds make a list for a missing parent); for real, the same without `--dry-run`, then a read
-  of the community's entry, which has to hold the owner and the channel, also after a write OpenClaw
-  reports failed, which it may have applied. A write OpenClaw says applies only once the gateway restarts
+    write. One that says what the write gives, in the keys OpenClaw's community and channel settings
+    listen by, is an earlier try's (its `users` the owner alone and no `roles`, and the record's channel
+    with `requireMention: false`, not `enabled: false`, and no `users` or `roles` of its own): the agent
+    is in its community without another write. Any other stops it, before any request to the server
+    when the check finds it.
+  Then, for the check, `config set <entry> <setting> --strict-json --dry-run`, with a stand-in for a
+  channel the server hasn't made yet, as OpenClaw's validation doesn't depend on it; for real, `config
+  set <entry> <setting> --strict-json --expect-current-absent`, which only creates: OpenClaw refuses it
+  once the entry is there, so it never replaces settings that appeared after the check, and a build
+  without that option refuses it and changes nothing (a quoted bracket key of digits stays an object key,
+  in the `guilds` the write makes for an account without one too). Then a read of the community's entry,
+  which has to say what the write gives (above), also after a write OpenClaw reports failed, which it may
+  have applied. A write OpenClaw says applies only once the gateway restarts
   (`Restart the gateway to apply.`) stops there, as SoloCrew doesn't restart gateways; the next try finds
   it written. What OpenClaw printed (its output's last lines, its JSON error's message, else its error
   output's last lines) comes back with the step it stopped at and what it found there: the device out of
   reach, the gateway's LaunchAgent, the reload mode, the account's settings, the dry run, the write, its
-  applying, or the read-back. Once the read-back holds them, the Mac app records `joined`, while the
-  record is still the one the step was made from; it reads `joined` back only with the account, bot,
-  community, channel and owner it took.
+  applying, or the read-back. Once the read-back says what the write gives, the Mac app records
+  `joined`, while the record is still the one the step was made from; it reads `joined` back only with
+  the account, bot, community, channel and owner it took.
 - Settings API: also `saveClaim(id, update)`, an update of the fields above but `joined`, each checked as
   an agent's bot fields are, which returns the state; and `joinCrewOnDevice(id, {dryRun})`, which takes
   everything from the record and says what the step came to (`checked`, `joined`, or `stopped` with its
@@ -2763,11 +2784,12 @@ can't join one, nor can an account whose ID has other characters than ASCII lett
 `-`, starts with `_` or `-` or ends in `-`, and the community is one of the user's that exists already.
 Nor can an account without settings of its own, one whose own list names communities by name or with
 `*`, one that takes its gateway's shared communities, one under `open` with no list or under
-`disabled`, or one with settings for that community SoloCrew didn't write: SoloCrew doesn't copy the
-shared list into the account's, or merge its setting into another. A binding for that community or its
-members (a guild's or roles') that routes it to another agent isn't looked for. Removing a claimed agent
-doesn't undo adding it to a community, and the default account of a channel's own token, without an entry
-of its own, isn't offered. A gateway whose Discord plugin isn't loaded would restart to apply
+`disabled`, one with settings for that community SoloCrew didn't write, or one with a binding that gives
+that community to another agent: SoloCrew doesn't copy the shared list into the account's, merge its
+setting into another, or change a binding. A binding for one named channel of that community isn't
+counted: it can't name the channel SoloCrew makes, though in the channel it names another agent answers
+in this one's place. Removing a claimed agent doesn't undo adding it to a community, and the default
+account of a channel's own token, without an entry of its own, isn't offered. A gateway whose Discord plugin isn't loaded would restart to apply
 the setting even in hybrid mode; an account a scan reports on and on this server is taken to have it
 loaded. An account whose ID has a word OpenClaw redacts the settings under (`secret`, say) isn't
 offered, as its settings would never read back holding the owner. After a write OpenClaw said needs a

@@ -229,6 +229,13 @@ export interface SoloCrewGatewayPlatform {
 	 * a community no binding names to this agent. Absent for other platforms.
 	 */
 	readonly newGuilds?: boolean;
+	/**
+	 * An OpenClaw Discord account's: the communities whose every channel a binding of the account gives
+	 * another agent (one for the community or its members' roles, with no channel named), which OpenClaw
+	 * routes by before the account's own binding, so this agent wouldn't answer there, or not to everyone.
+	 * Community IDs, 200 at most. Absent for other platforms.
+	 */
+	readonly boundGuilds?: ReadonlyArray<string>;
 }
 
 /** An agent a gateway serves: one of an OpenClaw gateway's agents, or a Hermes gateway's profile. */
@@ -354,8 +361,10 @@ export type SoloCrewClaimUpdate = Partial<
  * (`no-entry`: the account has no settings of its own; `keyed`: its own list names a crew by anything but
  * its ID, by its name or `*`, whose settings a new entry for the ID would override; `shared`: it takes its
  * gateway's shared list of crews; `open`: it answers in every crew; `disabled`: in none; `existing`: it has
- * settings for this crew already), null when OpenClaw's answer couldn't be read. Nothing was written before
- * the `write` step.
+ * settings for this crew already; `changed`: a scan of its Mac just before the step no longer lists it as
+ * the window offered it, on, on this server, reaching this agent from a new crew, with the record's bot;
+ * `bound`: a binding gives this crew to another agent), null when OpenClaw's answer couldn't be read.
+ * Nothing was written before the `write` step.
  */
 export type SoloCrewCrewJoin =
 	| {readonly outcome: 'checked' | 'joined'; readonly said: string}
