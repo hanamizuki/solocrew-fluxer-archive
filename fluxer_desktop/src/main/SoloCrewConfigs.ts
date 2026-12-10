@@ -143,8 +143,9 @@ function harnessFolder(soloCrewFolder: string, platform: SoloCrewPlatform): stri
 }
 
 /**
- * What a managed config's skill link leads to: relative, so the same link is right on every Mac and in git,
- * from the platform's skills folder back up to the SoloCrew folder (four levels, six for Antigravity's).
+ * What a managed config's skill link leads to: relative, so the same link is right on every Mac (and in git
+ * for Claude's configs, the only ones the SoloCrew folder's history tracks), from the platform's skills folder
+ * back up to the SoloCrew folder (four levels, six for Antigravity's).
  */
 export function skillLink(name: string, skill: string, platform: SoloCrewPlatform = 'claude'): string {
 	const up = '../'.repeat(3 + PLATFORMS[platform].skills.split('/').length);
