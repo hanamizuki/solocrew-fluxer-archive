@@ -1713,7 +1713,7 @@ describe('Stewards on devices', () => {
 		await expect(setResident(steward.id)).resolves.toMatchObject({resident: steward.id, stewards: [steward]});
 		for (const value of ['studio', 7, undefined]) await expect(setResident(value)).rejects.toThrow('Invalid Steward');
 		await expect(setResident(randomUUID())).rejects.toThrow('Unknown Steward');
-		// This Mac's Steward once its crew, channel and token are saved, as the window counts it set up.
+		// This Mac's Steward once its crew, channel and token are saved.
 		const config = await readSoloCrewConfig(paths);
 		const bot = {claudeConfig: OWN, applicationId: '8', botId: '82', ownerId: '5', apiUrl: SERVER, channelId: '40'};
 		await writeSoloCrewConfig(paths, {...config, sprite: mergeSprite(null, bot)});

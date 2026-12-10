@@ -10,6 +10,7 @@
 import {Endpoints} from '@app/features/app/constants/Endpoints';
 import {HttpError} from '@app/features/platform/types/EndpointError';
 import {failureCode, failureMessage, failureValidationErrors} from '@app/features/platform/utils/ResponseInspection';
+import {newBots} from '@app/features/solocrew/NewBots';
 import {APIErrorCodes} from '@fluxer/constants/src/ApiErrorCodes';
 import {canAuthorizeBotInvite} from '@fluxer/constants/src/BotPermissionUtils';
 import {ChannelOverwriteTypes, ChannelTypes, Permissions} from '@fluxer/constants/src/ChannelConstants';
@@ -176,6 +177,8 @@ export type SpriteRemove = (path: string) => Promise<unknown>;
 
 /** What a setup reads from the Steward's or an agent's record. */
 interface BotRecord {
+	/** An agent's or a Steward on a device's; this Mac's Steward has none, THIS_MAC names it. */
+	readonly id?: string;
 	readonly applicationId: string | null;
 	readonly botId: string | null;
 	readonly guildId: string | null;
@@ -287,9 +290,17 @@ export function belongsElsewhere(
 	return bound && (record.ownerId !== ownerId || record.apiUrl !== apiUrl);
 }
 
-/** Whether the Steward or an agent has its bot token, community and channel. */
+/**
+ * Whether the Steward or an agent has its bot token, community and channel, and isn't one whose new
+ * bot no try has added to its crew yet (newBots).
+ */
 export function isSetUp<R extends BotRecord>(record: R | null): record is R & {guildId: string; channelId: string} {
-	return record?.hasToken === true && record.guildId !== null && record.channelId !== null;
+	return (
+		record?.hasToken === true &&
+		record.guildId !== null &&
+		record.channelId !== null &&
+		!newBots.botsToAdd.includes(record.id ?? THIS_MAC)
+	);
 }
 
 /**
@@ -675,8 +686,9 @@ export function givesAnotherBot(
 
 /**
  * Whether saving a kept `update` without the setup that adds its bot to the crew would leave
- * `agent` looking set up with that bot outside the crew, where nothing adds it, as an agent that
- * looks set up isn't continued by its name: a new bot for an agent that already has its channel.
+ * `agent` looking set up with that bot outside the crew: a new bot for an agent that already has
+ * its channel. Let go instead, it leaves the agent unfinished, for its name to finish with another
+ * bot, whatever newBots remembers of it.
  * A bot for an agent the caller doesn't know counts too; anything else only completes the agent.
  * A Steward on a device is judged the same way.
  */
@@ -713,18 +725,12 @@ interface BotPlan {
 	 * overwrite too. null for this Mac's Steward, whose channel is a plain text channel.
 	 */
 	readonly chatMode: SoloCrewChatMode | null;
-	/**
-	 * Adds the bot to the community again whenever its channel already exists, a bot already there
-	 * counting as added: a bot made because the token was lost is saved before it is added, so a
-	 * retry after that add failed would otherwise leave it outside. This Mac's Steward's page runs no
-	 * setup once that Steward is set up, so only agents and Stewards on devices retry there.
-	 */
-	readonly addAgain: boolean;
 }
 
 /**
  * The server calls the Steward, agents and Stewards on devices share: their bot, its community and
- * its channel.
+ * its channel, from `recorded` as just saved. A bot made because the token was lost after the channel
+ * was made is remembered (newBots) until it is in the crew.
  */
 export async function setUpBot<R extends BotRecord>(
 	post: SpritePost,
@@ -732,10 +738,12 @@ export async function setUpBot<R extends BotRecord>(
 	save: (result: BotResult) => Promise<R>,
 	plan: BotPlan,
 ): Promise<R> {
+	const key = recorded.id ?? THIS_MAC;
+	// Its channel made and its token lost, it gets a new bot that is saved before it joins the crew:
+	// remembered until a try has added it, as it then looks set up.
+	if (recorded.channelId !== null && !recorded.hasToken) newBots.mark(key, true);
 	let record = recorded;
-	let madeBot = false;
 	if (record.applicationId === null || !record.hasToken) {
-		madeBot = true;
 		const application = await post<{id: string; bot?: {id: string; token?: string}}>(Endpoints.OAUTH_APPLICATIONS, {
 			name: plan.name,
 			redirect_uris: [],
@@ -782,11 +790,16 @@ export async function setUpBot<R extends BotRecord>(
 				: agentChannelBody(plan.channelName, plan.chatMode, botId),
 		);
 		record = await save({channelId: channel.id});
-	} else if ((madeBot || plan.addAgain) && record.applicationId !== null && record.guildId !== null) {
-		// A new bot for a recorded channel, made because the token was lost, has to join the community too.
+	} else if (record.applicationId !== null && record.guildId !== null) {
+		// Every try adds the bot to the community again once its channel exists, a bot already there counting
+		// as added: a bot made because the token was lost is saved before it is added, so the try after that
+		// add failed has to add it, maybe after a restart (newBots). For any other try, which only finishes a
+		// start or an agent's bot's names, it is one call more.
 		// ponytail: an agent's channel keeps the lost bot's overwrite; the new one's would need a PUT, add it if it matters.
 		await addBot(record.applicationId, record.guildId);
 	}
+	// The bot is in the crew now: added, or found there.
+	newBots.mark(key, false);
 	return record;
 }
 
@@ -822,7 +835,6 @@ export async function setUpSprite(
 			community: request.community,
 			channelName: SPRITE_CHANNEL_NAME,
 			chatMode: null,
-			addAgain: false,
 		},
 	);
 }
@@ -920,12 +932,12 @@ export async function setUpAgent(
 			community: {kind: 'existing', guildId: request.guildId},
 			channelName: request.name,
 			chatMode: request.chatMode,
-			addAgain: true,
 		},
 	);
 	// The bot's names, on every run, so a retry after any failure ends as the first run does: the
 	// server keeps a username the bot has already as it is, without counting a change. setUpBot has
-	// just added the bot to the crew, or found it there, so it has a nickname to give there.
+	// just added the bot to the crew, or found it there, so it has a nickname to give there, and the
+	// agent no longer counts as unfinished (newBots): a try that stops at the names leaves them to Edit.
 	const {applicationId, botId, guildId} = made;
 	if (applicationId === null || botId === null || guildId === null) {
 		throw new Error('The setup has no bot or community yet');
