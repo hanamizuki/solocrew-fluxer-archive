@@ -191,6 +191,15 @@ export interface CliAnswer {
 	readonly output: string;
 }
 
+/**
+ * The version a `--version` answer says, read only from one that exited 0, as a device's check script reads it
+ * too: a CLI that fails to start can print another program's version (Codex's npm launcher, crashing, ends with
+ * `Node.js v26.0.0`).
+ */
+export function versionOf(answer: CliAnswer): string | null {
+	return answer.code === 0 ? readVersion(answer.output) : null;
+}
+
 /** Whether a config is signed in, by what its status command said; null when that isn't an answer known. */
 function readSignedIn(platform: OtherPlatform, {code, output}: CliAnswer): boolean | null {
 	switch (platform) {
@@ -222,7 +231,7 @@ export function readCheck(
 	version: CliAnswer,
 	status: CliAnswer | null,
 ): Omit<SoloCrewConfigCheck, 'cli' | 'loginCommand'> {
-	const read = readVersion(version.output);
+	const read = versionOf(version);
 	if (!asksStatus(platform, read))
 		return {version: read, signedIn: null, problem: read === null ? 'unknown' : 'too-old'};
 	const signedIn = status === null ? null : readSignedIn(platform, status);

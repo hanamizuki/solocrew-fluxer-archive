@@ -2090,9 +2090,10 @@ and writes the instructions and skills into each config the app manages.
   is asked `--version`, then the table's command, with nothing on its standard input, 30 seconds at most
   each on this Mac; on a device one fixed script does it all, a minute at most, and only for a config the
   device offers for that platform (a folder of `~/SoloCrew/harness/<platform>/`, or the platform's own
-  folder). On this Mac only a config `configs` lists is checked. Asking writes what the CLI keeps in its
-  folder (Codex a `tmp/`, Grok its caches and sections of `config.toml`); what a CLI prints is never logged
-  or passed on, only what it comes to.
+  folder). A version is read only from a `--version` that exits 0, so a CLI that fails to start reports
+  none, and an agy whose version isn't read isn't asked its status. On this Mac only a config `configs`
+  lists is checked. Asking writes what the CLI keeps in its folder (Codex a `tmp/`, Grok its caches and
+  sections of `config.toml`); what a CLI prints is never logged or passed on, only what it comes to.
 - Settings API:
   - `configs(device)`, for `local` or a paired device's ID: `listed`, with each config that Mac offers:
     its Claude configs, then for Codex, Grok and Antigravity in turn the platform's own folder when it is

@@ -2581,6 +2581,25 @@ describe.skipIf(!MAC)('Codex, Grok and Antigravity configs on a device', () => {
 		expect(sshCalls().every((ssh) => ssh.command === DEVICE_SHELL)).toBe(true);
 	});
 
+	it('reads no version there from an agy whose `--version` fails, and then never asks its status', async () => {
+		const device = setDevice();
+		const log = platformClis();
+		// In place of platformClis' agy: its `--version` prints a version new enough, then fails; anything else
+		// would say it is signed in.
+		executable(
+			path.join(deviceHome(), '.local', 'bin', 'agy'),
+			`#!/bin/sh\nprintf 'agy\\t%s\\n' "$*" >> '${log}'\n[ "$*" = --version ] && { echo 1.5.28; exit 1; }\nexit 0\n`,
+		);
+		const agy = harness('antigravity', 'builder');
+		mkdirSync(agy, {recursive: true});
+		await expect(checkConfig(fake.tools, paths, device, 'antigravity', agy, SETTING)).resolves.toMatchObject({
+			version: null,
+			signedIn: null,
+			problem: 'unknown',
+		});
+		expect(cliRuns(log).map(([, args]) => args)).toEqual(['--version']);
+	});
+
 	it('refuses a folder the device doesn’t offer for that platform, and says when the CLI isn’t there', async () => {
 		const device = setDevice();
 		platformClis();

@@ -23,6 +23,7 @@ import {checkConfig, skillLink} from '@electron/main/SoloCrewConfigs';
 import {SYSTEM_OPENSSH} from '@electron/main/SoloCrewDevices';
 import {soloCrewPaths} from '@electron/main/SoloCrewHome';
 import {
+	asksStatus,
 	type CliAnswer,
 	FIND_CLI,
 	OTHER_PLATFORMS,
@@ -31,6 +32,7 @@ import {
 	platformEnvironment,
 	readCheck,
 	readVersion,
+	versionOf,
 } from '@electron/main/SoloCrewPlatforms';
 import {DEVICE_SETTING, deviceScript} from '@electron/main/SoloCrewRemote';
 import {findPlatformCli} from '@electron/main/SoloCrewSprite';
@@ -299,6 +301,21 @@ describe('reading what a CLI says', () => {
 			problem: 'unknown',
 		});
 		expect(readCheck('antigravity', said(0, '1.5.28\n'), said(2, 'crashed'))).toMatchObject({problem: 'unknown'});
+	});
+
+	it('reads no version from a `--version` that failed, whatever it printed', () => {
+		// Codex's npm launcher, crashing, ends with Node's own version and exits 1.
+		const crashed = said(1, 'Error: …\n\nNode.js v26.0.0\n');
+		expect(readCheck('codex', crashed, said(0, '\nLogged in using ChatGPT\n'))).toEqual({
+			version: null,
+			signedIn: true,
+			problem: null,
+		});
+		// An agy whose version isn't read isn't asked its status.
+		const failed = said(1, '1.5.28\nError: …\n');
+		expect(versionOf(failed)).toBeNull();
+		expect(asksStatus('antigravity', versionOf(failed))).toBe(false);
+		expect(readCheck('antigravity', failed, null)).toEqual({version: null, signedIn: null, problem: 'unknown'});
 	});
 });
 

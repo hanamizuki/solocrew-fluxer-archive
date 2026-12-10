@@ -40,7 +40,7 @@ import {
 	PLATFORMS,
 	platformEnvironment,
 	readCheck,
-	readVersion,
+	versionOf,
 } from '@electron/main/SoloCrewPlatforms';
 import {
 	askDevice,
@@ -1189,11 +1189,12 @@ const NEW_ENOUGH = String.raw`new_enough() {
  * existing folder of ~/SoloCrew/harness/<platform>/, or the platform's own folder in the home. Where the CLI is, then, only while
  * the folder is there (the CLI would make it, or fail), what it says run with the folder's environment (the
  * values after the third, each KEY=value) and nothing on standard input: `--version`, then the status
- * command, for agy only from its least version on. Each answer is in base64, its exit code a value.
+ * command, for agy only when that `--version` exited 0 and said its least version or a later one, as
+ * versionOf and asksStatus decide here. Each answer is in base64, its exit code a value.
  */
 function checkScript(platform: OtherPlatform): string {
 	const row = PLATFORMS[platform];
-	const ask = row.minVersion === null ? 'true' : `new_enough "$v" ${row.minVersion}`;
+	const ask = row.minVersion === null ? 'true' : `[ "$vc" = 0 ] && new_enough "$v" ${row.minVersion}`;
 	return `config=$1 probe=$2 brew_dirs=$3; shift 3
 h="$HOME/SoloCrew/harness/${platform}"
 known=0
@@ -1210,7 +1211,7 @@ say search "$search"
 v= s=
 if [ -n "$cli" ] && [ -d "$config" ]; then
 	say folder 1
-	v=$(PATH=$search /usr/bin/env "$@" "$cli" --version 2>&1 </dev/null); say version_code "$?"
+	v=$(PATH=$search /usr/bin/env "$@" "$cli" --version 2>&1 </dev/null); vc=$?; say version_code "$vc"
 	if ${ask}; then s=$(PATH=$search /usr/bin/env "$@" "$cli" ${row.status.join(' ')} 2>&1 </dev/null); say status_code "$?"; fi
 fi
 section version; printf '%s' "$v" | /usr/bin/base64
@@ -1252,7 +1253,7 @@ export async function checkConfig(
 			return {code, output: `${stdout}\n${stderr}`};
 		};
 		const version = await ask(['--version']);
-		const status = asksStatus(platform, readVersion(version.output)) ? await ask(row.status) : null;
+		const status = asksStatus(platform, versionOf(version)) ? await ask(row.status) : null;
 		return {cli, ...readCheck(platform, version, status), loginCommand};
 	}
 	const answer = await askDevice(
