@@ -3,7 +3,8 @@
 // fork: SoloCrew's own settings, the workspace folder, the default Sprite (a Claude Code
 // session in tmux that talks to the server through Claude's Discord channel plugin) and the
 // agents, more such sessions, each with a bot of its own, on this Mac or on a device, and the devices,
-// other Macs this one reaches over SSH, each with a Steward of its own if the owner adds one. Only the
+// other Macs this one reaches over SSH, each with a Steward of its own if the owner adds one, and every
+// Mac's Claude configs, with the instructions and skills the app writes into those it manages. Only the
 // macOS app exposes this API; the web app shows the settings button only when it exists.
 
 export const SOLOCREW_CHANNELS = {
@@ -44,6 +45,11 @@ export const SOLOCREW_CHANNELS = {
 	setResident: 'solocrew:set-resident',
 	installGit: 'solocrew:install-git',
 	deviceGit: 'solocrew:device-git',
+	configs: 'solocrew:configs',
+	configNames: 'solocrew:config-names',
+	configInstructions: 'solocrew:config-instructions',
+	saveConfigInstructions: 'solocrew:save-config-instructions',
+	applyConfig: 'solocrew:apply-config',
 } as const;
 
 /** What the user installs; the macOS app fetches bun itself when the Mac has none. */
@@ -361,15 +367,24 @@ export interface SoloCrewHomebrewInstall {
 
 // 1 to 40 ASCII letters, digits, - and _, not starting with -: a folder name every shell and file system
 // there takes as it is.
-const NEW_CONFIG_NAME = /^[A-Za-z0-9_][A-Za-z0-9_-]{0,39}$/;
+const CONFIG_NAME = /^[A-Za-z0-9_][A-Za-z0-9_-]{0,39}$/;
 
 /**
- * Whether the Mac app makes ~/SoloCrew/harness/claude/<name> on a device for a new Claude config, as
- * the form and the main process both check it. Not steward, in any case (macOS's file system ignores
- * case by default): that is the SoloCrew folder's own config, which the device offers already.
+ * Whether `value` is a config name: a Claude config the app manages is a folder of that name in a SoloCrew
+ * folder's harness/claude/, steward (the SoloCrew folder's own) among them, and configs with one name share
+ * their instructions and skills.
+ */
+export function isConfigName(value: unknown): value is string {
+	return typeof value === 'string' && CONFIG_NAME.test(value);
+}
+
+/**
+ * Whether the Mac app makes harness/claude/<name> in a SoloCrew folder, on this Mac or a device, for a new
+ * Claude config, as the form and the main process both check it. Not steward, in any case (macOS's file
+ * system ignores case by default): that is the SoloCrew folder's own config, which every Mac offers already.
  */
 export function isNewConfigName(value: unknown): value is string {
-	return typeof value === 'string' && NEW_CONFIG_NAME.test(value) && value.toLowerCase() !== 'steward';
+	return isConfigName(value) && value.toLowerCase() !== 'steward';
 }
 
 /**
@@ -390,9 +405,9 @@ export function isFolderPath(value: unknown): value is string {
 }
 
 /**
- * What making a Claude config on a device came to. `created`: the folder was made there. `exists`: a
- * folder of that name is there already, and is the one to choose. Either way `configs` is what the
- * device offers now, `config` among them. `unreachable`: ssh couldn't reach the device. `failed`: the
+ * What making a Claude config on this Mac or a device came to. `created`: the folder was made there.
+ * `exists`: a folder of that name is there already, and is the one to choose. Either way `configs` is what
+ * that Mac offers now, `config` among them. `unreachable`: ssh couldn't reach the device. `failed`: the
  * folder couldn't be made there.
  */
 export type SoloCrewNewConfig =
@@ -406,6 +421,102 @@ export type SoloCrewNewConfig =
 			/** ssh's or mkdir's last error line. */
 			readonly reason: string;
 	  };
+
+/**
+ * A managed config's CLAUDE.md next to its sources. `current`: what the app writes. `stale`: the app would
+ * write something else now (or remove it, or adopt one someone else wrote into the name's own part).
+ * `edited`: someone else wrote it, or changed it since the app did, so the app leaves it. `none`: no file
+ * and nothing to write.
+ */
+export type SoloCrewInstructionsState = 'current' | 'stale' | 'edited' | 'none';
+
+/**
+ * A skill of a managed config. `linked`: its link is there. `missing`: its source is on that Mac and
+ * nothing is at its name yet. `not-here`: its source isn't on that Mac (a device, until the SoloCrew
+ * folder's sync brings it). `conflict`: something else is at its name, which the app leaves.
+ */
+export type SoloCrewSkillState = 'linked' | 'missing' | 'not-here' | 'conflict';
+
+export interface SoloCrewSkill {
+	readonly skill: string;
+	readonly state: SoloCrewSkillState;
+}
+
+/** Who uses a config: `steward`, this Mac's (ID `local`) or a Steward on a device (its ID), or an `agent`. */
+export interface SoloCrewConfigUser {
+	readonly kind: 'steward' | 'agent';
+	readonly id: string;
+	readonly name: string;
+}
+
+/** A Claude config a Mac offers. */
+export interface SoloCrewConfigEntry {
+	readonly path: string;
+	readonly platform: SoloCrewHarness;
+	/** Its name while the app manages it (a folder of the SoloCrew folder's harness/claude/), else null. */
+	readonly name: string | null;
+	/** Whether the folder is there. */
+	readonly exists: boolean;
+	/** null for a config the app doesn't manage. */
+	readonly instructions: SoloCrewInstructionsState | null;
+	/** null for a config the app doesn't manage. */
+	readonly skills: ReadonlyArray<SoloCrewSkill> | null;
+	readonly usedBy: ReadonlyArray<SoloCrewConfigUser>;
+}
+
+/** A Mac's configs, or why they couldn't be read: ssh's or the script's last line. */
+export type SoloCrewConfigs =
+	| {readonly outcome: 'listed'; readonly configs: ReadonlyArray<SoloCrewConfigEntry>}
+	| {readonly outcome: 'unreachable' | 'failed'; readonly reason: string};
+
+export interface SoloCrewConfigName {
+	readonly name: string;
+	/** configs/<name>/ has an own part or a skill. */
+	readonly shared: boolean;
+}
+
+/** A part of the instructions: configs/INSTRUCTIONS.md, or configs/<name>/INSTRUCTIONS.md, in the SoloCrew folder. */
+export interface SoloCrewInstructions {
+	readonly text: string;
+	/** The SHA-256 of the bytes read; null while the file is missing. */
+	readonly revision: string | null;
+}
+
+export interface SoloCrewInstructionsSave {
+	/** null: the shared part. */
+	readonly name: string | null;
+	/** UTF-8, 256 KB at most, without NUL; empty removes the file. */
+	readonly text: string;
+	/** The revision the text was edited from. */
+	readonly revision: string | null;
+}
+
+/** What applying configs came to on one Mac. */
+export interface SoloCrewConfigApplied {
+	/** `local` or a paired device's ID. */
+	readonly device: SoloCrewDevice;
+	/** `unreachable`: ssh couldn't reach the device. `failed`: reading or writing failed there, `reason` says why. */
+	readonly outcome: 'applied' | 'unreachable' | 'failed';
+	readonly reason: string | null;
+	/** The configs applied, as `configs` lists them now. */
+	readonly configs: ReadonlyArray<SoloCrewConfigEntry>;
+}
+
+/** A part saved, with what each Mac's apply came to; or `changed` since its revision, with what is there now. */
+export type SoloCrewInstructionsSaved =
+	| {
+			readonly outcome: 'saved';
+			readonly revision: string | null;
+			readonly applied: ReadonlyArray<SoloCrewConfigApplied>;
+	  }
+	| ({readonly outcome: 'changed'} & SoloCrewInstructions);
+
+export interface SoloCrewApplyOptions {
+	/** That Mac's configs only: `local` or a paired device's ID. Without it, every Mac's. */
+	readonly device?: SoloCrewDevice;
+	/** A CLAUDE.md someone else wrote is put aside as CLAUDE.md.edited-<time>, and SoloCrew's is written. */
+	readonly replaceEdited?: boolean;
+}
 
 /** What removing a device did. */
 export interface SoloCrewRemoval {
@@ -487,11 +598,12 @@ export interface SoloCrewDesktopAPI {
 	 */
 	installHomebrewOnDevice(device: string, password: string): Promise<SoloCrewHomebrewInstall>;
 	/**
-	 * Makes ~/SoloCrew/harness/claude/<name> on a device (0700) for a Claude config of its own, unless a
-	 * folder of that name is there, and reads its configs again. Fails for a name isNewConfigName doesn't
-	 * take, before anything runs there.
+	 * Makes ~/SoloCrew/harness/claude/<name> on a device (0700) for a Claude config of its own, or with
+	 * `local` <SoloCrew folder>/harness/claude/<name> on this Mac, unless a folder of that name is there, and
+	 * reads its configs again; then writes the name's instructions and skills into it. Fails for a name
+	 * isNewConfigName doesn't take, before anything runs there.
 	 */
-	newDeviceConfig(device: string, name: string): Promise<SoloCrewNewConfig>;
+	newDeviceConfig(device: SoloCrewDevice, name: string): Promise<SoloCrewNewConfig>;
 	/**
 	 * Creates a Steward on a device when the update has no id, else merges into it; returns the saved
 	 * Steward. Its permission choice alone is `{id, skipPermissions}`.
@@ -510,4 +622,17 @@ export interface SoloCrewDesktopAPI {
 	installGit(): Promise<void>;
 	/** Makes a device's SoloCrew folder a git repository unless it is one, and says whether it is. */
 	deviceGit(device: string): Promise<SoloCrewGit>;
+	/**
+	 * The Claude configs a Mac offers (`local`, or a paired device's ID), each with what the app makes of
+	 * it when it manages it, and who uses it. Whether one is signed in is `check`'s.
+	 */
+	configs(device: SoloCrewDevice): Promise<SoloCrewConfigs>;
+	/** Every config name the app knows, for giving a config one already in use. */
+	configNames(): Promise<ReadonlyArray<SoloCrewConfigName>>;
+	/** A name's own part, or with null the shared part. */
+	configInstructions(name: string | null): Promise<SoloCrewInstructions>;
+	/** Saves a part unless it changed since its revision was read, then writes it into the configs it goes in. */
+	saveConfigInstructions(save: SoloCrewInstructionsSave): Promise<SoloCrewInstructionsSaved>;
+	/** Writes a name's instructions and skills into its configs, on one Mac or on every one. */
+	applyConfig(name: string, options?: SoloCrewApplyOptions): Promise<ReadonlyArray<SoloCrewConfigApplied>>;
 }

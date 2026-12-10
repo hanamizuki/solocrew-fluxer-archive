@@ -117,4 +117,35 @@ describe('createSoloCrewPreloadAPI', () => {
 			[SOLOCREW_CHANNELS.setResident, null],
 		]);
 	});
+
+	it('sends each call for configs and their instructions through its own channel', async () => {
+		const calls: Array<Array<unknown>> = [];
+		const invoke = async (...args: Array<unknown>) => {
+			calls.push(args);
+			return null;
+		};
+		const api = createSoloCrewPreloadAPI({invoke}, 'darwin').soloCrew;
+		const id = '0b5e7c2a-4d1f-4c3e-9a8b-1f2e3d4c5b6a';
+		const save = {name: 'builder', text: 'Build things.\n', revision: null};
+		await api?.configs('local');
+		await api?.configs(id);
+		await api?.configNames();
+		await api?.configInstructions(null);
+		await api?.configInstructions('builder');
+		await api?.saveConfigInstructions(save);
+		await api?.applyConfig('builder');
+		await api?.applyConfig('builder', {device: id, replaceEdited: true});
+		await api?.newDeviceConfig('local', 'writer');
+		expect(calls).toEqual([
+			[SOLOCREW_CHANNELS.configs, 'local'],
+			[SOLOCREW_CHANNELS.configs, id],
+			[SOLOCREW_CHANNELS.configNames],
+			[SOLOCREW_CHANNELS.configInstructions, null],
+			[SOLOCREW_CHANNELS.configInstructions, 'builder'],
+			[SOLOCREW_CHANNELS.saveConfigInstructions, save],
+			[SOLOCREW_CHANNELS.applyConfig, 'builder', undefined],
+			[SOLOCREW_CHANNELS.applyConfig, 'builder', {device: id, replaceEdited: true}],
+			[SOLOCREW_CHANNELS.newDeviceConfig, 'local', 'writer'],
+		]);
+	});
 });

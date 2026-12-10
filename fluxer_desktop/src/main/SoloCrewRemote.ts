@@ -33,6 +33,7 @@ import {
 import {FLUXER_ENDPOINT_MARKER, patchDiscordPluginSource} from '@electron/main/SoloCrewPluginPatch';
 import {
 	AGENT_OPTION,
+	applyConfigFirst,
 	BUN_DOWNLOADS,
 	CLAUDE_SETTINGS_TEXT,
 	classifySprite,
@@ -349,7 +350,7 @@ state_body() { if [ -f "$s" ] && [ ! -L "$s" ]; then section state; /usr/bin/bas
 
 // The Claude configs a device offers: its SoloCrew folder's own, listed before it exists as this Mac
 // lists its own (signing in makes it), ~/.claude, and the other folders in harness/claude/.
-const LIST_CONFIGS = `h="$HOME/SoloCrew/harness/claude"
+export const LIST_CONFIGS = `h="$HOME/SoloCrew/harness/claude"
 say config "$h/steward"
 [ -d "$HOME/.claude" ] && say config "$HOME/.claude"
 for d in "$h"/*/; do d=${'$'}{d%/}; [ -d "$d" ] && [ "$d" != "$h/steward" ] && say config "$d"; done`;
@@ -1346,6 +1347,7 @@ export async function startOnDevice(
 		}
 		if (patch.status === 'patched') patched.push(copy.path, copy.mode, copy.sum, patch.source);
 	}
+	await applyConfigFirst(start);
 	await prepareStateOnDevice(tools, paths, device, claudeConfig, realMain, inspected);
 	const stateDir = `${home}/.solocrew/data/agents/${owner.value}`;
 	const window = tmuxArgument(owner.name.replaceAll('#', '##'));
@@ -1402,7 +1404,7 @@ export async function startOnDevice(
 }
 
 /** The Claude configs a device listed, then those its agents use there. */
-function offeredConfigs(answer: Answer, recorded: ReadonlyArray<string>): Array<string> {
+export function offeredConfigs(answer: Answer, recorded: ReadonlyArray<string>): Array<string> {
 	return [...new Set([...(answer.values.get('config') ?? []), ...recorded])].filter(isAbsolutePathValue);
 }
 

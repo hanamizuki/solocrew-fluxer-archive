@@ -730,6 +730,8 @@ describe('agents', () => {
 			model: 'sonnet',
 			effort: 'high',
 			instructions: chatModeInstructions('thread', '4'),
+			// What writes its config's instructions and skills right before its state file is prepared.
+			applyConfig: expect.any(Function),
 		};
 		vi.mocked(startSprite).mockResolvedValueOnce(running);
 		await expect(call(SOLOCREW_CHANNELS.startAgent, agent.id)).resolves.toEqual(running);
@@ -1678,6 +1680,7 @@ describe('Stewards on devices', () => {
 			model: null,
 			effort: null,
 			instructions: stewardInstructions('studio'),
+			applyConfig: expect.any(Function),
 		});
 		vi.mocked(deviceAgentStatus).mockResolvedValueOnce(running);
 		await expect(call(SOLOCREW_CHANNELS.deviceStewardStatus, steward.id)).resolves.toEqual(running);
@@ -1800,5 +1803,134 @@ describe('Stewards on devices', () => {
 			}
 			expect(JSON.parse(readFileSync(paths.configFile, 'utf8'))).toHaveProperty('resident', other);
 		}
+	});
+});
+
+describe('configs', () => {
+	const HARNESS = path.join(WORKSPACE, 'harness', 'claude');
+	const SHARED = path.join(WORKSPACE, 'configs', 'INSTRUCTIONS.md');
+	const call = (channel: string, value?: unknown, other?: unknown) =>
+		(handlers.get(channel) as (event: unknown, value?: unknown, other?: unknown) => Promise<unknown>)(
+			{trusted: true},
+			value,
+			other,
+		);
+
+	function shared(text: string): void {
+		mkdirSync(path.dirname(SHARED), {recursive: true});
+		writeFileSync(SHARED, text);
+	}
+
+	beforeEach(async () => {
+		await writeSoloCrewConfig(soloCrewPaths(), {workspace: WORKSPACE, claudeConfigs: [], sprite: null, agents: []});
+		rmSync(path.join(WORKSPACE, 'harness'), {recursive: true, force: true});
+		rmSync(path.join(WORKSPACE, 'configs'), {recursive: true, force: true});
+	});
+
+	it('offers the folders in harness/claude/ after the SoloCrew folder’s own and ~/.claude', async () => {
+		const {claudeConfigCandidates} = await import('@electron/main/SoloCrewIpc');
+		const someone = path.join(home, 'someone-else');
+		mkdirSync(path.join(someone, '.claude'), {recursive: true});
+		for (const name of ['writer', 'builder', '.hidden']) mkdirSync(path.join(HARNESS, name), {recursive: true});
+		writeFileSync(path.join(HARNESS, 'not-a-folder'), '');
+		const added = path.join(home, 'work-config');
+		const config = {workspace: WORKSPACE, claudeConfigs: [added], sprite: null, agents: []};
+		await expect(claudeConfigCandidates(config, someone)).resolves.toEqual([
+			path.join(HARNESS, 'steward'),
+			path.join(someone, '.claude'),
+			path.join(HARNESS, 'builder'),
+			path.join(HARNESS, 'writer'),
+			added,
+		]);
+	});
+
+	it('makes a config on this Mac, writes its name’s instructions into it, and offers it', async () => {
+		shared('Shared.\n');
+		const made = (await call(SOLOCREW_CHANNELS.newDeviceConfig, 'local', 'writer')) as {configs: Array<string>};
+		expect(made).toMatchObject({outcome: 'created', config: path.join(HARNESS, 'writer')});
+		expect(made.configs).toContain(path.join(HARNESS, 'writer'));
+		expect(statSync(path.join(HARNESS, 'writer')).mode & 0o777).toBe(0o700);
+		expect(readFileSync(path.join(HARNESS, 'writer', 'CLAUDE.md'), 'utf8')).toMatch(/\nShared\.\n$/);
+		// A folder of that name in another case is the one; steward is the SoloCrew folder's own already.
+		await expect(call(SOLOCREW_CHANNELS.newDeviceConfig, 'local', 'WRITER')).resolves.toMatchObject({
+			outcome: 'exists',
+			config: path.join(HARNESS, 'writer'),
+		});
+		await expect(call(SOLOCREW_CHANNELS.newDeviceConfig, 'local', 'steward')).rejects.toThrow('Invalid config name');
+	});
+
+	it('hands this Mac’s start what writes a managed config’s instructions, and leaves any other config alone', async () => {
+		const paths = soloCrewPaths();
+		const own = path.join(HARNESS, 'steward');
+		mkdirSync(own, {recursive: true});
+		shared('Shared.\n');
+		const record = {applicationId: '1', botId: '2', guildId: '3', channelId: '4', ownerId: '5'};
+		const apiUrl = 'https://chat.example.com/api/v10';
+		await writeSpriteEnv(paths.spriteStateDir, 'MTIzNDU2Nzg5MDEyMzQ1Njc4.GabcDE.fake_token-for-tests_only', apiUrl);
+		const startWith = async (claudeConfig: string) => {
+			const sprite = mergeSprite(null, {...record, claudeConfig, apiUrl});
+			await writeSoloCrewConfig(paths, {workspace: WORKSPACE, claudeConfigs: [claudeConfig], sprite, agents: []});
+			vi.mocked(startSprite).mockResolvedValueOnce(failedStatus);
+			await call(SOLOCREW_CHANNELS.start);
+			await vi.mocked(startSprite).mock.lastCall?.[1].applyConfig?.();
+		};
+		await startWith(own);
+		expect(readFileSync(path.join(own, 'CLAUDE.md'), 'utf8')).toMatch(/\nShared\.\n$/);
+		const elsewhere = path.join(home, 'elsewhere-config');
+		mkdirSync(elsewhere, {recursive: true});
+		await startWith(elsewhere);
+		expect(readdirSync(elsewhere)).toEqual([]);
+	});
+
+	it('lists this Mac’s configs and the names known, and saves a part only from the revision it was read at', async () => {
+		mkdirSync(path.join(HARNESS, 'builder'), {recursive: true});
+		const listed = (await call(SOLOCREW_CHANNELS.configs, 'local')) as {configs: Array<{name: string | null}>};
+		expect(listed).toMatchObject({outcome: 'listed'});
+		expect(listed.configs.map((entry) => entry.name)).toEqual(['steward', 'builder']);
+		await expect(call(SOLOCREW_CHANNELS.configNames)).resolves.toEqual([
+			{name: 'builder', shared: false},
+			{name: 'steward', shared: false},
+		]);
+		const save = {name: 'builder', text: 'Own.\n', revision: null};
+		const saved = (await call(SOLOCREW_CHANNELS.saveConfigInstructions, save)) as {revision: string};
+		expect(saved).toMatchObject({
+			outcome: 'saved',
+			applied: [{device: 'local', outcome: 'applied', configs: [{name: 'builder', instructions: 'current'}]}],
+		});
+		await expect(call(SOLOCREW_CHANNELS.configInstructions, 'builder')).resolves.toEqual({
+			text: 'Own.\n',
+			revision: saved.revision,
+		});
+		await expect(call(SOLOCREW_CHANNELS.saveConfigInstructions, {...save, text: 'Again.\n'})).resolves.toMatchObject({
+			outcome: 'changed',
+			text: 'Own.\n',
+		});
+		// Edited by hand, it stays until SoloCrew's is asked for, which puts it aside.
+		writeFileSync(path.join(HARNESS, 'builder', 'CLAUDE.md'), 'By hand.\n');
+		await expect(call(SOLOCREW_CHANNELS.applyConfig, 'builder', {device: 'local'})).resolves.toMatchObject([
+			{outcome: 'applied', configs: [{instructions: 'edited'}]},
+		]);
+		await expect(
+			call(SOLOCREW_CHANNELS.applyConfig, 'Builder', {device: 'local', replaceEdited: true}),
+		).resolves.toMatchObject([{outcome: 'applied', configs: [{instructions: 'current'}]}]);
+		expect(readdirSync(path.join(HARNESS, 'builder')).filter((name) => name.includes('.edited-'))).toHaveLength(1);
+	});
+
+	it('refuses a name, options or a device it doesn’t take before touching any file', async () => {
+		await expect(call(SOLOCREW_CHANNELS.configInstructions, '../x')).rejects.toThrow('Invalid config name');
+		await expect(call(SOLOCREW_CHANNELS.configInstructions, undefined)).rejects.toThrow('Invalid config name');
+		await expect(call(SOLOCREW_CHANNELS.applyConfig, 'a b')).rejects.toThrow('Invalid config name');
+		await expect(call(SOLOCREW_CHANNELS.applyConfig, 'builder', 'yes')).rejects.toThrow('Invalid apply options');
+		await expect(call(SOLOCREW_CHANNELS.applyConfig, 'builder', {replaceEdited: 1})).rejects.toThrow(
+			'Invalid apply options',
+		);
+		await expect(call(SOLOCREW_CHANNELS.applyConfig, 'builder', {device: randomUUID()})).rejects.toThrow(
+			'Unknown device',
+		);
+		await expect(call(SOLOCREW_CHANNELS.configs, randomUUID())).rejects.toThrow('Unknown device');
+		await expect(
+			call(SOLOCREW_CHANNELS.saveConfigInstructions, {name: '../x', text: 'x', revision: null}),
+		).rejects.toThrow('Invalid config name');
+		expect(existsSync(path.join(WORKSPACE, 'configs'))).toBe(false);
 	});
 });
