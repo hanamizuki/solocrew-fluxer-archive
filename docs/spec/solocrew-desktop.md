@@ -372,6 +372,7 @@ come later.
      lines);
      otherwise, like Dropbox, the other Macs' version stays and this Mac's goes beside it as
      `<name> (conflict <this Mac's name> <YYYY-MM-DD HHMM>)<.ext>` (`… 2`, `… 3` while the name is taken;
+     `<name>` cut at a character's end when the whole would pass the disk's 255 bytes;
      where a folder above it is a file on the other Macs, the folder takes the name). One merge commit
      with both sides as parents, so every commit and its author stays.
   5. **Held**: the folder doesn't move, nothing is pushed and this Mac's commits wait, with the paths in
@@ -388,9 +389,10 @@ come later.
      what the rules leave out is listed first, each by the rule
      it matches (a folder a rule leaves out as one, else each file), into `<history>/info/solocrew-kept.pending`,
      and the round stops when that can't be written. With the lock and its commit still the run's, `git
-     checkout --no-overwrite-ignore -B main <merge>`, after removing the old name of a file renamed as
+     checkout --no-overwrite-ignore -B main <merge>`, after setting aside the old name of a file renamed as
      above when it is as this Mac committed it (git folds only ASCII case, so it would take one renamed by
-     Unicode case for an untracked file in its way) (git refuses, changing nothing, when a file it would
+     Unicode case for an untracked file in its way), back in its place when the checkout fails and nothing
+     took it (git refuses, changing nothing, when a file it would
      change was edited since the commit or an untracked file is in the way; the next round commits the
      edit and tries again). A file it said it switched and didn't write, or deleted and didn't, takes the
      folder back to this Mac's commit, the round held. However the run ends (also after a checkout that

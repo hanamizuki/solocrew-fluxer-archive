@@ -458,6 +458,19 @@ describe.skipIf(GIT === undefined)('syncing with the other Macs', () => {
 			// The next run that makes none keeps saying which it made.
 			expect(sync(mac)).toBe(0);
 			expect([...status(mac).conflicts].sort()).toEqual(made);
+			// A name near the disk's limit of 255 bytes: the copy's name gives way before its suffix, at a
+			// character's end, so it can be written.
+			const long = `${'é'.repeat(124)}.md`;
+			write(path.join(mac.folder, long), 'base\n');
+			expect(sync(mac)).toBe(0);
+			git(other, 'pull', '-q', '--rebase');
+			write(path.join(mac.folder, long), 'from this Mac\n');
+			commit(long, 'from the other Mac\n');
+			expect(sync(mac)).toBe(0);
+			const longCopy = readdirSync(mac.folder).find((name) => name.startsWith('éé') && name.includes('(conflict '));
+			expect(Buffer.byteLength(longCopy ?? '')).toBeLessThanOrEqual(255);
+			expect(readFileSync(path.join(mac.folder, longCopy as string), 'utf8')).toBe('from this Mac\n');
+			expect(readFileSync(path.join(mac.folder, long), 'utf8')).toBe('from the other Mac\n');
 		},
 		SLOW,
 	);

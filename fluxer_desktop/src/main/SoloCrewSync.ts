@@ -207,9 +207,15 @@ config_settings() {
 copy_of() {
 	b=${'$'}{1##*/} d=${'$'}{1%"${'$'}{1##*/}"}
 	case $b in
-	?*.*) printf '%s%s (%s%s).%s' "$d" "${'$'}{b%.*}" "$SOLOCREW_SYNC_COPY" "$2" "${'$'}{b##*.}" ;;
-	*) printf '%s%s (%s%s)' "$d" "$b" "$SOLOCREW_SYNC_COPY" "$2" ;;
+	?*.*) s=${'$'}{b%.*} x=.${'$'}{b##*.} ;;
+	*) s=$b x= ;;
 	esac
+	x=" ($SOLOCREW_SYNC_COPY$2)$x"
+	# A name over 255 bytes can't be written (LC_ALL=C counts bytes): the name before the suffix gives
+	# way, at a character's end.
+	n=$((255 - ${'$'}{#x})); [ "$n" -gt 0 ] || n=1
+	[ "${'$'}{#s}" -le "$n" ] || s=$(printf '%s' "$s" | head -c "$n" | iconv -c -f UTF-8 -t UTF-8)
+	printf '%s%s%s' "$d" "$s" "$x"
 }
 # Whether something has path $1 already: the merge being made, or the folder.
 taken() {
@@ -307,13 +313,19 @@ unrenamed)
 	done; exit 0 ;;
 renamed)
 	# Each path given after the identities file $1 that is, here, the same file as one of those (a name the
-	# switch adds) and as this Mac's commit $2 has it: removed, for git to write it under the new name. git
-	# folds only ASCII case, so it would take one renamed by Unicode case for an untracked file in its way.
+	# switch adds) and as this Mac's commit $2 has it: set aside in the run's folder, and named, for git to
+	# write it under the new name. git folds only ASCII case, so it would take one renamed by Unicode case
+	# for an untracked file in its way.
 	shift 2; ids=$1 c=$2; shift 2
 	for p; do
 		i=$(stat -f '%d:%i' "./$p" 2> /dev/null) && grep -qxF "$i" "$ids" || continue
-		[ "$(g hash-object -- "./$p" 2> /dev/null)" = "$(g rev-parse -q --verify "$c:$p" 2> /dev/null)" ] && rm -f "./$p"
+		[ "$(g hash-object -- "./$p" 2> /dev/null)" = "$(g rev-parse -q --verify "$c:$p" 2> /dev/null)" ] || continue
+		mv -f "./$p" "$t.aside.$(md5 -q -s "$p")" && printf '%s\0' "$p"
 	done; exit 0 ;;
+unaside)
+	# Those set aside above back where they were, unless something is there now (the checkout wrote it).
+	shift 2
+	for p; do [ -e "./$p" ] || [ -L "./$p" ] || mv -f "$t.aside.$(md5 -q -s "$p")" "./$p"; done; exit 0 ;;
 nested)
 	# Of the tracked folders given (parents first), those holding a .git, each with its slash; none inside
 	# one of those in the same call.
@@ -775,8 +787,12 @@ if [ "$new" != "$old" ]; then
 	# commits the edit and tries again. (One that stops after writing the folder, a branch's lock left over
 	# say, leaves the next round to commit what it wrote; the keep list is finished all the same.)
 	xargs -0 /bin/sh "$self" "$home" ident < "$t.added" > "$t.cameid"
-	[ ! -s "$t.cameid" ] || xargs -0 /bin/sh "$self" "$home" renamed "$t.cameid" "$old" < "$t.deleted"
-	g checkout --no-overwrite-ignore -q -B main "$new" 2> "$t.err" || fail "$(err)"
+	: > "$t.aside"
+	[ ! -s "$t.cameid" ] || xargs -0 /bin/sh "$self" "$home" renamed "$t.cameid" "$old" < "$t.deleted" > "$t.aside"
+	if ! g checkout --no-overwrite-ignore -q -B main "$new" 2> "$t.err"; then
+		[ ! -s "$t.aside" ] || xargs -0 /bin/sh "$self" "$home" unaside < "$t.aside"
+		fail "$(err)"
+	fi
 	# What it didn't write all the same (a file locked meanwhile, a full disk): back to this Mac's commit,
 	# with those files as they are, so no later commit takes them for this Mac's change.
 	xargs -0 /bin/sh "$self" "$home" spec ':(literal,top)' < "$t.changes" > "$t.changespec"
