@@ -1303,7 +1303,8 @@ describe.skipIf(!MAC || TMUX === undefined)('an agent on a device', () => {
 			state: 'stopped',
 		});
 		expect(existsSync(entry)).toBe(false);
-	});
+		// Several logins and starts: about 4.5 s alone, past vitest's default 5 s beside the other files.
+	}, 15_000);
 
 	it('installs the plugin again when the copy claude lists for the main folder lost its files', async () => {
 		const {device, config, agent} = await started();
