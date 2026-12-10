@@ -395,6 +395,24 @@ isn't quarantined, so Gatekeeper opens it without notarization; downloaded
 with a browser, it would be blocked. The Mac that uses the app has to reach
 the build Mac over ssh, not the other way round.
 
+A build from before the bot token's rename (#48) reads it only as
+`DISCORD_BOT_TOKEN`: rolled back past it, the app shows the agents and
+Stewards a later build started or saved as not set up. Before starting
+anything, rename the line back in this Mac's state folders (`data/` under
+`SOLOCREW_HOME`, by default `~/.solocrew`, which also keeps this Mac's copy
+of each device agent's and device Steward's token). Only files with the new
+name change, and one that also has an old `DISCORD_BOT_TOKEN` line loses it,
+so exactly one token line, the newer, is left:
+
+```sh
+grep -rl --null --include=.env '^SOLOCREW_BOT_TOKEN=' "${SOLOCREW_HOME:-$HOME/.solocrew}/data" | xargs -0 sed -i '' -e '/^DISCORD_BOT_TOKEN=/d' -e 's/^SOLOCREW_BOT_TOKEN=/DISCORD_BOT_TOKEN=/'
+```
+
+Leave devices as they are: their agents keep running, and start again at
+login, with the login script, plugin copies and `.env` the later build left
+there, and the next start from the app writes the `.env` and login script
+its own build expects.
+
 The app opens on our server. The script reads its https origin,
 `FLUXER_PUBLIC_URL`, from the private env file (`FLUXER_FORK_ENV`, as for the
 phone), with and without `--no-stage`, and stops before building without it. It

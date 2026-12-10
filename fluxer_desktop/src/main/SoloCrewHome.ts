@@ -531,9 +531,11 @@ export const ENV_FILE = '.env';
 const ACCESS_FILE = 'access.json';
 
 /**
- * The bot token from the state folder's .env. The Steward's, data/steward/, falls back to
- * data/sprite/ beside it, where the build before the rename kept the token; the next start writes
- * it into data/steward/. An agent's has no fallback.
+ * The bot token from the state folder's .env, under the name spriteEnvText writes, else under
+ * DISCORD_BOT_TOKEN, where builds before that name kept it, until a start on this Mac or a saved token
+ * writes the file again. The Steward's, data/steward/, falls back to data/sprite/ beside it, where the
+ * build before the rename kept the token; the next start writes it into data/steward/. An agent's has
+ * no fallback.
  */
 export async function readSpriteToken(stateDir: string): Promise<string | null> {
 	const legacy = path.basename(stateDir) === 'steward' ? [path.join(path.dirname(stateDir), 'sprite')] : [];
@@ -545,15 +547,20 @@ export async function readSpriteToken(stateDir: string): Promise<string | null> 
 			if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue;
 			throw error;
 		}
-		const token = /^DISCORD_BOT_TOKEN=(.*)$/m.exec(text)?.[1];
+		const token = (/^SOLOCREW_BOT_TOKEN=(.*)$/m.exec(text) ?? /^DISCORD_BOT_TOKEN=(.*)$/m.exec(text))?.[1];
 		return isBotToken(token) ? token : null;
 	}
 	return null;
 }
 
-/** What the plugin's .env holds: the bot token and the server's API address. */
+/**
+ * What the plugin's .env holds: the bot token and the server's API address. The token goes under a
+ * name only SoloCrew's patched plugin reads (SoloCrewPluginPatch): a copy SoloCrew never patched, such
+ * as an update a session loads with /reload-plugins, finds no token and stops, rather than send it to
+ * Discord.
+ */
 export function spriteEnvText(token: string, apiUrl: string | null): string {
-	const lines = [`DISCORD_BOT_TOKEN=${token}`];
+	const lines = [`SOLOCREW_BOT_TOKEN=${token}`];
 	if (apiUrl !== null) lines.push(`DISCORD_API_URL=${apiUrl}`);
 	return `${lines.join('\n')}\n`;
 }

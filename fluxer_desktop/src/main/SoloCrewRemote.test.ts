@@ -39,7 +39,7 @@ import {
 import {deviceKey, makeDeviceKey} from '@electron/main/SoloCrewDevices';
 import {fsmonitorDaemon, GIT_RULES, gitEnvironment} from '@electron/main/SoloCrewGit';
 import {readSoloCrewConfig, type SoloCrewConfig, soloCrewPaths, writeSoloCrewConfig} from '@electron/main/SoloCrewHome';
-import {FLUXER_ENDPOINT_MARKER} from '@electron/main/SoloCrewPluginPatch';
+import {BOT_TOKEN_MARKER, FLUXER_ENDPOINT_MARKER} from '@electron/main/SoloCrewPluginPatch';
 import {
 	checkOnDevice,
 	createDeviceFolder,
@@ -139,6 +139,8 @@ const world = path.join(root, 'world');
 const STUDIO = 'studio.tailnet.example';
 const USER = 'someone';
 const PLUGIN_SOURCE = readFileSync(path.join(__dirname, '__fixtures__', 'discord-plugin-server.ts.txt'), 'utf8');
+/** A patched copy as a SoloCrew before the token's name left it: without the token edit's line. */
+const withoutTokenEdit = (source: string) => source.replace(/^.*\/\*solocrew-bot-token\*\/\n/m, '');
 // Names and paths with what a shell would read: spaces, both quotes, $, a backslash, a backquote, ; and *.
 const ODD = `Scout "the" 'one' $HOME \\ \`x\`; *`;
 const TOKEN = 'MTIzNDU2Nzg5MDEyMzQ1Njc4.GabcDE.fake_token-for-tests_only';
@@ -1471,7 +1473,7 @@ describe.skipIf(!MAC || TMUX === undefined)('an agent on a device', () => {
 			expect(statSync(path.join(stateDir, file)).mode & 0o777).toBe(0o600);
 		}
 		expect(readFileSync(path.join(stateDir, '.env'), 'utf8')).toBe(
-			`DISCORD_BOT_TOKEN=${TOKEN}\nDISCORD_API_URL=${API_URL}\n`,
+			`SOLOCREW_BOT_TOKEN=${TOKEN}\nDISCORD_API_URL=${API_URL}\n`,
 		);
 		expect(JSON.parse(readFileSync(path.join(stateDir, 'access.json'), 'utf8'))).toEqual({
 			dmPolicy: 'allowlist',
@@ -1481,10 +1483,12 @@ describe.skipIf(!MAC || TMUX === undefined)('an agent on a device', () => {
 		// bun fetched into ~/.solocrew/bin, the plugin installed for the main folder and patched here.
 		expect(readFileSync(path.join(home, '.solocrew', 'bin', 'bun'), 'utf8')).toContain('1.4.5');
 		const server = path.join(config, 'plugins', 'cache', 'claude-plugins-official', 'discord', '0.0.6', 'server.ts');
-		expect(readFileSync(server, 'utf8')).toContain(FLUXER_ENDPOINT_MARKER);
 		expect(statSync(server).mode & 0o777).toBe(0o644);
 		const listed = path.join(config, 'plugins', 'marketplaces', 'discord-dev', 'server.ts');
-		expect(readFileSync(listed, 'utf8')).toContain(FLUXER_ENDPOINT_MARKER);
+		for (const copy of [server, listed]) {
+			expect(readFileSync(copy, 'utf8')).toContain(FLUXER_ENDPOINT_MARKER);
+			expect(readFileSync(copy, 'utf8')).toContain(BOT_TOKEN_MARKER);
+		}
 		// Onboarding done and the main folder trusted, by its real path; the plugin's install changed the
 		// file after it was first read, and that change is kept, read again and merged.
 		const state = JSON.parse(readFileSync(path.join(config, '.claude.json'), 'utf8'));
@@ -1559,6 +1563,27 @@ describe.skipIf(!MAC || TMUX === undefined)('an agent on a device', () => {
 		const spoilers: Array<[() => void, string]> = [
 			[() => writeFileSync(server, PLUGIN_SOURCE), `${server} lacks SoloCrew’s patch`],
 			[() => writeFileSync(listed, PLUGIN_SOURCE), `${listed} lacks SoloCrew’s patch`],
+			// Patched by a SoloCrew before the token's name: it would find no token in the .env a start writes now.
+			[() => writeFileSync(server, withoutTokenEdit(readFileSync(server, 'utf8'))), `${server} lacks SoloCrew’s patch`],
+			// Its .env as a SoloCrew before the token's name wrote it, though another agent's start has patched the
+			// copies since: an unpatched copy loaded later would find the token.
+			[
+				() =>
+					writeFileSync(
+						path.join(home, '.solocrew', 'data', 'agents', agent.id, '.env'),
+						`DISCORD_BOT_TOKEN=${TOKEN}\nDISCORD_API_URL=${API_URL}\n`,
+					),
+				'its .env lacks the bot token under SoloCrew’s name',
+			],
+			// Under both names, as a hand edit could leave it: an unpatched copy would still read the old one.
+			[
+				() =>
+					writeFileSync(
+						path.join(home, '.solocrew', 'data', 'agents', agent.id, '.env'),
+						`SOLOCREW_BOT_TOKEN=${TOKEN}\nDISCORD_BOT_TOKEN=${TOKEN}\nDISCORD_API_URL=${API_URL}\n`,
+					),
+				'its .env still has the bot token under the name Discord’s plugin reads',
+			],
 			[
 				() => {
 					// Listed for the main folder since the start: claude would load it there.
@@ -1586,6 +1611,8 @@ describe.skipIf(!MAC || TMUX === undefined)('an agent on a device', () => {
 		for (const [spoil, said] of spoilers) {
 			rmSync(settings, {force: true});
 			rmSync(own, {force: true});
+			// So what the log says is this login's own.
+			rmSync(log, {force: true});
 			await startOnDevice(fake.tools, paths, device, agentWindow(agent), startOf(agent), SETTING);
 			tmux('kill-server');
 			spoil();
@@ -1644,10 +1671,14 @@ describe.skipIf(!MAC || TMUX === undefined)('an agent on a device', () => {
 		await stopOnDevice(fake.tools, paths, device, agentWindow(agent), SETTING);
 		const server = path.join(config, 'plugins', 'cache', 'claude-plugins-official', 'discord', '0.0.6', 'server.ts');
 		const full = readFileSync(server, 'utf8');
-		// The endpoint without the thread fields, as a SoloCrew before them left it.
-		const older = full.replace(/ {8}chat_id, \/\*thread-metadata\*\/\n.*\n.*\n/, '        chat_id,\n');
+		// The endpoint without the token edit and the thread fields, as a SoloCrew before them left it.
+		const older = withoutTokenEdit(full).replace(
+			/ {8}chat_id, \/\*thread-metadata\*\/\n.*\n.*\n/,
+			'        chat_id,\n',
+		);
 		expect(older).toContain(FLUXER_ENDPOINT_MARKER);
-		expect(older).not.toBe(full);
+		expect(older).not.toContain(BOT_TOKEN_MARKER);
+		expect(older).not.toContain('thread-metadata');
 		writeFileSync(server, older);
 		await startOnDevice(fake.tools, paths, device, agentWindow(agent), startOf(agent), SETTING);
 		expect(readFileSync(server, 'utf8')).toBe(full);
@@ -1910,7 +1941,7 @@ describe.skipIf(!MAC || TMUX === undefined)('a Steward on a device', () => {
 			CLAUDE_CODE_EFFORT_LEVEL: null,
 		});
 		expect(readFileSync(path.join(stateDir, '.env'), 'utf8')).toBe(
-			`DISCORD_BOT_TOKEN=${TOKEN}\nDISCORD_API_URL=${API_URL}\n`,
+			`SOLOCREW_BOT_TOKEN=${TOKEN}\nDISCORD_API_URL=${API_URL}\n`,
 		);
 		expect(JSON.parse(readFileSync(path.join(stateDir, 'access.json'), 'utf8'))).toEqual({
 			dmPolicy: 'allowlist',

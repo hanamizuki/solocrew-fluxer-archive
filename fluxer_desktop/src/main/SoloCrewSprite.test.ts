@@ -276,7 +276,7 @@ describe('the window script, in every login shell', () => {
 			'{',
 			'for a; do printf "arg=%s\\n" "$a"; done',
 			'printf "bun=%s\\n" "$(command -v bun)"',
-			'for name in CLAUDE_CONFIG_DIR DISCORD_BOT_TOKEN DISCORD_ACCESS_MODE DISCORD_STATE_DIR CLAUDE_CODE_EFFORT_LEVEL CLAUDE_CODE_PLUGIN_CACHE_DIR CLAUDE_CODE_PLUGIN_SEED_DIR CLAUDE_CODE_PLUGIN_DIRS; do',
+			'for name in CLAUDE_CONFIG_DIR DISCORD_BOT_TOKEN SOLOCREW_BOT_TOKEN DISCORD_ACCESS_MODE DISCORD_STATE_DIR CLAUDE_CODE_EFFORT_LEVEL CLAUDE_CODE_PLUGIN_CACHE_DIR CLAUDE_CODE_PLUGIN_SEED_DIR CLAUDE_CODE_PLUGIN_DIRS; do',
 			// biome-ignore lint/suspicious/noTemplateCurlyInString: a shell script, not a template
 			'  eval "set=\\${$name+x}"; eval "value=\\${$name}"',
 			'  if [ -n "$set" ]; then printf "%s=%s\\n" "$name" "$value"; else printf "%s unset\\n" "$name"; fi',
@@ -301,6 +301,8 @@ describe('the window script, in every login shell', () => {
 	const inherited = {
 		CLAUDE_CONFIG_DIR: '/somewhere/else',
 		DISCORD_BOT_TOKEN: 'inherited-token',
+		// It would outrank the state folder's .env, whose values the plugin takes only when unset.
+		SOLOCREW_BOT_TOKEN: 'inherited-token',
 		DISCORD_ACCESS_MODE: 'static',
 		CLAUDE_CODE_EFFORT_LEVEL: 'max',
 		CLAUDE_CODE_PLUGIN_CACHE_DIR: '/somewhere/plugins',
@@ -346,6 +348,7 @@ describe('the window script, in every login shell', () => {
 					`bun=${extra}/bun`,
 					`CLAUDE_CONFIG_DIR=${awkward}`,
 					'DISCORD_BOT_TOKEN unset',
+					'SOLOCREW_BOT_TOKEN unset',
 					'DISCORD_ACCESS_MODE unset',
 					`DISCORD_STATE_DIR=${awkward}/state`,
 					'CLAUDE_CODE_EFFORT_LEVEL=max',
@@ -369,6 +372,7 @@ describe('the window script, in every login shell', () => {
 					`bun=${system}/bun`,
 					'CLAUDE_CONFIG_DIR unset',
 					'DISCORD_BOT_TOKEN unset',
+					'SOLOCREW_BOT_TOKEN unset',
 					'DISCORD_ACCESS_MODE unset',
 					'DISCORD_STATE_DIR=/state',
 					'CLAUDE_CODE_EFFORT_LEVEL=max',
@@ -1504,7 +1508,7 @@ describe('checking and starting the Steward, with every command answered by the 
 			const dir = agentStateDir(paths, agent.id);
 			expect(statSync(dir).mode & 0o777).toBe(0o700);
 			expect(statSync(path.join(dir, '.env')).mode & 0o777).toBe(0o600);
-			expect(readFileSync(path.join(dir, '.env'), 'utf8')).toContain(`DISCORD_BOT_TOKEN=${token(agent.id)}\n`);
+			expect(readFileSync(path.join(dir, '.env'), 'utf8')).toContain(`SOLOCREW_BOT_TOKEN=${token(agent.id)}\n`);
 			expect(JSON.parse(readFileSync(path.join(dir, 'access.json'), 'utf8')).groups).toEqual({
 				[agent.channelId]: {requireMention: false, allowFrom: ['5']},
 			});

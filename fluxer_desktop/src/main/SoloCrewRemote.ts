@@ -30,7 +30,7 @@ import {
 	spriteAccessText,
 	spriteEnvText,
 } from '@electron/main/SoloCrewHome';
-import {FLUXER_ENDPOINT_MARKER, patchDiscordPluginSource} from '@electron/main/SoloCrewPluginPatch';
+import {BOT_TOKEN_MARKER, FLUXER_ENDPOINT_MARKER, patchDiscordPluginSource} from '@electron/main/SoloCrewPluginPatch';
 import {
 	AGENT_OPTION,
 	applyConfigFirst,
@@ -702,6 +702,15 @@ state_values
 state_body
 finish`;
 
+/**
+ * A shell test that `file`, a quoted shell word, has the parts of the patch an agent can't start
+ * without: the server's address, and the token under SoloCrew's name, which a copy patched by a build
+ * before that name lacks.
+ */
+function hasPatch(file: string): string {
+	return `{ grep -qF '${FLUXER_ENDPOINT_MARKER}' ${file} && grep -qF '${BOT_TOKEN_MARKER}' ${file}; }`;
+}
+
 // The start itself: the patched plugin copies (each only while it is what was read), every copy
 // checked for the patch, the agent's state folder, then its window in place of an earlier one and the
 // agent on the list the LaunchAgent starts at login. Each file is written beside its place and moved
@@ -719,7 +728,7 @@ while [ "$n" -gt 0 ]; do
 	shift 4; n=$((n - 1))
 done
 patched() {
-	[ ! -f "$1" ] || grep -qF '${FLUXER_ENDPOINT_MARKER}' "$1" ||
+	[ ! -f "$1" ] || ${hasPatch('"$1"')} ||
 		{ echo 'A copy of the Discord plugin isn’t patched for SoloCrew; start the agent again' >&2; exit 3; }
 }
 m=$1; shift
@@ -748,17 +757,22 @@ finish`;
 /**
  * Run at login by the LaunchAgent: each agent the app last started on this Mac (one file each in
  * ~/.solocrew/autostart, written by a start, removed by Stop) starts again in its tmux server, as the
- * start opened it, unless its window is up already or its Discord plugin may not be a patched copy: a
- * settings file names a folder claude loads plugins from, or a copy claude lists for its main folder,
- * or keeps in the config's cache, lacks the patch, or none is there. An update, or a change of the
- * config, since the app's last start could send the bot's token to Discord, so that agent waits for a
- * start from the app, which patches it.
+ * start opened it, unless its window is up already, its .env doesn't hold the token under
+ * SoloCrew's name alone, or its Discord plugin may not be a patched copy: a settings file names a
+ * folder claude loads plugins from, or a copy claude lists for its main folder, or keeps in the
+ * config's cache, lacks the patch, or none is there. An update, or a change of the config, since the
+ * app's last start could send the bot's token to Discord, and a copy patched before the token's name
+ * finds no token. An agent an earlier SoloCrew started keeps the token under the plugin's own name,
+ * where an unpatched copy loaded later would find it, even once another agent's start with the same
+ * config has patched the copies and written this script. So that agent waits for a start from the
+ * app, which patches it and writes its .env.
  */
 const START_AGENTS_SCRIPT = `#!/bin/sh
 # SoloCrew: run at login by the LaunchAgent ${LAUNCH_AGENT}. Starts again the agents the SoloCrew app
 # last started on this Mac, each listed in ~/.solocrew/autostart with the values its window opened with,
-# unless its window is up already or its Discord plugin may not be SoloCrew's patched copy (an update,
-# or a change of its Claude config, since then); the app starts that one.
+# unless its window is up already, an earlier SoloCrew wrote its .env, or its Discord plugin may not
+# be SoloCrew's patched copy (an update, or a change of its Claude config, since then); the app
+# starts that one.
 PATH=/usr/bin:/bin:/usr/sbin:/sbin; export PATH
 unset TMUX_TMPDIR
 umask 077
@@ -766,17 +780,22 @@ log="$HOME/.solocrew/autostart.log"
 windows='${WINDOWS}'
 ${CHECKOUT}
 ${MAIN_OF}
-# Whether the agent is as the app's start left it: Claude Code keys its trust where that start trusted it
-# (a folder that is in a repository since, the SoloCrew folder's say, would stop at the trust dialog; an
-# entry an older app wrote trusted the main folder itself), no settings file (the config's, the Mac's
-# managed settings, the main folder's own and its checkout's) names a folder claude loads plugins from,
-# and every copy claude lists for the main folder, or keeps in the config's cache, has the patch. Says
+# Whether the agent is as the app's start left it: its .env holds the token under SoloCrew's name and
+# not under the plugin's own, Claude Code keys its trust where that start trusted it (a folder that is
+# in a repository since, the SoloCrew folder's say, would stop at the trust dialog; an entry an older
+# app wrote trusted the main folder itself), no settings file (the config's, the Mac's managed
+# settings, the main folder's own and its checkout's) names a folder claude loads plugins from, and
+# every copy claude lists for the main folder, or keeps in the config's cache, has the patch. Says
 # why not in the log.
 verified() (
 	trusted=
 	. "$1"
-	window=$5 config=$6
+	agent=$4 window=$5 config=$6
 	skip() { echo "$(date): $window not started: $1; start it from the SoloCrew app" >> "$log"; exit 1; }
+	e="$HOME/.solocrew/data/agents/$agent/.env"
+	grep -qs '^SOLOCREW_BOT_TOKEN=' "$e" || skip "its .env lacks the bot token under SoloCrew’s name"
+	# Under both names, as only a hand edit leaves it, an unpatched copy would still find the old one.
+	! grep -qs '^DISCORD_BOT_TOKEN=' "$e" || skip "its .env still has the bot token under the name Discord’s plugin reads"
 	root=$(checkout "$main")
 	t=$(main_of "$root")
 	[ "$t" = "${'$'}{trusted:-$(cd -P "$main" 2>/dev/null && /bin/pwd -P)}" ] || skip "Claude Code would ask to trust $t first"
@@ -798,7 +817,7 @@ verified() (
 	for f in "$@" "$config"/plugins/cache/claude-plugins-official/discord/*/server.ts; do
 		[ -f "$f" ] || continue
 		found=1
-		grep -qF '${FLUXER_ENDPOINT_MARKER}' "$f" || skip "$f lacks SoloCrew’s patch"
+		${hasPatch('"$f"')} || skip "$f lacks SoloCrew’s patch"
 	done
 	[ $found = 1 ] || skip "no copy of its Discord plugin is there"
 )
