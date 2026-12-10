@@ -315,7 +315,7 @@ describe('setUpAgent', () => {
 		const server = fakeServer();
 		const agent = await setUpAgent(server.post, server.patch, desktop, request);
 		assert.deepStrictEqual(server.requests, [
-			{path: '/oauth2/applications', body: {name: 'Writer', redirect_uris: []}},
+			{path: '/oauth2/applications', body: {name: 'Writer', redirect_uris: [], username: 'Writer'}},
 			{
 				path: '/oauth2/authorize/consent',
 				body: {client_id: '200', scope: 'bot', guild_id: '300', permissions: SPRITE_PERMISSIONS},
@@ -344,7 +344,7 @@ describe('setUpAgent', () => {
 			{id: agent.id, guildId: '300', ownerId: '100', apiUrl: API_URL},
 			{id: agent.id, channelId: '400', ownerId: '100', apiUrl: API_URL},
 		]);
-		// Then the bot's username from the form, and in the crew the agent's name as its nickname.
+		// And the bot's username from the form, before its channel, and in the crew the agent's name as its nickname.
 		assert.deepStrictEqual(server.patches, [
 			{path: '/oauth2/applications/200/bot', body: {username: 'Writer'}},
 			{path: '/guilds/300/members/200', body: {nick: 'Writer'}},
@@ -357,6 +357,8 @@ describe('setUpAgent', () => {
 		const nick = 'A tavern crew builder with a lon';
 		assert.deepStrictEqual([name.length, nick.length], [40, 32]);
 		await setUpAgent(server.post, server.patch, fakeDesktop(), {...request, name, username: 'Builder'});
+		// Made with it, then given it again, as every try does.
+		assert.deepStrictEqual(server.requests[0]?.body, {name, redirect_uris: [], username: 'Builder'});
 		assert.deepStrictEqual(server.patches, [
 			{path: '/oauth2/applications/200/bot', body: {username: 'Builder'}},
 			{path: '/guilds/300/members/200', body: {nick}},
@@ -598,6 +600,7 @@ describe('AgentSetupState', () => {
 		const desktop = fakeDesktop();
 		const server = fakeServer({refuseUsername: 'Writer'});
 		assert.strictEqual(await creation.create(server.post, server.patch, desktop, request), false);
+		assert.strictEqual(server.channels, 0); // Refused before its channel is made.
 		assert.ok(creation.setup.failure instanceof UsernameRefused);
 		assert.strictEqual(creation.setup.error, USERNAME_REFUSAL);
 		assert.strictEqual(creation.created, null);

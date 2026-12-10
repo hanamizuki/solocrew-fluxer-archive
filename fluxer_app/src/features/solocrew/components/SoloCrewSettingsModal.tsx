@@ -26,7 +26,13 @@ import {Command} from '@app/features/solocrew/components/Command';
 // ponytail: CreateAgentForm and DeviceStewardForm import this file's shared parts too, and
 // DeviceStewardForm CreateAgentForm's. None uses another's exports before render (nothing at the top
 // level of a module), so the cycles are safe; move the shared parts to a file of their own if that changes.
-import {AgentForm, isMine} from '@app/features/solocrew/components/CreateAgentForm';
+import {
+	AgentForm,
+	isMine,
+	keepingBotNames,
+	UsernameField,
+	useUsernameField,
+} from '@app/features/solocrew/components/CreateAgentForm';
 import {DeviceStewardForm} from '@app/features/solocrew/components/DeviceStewardForm';
 import {DevicesPage, deviceLabel, useDevices} from '@app/features/solocrew/components/Devices';
 import styles from '@app/features/solocrew/components/SoloCrewSettingsModal.module.css';
@@ -54,8 +60,10 @@ import {
 	type SpritePost,
 	type SpritePut,
 	type SpriteRemove,
+	type SpriteSetupRequest,
 	setUpSprite,
 	spriteApiUrl,
+	UsernameRefused,
 } from '@app/features/solocrew/SpriteSetup';
 import spriteSetup, {agentRestarts, agentSetup} from '@app/features/solocrew/SpriteSetupState';
 import {type PermissionNote, permissionNotes, pollSequentially} from '@app/features/solocrew/SpriteStatus';
@@ -96,14 +104,14 @@ type SettingsTab = 'folder' | 'sprite' | 'agents' | 'devices';
 const NEW_COMMUNITY = 'new';
 const STATUS_POLL_MS = 5000;
 
-// The agents and Stewards whose new bot no try has added to their crew (or, a Steward's, let into its
-// channel) yet, kept in the app's storage outside any account's, so a restart or signing out still
-// finishes them; here, as the app's storage doesn't load outside the app, where the setup's own modules
-// are tested. Written at once, not after the usual delay: a try marks one before the Mac app saves its
-// new bot's token.
-// ponytail: the write is queued, not awaited, a server round trip before that token is saved, so a crash
+// The agents and Stewards a try has yet to finish once their channel exists (newBots), kept in the app's
+// storage outside any account's, so a restart or signing out still finishes them; here, as the app's
+// storage doesn't load outside the app, where the setup's own modules are tested. Written at once, not
+// after the usual delay: a try marks one before the Mac app saves its new bot's token, or a channel it
+// saves late.
+// ponytail: the write is queued, not awaited, a round trip before that token or channel is saved, so a crash
 // in between loses the mark; keep the mark with the Mac app's record if that ever matters.
-void makePersistent(newBots, AppStorageKey.SOLOCREW_BOTS_TO_ADD, ['botsToAdd'], {
+void makePersistent(newBots, AppStorageKey.SOLOCREW_BOTS_TO_ADD, ['botsToAdd', 'botsToFinish'], {
 	writeDelayMs: 0,
 });
 
@@ -242,10 +250,11 @@ export async function withSignedInPost(
 	// Let go as soon as a switch starts, so the setup never holds one up; its next request stops.
 	ticket.signal.addEventListener('abort', ticket.dispose, {once: true});
 	const signedIn = () => !ticket.isStale && Authentication.currentUserId === ownerId && currentApiUrl() === apiUrl;
-	const post: SpritePost = async <T,>(path: string, body: Record<string, unknown>) =>
-		(await http.post<T>(path, {body})).body;
 	// A refusal of blocked content is said on the page, as each setup and edit says why it stopped: the
-	// generic modal would also say a setup failed that went on without a refused nickname.
+	// generic modal would say it twice, a blocked username under its field included, and would also say
+	// a setup failed that went on without a refused nickname.
+	const post: SpritePost = async <T,>(path: string, body: Record<string, unknown>) =>
+		(await http.post<T>(path, {body, suppressContentBlockedModal: true})).body;
 	const patch: SpritePatch = async <T,>(path: string, body: Record<string, unknown>) =>
 		(await http.patch<T>(path, {body, suppressContentBlockedModal: true})).body;
 	const remove: SpriteRemove = async (path) => (await http.delete(path)).body;
@@ -1121,6 +1130,9 @@ const BotStatusView = observer((props: BotStatusProps) => {
 		((agentSetup.setup.running && agentSetup.agentId === record.id) ||
 			(deviceStewardSetup.setup.running && deviceStewardSetup.stewardId === record.id));
 	const problem = status.problem ?? (isSetUp(record) || elsewhere || creating ? null : 'not-set-up');
+	// Its form finishes a setup that stopped part way or is under way, not Start or Restart here: the Mac app
+	// would run what is saved, such as a bot whose try has yet to give it its username (newBots). Stop stays.
+	const unfinished = !isSetUp(record);
 	const notes =
 		onSkipPermissions === undefined
 			? []
@@ -1183,7 +1195,7 @@ const BotStatusView = observer((props: BotStatusProps) => {
 			)}
 			{notice}
 			<div className={styles.actions} data-flx="solocrew.solo-crew-settings-modal.bot-status-view.actions">
-				{!live && !starting && (
+				{!live && !starting && !unfinished && (
 					<Button
 						small
 						submitting={busy}
@@ -1207,7 +1219,7 @@ const BotStatusView = observer((props: BotStatusProps) => {
 					</Button>
 				)}
 				{/* While it starts, only when an edit asks for one: the Mac app runs it after that start. */}
-				{(live || restartNote) && (
+				{(live || restartNote) && !unfinished && (
 					<Button
 						variant="secondary"
 						small
@@ -1568,6 +1580,13 @@ interface SetupProps extends PageProps {
 	readonly onPick: (folder: string) => void;
 }
 
+/**
+ * What this Mac's Steward's last try asked for, so its setup opened again keeps a username typed there, as
+ * Create an Agent's kept try does.
+ */
+// ponytail: a module variable, read as the setup opens; nothing needs to redraw when it changes.
+let keptSprite: SpriteSetupRequest | null = null;
+
 const SpriteSetupView = observer(({desktop, state, onState, picked, onPick}: SetupProps) => {
 	const {i18n} = useLingui();
 	const claudeConfig = chosenClaudeConfig(picked, state);
@@ -1579,6 +1598,12 @@ const SpriteSetupView = observer(({desktop, state, onState, picked, onPick}: Set
 	);
 	const [communityName, setCommunityName] = useState('SoloCrew');
 	const [name, setName] = useState(state.sprite?.name ?? 'Steward');
+	// The last try's, and its refusal, only for the account and server it was for.
+	const username = useUsernameField(
+		name.trim(),
+		isMine(keptSprite) ? keptSprite : null,
+		isMine(keptSprite) ? spriteSetup.failure : null,
+	);
 	const [skipPermissions, setSkipPermissions] = useState(state.sprite?.skipPermissions ?? false);
 	const settingUp = spriteSetup.running;
 
@@ -1587,34 +1612,32 @@ const SpriteSetupView = observer(({desktop, state, onState, picked, onPick}: Set
 		ownerId !== null &&
 		check.passed &&
 		name.trim() !== '' &&
+		username.valid &&
 		(community !== NEW_COMMUNITY || communityName.trim() !== '');
 
 	const create = async () => {
 		if (!ready || claudeConfig === null || ownerId === null) return;
-		await withSignedInPost(ownerId, (post, apiUrl, _patch, _remove, put) =>
-			spriteSetup.run(
-				(unsaved) =>
-					setUpSprite(
-						post,
-						put,
-						desktop,
-						{
-							claudeConfig,
-							name: name.trim(),
-							ownerId,
-							ownerName: Users.getCurrentUser()?.tag ?? ownerId,
-							apiUrl,
-							community:
-								community === NEW_COMMUNITY
-									? {kind: 'new', name: communityName.trim()}
-									: {kind: 'existing', guildId: community},
-							skipPermissions,
-						},
-						{unsaved},
-					),
+		await withSignedInPost(ownerId, (post, apiUrl, patch, _remove, put) => {
+			const request: SpriteSetupRequest = {
+				claudeConfig,
+				name: name.trim(),
+				username: username.username,
+				usernameTyped: username.typed,
+				ownerId,
+				ownerName: Users.getCurrentUser()?.tag ?? ownerId,
+				apiUrl,
+				community:
+					community === NEW_COMMUNITY
+						? {kind: 'new', name: communityName.trim()}
+						: {kind: 'existing', guildId: community},
+				skipPermissions,
+			};
+			keptSprite = request;
+			return spriteSetup.run(
+				(unsaved) => setUpSprite(post, keepingBotNames(patch), put, desktop, request, {unsaved}),
 				() => desktop.start(),
-			),
-		);
+			);
+		});
 	};
 
 	// Only the account that made the bot, on its server, may finish the setup.
@@ -1677,6 +1700,13 @@ const SpriteSetupView = observer(({desktop, state, onState, picked, onPick}: Set
 				onChange={(event: React.ChangeEvent<HTMLInputElement>) => setName(event.target.value)}
 				data-flx="solocrew.solo-crew-settings-modal.sprite-setup-view.input.set-name"
 			/>
+			{/* Open to change after a try made the bot: Try again gives it what the field shows. */}
+			<UsernameField
+				field={username}
+				description={M.STEWARD_USERNAME_DESCRIPTION_DESCRIPTOR}
+				disabled={settingUp}
+				data-flx="solocrew.solo-crew-settings-modal.sprite-setup-view.username-field"
+			/>
 			<SkipPermissionsChoice
 				checked={skipPermissions}
 				disabled={settingUp}
@@ -1689,7 +1719,8 @@ const SpriteSetupView = observer(({desktop, state, onState, picked, onPick}: Set
 					{i18n._(M.SETTING_UP_DESCRIPTOR)}
 				</p>
 			)}
-			{spriteSetup.error !== null && !settingUp && (
+			{/* A username the server refused is said under its field instead, as in Create an Agent, and only to its account. */}
+			{spriteSetup.error !== null && !settingUp && !(spriteSetup.failure instanceof UsernameRefused) && (
 				<p className={styles.problem} data-flx="solocrew.solo-crew-settings-modal.sprite-setup-view.problem--2">
 					{i18n._(M.SETUP_FAILED_DESCRIPTOR, {error: spriteSetup.error})}
 				</p>
@@ -1765,7 +1796,7 @@ const StewardsPage = observer((props: StewardsPageProps) => {
 		);
 	};
 	// This Mac's Steward's status once it is set up, as before; its setup until then, also while its new bot
-	// is yet to join its crew, where Create adds it.
+	// is yet to join its crew and take its username, where Create does that.
 	const sprite = isSetUp(state.sprite) && !spriteSetup.running ? state.sprite : null;
 	// The line about the mark goes with the marks: shown once any Steward has one, as this Mac's always
 	// does once its status is shown, which is only when it is set up, and above its setup while resident.

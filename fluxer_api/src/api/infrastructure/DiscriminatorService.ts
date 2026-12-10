@@ -40,7 +40,7 @@ interface ResolveUsernameChangeResult {
 	discriminator: number;
 }
 
-class UsernameNotAvailableError extends BadRequestError {
+export class UsernameNotAvailableError extends BadRequestError {
 	constructor() {
 		super({code: APIErrorCodes.USERNAME_NOT_AVAILABLE});
 		this.name = 'UsernameNotAvailableError';

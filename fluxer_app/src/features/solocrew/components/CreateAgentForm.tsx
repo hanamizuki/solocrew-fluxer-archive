@@ -28,7 +28,6 @@ import Permission from '@app/features/permissions/state/Permission';
 import {getPermissionTitleDescriptor} from '@app/features/permissions/utils/PermissionLabelDescriptors';
 import {useDebouncedAsyncResource} from '@app/features/platform/hooks/useDebouncedAsyncResource';
 import {http} from '@app/features/platform/transport/RestTransport';
-import {loadLazyModule} from '@app/features/platform/utils/LazyModuleLoader';
 import {deviceLabel, REACH_LABELS, useDevices} from '@app/features/solocrew/components/Devices';
 import {
 	type AgentDevice,
@@ -51,7 +50,6 @@ import {
 	agentMainFolder,
 	type BotNameProblems,
 	type BotNames,
-	botUsername,
 	canAddAgent,
 	canMakeFolder,
 	chatModeChoices,
@@ -73,8 +71,8 @@ import {
 	needsRestart,
 	type SpritePatch,
 	saveAgentEdit,
+	shownUsername,
 	switchSettings,
-	type Transliterate,
 	type TypedFolder,
 	typedFolder,
 	typedFolderOptions,
@@ -350,10 +348,11 @@ async function readBotNames(guildId: string, botId: string): Promise<BotNames> {
 
 /**
  * `patch`, also putting what the server answers a bot's rename and nickname with into what this window
- * keeps: the server tells other sessions of a stopped bot's new username only through the member update
- * the nickname then makes, which a passive session in a large crew doesn't get, nor the nickname's own.
+ * keeps, for the agent and Steward setups and an agent's edit: the server tells other sessions of a
+ * stopped bot's new username only through the member update a nickname then makes, which a passive
+ * session in a large crew doesn't get, nor the nickname's own, and a Steward's bot gets no nickname.
  */
-function keepingBotNames(patch: SpritePatch): SpritePatch {
+export function keepingBotNames(patch: SpritePatch): SpritePatch {
 	return async <T,>(path: string, body: Record<string, unknown>): Promise<T> => {
 		const answer = await patch<T>(path, body);
 		// Of the setup's and the edit's PATCHes, only the rename sends a username, and the nickname a nick.
@@ -529,6 +528,97 @@ export function CrewChoice({
 	);
 }
 
+/**
+ * A new bot's Username field, as Create an Agent and the Steward tab's setups share it: the username typed,
+ * a kept try's own when it was typed there, else the one `name` gives (botUsername), else nothing, and
+ * Create waits for one. `failure` is the setup's last: the server's refusal of the username the field
+ * holds is said under it, else what keeps Create from going ahead.
+ */
+export function useUsernameField(
+	name: string,
+	kept: {readonly username: string; readonly usernameTyped?: boolean} | null,
+	failure: unknown,
+) {
+	const {i18n} = useLingui();
+	const [typed, setTyped] = useState<string | null>(kept?.usernameTyped ? kept.username : null);
+	const shown = shownUsername(typed, name);
+	const username = shown.trim();
+	const valid = UsernameType.safeParse(shown).success;
+	const refusal = failure instanceof UsernameRefused ? failure : null;
+	const refusalShown = refusal !== null && refusal.username === username;
+	let problem: string | null = null;
+	if (refusalShown) {
+		// A block as the bot is made may be of the name instead, so that one names both (UsernameRefused.nameToo).
+		const descriptor = refusal.nameToo ? M.NAME_OR_USERNAME_REFUSED_DESCRIPTOR : M.USERNAME_REFUSED_DESCRIPTOR;
+		problem = i18n._(descriptor, {username, reason: refusal.message});
+	} else if (typed !== null && !valid) problem = i18n._(M.USERNAME_INVALID_DESCRIPTOR);
+	else if (typed === null && name !== '' && !valid) problem = i18n._(M.USERNAME_NEEDED_DESCRIPTOR);
+	return {
+		shown,
+		setTyped,
+		valid,
+		/** What a try sends, and whether it was typed, which a kept try keeps. */
+		username,
+		typed: typed !== null,
+		/** Whether the setup stopped at the server refusing a username, which the field, not the page, says. */
+		refused: refusal !== null,
+		refusalShown,
+		problem,
+	};
+}
+
+/** The Username field useUsernameField keeps, with `description` under it, then what it says is wrong. */
+export function UsernameField({
+	field,
+	description,
+	disabled,
+}: {
+	field: ReturnType<typeof useUsernameField>;
+	description: MessageDescriptor;
+	disabled: boolean;
+}) {
+	const {i18n} = useLingui();
+	const problemId = useId();
+	// The server's refusal is brought into view and read out as it comes: the form's Try again, where the
+	// try started, may be far below the field.
+	const problem = useRef<HTMLParagraphElement>(null);
+	useEffect(() => {
+		if (field.refusalShown) problem.current?.scrollIntoView({block: 'nearest'});
+	}, [field.refusalShown]);
+	return (
+		<>
+			<Input
+				label={i18n._(USERNAME_DESCRIPTOR)}
+				value={field.shown}
+				maxLength={32}
+				disabled={disabled}
+				onChange={(event: React.ChangeEvent<HTMLInputElement>) => field.setTyped(event.target.value)}
+				spellCheck={false}
+				autoCapitalize="none"
+				autoCorrect="off"
+				autoComplete="off"
+				aria-invalid={field.problem !== null}
+				aria-describedby={field.problem === null ? undefined : problemId}
+				data-flx="solocrew.create-agent-form.input.set-username"
+			/>
+			<p className={styles.description} data-flx="solocrew.create-agent-form.username-description">
+				{i18n._(description)}
+			</p>
+			{field.problem !== null && (
+				<p
+					id={problemId}
+					ref={problem}
+					role={field.refusalShown ? 'alert' : undefined}
+					className={styles.problem}
+					data-flx="solocrew.create-agent-form.username-problem"
+				>
+					{field.problem}
+				</p>
+			)}
+		</>
+	);
+}
+
 const NewAgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktopAPI; onStartOver: () => void}) => {
 	const {i18n} = useLingui();
 	const footer = useContext(ModalFooterContext);
@@ -538,14 +628,6 @@ const NewAgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktop
 	const created = isMine(agentSetup.created) ? agentSetup.created : null;
 	const [guildId, setGuildId] = useState<string | null>(kept?.guildId ?? null);
 	const [name, setName] = useState(kept?.name ?? '');
-	// The username typed, a kept try's own when typed there, or null while it follows the name by the
-	// server's rule, whose transliteration loads as the form opens.
-	const [typedUsername, setTypedUsername] = useState<string | null>(kept?.usernameTyped ? kept.username : null);
-	const [rule, setRule] = useState<{readonly transliterate: Transliterate} | 'failed' | null>(null);
-	useEffect(() => {
-		// A dynamic import, so the package comes in a chunk of its own, out of the app's first load.
-		loadLazyModule(() => import('transliteration')).then(setRule, () => setRule('failed'));
-	}, []);
 	// The settings besides the crew and the name, a kept try's own when the form opens on one.
 	const [settings, setSettings] = useState<AgentSettings>(kept ?? NEW_AGENT_SETTINGS);
 	const devices = useDevices(desktop);
@@ -604,17 +686,15 @@ const NewAgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktop
 	// names that differ only in case or Unicode form share a folder on the Mac's disk.
 	const others = [...agents.filter((agent) => agent.id !== continued?.id), ...(state?.stewards ?? [])];
 	const nameTaken = isNameTaken(trimmed, others);
-	// The username the server would give a bot of this name, until one is typed; none for a name it
-	// can't make one from, or while the rule loads (or when it couldn't).
-	const suggested = rule === null || rule === 'failed' ? null : botUsername(trimmed, rule.transliterate);
-	const username = typedUsername ?? suggested ?? '';
+	// A username the server refused is said under the field, which stays open to change for Try again.
+	const username = useUsernameField(trimmed, kept, error === null ? null : agentSetup.setup.failure);
 	const offeredModes = chatModeChoices(continued);
 	// Each field says what keeps Create from going ahead under it; Create waits for all of them.
 	const valid = {
 		// The crew the setup uses: the one picked, or the channel's once it has one, whichever is picked.
 		crew: crewAllowed,
 		name: trimmed !== '' && usableName && !nameTaken,
-		username: UsernameType.safeParse(username).success,
+		username: username.valid,
 		chatMode: offeredModes.includes(settings.chatMode),
 		config: claudeConfig !== null && check.passed,
 		model: modelProblem(settings.model, subscription) === null,
@@ -649,8 +729,8 @@ const NewAgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktop
 		await withSignedInPost(ownerId, (post, apiUrl, patch) =>
 			agentSetup.create(post, keepingBotNames(patch), desktop, {
 				name: trimmed,
-				username: username.trim(),
-				usernameTyped: typedUsername !== null,
+				username: username.username,
+				usernameTyped: username.typed,
 				device,
 				claudeConfig,
 				chatMode,
@@ -669,17 +749,9 @@ const NewAgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktop
 
 	// A try's status leads the page, above fields that load and grow below it; a failure is brought
 	// into view, as the page is long and the footer's Try again may be pressed far down it. A username
-	// the server refused is said under its field instead, which stays open to change for Try again.
+	// the server refused is said under its field instead, which brings it into view and stays open to
+	// change for Try again.
 	const failure = useRef<HTMLParagraphElement>(null);
-	const usernameProblemId = useId();
-	const usernameRefused = error !== null && agentSetup.setup.failure instanceof UsernameRefused;
-	const refusalShown = usernameRefused && username.trim() === kept?.username;
-	let usernameProblem: string | null = null;
-	if (refusalShown) usernameProblem = i18n._(M.USERNAME_REFUSED_DESCRIPTOR, {username: username.trim(), reason: error});
-	else if (typedUsername !== null && !valid.username) usernameProblem = i18n._(M.USERNAME_INVALID_DESCRIPTOR);
-	else if (typedUsername === null && trimmed !== '' && rule !== null && suggested === null) {
-		usernameProblem = i18n._(M.USERNAME_NEEDED_DESCRIPTOR);
-	}
 	useEffect(() => {
 		if (error !== null && !creating) failure.current?.scrollIntoView({block: 'nearest'});
 	}, [error, creating]);
@@ -743,7 +815,7 @@ const NewAgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktop
 			)}
 			{error !== null && !creating && (
 				<>
-					{!usernameRefused && (
+					{!username.refused && (
 						<p ref={failure} className={styles.problem} data-flx="solocrew.create-agent-form.problem--6">
 							{i18n._(M.SETUP_FAILED_DESCRIPTOR, {error})}
 						</p>
@@ -827,33 +899,12 @@ const NewAgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktop
 			)}
 
 			{/* Open to change after a try made the bot, unlike the name: Try again sends what it shows. */}
-			<Input
-				label={i18n._(USERNAME_DESCRIPTOR)}
-				value={username}
-				maxLength={32}
+			<UsernameField
+				field={username}
+				description={M.USERNAME_DESCRIPTION_DESCRIPTOR}
 				disabled={state === null || creating}
-				onChange={(event: React.ChangeEvent<HTMLInputElement>) => setTypedUsername(event.target.value)}
-				spellCheck={false}
-				autoCapitalize="none"
-				autoCorrect="off"
-				autoComplete="off"
-				aria-invalid={usernameProblem !== null}
-				aria-describedby={usernameProblem === null ? undefined : usernameProblemId}
-				data-flx="solocrew.create-agent-form.input.set-username"
+				data-flx="solocrew.create-agent-form.new-agent-form.username-field"
 			/>
-			<p className={styles.description} data-flx="solocrew.create-agent-form.username-description">
-				{i18n._(M.USERNAME_DESCRIPTION_DESCRIPTOR)}
-			</p>
-			{usernameProblem !== null && (
-				<p
-					id={usernameProblemId}
-					ref={refusalShown ? failure : undefined}
-					className={styles.problem}
-					data-flx="solocrew.create-agent-form.username-problem"
-				>
-					{usernameProblem}
-				</p>
-			)}
 
 			{/* Afresh for another device or unfinished agent: what was typed is that Mac's path, for that agent. */}
 			<AgentSettingsFields

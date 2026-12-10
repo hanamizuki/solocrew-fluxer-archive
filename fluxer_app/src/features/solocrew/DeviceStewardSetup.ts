@@ -8,10 +8,12 @@
 // continues an agent by its name. The setup outlives the form that started it, which may close while
 // it runs.
 
+import {newBots} from '@app/features/solocrew/NewBots';
 import {
 	givesAnotherBot,
 	isSetUp,
 	recorder,
+	type SpritePatch,
 	type SpritePost,
 	type SpritePut,
 	setUpBot,
@@ -53,6 +55,10 @@ export interface DeviceStewardSetupRequest {
 	readonly name: string;
 	/** Whether the user typed the name instead of taking `<device name>-steward`; only the form reads it. */
 	readonly nameTyped?: boolean;
+	/** The username its bot gets, which its channel and direct messages show. */
+	readonly username: string;
+	/** Whether the user typed the username: one they didn't follows the name when a retry changes it. */
+	readonly usernameTyped?: boolean;
 	readonly claudeConfig: string;
 	/** The crew its bot joins, where its channel is made. */
 	readonly guildId: string;
@@ -64,13 +70,15 @@ export interface DeviceStewardSetupRequest {
 }
 
 /**
- * Saves the Steward, then makes its bot, named after it, adds the bot to the crew with the Steward's
- * permissions and gives it a text channel named after it that only the owner and the bot see, as this
- * Mac's Steward's (stewardChannelBody); `put` lets a bot made to replace a lost token into it. With `id`
- * it continues that Steward, whose saved bot, crew and channel it keeps.
+ * Saves the Steward, then makes its bot, named after it with the username asked for, adds the bot to the
+ * crew with the Steward's permissions and gives it a text channel named after it that only the owner and
+ * the bot see, as this Mac's Steward's (stewardChannelBody); `put` lets a bot made to replace a lost token
+ * into it. With `id` it continues that Steward, whose saved bot, crew and channel it keeps; its username is
+ * set on every try.
  */
 export async function setUpDeviceSteward(
 	post: SpritePost,
+	patch: SpritePatch,
 	put: SpritePut,
 	desktop: Pick<SoloCrewDesktopAPI, 'saveDeviceSteward' | 'stopDeviceSteward'>,
 	request: DeviceStewardSetupRequest,
@@ -104,6 +112,9 @@ export async function setUpDeviceSteward(
 	const {unsaved} = options;
 	if (unsaved !== undefined) {
 		if (unsaved.id === undefined || unsaved.id === options.id) {
+			// Its kept channel is saved before the settings, so the Steward is marked unfinished (newBots) first:
+			// otherwise it would look set up if this try stopped before giving the bot its username.
+			if (unsaved.id !== undefined && unsaved.channelId !== undefined) newBots.markToFinish(unsaved.id, true);
 			// What the last try got for this Steward goes first: going on without it would make it again.
 			await save(unsaved, true);
 		} else if (!strandsBot(known.get(unsaved.id), unsaved)) {
@@ -114,7 +125,7 @@ export async function setUpDeviceSteward(
 		}
 		options.onReplayed?.();
 	}
-	const {device, name, claudeConfig, guildId, ownerId, ownerName, apiUrl, skipPermissions} = request;
+	const {device, name, username, claudeConfig, guildId, ownerId, ownerName, apiUrl, skipPermissions} = request;
 	const steward = await record(
 		{
 			...(options.id === undefined ? {} : {id: options.id}),
@@ -130,12 +141,14 @@ export async function setUpDeviceSteward(
 	);
 	return setUpBot(
 		post,
+		patch,
 		steward,
 		// A Steward on a device never makes its crew, and the Mac app refuses a key it doesn't have. Each
 		// result goes with its owner, so the Mac app never records it under another account.
 		({guildCreated: _made, ...result}) => record({...result, id: steward.id, ownerId, apiUrl}, true),
 		{
 			name,
+			username,
 			community: {kind: 'existing', guildId},
 			channelName: name,
 			chatMode: null,
@@ -165,6 +178,7 @@ export class DeviceStewardSetupState {
 
 	async create(
 		post: SpritePost,
+		patch: SpritePatch,
 		put: SpritePut,
 		desktop: Pick<SoloCrewDesktopAPI, 'state' | 'saveDeviceSteward' | 'startDeviceSteward' | 'stopDeviceSteward'>,
 		request: DeviceStewardSetupRequest,
@@ -184,7 +198,7 @@ export class DeviceStewardSetupState {
 				if (continued?.applicationId != null && continued.name !== request.name) {
 					throw new Error(`The Steward’s bot was already made as ${continued.name}, so the Steward keeps that name.`);
 				}
-				return setUpDeviceSteward(post, put, desktop, request, {
+				return setUpDeviceSteward(post, patch, put, desktop, request, {
 					id: continued?.id,
 					unsaved: kept,
 					stewards,
