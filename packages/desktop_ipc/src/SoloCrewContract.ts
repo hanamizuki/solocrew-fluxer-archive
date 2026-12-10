@@ -63,6 +63,9 @@ export const SOLOCREW_CHANNELS = {
 	keysOn: 'solocrew:keys-on',
 	checkConfig: 'solocrew:check-config',
 	lmStudioModels: 'solocrew:lm-studio-models',
+	github: 'solocrew:github',
+	workspaceSync: 'solocrew:workspace-sync',
+	connectWorkspace: 'solocrew:connect-workspace',
 } as const;
 
 /** What the user installs; the macOS app fetches bun itself when the Mac has none. */
@@ -927,4 +930,132 @@ export interface SoloCrewDesktopAPI {
 	): Promise<SoloCrewConfigCheck>;
 	/** The LLMs LM Studio has on this Mac (`local`) or a paired device, for an agent there; 15 seconds at most. */
 	lmStudioModels(device: SoloCrewDevice): Promise<SoloCrewLmStudioModels>;
+	/** Whether this Mac's GitHub CLI is signed in, as whom, and may make repositories. */
+	github(): Promise<SoloCrewGitHub>;
+	/** Where the SoloCrew folder syncs to, and what its sync last did. */
+	workspaceSync(): Promise<SoloCrewWorkspaceSync>;
+	/**
+	 * Connects the SoloCrew folder to the private GitHub repository `repository`, a name under the signed-in
+	 * account; with none, goes on with the one being connected (or adds this Mac's key to it again), else
+	 * the default one.
+	 */
+	connectWorkspace(repository?: string): Promise<SoloCrewConnect>;
+}
+
+// fork: the SoloCrew folder's sync with a private GitHub repository (SoloCrewSync).
+
+/**
+ * Whether this Mac is signed in to GitHub with the GitHub CLI (gh), whose sign-in makes the SoloCrew
+ * folder's private repository and adds each Mac's key to it. `missing`: gh isn't installed. `signed-out`:
+ * gh has no working sign-in for github.com. `no-repo-scope`: signed in, without the `repo` scope making a
+ * repository needs. `failed`: gh couldn't say (GitHub didn't answer, or gh is too old); `reason` says why.
+ */
+export type SoloCrewGitHub =
+	| {readonly state: 'missing' | 'signed-out'}
+	| {readonly state: 'no-repo-scope' | 'signed-in'; readonly account: string}
+	| {readonly state: 'failed'; readonly reason: string};
+
+/** The SoloCrew folder's GitHub repository, as config.json records it, and how far connecting it got. */
+export interface SoloCrewWorkspaceRemote {
+	/** The GitHub account it was connected with. */
+	readonly account: string;
+	/** `owner/name`. */
+	readonly repository: string;
+	/** `repository`: it is there; `key`: this Mac's deploy key is on it; `connected`: the folder was pushed. */
+	readonly state: 'repository' | 'key' | 'connected';
+}
+
+/**
+ * Why the sync leaves a path out on this Mac. `repository`: a folder with a .git of its own. `large`: a
+ * file over 100 MB. `key`: a file named as keys and sign-ins are. `config`: a Claude config the app knows,
+ * inside the SoloCrew folder outside harness/claude/. `secret`: a config's settings.json with values in its
+ * env, which stay on this Mac. `rule`: one a rule left out until another Mac's change to a .gitignore
+ * stopped it, or a tracked one the folder's built-in rules leave out (committed by hand, say), kept here.
+ */
+export type SoloCrewLeftOut = 'repository' | 'large' | 'key' | 'config' | 'secret' | 'rule';
+export const SOLOCREW_LEFT_OUT: ReadonlyArray<SoloCrewLeftOut> = [
+	'repository',
+	'large',
+	'key',
+	'config',
+	'secret',
+	'rule',
+];
+
+/** What holds the sync's merge back, and this Mac's commits with it, by why; each empty while nothing does. */
+export interface SoloCrewSyncHeld {
+	/** Paths the other Macs added where this Mac has something of its own: a file, a clone, a config folder. */
+	readonly inTheWay: ReadonlyArray<string>;
+	/** Paths this Mac keeps at its last committed version (too big, an env, a config) the other Macs changed. */
+	readonly kept: ReadonlyArray<string>;
+	/** Paths the other Macs changed that this Mac can't write: locked in Finder, or in a folder it can't write. */
+	readonly locked: ReadonlyArray<string>;
+}
+
+/** What the SoloCrew folder's last sync did, from its status file. */
+export interface SoloCrewSyncStatus {
+	/** When the last run started (ISO). */
+	readonly lastRun: string;
+	/** When the last run that ended well ended, null before one did. */
+	readonly lastSuccess: string | null;
+	/** Why the last run failed, one line; null when it ended well. */
+	readonly lastError: string | null;
+	/**
+	 * Whether GitHub turned this Mac's key away at the last run: it deletes a deploy key when the GitHub CLI
+	 * sign-in that added it is revoked, and connecting again adds it back.
+	 */
+	readonly keyRefused: boolean;
+	/** The paths, relative to the SoloCrew folder, the sync leaves out on this Mac, by why. */
+	readonly leftOut: Readonly<Record<SoloCrewLeftOut, ReadonlyArray<string>>>;
+	/** What holds the merge back this round; this Mac's commits wait with it. */
+	readonly held: SoloCrewSyncHeld;
+	/** The conflict copies the last run that made any made, relative to the SoloCrew folder. */
+	readonly conflicts: ReadonlyArray<string>;
+}
+
+export interface SoloCrewWorkspaceSync {
+	/** null while the folder isn't connected to GitHub, nor being connected. */
+	readonly remote: SoloCrewWorkspaceRemote | null;
+	/** null before the sync first ran. */
+	readonly status: SoloCrewSyncStatus | null;
+}
+
+/**
+ * What connecting the SoloCrew folder to GitHub came to. `not-empty`: the repository has something in it
+ * already; `public`: it is public. Either way nothing was done, and another name may be tried. `failed`:
+ * a step failed; trying again continues from it.
+ */
+export type SoloCrewConnect =
+	| {readonly outcome: 'connected'}
+	| {readonly outcome: 'not-empty' | 'public'; readonly repository: string}
+	| {readonly outcome: 'failed'; readonly reason: string};
+
+// A GitHub repository's name: letters, digits, ., - and _, 100 at most.
+const REPOSITORY_NAME = /^[A-Za-z0-9._-]{1,100}$/;
+// A GitHub login: letters, digits and inner hyphens, 39 at most.
+const GITHUB_ACCOUNT = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
+
+/**
+ * Whether GitHub takes `value` as a new repository's name as it is, as the form and the main process both
+ * check it: not . or .., nor ending in .git.
+ */
+export function isRepositoryName(value: unknown): value is string {
+	return (
+		typeof value === 'string' &&
+		REPOSITORY_NAME.test(value) &&
+		value !== '.' &&
+		value !== '..' &&
+		!value.toLowerCase().endsWith('.git')
+	);
+}
+
+export function isGitHubAccount(value: unknown): value is string {
+	return typeof value === 'string' && GITHUB_ACCOUNT.test(value);
+}
+
+/** `owner/name`, as GitHub names a repository. */
+export function isRepositoryFullName(value: unknown): value is string {
+	if (typeof value !== 'string') return false;
+	const [owner, name, ...rest] = value.split('/');
+	return rest.length === 0 && isGitHubAccount(owner) && isRepositoryName(name);
 }

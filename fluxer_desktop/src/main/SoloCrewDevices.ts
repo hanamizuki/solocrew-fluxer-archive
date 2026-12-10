@@ -74,7 +74,7 @@ const LOGINS = {
 // holds it in any login shell.
 const PUBLIC_KEY = /^ssh-ed25519 [A-Za-z0-9+/]+={0,2} solocrew@[A-Za-z0-9.-]+$/;
 // ssh splits these paths at spaces and expands % and ${…} in them; ~/.solocrew has none of them.
-const SSH_UNSAFE_PATH = /[\s"'\\%$]/;
+export const SSH_UNSAFE_PATH = /[\s"'\\%$]/;
 // A network interface's name (lo0, utun4), as it goes into the ProxyCommand line.
 const INTERFACE_NAME = /^[A-Za-z0-9]+$/;
 const TAILSCALE_DOWN = 'Tailscale isn’t up on this Mac';

@@ -49,6 +49,7 @@ import {
 	startSprite,
 	stopSprite,
 } from '@electron/main/SoloCrewSprite';
+import {connectWorkspace, startSync} from '@electron/main/SoloCrewSync';
 import {
 	SOLOCREW_CHANNELS,
 	type SoloCrewAgent,
@@ -142,6 +143,13 @@ vi.mock('@electron/main/SoloCrewGit', async (importOriginal) => ({
 	installGit: vi.fn(),
 	makeRepository: vi.fn(async () => ({state: 'repository'})),
 }));
+// The folder's sync, which SoloCrewSync's own tests run with fakes for launchctl and GitHub: here only the calls.
+vi.mock('@electron/main/SoloCrewSync', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@electron/main/SoloCrewSync')>()),
+	startSync: vi.fn(async () => undefined),
+	githubAccount: vi.fn(async () => ({state: 'signed-out'})),
+	connectWorkspace: vi.fn(),
+}));
 
 // The pairs the code that hands keys to starts would give, and the starts it was told of: no pair but in the
 // tests that set some.
@@ -206,6 +214,61 @@ describe('registerSoloCrewHandlers', () => {
 		const state = (await handlers.get(SOLOCREW_CHANNELS.chooseWorkspace)?.({trusted: true})) as SoloCrewState;
 		expect(state.workspace).toBe(picked);
 		expect(existsSync(picked)).toBe(true);
+		await writeSoloCrewConfig(soloCrewPaths(), {workspace: WORKSPACE, claudeConfigs: [], sprite: null, agents: []});
+	});
+
+	it('starts the SoloCrew folder’s sync as soon as it has a history, with this Mac’s Claude configs', async () => {
+		vi.mocked(startSync).mockClear();
+		await handlers.get(SOLOCREW_CHANNELS.state)?.({trusted: true});
+		expect(startSync).toHaveBeenCalledWith(
+			soloCrewPaths(),
+			WORKSPACE,
+			expect.arrayContaining([path.join(WORKSPACE, 'harness', 'claude', 'steward')]),
+			[],
+		);
+		// Not without one; reading the state still answers when starting it fails.
+		vi.mocked(startSync).mockClear();
+		vi.mocked(makeRepository).mockResolvedValueOnce({state: 'missing'});
+		await handlers.get(SOLOCREW_CHANNELS.state)?.({trusted: true});
+		expect(startSync).not.toHaveBeenCalled();
+		vi.mocked(startSync).mockRejectedValueOnce(Object.assign(new Error('launchctl'), {code: 'EIO'}));
+		await expect(handlers.get(SOLOCREW_CHANNELS.state)?.({trusted: true})).resolves.toMatchObject({
+			git: {state: 'repository'},
+		});
+	});
+
+	it('connects the folder to GitHub, saving each step, and drops the connection when the folder changes', async () => {
+		const remote = {account: 'someone', repository: 'someone/solocrew-workspace', state: 'key'} as const;
+		vi.mocked(connectWorkspace).mockImplementationOnce(async (_paths, name, recorded, save) => {
+			expect([name, recorded]).toEqual(['solocrew-workspace', null]);
+			await save(remote);
+			return {outcome: 'failed', reason: 'GitHub: Resource not accessible'};
+		});
+		await expect(
+			handlers.get(SOLOCREW_CHANNELS.connectWorkspace)?.({trusted: true}, 'solocrew-workspace'),
+		).resolves.toEqual({
+			outcome: 'failed',
+			reason: 'GitHub: Resource not accessible',
+		});
+		await expect(handlers.get(SOLOCREW_CHANNELS.workspaceSync)?.({trusted: true})).resolves.toEqual({
+			remote,
+			status: null,
+		});
+		// Trying again continues from what was saved.
+		vi.mocked(connectWorkspace).mockImplementationOnce(async (_paths, _name, recorded, save) => {
+			expect(recorded).toEqual(remote);
+			await save({...remote, state: 'connected'});
+			return {outcome: 'connected'};
+		});
+		await expect(handlers.get(SOLOCREW_CHANNELS.connectWorkspace)?.({trusted: true}, 'x')).resolves.toEqual({
+			outcome: 'connected',
+		});
+		expect((await readSoloCrewConfig(soloCrewPaths())).workspaceRemote).toEqual({...remote, state: 'connected'});
+		// Another folder's history has no remote.
+		const picked = path.join(home, 'Picked', 'Synced');
+		vi.mocked(dialog.showOpenDialog).mockResolvedValueOnce({canceled: false, filePaths: [picked]});
+		await handlers.get(SOLOCREW_CHANNELS.chooseWorkspace)?.({trusted: true});
+		expect((await readSoloCrewConfig(soloCrewPaths())).workspaceRemote).toBeUndefined();
 		await writeSoloCrewConfig(soloCrewPaths(), {workspace: WORKSPACE, claudeConfigs: [], sprite: null, agents: []});
 	});
 

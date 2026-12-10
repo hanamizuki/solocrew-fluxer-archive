@@ -88,6 +88,11 @@ vi.mock('@electron/main/SoloCrewRemote', async (importOriginal) => ({
 	...(await importOriginal<typeof import('@electron/main/SoloCrewRemote')>()),
 	repositoryOnDevice: vi.fn(async () => ({state: 'repository'})),
 }));
+// The folder's sync, which SoloCrewSync's own tests run: never launchctl from here.
+vi.mock('@electron/main/SoloCrewSync', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@electron/main/SoloCrewSync')>()),
+	startSync: vi.fn(async () => undefined),
+}));
 vi.mock('@electron/main/SoloCrewGit', async (importOriginal) => ({
 	...(await importOriginal<typeof import('@electron/main/SoloCrewGit')>()),
 	makeRepository: async () => ({state: 'repository'}),

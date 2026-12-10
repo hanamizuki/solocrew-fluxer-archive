@@ -51,6 +51,11 @@ vi.mock('electron', () => ({
 	},
 }));
 vi.mock('@electron/main/PrivilegedRendererDocuments', () => ({requirePrivilegedRendererDocumentSender: () => {}}));
+// The folder's sync, which SoloCrewSync's own tests run: never launchctl from here.
+vi.mock('@electron/main/SoloCrewSync', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@electron/main/SoloCrewSync')>()),
+	startSync: vi.fn(async () => undefined),
+}));
 vi.mock('@electron/common/Logger', () => ({
 	createChildLogger: () => ({info() {}, warn() {}, error() {}, debug() {}}),
 }));

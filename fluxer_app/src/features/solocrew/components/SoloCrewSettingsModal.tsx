@@ -40,6 +40,12 @@ import {DeviceStewardForm} from '@app/features/solocrew/components/DeviceSteward
 import {DevicesPage, deviceLabel, useDevices} from '@app/features/solocrew/components/Devices';
 import styles from '@app/features/solocrew/components/SoloCrewSettingsModal.module.css';
 import {
+	NotSyncedLine,
+	SyncReadFailed,
+	useWorkspaceSync,
+	WorkspaceSyncStatus,
+} from '@app/features/solocrew/components/WorkspaceGitHub';
+import {
 	type DeviceInstall,
 	deviceInstalls,
 	gitInstall,
@@ -70,6 +76,7 @@ import {
 } from '@app/features/solocrew/SpriteSetup';
 import spriteSetup, {agentRestarts, agentSetup} from '@app/features/solocrew/SpriteSetupState';
 import {type PermissionNote, permissionNotes, pollSequentially} from '@app/features/solocrew/SpriteStatus';
+import {isConnected, offersConnecting, workspaceConnect} from '@app/features/solocrew/WorkspaceSync';
 import {Button} from '@app/features/ui/button/Button';
 import {Checkbox} from '@app/features/ui/checkbox/Checkbox';
 import * as ModalCommands from '@app/features/ui/commands/ModalCommands';
@@ -1008,6 +1015,31 @@ const FolderPage = observer(({desktop, state, onState}: PageProps) => {
 			setChecking('failed');
 		}
 	};
+	// fork: where the folder syncs to, and what its sync last did.
+	const {sync, failed: syncFailed, reload} = useWorkspaceSync(desktop);
+	const devices = useDevices(desktop);
+	const changeFolder = async () => {
+		onState(await desktop.chooseWorkspace());
+		// Another folder's history isn't connected: what the last connect said was this one's.
+		workspaceConnect.forget();
+		reload();
+	};
+	const remote = sync?.remote ?? null;
+	// Another folder has a history of its own, not connected: the one connected now is said first.
+	const askToChange = () => {
+		if (!isConnected(sync) || remote === null) return void changeFolder();
+		ModalCommands.push(
+			ModalCommands.modal(() => (
+				<ConfirmModal
+					title={i18n._(M.CHANGE_CONNECTED_TITLE_DESCRIPTOR)}
+					description={i18n._(M.CHANGE_CONNECTED_DESCRIPTOR, {repository: remote.repository})}
+					primaryText={i18n._(M.CHANGE_CONNECTED_CONFIRM_DESCRIPTOR)}
+					onPrimary={() => void changeFolder()}
+					data-flx="solocrew.solo-crew-settings-modal.ask-to-change.confirm-modal"
+				/>
+			)),
+		);
+	};
 	const {git} = state;
 	let gitLine = i18n._(M.FOLDER_GIT_REPOSITORY_DESCRIPTOR);
 	if (git.state === 'missing') gitLine = i18n._(M.FOLDER_GIT_MISSING_DESCRIPTOR);
@@ -1027,7 +1059,9 @@ const FolderPage = observer(({desktop, state, onState}: PageProps) => {
 				<Button
 					variant="secondary"
 					small
-					onClick={async () => onState(await desktop.chooseWorkspace())}
+					// While a connect runs, the folder it connects stays.
+					disabled={workspaceConnect.running}
+					onClick={askToChange}
 					data-flx="solocrew.solo-crew-settings-modal.folder-page.button.state"
 				>
 					{i18n._(M.CHANGE_FOLDER_DESCRIPTOR)}
@@ -1040,6 +1074,27 @@ const FolderPage = observer(({desktop, state, onState}: PageProps) => {
 			>
 				{gitLine}
 			</p>
+			{git.state === 'repository' &&
+				(syncFailed ? (
+					<SyncReadFailed onRetry={reload} data-flx="solocrew.solo-crew-settings-modal.folder-page.sync-read-failed" />
+				) : (
+					sync !== null && (
+						<>
+							<WorkspaceSyncStatus
+								desktop={desktop}
+								sync={sync}
+								data-flx="solocrew.solo-crew-settings-modal.folder-page.workspace-sync-status"
+							/>
+							{offersConnecting(sync, devices) && (
+								<NotSyncedLine
+									desktop={desktop}
+									sync={sync}
+									data-flx="solocrew.solo-crew-settings-modal.folder-page.not-synced-line"
+								/>
+							)}
+						</>
+					)
+				))}
 			{git.state !== 'repository' && (
 				<>
 					{checking === 'failed' && (

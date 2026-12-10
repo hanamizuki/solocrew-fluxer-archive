@@ -1624,3 +1624,213 @@ export const UNCLAIM_FAILED_DESCRIPTOR = msg({
 	comment:
 		'Under an OpenClaw or Hermes agent on the Agents tab when SoloCrew couldn’t forget it. {name} is the agent’s name; {reason} says why, in English.',
 });
+
+// fork: the SoloCrew folder’s sync with a private GitHub repository (WorkspaceGitHub).
+export const SYNC_LOCAL_DESCRIPTOR = msg({
+	message:
+		'Only this Mac has it: every minute, SoloCrew saves what changed in it to its history. Adding another Mac connects it to a private GitHub repository, so it syncs with that Mac too.',
+	comment:
+		'Said under the SoloCrew folder’s history on the Folder tab while the folder isn’t connected to GitHub. SoloCrew commits it every minute either way.',
+});
+export const SYNC_REPOSITORY_DESCRIPTOR = msg({
+	message: 'It syncs with your other Macs through the private GitHub repository {repository}, every minute.',
+	comment:
+		'Said on the Folder tab once the SoloCrew folder is connected to GitHub. {repository} is owner/name on GitHub.',
+});
+export const SYNC_LAST_DESCRIPTOR = msg({
+	message: 'Last synced {time}.',
+	comment: 'On the Folder tab, when the SoloCrew folder’s sync last ended well. {time} is a date and time.',
+});
+export const SYNC_LAST_LOCAL_DESCRIPTOR = msg({
+	message: 'Last saved to its history {time}.',
+	comment:
+		'On the Folder tab, when the SoloCrew folder’s changes were last committed on this Mac, while it isn’t connected to GitHub. {time} is a date and time.',
+});
+export const SYNC_NEVER_DESCRIPTOR = msg({
+	message: 'Not synced yet.',
+	comment: 'On the Folder tab before the SoloCrew folder’s sync has ended well once.',
+});
+export const SYNC_FAILED_DESCRIPTOR = msg({
+	message: 'The last sync failed: {reason}',
+	comment:
+		'On the Folder tab when the SoloCrew folder’s last sync failed. {reason} is git’s or the sync’s reason, in English.',
+});
+export const SYNC_KEY_GONE_DESCRIPTOR = msg({
+	message:
+		'GitHub no longer takes this Mac’s key for the repository: it removes the keys the GitHub CLI added when that sign-in is revoked, which GitHub also does by itself once the GitHub CLI is signed in on more than ten Macs. Add the key again with this Mac’s GitHub sign-in.',
+	comment:
+		'On the Folder tab when GitHub turned this Mac’s deploy key away at the last sync; a button to add it again follows.',
+});
+export const ADD_KEY_AGAIN_DESCRIPTOR = msg({
+	message: 'Add this Mac’s key again',
+	comment: 'Button on the Folder tab that adds this Mac’s key to the SoloCrew folder’s GitHub repository again.',
+});
+export const SYNC_LEFT_OUT_DESCRIPTOR = msg({
+	message: 'These stay on this Mac and don’t sync:',
+	comment:
+		'On the Folder tab above the files and folders the SoloCrew folder’s sync leaves out on this Mac, one per line.',
+});
+export const LEFT_OUT_REPOSITORY_DESCRIPTOR = msg({
+	message: '{path}: a git repository of its own',
+	comment: 'A line under “These stay on this Mac”. {path} is a folder in the SoloCrew folder.',
+});
+export const LEFT_OUT_LARGE_DESCRIPTOR = msg({
+	message: '{path}: over 100 MB',
+	comment: 'A line under “These stay on this Mac”. {path} is a file in the SoloCrew folder.',
+});
+export const LEFT_OUT_KEY_DESCRIPTOR = msg({
+	message: '{path}: may hold a key or a password',
+	comment:
+		'A line under “These stay on this Mac”, for a file named as keys and sign-ins are. {path} is a file in the SoloCrew folder.',
+});
+export const LEFT_OUT_CONFIG_DESCRIPTOR = msg({
+	message: '{path}: a Claude config, with its sign-in and conversations',
+	comment: 'A line under “These stay on this Mac”. {path} is a Claude Code config folder inside the SoloCrew folder.',
+});
+export const LEFT_OUT_SECRET_DESCRIPTOR = msg({
+	message:
+		'{path}: what its env (or an HTTP hook’s headers) holds stays on this Mac, so your other Macs keep its version from before. Move those values out of settings.json to sync it.',
+	comment:
+		'A line under “These stay on this Mac”, for a Claude config’s settings.json with anything in its env, or headers an HTTP hook sends, or which can’t be read. Keep env, headers and settings.json as they are.',
+});
+export const LEFT_OUT_RULE_DESCRIPTOR = msg({
+	message: '{path}: a rule leaves it out here (the folder’s own, or one another Mac changed since)',
+	comment:
+		'A line under “These stay on this Mac”, for a file a .gitignore rule left out until another Mac changed that rule, or one the SoloCrew folder’s own rules leave out. {path} is in the SoloCrew folder.',
+});
+export const SYNC_CONFLICTS_DESCRIPTOR = msg({
+	message: 'Changed on this Mac and another one at the same time, so this Mac’s version was saved beside the other’s:',
+	comment: 'On the Folder tab above the conflict copies the SoloCrew folder’s last sync made, one per line.',
+});
+export const SYNC_NOT_CONNECTED_DESCRIPTOR = msg({
+	message: 'The SoloCrew folder isn’t on GitHub yet, so it doesn’t sync with your other Macs.',
+	comment:
+		'On the Devices tab and the Folder tab when there are devices and the SoloCrew folder isn’t connected to GitHub; a Connect to GitHub button follows.',
+});
+export const CONNECT_FIRST_DESCRIPTOR = msg({
+	message:
+		'To sync with other Macs, the SoloCrew folder must be connected to a private GitHub repository first. This takes a minute, once.',
+	comment: 'First step of Add a Device while the SoloCrew folder isn’t connected to GitHub.',
+});
+export const GITHUB_CHECKING_DESCRIPTOR = msg({
+	message: 'Looking for a GitHub sign-in on this Mac…',
+	comment: 'While SoloCrew asks the GitHub CLI whether this Mac is signed in to GitHub.',
+});
+export const GITHUB_MISSING_DESCRIPTOR = msg({
+	message:
+		'SoloCrew makes the repository with the GitHub CLI’s sign-in on this Mac, and the GitHub CLI isn’t installed. Install it with Homebrew in Terminal, sign in, then check again:',
+	comment:
+		'When the GitHub CLI (gh) isn’t on this Mac; the commands to install it and sign in follow, then Check again.',
+});
+export const GITHUB_SIGNED_OUT_DESCRIPTOR = msg({
+	message:
+		'Sign in to GitHub on this Mac with the GitHub CLI in Terminal: it shows a code and opens GitHub’s page to enter it. Then check again:',
+	comment: 'When the GitHub CLI isn’t signed in on this Mac; the command to sign in follows, then Check again.',
+});
+export const GITHUB_NO_REPO_SCOPE_DESCRIPTOR = msg({
+	message:
+		'{account}’s GitHub sign-in on this Mac can’t make repositories. Give it that access in Terminal, then check again:',
+	comment:
+		'When the GitHub CLI’s sign-in lacks the repo scope; the command that adds it follows. {account} is a GitHub account name.',
+});
+export const GITHUB_FAILED_DESCRIPTOR = msg({
+	message: 'Couldn’t read this Mac’s GitHub sign-in: {reason}',
+	comment: 'When the GitHub CLI couldn’t say whether this Mac is signed in. {reason} is why, in English.',
+});
+export const GITHUB_ACCOUNT_DESCRIPTOR = msg({
+	message:
+		'This Mac is signed in to GitHub as {account}. SoloCrew uses that sign-in to make the private repository and to add each Mac’s own key to it; it never sees the sign-in itself.',
+	comment: 'Before connecting the SoloCrew folder to GitHub. {account} is a GitHub account name.',
+});
+export const GITHUB_REPOSITORY_DESCRIPTOR = msg({
+	message: 'Private repository',
+	comment: 'Label of the field with the name of the SoloCrew folder’s GitHub repository.',
+});
+export const GITHUB_REPOSITORY_NOTE_DESCRIPTOR = msg({
+	message:
+		'Under {account} on GitHub. An empty repository with this name is used as it is; else SoloCrew makes one, private.',
+	comment: 'Under the repository name field. {account} is a GitHub account name.',
+});
+export const GITHUB_REPOSITORY_INVALID_DESCRIPTOR = msg({
+	message: 'Use up to 100 letters (A to Z), digits, ., - or _, not ending in .git.',
+	comment: 'Under the repository name field when GitHub wouldn’t take what was typed.',
+});
+export const CONNECT_DESCRIPTOR = msg({
+	message: 'Connect to GitHub',
+	comment: 'Button that connects the SoloCrew folder to a private GitHub repository, or shows the steps to.',
+});
+export const CONNECT_UNFINISHED_DESCRIPTOR = msg({
+	message: 'Connecting the SoloCrew folder to {repository} didn’t finish.',
+	comment:
+		'When an earlier try to connect the SoloCrew folder to GitHub stopped part way. {repository} is owner/name on GitHub.',
+});
+export const CONNECTING_DESCRIPTOR = msg({
+	message:
+		'Connecting: the repository, this Mac’s key on it, then the folder’s first push, which takes a while for a big folder.',
+	comment: 'While SoloCrew connects the SoloCrew folder to GitHub.',
+});
+export const CONNECT_NOT_EMPTY_DESCRIPTOR = msg({
+	message:
+		'{repository} already has something in it. Choose another name: SoloCrew can’t join an existing repository yet.',
+	comment: 'When the GitHub repository named isn’t empty. {repository} is owner/name on GitHub.',
+});
+export const CONNECT_PUBLIC_DESCRIPTOR = msg({
+	message: '{repository} is public. Choose another name, or make it private on GitHub first.',
+	comment: 'When the GitHub repository named is empty but public. {repository} is owner/name on GitHub.',
+});
+export const CONNECT_FAILED_DESCRIPTOR = msg({
+	message: 'Couldn’t connect: {reason}',
+	comment:
+		'When connecting the SoloCrew folder to GitHub failed; trying again continues where it stopped. {reason} is why, in English.',
+});
+export const SYNC_READ_FAILED_DESCRIPTOR = msg({
+	message: 'Couldn’t read what the SoloCrew folder’s sync last did.',
+	comment:
+		'On the Folder, Devices or Add a Device view when SoloCrew couldn’t read the sync’s status; Try again follows.',
+});
+export const CHANGE_CONNECTED_TITLE_DESCRIPTOR = msg({
+	message: 'Use another SoloCrew folder?',
+	comment: 'Title of the dialog before changing the SoloCrew folder while it syncs with GitHub.',
+});
+export const CHANGE_CONNECTED_DESCRIPTOR = msg({
+	message:
+		'This folder syncs with {repository}. Another folder gets a history of its own, not connected to GitHub, and connecting it takes another, empty repository: {repository} can’t be used again.',
+	comment:
+		'In the dialog before changing the SoloCrew folder while it syncs with GitHub. {repository} is owner/name on GitHub.',
+});
+export const CHANGE_CONNECTED_CONFIRM_DESCRIPTOR = msg({
+	message: 'Choose Another Folder',
+	comment: 'Button in that dialog that goes on to choose another SoloCrew folder.',
+});
+export const SYNC_STOPPED_DESCRIPTOR = msg({
+	message:
+		'The sync hasn’t run since {time}. It runs every minute while this Mac is awake: check that SoloCrew is allowed in the background in System Settings, General, Login Items.',
+	comment:
+		'On the Folder tab when the SoloCrew folder’s sync job hasn’t run for over 15 minutes. {time} is a date and time.',
+});
+export const GITHUB_OTHER_ACCOUNT_DESCRIPTOR = msg({
+	message:
+		'Connecting the SoloCrew folder began as {account} on GitHub, and this Mac’s GitHub CLI is signed in as {current}. Switch it back in Terminal (or sign in as {account}), then check again:',
+	comment:
+		'When the GitHub CLI’s account isn’t the one a connect began with; the command to switch follows. {account} and {current} are GitHub account names.',
+});
+export const SYNC_HELD_DESCRIPTOR = msg({
+	message: 'Another Mac added {path}, which this Mac keeps to itself: rename one of them.',
+	comment:
+		'On the Folder tab, one line per path, while the SoloCrew folder’s sync waits: another Mac has a file where this Mac keeps its own (a repository of its own, a file left out, a Claude config). {path} is in the SoloCrew folder.',
+});
+export const SYNC_HELD_KEPT_DESCRIPTOR = msg({
+	message: 'Another Mac changed {path}, which this Mac keeps at its own version: rename one of them.',
+	comment:
+		'On the Folder tab, one line per path, while the SoloCrew folder’s sync waits: another Mac changed a file this Mac keeps at its last committed version (too big, or a settings.json with an env). {path} is in the SoloCrew folder.',
+});
+export const SYNC_HELD_LOCKED_DESCRIPTOR = msg({
+	message: 'Another Mac changed {path}, which is locked or read-only on this Mac: unlock it for the sync to go on.',
+	comment:
+		'On the Folder tab, one line per path, while the SoloCrew folder’s sync waits for a file it can’t write (locked in Finder, or in a folder this Mac can’t write). {path} is in the SoloCrew folder.',
+});
+export const SYNC_HELD_NOTE_DESCRIPTOR = msg({
+	message:
+		'Until then, this Mac’s changes wait here. A file kept here for a key or password in it syncs once renamed: move it out of the SoloCrew folder instead.',
+	comment: 'On the Folder tab under the lines about what holds the SoloCrew folder’s sync back.',
+});

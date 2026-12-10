@@ -17,6 +17,12 @@ import {formatList} from '@app/features/i18n/utils/IntlCache';
 import {Command} from '@app/features/solocrew/components/Command';
 import styles from '@app/features/solocrew/components/SoloCrewSettingsModal.module.css';
 import {
+	ConnectGitHub,
+	NotSyncedLine,
+	SyncReadFailed,
+	useWorkspaceSync,
+} from '@app/features/solocrew/components/WorkspaceGitHub';
+import {
 	accountName,
 	chosenPeer,
 	isDeviceUser,
@@ -30,6 +36,7 @@ import {
 } from '@app/features/solocrew/DevicePairing';
 import * as M from '@app/features/solocrew/SoloCrewMessages';
 import {errorReason} from '@app/features/solocrew/SpriteSetup';
+import {isConnected, offersConnecting} from '@app/features/solocrew/WorkspaceSync';
 import {Button} from '@app/features/ui/button/Button';
 import * as ModalCommands from '@app/features/ui/commands/ModalCommands';
 import {Input} from '@app/features/ui/components/form/FormInput';
@@ -49,6 +56,7 @@ import {
 import type {I18n, MessageDescriptor} from '@lingui/core';
 import {useLingui} from '@lingui/react/macro';
 import {clsx} from 'clsx';
+import {observer} from 'mobx-react-lite';
 import type React from 'react';
 import {useContext, useEffect, useReducer, useRef, useState} from 'react';
 
@@ -136,11 +144,74 @@ interface AddDeviceProps {
 }
 
 /**
- * Add a Device: the Macs Tailscale lists, then the account and password on the chosen one, which the
+ * fork: Add a Device. The folder syncs with the Mac added through its private GitHub repository, so while
+ * it isn't connected, connecting it comes first; then the pairing.
+ */
+export const AddDeviceForm = observer((props: AddDeviceProps) => {
+	const {i18n} = useLingui();
+	const footer = useContext(ModalFooterContext);
+	const {sync, failed, reload} = useWorkspaceSync(props.desktop);
+	const connected = isConnected(sync);
+	// The pairing sets the footer's buttons itself; before it, Back alone.
+	const back = useRef(props.onBack);
+	back.current = props.onBack;
+	const backLabel = i18n._(BACK_DESCRIPTOR);
+	useEffect(() => {
+		if (connected) return;
+		footer?.setFooterContent(
+			<Button
+				variant="secondary"
+				onClick={() => back.current()}
+				data-flx="solocrew.devices.add-device-form.button.back--2"
+			>
+				{backLabel}
+			</Button>,
+		);
+		return () => footer?.setFooterContent(null);
+	}, [footer, connected, backLabel]);
+	if (connected) return <PairDeviceForm data-flx="solocrew.devices.add-device-form.pair-device-form" {...props} />;
+	let content: React.ReactNode = <Spinner data-flx="solocrew.devices.add-device-form.spinner" />;
+	if (failed)
+		content = <SyncReadFailed onRetry={reload} data-flx="solocrew.devices.add-device-form.sync-read-failed" />;
+	else if (sync !== null) {
+		content = (
+			<>
+				<p className={styles.description} data-flx="solocrew.devices.add-device-form.connect-first">
+					{i18n._(M.CONNECT_FIRST_DESCRIPTOR)}
+				</p>
+				<ConnectGitHub
+					desktop={props.desktop}
+					remote={sync.remote}
+					data-flx="solocrew.devices.add-device-form.connect-git-hub"
+				/>
+			</>
+		);
+	}
+	return (
+		<section className={styles.section} data-flx="solocrew.devices.add-device-form.section--2">
+			{content}
+			{footer === null && (
+				<div className={styles.actions} data-flx="solocrew.devices.add-device-form.actions--2">
+					<Button
+						variant="secondary"
+						small
+						onClick={() => back.current()}
+						data-flx="solocrew.devices.add-device-form.button.back--3"
+					>
+						{backLabel}
+					</Button>
+				</div>
+			)}
+		</section>
+	);
+});
+
+/**
+ * Pairing a Mac: the Macs Tailscale lists, then the account and password on the chosen one, which the
  * Mac app uses once to add this Mac's key there. Without Tailscale it says how to get it going. The
  * password is in this form's state only, never in a store, and goes as soon as a try is sent.
  */
-export function AddDeviceForm({desktop, onBack, onDone}: AddDeviceProps) {
+function PairDeviceForm({desktop, onBack, onDone}: AddDeviceProps) {
 	const {i18n} = useLingui();
 	const footer = useContext(ModalFooterContext);
 	const [form, dispatch] = useReducer(pairingForm, NEW_PAIRING_FORM);
@@ -519,8 +590,10 @@ interface DeviceListProps {
 }
 
 /** The paired devices, the last removal's notice, and Add a Device, also while there are none. */
-function DeviceList({desktop, bots, onAdd}: DeviceListProps) {
+const DeviceList = observer(({desktop, bots, onAdd}: DeviceListProps) => {
 	const {i18n} = useLingui();
+	// fork: devices paired before the folder synced, or a connect that stopped part way.
+	const {sync} = useWorkspaceSync(desktop);
 	const [devices, setDevices] = useState<ReadonlyArray<SoloCrewDeviceRecord> | null>(null);
 	const [failed, setFailed] = useState(false);
 	const [notice, setNotice] = useState<Removal | null>(null);
@@ -645,6 +718,9 @@ function DeviceList({desktop, bots, onAdd}: DeviceListProps) {
 					)}
 				</div>
 			)}
+			{sync !== null && offersConnecting(sync, devices) && (
+				<NotSyncedLine desktop={desktop} sync={sync} data-flx="solocrew.devices.device-list.not-synced-line" />
+			)}
 			{list}
 			<div className={styles.actions} data-flx="solocrew.devices.device-list.actions">
 				<Button small onClick={onAdd} data-flx="solocrew.devices.device-list.button.add">
@@ -653,7 +729,7 @@ function DeviceList({desktop, bots, onAdd}: DeviceListProps) {
 			</div>
 		</section>
 	);
-}
+});
 
 /** The Devices tab: the paired Macs, or Add a Device while one is being added. */
 export function DevicesPage({desktop, bots}: Omit<DeviceListProps, 'onAdd'>) {

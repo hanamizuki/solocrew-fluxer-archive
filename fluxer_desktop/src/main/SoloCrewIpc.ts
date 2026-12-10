@@ -44,7 +44,7 @@ import {
 	tailscaleClis,
 	unpairDevice,
 } from '@electron/main/SoloCrewDevices';
-import {installGit, makeRepository} from '@electron/main/SoloCrewGit';
+import {installGit, makeRepository, sameFolder} from '@electron/main/SoloCrewGit';
 import {
 	agentStateDir,
 	agentsWorkspace,
@@ -113,6 +113,7 @@ import {
 	tmuxTarget,
 	type WindowOwner,
 } from '@electron/main/SoloCrewSprite';
+import {connectWorkspace, githubAccount, readSync, startSync} from '@electron/main/SoloCrewSync';
 import {
 	isConfigName,
 	isFolderPath,
@@ -126,6 +127,7 @@ import {
 	type SoloCrewAgentRecord,
 	type SoloCrewClaimedAgent,
 	type SoloCrewConfigApplied,
+	type SoloCrewConnect,
 	type SoloCrewDevice,
 	type SoloCrewDeviceRecord,
 	type SoloCrewDeviceSteward,
@@ -142,6 +144,8 @@ import {
 	type SoloCrewSpriteRecord,
 	type SoloCrewState,
 	type SoloCrewStatus,
+	type SoloCrewWorkspaceRemote,
+	type SoloCrewWorkspaceSync,
 	THIS_MAC,
 } from '@fluxer/desktop_ipc/src/SoloCrewContract';
 import {LMSTUDIO, modelFits, soloCrewProvider} from '@fluxer/desktop_ipc/src/SoloCrewProviders';
@@ -173,19 +177,27 @@ export async function claudeConfigCandidates(
 
 /**
  * Like Dropbox, the SoloCrew folder exists as soon as the app knows it, and SoloCrew keeps its history,
- * outside it in SoloCrew's own folder, as soon as git is there (SoloCrewGit). One that can't be created,
- * on a drive that isn't mounted say, is only logged and said, so settings still open to pick another;
- * nothing else waits for git either.
+ * outside it in SoloCrew's own folder, as soon as git is there (SoloCrewGit), and syncs it (SoloCrewSync).
+ * One that can't be created, on a drive that isn't mounted say, is only logged and said, so settings still
+ * open to pick another; nothing else waits for git, nor for the sync.
  */
-async function ensureWorkspace(paths: SoloCrewPaths, workspace: string): Promise<SoloCrewGit> {
+async function ensureWorkspace(paths: SoloCrewPaths, config: SoloCrewConfig): Promise<SoloCrewGit> {
 	try {
-		await fs.mkdir(workspace, {recursive: true});
+		await fs.mkdir(config.workspace, {recursive: true});
 	} catch (error) {
 		const code = (error as NodeJS.ErrnoException).code;
 		logger.warn('Could not create the SoloCrew folder', {code});
 		return {state: 'failed', reason: `The SoloCrew folder couldn’t be made (${code ?? 'unknown error'})`};
 	}
-	return makeRepository(workspace, paths.home);
+	const git = await makeRepository(config.workspace, paths.home);
+	if (git.state === 'repository') {
+		// fork: the sync's script and job; the Folder tab says when the sync stops running.
+		await startSync(paths, config.workspace, await claudeConfigCandidates(config), config.devices ?? []).catch(
+			(error) =>
+				logger.warn('Could not start the SoloCrew folder’s sync', {code: (error as NodeJS.ErrnoException).code}),
+		);
+	}
+	return git;
 }
 
 /**
@@ -232,7 +244,7 @@ async function withToken<R extends {readonly id: string}>(
 
 async function currentState(paths: SoloCrewPaths): Promise<SoloCrewState> {
 	const config = await readSoloCrewConfig(paths);
-	const git = await ensureWorkspace(paths, config.workspace);
+	const git = await ensureWorkspace(paths, config);
 	const hasToken = (await readSpriteToken(paths.spriteStateDir)) !== null;
 	return {
 		workspace: config.workspace,
@@ -1187,7 +1199,7 @@ export function registerSoloCrewHandlers(): void {
 	registered = true;
 	void serialized(async () => {
 		const paths = soloCrewPaths();
-		return ensureWorkspace(paths, (await readSoloCrewConfig(paths)).workspace);
+		return ensureWorkspace(paths, await readSoloCrewConfig(paths));
 	}).catch((error) =>
 		logger.warn('Could not read the SoloCrew settings', {code: (error as NodeJS.ErrnoException).code}),
 	);
@@ -1218,7 +1230,16 @@ export function registerSoloCrewHandlers(): void {
 					};
 				}),
 			);
-			await writeSoloCrewConfig(paths, {...config, workspace, sprite, agents});
+			// fork: another folder has a history of its own, which isn't connected to GitHub.
+			const {workspaceRemote, ...rest} = config;
+			const same = await sameFolder(config.workspace, workspace).catch(() => false);
+			await writeSoloCrewConfig(paths, {
+				...rest,
+				...(same && workspaceRemote !== undefined && {workspaceRemote}),
+				workspace,
+				sprite,
+				agents,
+			});
 			// Where each runs, and maybe its config and folders, moved, which may fix why its last start
 			// failed; a sign-in command kept from before may name the old config.
 			lastStartFailures.clear();
@@ -1462,6 +1483,7 @@ export function registerSoloCrewHandlers(): void {
 	// Opens Apple's installer, which runs on its own for minutes: the Folder tab reads the state again
 	// once the user says it is done.
 	handle(SOLOCREW_CHANNELS.installGit, () => installGit(), false);
+	registerSyncHandlers();
 	registerDeviceHandlers();
 	registerConfigHandlers();
 	registerKeyHandlers();
@@ -1721,6 +1743,45 @@ function writeDevices(
 		await writeSoloCrewConfig(paths, {...config, devices});
 		return devices;
 	});
+}
+
+// fork: the SoloCrew folder's GitHub connection. The sign-in and the status are read as they are; a
+// connect goes in the devices' order, since a device's pairing will want the remote it makes, and saves
+// each step in the shared queue, refused once the SoloCrew folder changed since it began.
+function registerSyncHandlers(): void {
+	handle(SOLOCREW_CHANNELS.github, () => githubAccount(), false);
+	handle(
+		SOLOCREW_CHANNELS.workspaceSync,
+		async (): Promise<SoloCrewWorkspaceSync> => {
+			const paths = soloCrewPaths();
+			const config = await readSoloCrewConfig(paths);
+			return {remote: config.workspaceRemote ?? null, status: await readSync(paths)};
+		},
+		false,
+	);
+	handle(
+		SOLOCREW_CHANNELS.connectWorkspace,
+		(_event, repository) =>
+			inAgentOrder(DEVICES, async (): Promise<SoloCrewConnect> => {
+				const paths = soloCrewPaths();
+				const config = await readSoloCrewConfig(paths);
+				// Its history and the sync's script first: the connect ends with a run of it.
+				const git = await serialized(() => ensureWorkspace(paths, config));
+				if (git.state !== 'repository') {
+					return {outcome: 'failed', reason: git.state === 'failed' ? git.reason : 'git isn’t installed on this Mac'};
+				}
+				const save = (remote: SoloCrewWorkspaceRemote) =>
+					serialized(async () => {
+						const now = await readSoloCrewConfig(paths);
+						if (!(await sameFolder(now.workspace, config.workspace).catch(() => false))) {
+							throw new Error('The SoloCrew folder changed meanwhile; connect it again');
+						}
+						await writeSoloCrewConfig(paths, {...now, workspaceRemote: remote});
+					});
+				return connectWorkspace(paths, repository, config.workspaceRemote ?? null, save, config.devices ?? []);
+			}),
+		false,
+	);
 }
 
 function registerDeviceHandlers(): void {

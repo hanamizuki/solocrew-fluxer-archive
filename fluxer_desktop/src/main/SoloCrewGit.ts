@@ -112,7 +112,7 @@ export function gitEnvironment(): NodeJS.ProcessEnv {
 // The same for a git too old to know GIT_CONFIG_GLOBAL: no signature, no hooks, SHA-1 and plain refs,
 // as any git reads them. And the fsmonitor daemon, which the repository may turn on for later
 // commands, isn't started by these.
-const ONE_OFF = [
+export const ONE_OFF = [
 	'-c',
 	'commit.gpgsign=false',
 	'-c',
@@ -127,7 +127,7 @@ const ONE_OFF = [
 
 const lastLine = (text: string) => text.trim().split('\n').at(-1) ?? '';
 /** Whether two paths lead to the same folder, by identity: macOS reaches one by more than one path. */
-async function sameFolder(one: string, other: string): Promise<boolean> {
+export async function sameFolder(one: string, other: string): Promise<boolean> {
 	const [a, b] = await Promise.all([fs.stat(one), fs.stat(other)]);
 	return a.dev === b.dev && a.ino === b.ino;
 }
