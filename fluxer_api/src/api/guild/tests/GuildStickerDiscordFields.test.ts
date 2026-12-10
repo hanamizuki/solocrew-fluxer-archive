@@ -124,13 +124,14 @@ describe('Guild sticker fields for Discord client libraries', () => {
 });
 
 describe('Discord /v10 response shape', () => {
-	test('a body with reactions and stickers gets both changes', async () => {
+	test('a body with reactions and stickers gets both changes, and other tags stay a list', async () => {
 		const app = new Hono<HonoEnv>();
 		app.use('*', DiscordV10ResponseShapeMiddleware);
 		app.get('/', (ctx) =>
 			ctx.json({
 				reactions: [{emoji: {id: null, name: '👍'}, count: 1}],
 				stickers: [{id: '1', tags: ['wave', 'hi'], format_type: 1}],
+				meme: {id: '2', tags: ['wave', 'hi']},
 			}),
 		);
 		const response = await app.request('/');
@@ -146,6 +147,7 @@ describe('Discord /v10 response shape', () => {
 				},
 			],
 			stickers: [{id: '1', tags: 'wave, hi', format_type: 1}],
+			meme: {id: '2', tags: ['wave', 'hi']},
 		});
 	});
 });

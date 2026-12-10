@@ -10,7 +10,7 @@
 //   list; Serenity can't read a guild's stickers otherwise.
 
 import type {HonoEnv} from '@app/api/types/HonoEnv';
-import {isJsonRecord} from '@app/api/utils/JsonBoundaryUtils';
+import {isJsonRecord, isStringArray} from '@app/api/utils/JsonBoundaryUtils';
 import {createMiddleware} from 'hono/factory';
 
 // The server has no burst (super) reactions, so every reaction is a normal one.
@@ -28,12 +28,7 @@ function addDiscordReactionFields(key: string, value: unknown): unknown {
 
 // Only guild sticker objects carry format_type. Joined as the gateway joins them for v=10 sessions.
 function joinStickerTags(value: unknown): unknown {
-	if (
-		isJsonRecord(value) &&
-		'format_type' in value &&
-		Array.isArray(value.tags) &&
-		value.tags.every((tag) => typeof tag === 'string')
-	) {
+	if (isJsonRecord(value) && 'format_type' in value && isStringArray(value.tags)) {
 		value.tags = value.tags.join(', ');
 	}
 	return value;
