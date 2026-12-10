@@ -29,6 +29,7 @@ import {
 	writeSpriteEnv,
 } from '@electron/main/SoloCrewHome';
 import {addStartKeys, type KeyPair, type KeyStart, startKeys} from '@electron/main/SoloCrewKeys';
+import {startOpenAb, stopOpenAb} from '@electron/main/SoloCrewOpenAb';
 import {GROK_CONFIG} from '@electron/main/SoloCrewPlatforms';
 import {
 	copyKeysTo,
@@ -61,7 +62,7 @@ import {
 	type SoloCrewStatus,
 } from '@fluxer/desktop_ipc/src/SoloCrewContract';
 import {dialog} from 'electron';
-import {afterAll, beforeEach, describe, expect, it, vi} from 'vitest';
+import {afterAll, afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 
 // Never the real ~/.solocrew, ~/SoloCrew or ~/.claude: HOME is a scratch folder too.
 const home = mkdtempSync(path.join(os.tmpdir(), 'solocrew-ipc-'));
@@ -116,6 +117,12 @@ vi.mock('@electron/main/SoloCrewSprite', async (importOriginal) => ({
 	startSprite: vi.fn(),
 	stopSprite: vi.fn(),
 	tmuxTarget: () => ({socket: null, session: 'solocrew'}),
+}));
+// An agent through OpenAB's start and stop, which SoloCrewOpenAb's own tests run for real: here only the calls.
+vi.mock('@electron/main/SoloCrewOpenAb', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@electron/main/SoloCrewOpenAb')>()),
+	startOpenAb: vi.fn(),
+	stopOpenAb: vi.fn(),
 }));
 // What a device answers over SSH, which SoloCrewRemote's own tests run for real: here only the calls.
 vi.mock('@electron/main/SoloCrewRemote', async (importOriginal) => ({
@@ -668,6 +675,7 @@ describe('agents', () => {
 		expect(created).toMatchObject({
 			name: 'Scout',
 			harness: 'claude',
+			maxSessions: null,
 			device: 'local',
 			claudeConfig: OWN,
 			mainFolder: MAIN,
@@ -1686,6 +1694,164 @@ describe('agents', () => {
 		const elsewhere = {...steward, apiUrl: 'https://other.example.com/api/v10'};
 		await expect(call(SOLOCREW_CHANNELS.saveSprite, elsewhere)).resolves.toMatchObject({
 			sprite: {botId: scout.botId},
+		});
+	});
+	describe('through OpenAB', () => {
+		const CODEX = path.join(WORKSPACE, 'harness', 'codex', 'builder');
+		const AGY = path.join(WORKSPACE, 'harness', 'antigravity', 'reader');
+		const own = {name: 'Scout', harness: 'codex', claudeConfig: CODEX, mainFolder: MAIN, ownerId: '5', apiUrl: SERVER};
+		const openAbOwner = (agent: SoloCrewAgentRecord) => ({
+			...windowOf(agent),
+			openab: path.join(home, 'tools', 'openab', 'current', 'openab'),
+		});
+		const arch = Object.getOwnPropertyDescriptor(process, 'arch');
+		const onChip = (value: string) => Object.defineProperty(process, 'arch', {value, configurable: true});
+
+		beforeEach(() => {
+			mkdirSync(CODEX, {recursive: true});
+			mkdirSync(AGY, {recursive: true});
+			onChip('arm64');
+		});
+		afterEach(() => {
+			// The configs tests after these list what the SoloCrew folder and the home have.
+			for (const platform of ['codex', 'antigravity', 'grok'])
+				rmSync(path.join(WORKSPACE, 'harness', platform), {recursive: true, force: true});
+			rmSync(path.join(home, '.codex'), {recursive: true, force: true});
+		});
+		afterAll(() => {
+			if (arch) Object.defineProperty(process, 'arch', arch);
+		});
+
+		it('saves one with a config of its harness the app manages here, its range, no model and never asking', async () => {
+			const agent = await save({...own, model: 'opus', skipPermissions: false});
+			expect(agent).toMatchObject({
+				harness: 'codex',
+				claudeConfig: CODEX,
+				maxSessions: 3,
+				model: null,
+				skipPermissions: true,
+			});
+			await expect(save({id: agent.id, maxSessions: 5})).resolves.toMatchObject({maxSessions: 5});
+			await expect(save({id: agent.id, maxSessions: 6})).rejects.toThrow('1 to 5 conversations');
+			await expect(save({id: agent.id, maxSessions: 1.5})).rejects.toThrow('Invalid agent update');
+			await expect(save({id: agent.id, extraFolders: [NOTES]})).rejects.toThrow('no extra folders');
+			await expect(save({id: agent.id, skipPermissions: false})).resolves.toMatchObject({skipPermissions: true});
+			// A model provider and a model are Claude Code's: saved as none, even ones that don't fit each other.
+			await expect(save({id: agent.id, provider: 'kimi', model: 'opus'})).resolves.toMatchObject({
+				provider: null,
+				model: null,
+			});
+			// A Claude config, or the platform's own folder, isn't one of its.
+			await expect(save({...own, claudeConfig: OWN})).rejects.toThrow('Invalid agent update');
+			mkdirSync(path.join(home, '.codex'), {recursive: true});
+			await expect(save({...own, claudeConfig: path.join(home, '.codex')})).rejects.toThrow('Invalid agent update');
+			// Another harness comes with a config of its own, and its own conversations at once.
+			await expect(save({id: agent.id, harness: 'antigravity'})).rejects.toThrow('needs its config');
+			await expect(save({id: agent.id, harness: 'antigravity', claudeConfig: CODEX})).rejects.toThrow(
+				'Invalid agent update',
+			);
+			await expect(save({id: agent.id, harness: 'antigravity', claudeConfig: AGY})).resolves.toMatchObject({
+				harness: 'antigravity',
+				maxSessions: 1,
+			});
+			await expect(save({id: agent.id, maxSessions: 3})).rejects.toThrow('1 to 2 conversations');
+			// Back with Claude Code, it asks before acting again and runs no number of conversations.
+			mkdirSync(OWN, {recursive: true});
+			await expect(save({id: agent.id, harness: 'claude', claudeConfig: OWN})).resolves.toMatchObject({
+				harness: 'claude',
+				maxSessions: null,
+				skipPermissions: false,
+			});
+			await expect(save({id: agent.id, maxSessions: 2})).rejects.toThrow('A Claude Code agent has no number');
+		});
+
+		it('keeps what it runs with once its channel is made', async () => {
+			const agent = await save({...own, applicationId: '1', botId: '2', token: TOKEN, guildId: '3', channelId: '4'});
+			await expect(save({id: agent.id, harness: 'antigravity', claudeConfig: AGY})).rejects.toThrow(
+				'keeps what it runs with once its channel is made',
+			);
+		});
+
+		it('refuses one on another chip, or on a server OpenAB doesn’t take', async () => {
+			await expect(save({...own, apiUrl: 'https://chat.example.com/fluxer/api/v10'})).rejects.toThrow('/api/v<n>');
+			onChip('x64');
+			await expect(save(own)).rejects.toThrow('Apple silicon');
+			expect(((await call(SOLOCREW_CHANNELS.state)) as SoloCrewState).openAbHere).toBe(false);
+			onChip('arm64');
+			expect(((await call(SOLOCREW_CHANNELS.state)) as SoloCrewState).openAbHere).toBe(true);
+		});
+
+		it('offers no config of its as a Claude one', async () => {
+			await save(own);
+			const state = (await call(SOLOCREW_CHANNELS.state)) as SoloCrewState;
+			expect(state.claudeConfigs).not.toContain(CODEX);
+		});
+
+		it('starts, reads and stops it with OpenAB, in its window marked as the agent’s', async () => {
+			const agent = await save({...own, chatMode: 'thread', maxSessions: 2});
+			await save({id: agent.id, applicationId: '1', botId: '2', token: TOKEN, guildId: '3', channelId: '4'});
+			vi.mocked(startOpenAb).mockResolvedValueOnce(running);
+			await expect(call(SOLOCREW_CHANNELS.startAgent, agent.id)).resolves.toEqual(running);
+			expect(startOpenAb).toHaveBeenLastCalledWith(
+				TARGET,
+				expect.objectContaining({
+					harness: 'codex',
+					maxSessions: 2,
+					chatMode: 'thread',
+					claudeConfig: CODEX,
+					workspace: MAIN,
+					stateDir: path.join(home, 'data', 'agents', agent.id),
+					token: TOKEN,
+					ownerId: '5',
+					channelId: '4',
+					apiUrl: SERVER,
+				}),
+				openAbOwner(agent),
+			);
+			expect(startSprite).not.toHaveBeenCalledWith(TARGET, expect.anything(), openAbOwner(agent));
+			vi.mocked(spriteStatus).mockResolvedValueOnce(running);
+			await call(SOLOCREW_CHANNELS.agentStatus, agent.id);
+			expect(spriteStatus).toHaveBeenLastCalledWith(TARGET, openAbOwner(agent));
+			vi.mocked(stopOpenAb).mockResolvedValueOnce(failedStatus);
+			await expect(call(SOLOCREW_CHANNELS.stopAgent, agent.id)).resolves.toEqual(failedStatus);
+			expect(stopOpenAb).toHaveBeenLastCalledWith(TARGET, openAbOwner(agent));
+		});
+
+		it('refuses to start one a later build put on a device', async () => {
+			const agent = await save({...own, applicationId: '1', botId: '2', token: TOKEN, guildId: '3', channelId: '4'});
+			const config = await readSoloCrewConfig(soloCrewPaths());
+			const studio: SoloCrewDeviceRecord = {
+				id: randomUUID(),
+				name: 'studio',
+				address: 'studio.example',
+				user: 'someone',
+				hostKey: `SHA256:${'A'.repeat(43)}`,
+				pairedAt: '2026-12-01T00:00:00.000Z',
+			};
+			const agents = config.agents.map((each) => ({...each, device: studio.id}));
+			await writeSoloCrewConfig(soloCrewPaths(), {...config, devices: [studio], agents});
+			await expect(call(SOLOCREW_CHANNELS.startAgent, agent.id)).resolves.toMatchObject({
+				state: 'failed',
+				problem: 'start-error',
+				reason: expect.stringContaining('on this Mac only'),
+			});
+			expect(startOpenAb).not.toHaveBeenCalledWith(TARGET, expect.anything(), openAbOwner(agent));
+		});
+
+		it('refuses to start one whose config is no longer one the app manages', async () => {
+			const agent = await save({...own, applicationId: '1', botId: '2', token: TOKEN, guildId: '3', channelId: '4'});
+			// A move of the SoloCrew folder can follow it to a link there that leads to the platform's own
+			// folder; afterEach removes both.
+			const elsewhere = path.join(home, '.codex');
+			mkdirSync(elsewhere, {recursive: true});
+			rmSync(CODEX, {recursive: true, force: true});
+			symlinkSync(elsewhere, CODEX);
+			await expect(call(SOLOCREW_CHANNELS.startAgent, agent.id)).resolves.toMatchObject({
+				state: 'failed',
+				problem: 'start-error',
+				reason: expect.stringContaining('isn’t one the app manages'),
+			});
+			expect(startOpenAb).not.toHaveBeenCalledWith(TARGET, expect.anything(), openAbOwner(agent));
 		});
 	});
 });

@@ -45,6 +45,7 @@ import {
 	outOfReachText,
 	useDevices,
 } from '@app/features/solocrew/components/Devices';
+import {OPENAB_PROBLEMS, OpenAbNote} from '@app/features/solocrew/components/OpenAbFields';
 import styles from '@app/features/solocrew/components/SoloCrewSettingsModal.module.css';
 import {
 	NotSyncedLine,
@@ -112,6 +113,7 @@ import {
 	type SoloCrewTool,
 	THIS_MAC,
 } from '@fluxer/desktop_ipc/src/SoloCrewContract';
+import {isOpenAbHarness} from '@fluxer/desktop_ipc/src/SoloCrewHarnesses';
 import type {MessageDescriptor} from '@lingui/core';
 import {useLingui} from '@lingui/react/macro';
 import {clsx} from 'clsx';
@@ -400,7 +402,18 @@ export interface AgentDevice {
  * SoloCrew folder; a name the Mac app doesn't take is said as it is typed. Create hands it over and closes the
  * dialog at once, so it never offers a Cancel that wouldn't stop it: the field says what comes of it.
  */
-function NewDeviceConfigModal({device, onCreate}: {device: AgentDevice; onCreate: (name: string) => void}) {
+export function NewDeviceConfigModal({
+	device,
+	onCreate,
+	title,
+	description,
+}: {
+	device: AgentDevice;
+	onCreate: (name: string) => void;
+	// fork: another platform's config (an agent through OpenAB's) says what it makes in its own title and description.
+	title?: string;
+	description?: string;
+}) {
 	const {i18n} = useLingui();
 	const [typed, setTyped] = useState('');
 	const field = useRef<HTMLInputElement>(null);
@@ -424,18 +437,20 @@ function NewDeviceConfigModal({device, onCreate}: {device: AgentDevice; onCreate
 		>
 			<Modal.Header
 				title={
-					device.id === THIS_MAC
+					title ??
+					(device.id === THIS_MAC
 						? i18n._(M.NEW_THIS_MAC_CONFIG_TITLE_DESCRIPTOR)
-						: i18n._(M.NEW_DEVICE_CONFIG_TITLE_DESCRIPTOR, {device: device.name})
+						: i18n._(M.NEW_DEVICE_CONFIG_TITLE_DESCRIPTOR, {device: device.name}))
 				}
 				data-flx="solocrew.solo-crew-settings-modal.new-device-config-modal.modal-header"
 			/>
 			<Modal.Content data-flx="solocrew.solo-crew-settings-modal.new-device-config-modal.modal-content">
 				<Modal.ContentLayout data-flx="solocrew.solo-crew-settings-modal.new-device-config-modal.modal-content-layout">
 					<Modal.Description data-flx="solocrew.solo-crew-settings-modal.new-device-config-modal.description">
-						{device.id === THIS_MAC
-							? i18n._(M.NEW_THIS_MAC_CONFIG_DESCRIPTION_DESCRIPTOR)
-							: i18n._(M.NEW_DEVICE_CONFIG_DESCRIPTION_DESCRIPTOR, {device: device.name})}
+						{description ??
+							(device.id === THIS_MAC
+								? i18n._(M.NEW_THIS_MAC_CONFIG_DESCRIPTION_DESCRIPTOR)
+								: i18n._(M.NEW_DEVICE_CONFIG_DESCRIPTION_DESCRIPTOR, {device: device.name}))}
 					</Modal.Description>
 					<Input
 						ref={field}
@@ -1494,11 +1509,14 @@ export function AgentStatusView({
 		<BotStatusView
 			record={agent}
 			actions={actions}
-			problems={AGENT_PROBLEMS}
+			// fork: an agent through OpenAB names its CLI, and never asks before acting, with no choice of it.
+			problems={isOpenAbHarness(agent.harness) ? {...AGENT_PROBLEMS, ...OPENAB_PROBLEMS} : AGENT_PROBLEMS}
 			ownedElsewhere={M.AGENT_OWNED_ELSEWHERE_DESCRIPTOR}
 			permissionTexts={AGENT_PERMISSION_NOTES}
 			onSkipPermissions={
-				onSaved && (async (skipPermissions) => onSaved(await desktop.saveAgent({id: agent.id, skipPermissions})))
+				isOpenAbHarness(agent.harness)
+					? undefined
+					: onSaved && (async (skipPermissions) => onSaved(await desktop.saveAgent({id: agent.id, skipPermissions})))
 			}
 			onEdit={onEdit}
 			hideOpenChannel={hideOpenChannel}
@@ -1511,10 +1529,18 @@ export function AgentStatusView({
 				/>
 			}
 			notice={
-				<OldChannelNotice
-					agent={agent}
-					data-flx="solocrew.solo-crew-settings-modal.agent-status-view.old-channel-notice"
-				/>
+				<>
+					{isOpenAbHarness(agent.harness) && (
+						<OpenAbNote
+							harness={agent.harness}
+							data-flx="solocrew.solo-crew-settings-modal.agent-status-view.open-ab-note"
+						/>
+					)}
+					<OldChannelNotice
+						agent={agent}
+						data-flx="solocrew.solo-crew-settings-modal.agent-status-view.old-channel-notice"
+					/>
+				</>
 			}
 			data-flx="solocrew.solo-crew-settings-modal.agent-status-view.bot-status-view"
 		/>

@@ -118,13 +118,16 @@ export interface SoloCrewSprite extends SoloCrewSpriteRecord {
 	readonly hasToken: boolean;
 }
 
-/** What runs an agent; Claude Code is the only one so far. */
-export type SoloCrewHarness = 'claude';
+/**
+ * What runs an agent: Claude Code, or Codex, Grok or Antigravity, each through OpenAB (SoloCrewHarnesses), with
+ * a config of that platform.
+ */
+export type SoloCrewHarness = SoloCrewPlatform;
 
 /**
  * What a config is for, also the name of its configs' folder in a SoloCrew folder's harness/: Claude Code,
- * Codex, Grok or Antigravity (whose CLI is agy). Agents run only with Claude Code so far (SoloCrewHarness);
- * Codex's, Grok's and Antigravity's configs are for agents that come through OpenAB.
+ * Codex, Grok or Antigravity (whose CLI is agy). Codex's, Grok's and Antigravity's configs are for agents that
+ * run through OpenAB (SoloCrewHarness).
  */
 export type SoloCrewPlatform = 'claude' | 'codex' | 'grok' | 'antigravity';
 export const SOLOCREW_PLATFORMS: ReadonlyArray<SoloCrewPlatform> = ['claude', 'codex', 'grok', 'antigravity'];
@@ -159,6 +162,8 @@ export interface SoloCrewAgentRecord extends Omit<SoloCrewSpriteRecord, 'guildCr
 	/** Made by the macOS app when the agent is first saved; it names the agent's state folder. */
 	readonly id: string;
 	readonly harness: SoloCrewHarness;
+	/** How many conversations OpenAB runs at once ([pool] max_sessions); null for a Claude Code agent. */
+	readonly maxSessions: number | null;
 	/** A folder inside the SoloCrew folder's workspace/, where claude runs. */
 	readonly mainFolder: string;
 	/** Folders anywhere on the Mac, each passed to claude with --add-dir. */
@@ -208,6 +213,8 @@ export interface SoloCrewState {
 	readonly git: SoloCrewGit;
 	/** The agents of OpenClaw and Hermes gateways the owner claimed, on this Mac or on devices. */
 	readonly claimed: ReadonlyArray<SoloCrewClaimedAgent>;
+	/** Whether agents can run through OpenAB on this Mac: its builds are for Apple silicon only. */
+	readonly openAbHere: boolean;
 }
 
 /** What runs a gateway a scan finds: OpenClaw's or Hermes's, each started at login by launchd. */
@@ -324,6 +331,10 @@ export interface SoloCrewAgentUpdate extends Omit<SoloCrewSpriteUpdate, 'guildCr
 	readonly extraFolders?: ReadonlyArray<string>;
 	/** Only until the agent has its channel, and with its Claude config and main folder there. */
 	readonly device?: SoloCrewDevice;
+	/** With a config of that harness's in the same save when it changes. */
+	readonly harness?: SoloCrewHarness;
+	/** In its harness's range (SoloCrewHarnesses); null, or none, for a Claude Code agent. */
+	readonly maxSessions?: number | null;
 	readonly chatMode?: SoloCrewChatMode;
 	/** null clears it: the Claude config's own account. With the model, it has to leave a model that fits it. */
 	readonly provider?: SoloCrewProviderId | null;

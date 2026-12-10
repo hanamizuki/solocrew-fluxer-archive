@@ -29,6 +29,7 @@ import {
 	harnessFolders,
 	logApplied,
 	managedConfigName,
+	managedFolders,
 	named,
 	newConfigHere,
 	platformFolders,
@@ -97,6 +98,7 @@ import {
 	writeSpriteEnv,
 } from '@electron/main/SoloCrewHome';
 import {addStartKeys, keysHere, keysOnHere, removeKeyHere, setKeyHere, startKeys} from '@electron/main/SoloCrewKeys';
+import {openAbProgram, openAbRecord, startOpenAb, stopOpenAb} from '@electron/main/SoloCrewOpenAb';
 import {
 	checkOnDevice,
 	copyKeysTo,
@@ -132,6 +134,7 @@ import {
 	spriteStatus,
 	startSprite,
 	stopSprite,
+	type TmuxTarget,
 	tmuxTarget,
 	type WindowOwner,
 } from '@electron/main/SoloCrewSprite';
@@ -167,6 +170,7 @@ import {
 	type SoloCrewDeviceTool,
 	type SoloCrewDiscovery,
 	type SoloCrewGit,
+	type SoloCrewHarness,
 	type SoloCrewKeyChange,
 	type SoloCrewKeysOn,
 	type SoloCrewPairing,
@@ -180,6 +184,7 @@ import {
 	type SoloCrewWorkspaceSync,
 	THIS_MAC,
 } from '@fluxer/desktop_ipc/src/SoloCrewContract';
+import {isOpenAbHarness, SESSION_LIMITS} from '@fluxer/desktop_ipc/src/SoloCrewHarnesses';
 import {LMSTUDIO, modelFits, soloCrewProvider} from '@fluxer/desktop_ipc/src/SoloCrewProviders';
 import {isRecord} from '@fluxer/record_utils/src/RecordGuards';
 import {BrowserWindow, dialog, type IpcMainInvokeEvent, ipcMain, type OpenDialogOptions, shell} from 'electron';
@@ -200,9 +205,9 @@ export async function claudeConfigCandidates(
 	const ownConfig = path.join(config.workspace, 'harness', 'claude', 'steward');
 	const defaultConfig = path.join(homedir, '.claude');
 	const found = (await isDirectory(defaultConfig)) ? [defaultConfig] : [];
-	const recorded = [config.sprite, ...config.agents.filter((agent) => agent.device === THIS_MAC)].flatMap((record) =>
-		record === null ? [] : [record.claudeConfig],
-	);
+	// fork: an agent through OpenAB has another platform's config, never one to offer as Claude's.
+	const claudeAgents = config.agents.filter((agent) => agent.device === THIS_MAC && agent.harness === 'claude');
+	const recorded = [config.sprite, ...claudeAgents].flatMap((record) => (record === null ? [] : [record.claudeConfig]));
 	const made = await harnessFolders(config.workspace);
 	return [...new Set([ownConfig, ...found, ...made, ...recorded, ...config.claudeConfigs])];
 }
@@ -289,6 +294,8 @@ async function currentState(paths: SoloCrewPaths): Promise<SoloCrewState> {
 		resident: config.resident ?? null,
 		claimed: config.claimed ?? [],
 		git,
+		// fork: OpenAB's builds are for Apple silicon only.
+		openAbHere: process.arch === 'arm64',
 	};
 }
 
@@ -352,13 +359,15 @@ interface Remote {
  */
 async function windowsOf(
 	paths: SoloCrewPaths,
-	agent: Pick<SoloCrewAgentRecord, 'id' | 'name' | 'device'>,
+	agent: Pick<SoloCrewAgentRecord, 'id' | 'name' | 'device'> & {readonly harness?: SoloCrewHarness},
 ): Promise<{
 	readonly owner: WindowOwner;
 	readonly remote: Remote | null;
 	readonly device: SoloCrewDeviceRecord | null;
 }> {
-	const owner = agentWindow(agent);
+	// fork: an agent through OpenAB runs while the openab SoloCrew installed runs in its window.
+	const harness = agent.harness ?? 'claude';
+	const owner = isOpenAbHarness(harness) ? {...agentWindow(agent), openab: openAbProgram(paths)} : agentWindow(agent);
 	if (agent.device === THIS_MAC) return {owner, remote: null, device: null};
 	// A device removed since is gone from the records; the agent can't be reached there any more.
 	const device = (await readSoloCrewConfig(paths)).devices?.find((candidate) => candidate.id === agent.device) ?? null;
@@ -408,6 +417,8 @@ async function start(
 		}
 	>,
 	remote: Remote | null = null,
+	// fork: how this Mac starts it: an agent through OpenAB its own way (SoloCrewOpenAb), the rest as Claude Code.
+	here: (target: TmuxTarget, start: SpriteStart, owner: WindowOwner) => Promise<SoloCrewStatus> = startSprite,
 ): Promise<SoloCrewStatus> {
 	let result: SoloCrewStatus;
 	// This Mac's tmux has no window of an agent on a device to offer.
@@ -440,7 +451,7 @@ async function start(
 			const applyConfig = () => applyBeforeStart(SYSTEM_OPENSSH, paths, null, claudeConfig);
 			result =
 				remote === null
-					? await startSprite(tmuxTarget(), {...spriteStart, applyConfig}, owner)
+					? await here(tmuxTarget(), {...spriteStart, applyConfig}, owner)
 					: await remote.launch(spriteStart);
 		}
 	} catch (error) {
@@ -473,10 +484,40 @@ function startSteward(paths: SoloCrewPaths): Promise<SoloCrewStatus> {
 
 async function startAgent(paths: SoloCrewPaths, agent: SoloCrewAgentRecord): Promise<SoloCrewStatus> {
 	const {owner, remote} = await windowsOf(paths, agent);
+	const {harness} = agent;
+	// fork: an agent through OpenAB starts with OpenAB, its config's instructions and skills written for its platform.
+	const openAb = isOpenAbHarness(harness)
+		? (target: TmuxTarget, spriteStart: SpriteStart, windowOwner: WindowOwner) =>
+				startOpenAb(
+					target,
+					{
+						...spriteStart,
+						harness,
+						maxSessions: agent.maxSessions ?? SESSION_LIMITS[harness].byDefault,
+						chatMode: agent.chatMode,
+						applyConfig: () => applyBeforeStart(SYSTEM_OPENSSH, paths, null, spriteStart.claudeConfig, harness),
+					},
+					windowOwner,
+				)
+		: undefined;
 	return start(
 		owner,
 		paths,
 		async () => {
+			// fork: one a later build put on a device would otherwise start there with Claude Code.
+			if (isOpenAbHarness(harness) && agent.device !== THIS_MAC) {
+				throw new Error('An agent that runs through OpenAB runs on this Mac only, for now');
+			}
+			// fork: only a config the app manages, as saving takes: a move of the SoloCrew folder can leave it
+			// behind, or put a link in its place that leads to another account's (~/.codex, say).
+			if (isOpenAbHarness(harness)) {
+				const {workspace} = await readSoloCrewConfig(paths);
+				if (!(await managedFolders(workspace, harness)).includes(agent.claudeConfig)) {
+					throw new Error(
+						'The agent’s config isn’t one the app manages in the SoloCrew folder any more; its edit can choose one',
+					);
+				}
+			}
 			// Not checked against workspace/ again: a move of the SoloCrew folder can leave it at its old
 			// path on purpose, and whatever could swap it for a link out could rewrite config.json and
 			// Claude's own state file just as well, so a check here would guard nothing.
@@ -504,6 +545,7 @@ async function startAgent(paths: SoloCrewPaths, agent: SoloCrewAgentRecord): Pro
 			};
 		},
 		remote,
+		openAb,
 	);
 }
 
@@ -618,10 +660,12 @@ async function stop(
 /** Stops an agent's window, here or on its device, or a Steward's on its device. */
 async function stopAgent(
 	paths: SoloCrewPaths,
-	agent: Pick<SoloCrewAgentRecord, 'id' | 'name' | 'device'>,
+	agent: Pick<SoloCrewAgentRecord, 'id' | 'name' | 'device'> & {readonly harness?: SoloCrewHarness},
 ): Promise<SoloCrewStatus> {
 	const {owner, remote} = await windowsOf(paths, agent);
-	return stop(owner, remote?.halt);
+	// fork: OpenAB gets to end its agents and keep its sessions before its window closes.
+	const here = owner.openab === undefined ? undefined : () => stopOpenAb(tmuxTarget(), owner);
+	return stop(owner, remote?.halt ?? here);
 }
 
 type BotOnServer = Pick<SoloCrewAgentRecord, 'applicationId' | 'botId' | 'apiUrl'>;
@@ -897,8 +941,14 @@ async function saveAgent(paths: SoloCrewPaths, value: unknown, facts: DeviceFact
 	const deviceId = asked.device ?? config.agents.find((agent) => agent.id === asked.id)?.device ?? THIS_MAC;
 	// Another save moved it meanwhile: what its device said is another's.
 	if (deviceId !== facts.deviceId) throw new Error('The agent changed while it was saved; save it again');
+	// fork: its config is one of the harness it ends up with: an agent through OpenAB has a config the app
+	// manages of that platform on this Mac, never the platform's own folder (openAbRecord holds it to this Mac).
+	const harness = isPlatform(asked.harness)
+		? asked.harness
+		: (config.agents.find((agent) => agent.id === asked.id)?.harness ?? 'claude');
 	let candidates: ReadonlyArray<string> = [];
-	if (deviceId === THIS_MAC) candidates = await claudeConfigCandidates(config);
+	if (isOpenAbHarness(harness)) candidates = await managedFolders(config.workspace, harness);
+	else if (deviceId === THIS_MAC) candidates = await claudeConfigCandidates(config);
 	else if (asked.claudeConfig !== undefined) {
 		// Named here too: a device removed meanwhile is refused.
 		deviceNamed(config, deviceId);
@@ -947,17 +997,27 @@ async function saveAgent(paths: SoloCrewPaths, value: unknown, facts: DeviceFact
 	if (changesSpriteOwner(current, update)) {
 		throw new Error('This agent was set up by another account or on another server');
 	}
+	// fork: chosen with the agent, as its device is, so no window of one harness's is closed by a start of
+	// another's; and another harness takes a config of its own, so one of the old harness's never stays.
+	if (current !== null && update.harness !== undefined && update.harness !== current.harness) {
+		if (current.channelId !== null) throw new Error('An agent keeps what it runs with once its channel is made');
+		if (update.claudeConfig === undefined)
+			throw new Error('An agent that changes what it runs with needs its config with it');
+	}
 	// The provider and the model the record is left with fit together, for a new agent and for a save that
 	// changes either. One read with a model that doesn't fit keeps it through a save of other fields, the
 	// form's included, which sends back the model it shows: its start is refused until a model that fits is
 	// saved.
 	const changes = (field: 'provider' | 'model') => sent[field] !== undefined && sent[field] !== current?.[field];
-	if (current === null || changes('provider') || changes('model')) {
+	// fork: an agent through OpenAB saves neither (openAbRecord), so what is sent for them isn't held to each other.
+	if (!isOpenAbHarness(harness) && (current === null || changes('provider') || changes('model'))) {
 		const {provider = current?.provider ?? null, model = current?.model ?? null} = sent;
 		if (!modelFits(provider, model)) throw new Error(fittingModels(provider));
 	}
-	const agent = mergeAgent(current, id, fields);
-	if (agent === null) throw new Error('A new agent needs a name, a Claude config and a main folder');
+	const merged = mergeAgent(current, id, fields);
+	if (merged === null) throw new Error('A new agent needs a name, a Claude config and a main folder');
+	// What OpenAB allows and needs, or a Claude agent's none of it.
+	const agent = openAbRecord(merged, current, update);
 	// A channel is a text channel or a forum for good: an agent moves between Forum and the text
 	// modes only together with a new channel. Until it has a channel, its mode may change freely.
 	const forum = (record: SoloCrewAgentRecord) => record.chatMode === 'forum';
@@ -1079,7 +1139,8 @@ async function saveRecord<R extends Member>(
 		// A device's window was read before the queue (askDeviceFacts): a start asked since may have opened
 		// it, and a save meanwhile may have changed what this one renames.
 		const here = current.device === THIS_MAC;
-		const open = here ? await spriteStatus(tmuxTarget(), agentWindow(current)) : facts.open;
+		// fork: read as its start and stop read it (windowsOf), an agent through OpenAB's by its openab.
+		const open = here ? await spriteStatus(tmuxTarget(), (await windowsOf(paths, current)).owner) : facts.open;
 		if (open === null || (!here && facts.starts !== (startRequests.get(id) ?? 0))) {
 			throw new Error(`The ${noun} changed while it was saved; save it again`);
 		}
@@ -1152,7 +1213,9 @@ function deviceNamed(config: SoloCrewConfig, value: unknown): SoloCrewDeviceReco
 
 /** The Claude configs the agents and the Steward on a device use, which it keeps offering. */
 function configsOn(config: SoloCrewConfig, deviceId: string): Array<string> {
-	return [...config.agents, ...(config.stewards ?? [])].flatMap((record) =>
+	// fork: not another platform's config, which a later build's agent through OpenAB there may name.
+	const claudeAgents = config.agents.filter((agent) => agent.harness === 'claude');
+	return [...claudeAgents, ...(config.stewards ?? [])].flatMap((record) =>
 		record.device === deviceId ? [record.claudeConfig] : [],
 	);
 }

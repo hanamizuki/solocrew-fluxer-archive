@@ -122,6 +122,7 @@ function fakeDesktop(failOn?: (update: SoloCrewSpriteUpdate) => boolean) {
 				resident: null,
 				claimed: [],
 				git: {state: 'repository'},
+				openAbHere: true,
 			};
 		},
 	};
@@ -885,6 +886,7 @@ const writer: SoloCrewAgent = {
 	id: 'agent-1',
 	name: 'Writer',
 	harness: 'claude',
+	maxSessions: null,
 	claudeConfig: '/Users/someone/.claude',
 	mainFolder: '/Users/someone/SoloCrew/workspace/Writer',
 	extraFolders: ['/Users/someone/Notes'],

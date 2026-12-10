@@ -561,6 +561,14 @@ describe('who uses a config', () => {
 			{kind: 'steward', id: '3b5e7c2a-4d1f-4c3e-9a8b-1f2e3d4c5b6a', name: 'studio-steward'},
 		]);
 		expect(usersOf(all, 'local', harness('builder'))).toEqual([]);
+		// fork: an agent through OpenAB uses its platform's config, never the Claude one at the same path.
+		const codex = {...agents[0], id: '4b5e7c2a-4d1f-4c3e-9a8b-1f2e3d4c5b6a', name: 'Coder', harness: 'codex' as const};
+		const withCodex: SoloCrewConfig = {...all, agents: [...agents, codex]};
+		expect(usersOf(withCodex, 'local', own, 'codex')).toEqual([
+			{kind: 'agent', id: '4b5e7c2a-4d1f-4c3e-9a8b-1f2e3d4c5b6a', name: 'Coder'},
+		]);
+		expect(usersOf(withCodex, 'local', own)).toEqual(usersOf(all, 'local', own));
+		expect(usersOf(withCodex, device, own, 'codex')).toEqual([]);
 	});
 });
 
@@ -892,12 +900,14 @@ describe('configs of other platforms', () => {
 			device: 'local',
 		});
 		if (agent === null) throw new Error('The agent wasn’t recorded');
+		// fork: and an agent through OpenAB with that Codex config, a user of the Codex entry alone.
+		const coder = {...agent, id: '2b5e7c2a-4d1f-4c3e-9a8b-1f2e3d4c5b6a', name: 'Coder', harness: 'codex' as const};
 		// Offered as a Claude config, as claudeConfigCandidates offers one recorded with an agent here.
-		const listed = await configsHere({...config, agents: [agent]}, [folder]);
+		const listed = await configsHere({...config, agents: [agent, coder]}, [folder]);
 		if (listed.outcome !== 'listed') throw new Error(listed.reason);
 		expect(listed.configs.map(({path: at, platform, usedBy}) => [at, platform, usedBy])).toEqual([
 			[folder, 'claude', [{kind: 'agent', id: agent.id, name: 'Scout'}]],
-			[folder, 'codex', []],
+			[folder, 'codex', [{kind: 'agent', id: coder.id, name: 'Coder'}]],
 		]);
 	});
 
