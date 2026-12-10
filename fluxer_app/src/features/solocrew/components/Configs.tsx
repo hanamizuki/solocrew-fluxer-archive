@@ -401,12 +401,16 @@ export function ConfigsPage({
 	const listingsNow = useRef(listings);
 	listingsNow.current = listings;
 	// A listed Mac takes the configs an apply returned. One being read is read again, as what that read answers may be
-	// from before the apply, and so is one that couldn't be read and has just applied: it is back in reach.
+	// from before the apply; so is one that couldn't be read and has just applied, as it is back in reach, and one whose
+	// apply answered a config the tab hasn't listed there (made since it was read), which withApplied wouldn't add.
 	const onApplied = (applied: ReadonlyArray<SoloCrewConfigApplied>) => {
 		if (!open.current) return;
 		for (const each of applied) {
-			const listed = listingsNow.current.get(each.device)?.outcome === 'listed';
-			if (readingNow.current.has(each.device) || (!listed && each.outcome === 'applied')) void relist(each.device);
+			const listing = listingsNow.current.get(each.device);
+			const known = listing?.outcome === 'listed' ? listing.configs.map((entry) => entry.path) : null;
+			const readAgain =
+				known === null ? each.outcome === 'applied' : each.configs.some((entry) => !known.includes(entry.path));
+			if (readingNow.current.has(each.device) || readAgain) void relist(each.device);
 			else {
 				setListings((before) => {
 					const now = before.get(each.device);
@@ -805,15 +809,13 @@ const NamedConfigPage = observer(function NamedConfigPage(props: NamedConfigPage
 			why = errorReason(error);
 		}
 		// While this name has no own part, an apply can make one of a CLAUDE.md written by hand (it adopts it): the
-		// editor reads it again then, unless text is typed there or a save runs, which open() leaves as they are.
-		// Once it read one, the name's configs on the other Macs are stale against it, so they are read again,
-		// for their Apply to show.
+		// editor reads it again then, unless text is typed there or a save runs, which open() leaves as they are. The
+		// name's configs on the other Macs are read again either way, as they are stale against a part it made, for
+		// their Apply to show: an unsaved draft would otherwise keep that from ever being found out here.
 		const own = workspace === null ? null : partEdit(workspace, name);
 		if (own?.base?.revision === null) {
-			void own.open(desktop).then(() => {
-				if (own.base?.revision == null) return;
-				for (const other of page.macs) if (other.device !== device) void onRelist(other.device);
-			});
+			void own.open(desktop);
+			for (const other of page.macs) if (other.device !== device) void onRelist(other.device);
 		}
 		setApplying(null);
 		setRefused((before) => {

@@ -2061,8 +2061,8 @@ Back.
   was changed outside SoloCrew and left as it is, with Use SoloCrew's, which asks first (the file is kept beside
   the new one as `CLAUDE.md.edited-<date and time>`) and then applies with `replaceEdited`; an apply that doesn't
   apply says why. While the name has no own part, an apply makes one of a `CLAUDE.md` written by hand (it adopts
-  it), so the page's editor reads that part again afterwards, unless text is typed there or a save runs; once
-  it finds one, the other Macs with that name are read again, as their configs are stale against it. While
+  it), so the page's editor reads that part again afterwards, unless text is typed there or a save runs, and the
+  other Macs with that name are read again either way, as their configs are stale against a part it made. While
   one Mac applies, the other Macs' buttons wait. A Mac whose configs are still being read, or couldn't be, says so. Then:
   - Instructions: the shared part, read-only, its first lines with Show all and Edit shared, and this name's own
     part in a text field with Save.
@@ -2093,7 +2093,8 @@ Back.
   answers for that Mac; once one applies, that name's configs in the results are the ones it returned, so a
   config removed since isn't offered any more. One try at a time, and no save while one runs. An apply's answer updates the configs the
   tab lists; a Mac being read meanwhile is read again, and so is one that couldn't be read and has just applied,
-  as it is back in reach. An apply that ends after its page went away (another tab, settings closed) has its Mac
+  as it is back in reach, and one whose apply answered a config the tab hasn't listed there, made since it was
+  read. An apply that ends after its page went away (another tab, settings closed) has its Mac
   read again by the Configs tab open then, as a config being made does. Back
   from a page whose text isn't saved asks first; Edit shared, switching tabs or closing settings keeps that text,
   with the revision it was edited from, for the page's next opening, until the app reloads, as it keeps a save
