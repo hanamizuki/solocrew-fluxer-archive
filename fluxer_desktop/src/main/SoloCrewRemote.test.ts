@@ -1003,14 +1003,16 @@ describe.skipIf(!MAC || GIT === undefined)('the SoloCrew folder on a device as a
 		expect(readFileSync(path.join(deviceHome(), 'git-runs'), 'utf8')).not.toMatch(/ init /);
 	});
 
-	it('takes it as one when another run made it a moment before', async () => {
+	it('takes it as one when another run made it a moment before, and never touches that one', async () => {
 		const device = setDevice({git: true});
-		// Another run's init wins: this one's finds the files there.
+		// Another run's repository appears while this one makes its own, on another branch.
 		executable(
 			path.join(deviceBin(), 'git'),
-			`#!/bin/sh\ncase " $* " in *" init -q "*) '${GIT}' init -q "$HOME/SoloCrew"; echo "fatal: cannot copy 'config': File exists" >&2; exit 128 ;; esac\nexec '${GIT}' "$@"\n`,
+			`#!/bin/sh\ncase " $* " in *" symbolic-ref "*) '${GIT}' init -q --initial-branch=trunk "$HOME/SoloCrew" ;; esac\nexec '${GIT}' "$@"\n`,
 		);
 		await expect(repositoryOnDevice(fake.tools, paths, device, SETTING)).resolves.toEqual(repository);
+		expect(git('symbolic-ref', 'HEAD')).toBe('refs/heads/trunk');
+		expect(readFileSync(path.join(folder(), '.git', 'info', 'exclude'), 'utf8')).not.toContain('/harness/*');
 		// A branch it couldn't set, though, stays a failure.
 		const unset = setDevice({git: true});
 		executable(

@@ -12,6 +12,7 @@ import {
 	mkdtempSync,
 	readdirSync,
 	readFileSync,
+	readlinkSync,
 	realpathSync,
 	rmSync,
 	symlinkSync,
@@ -276,6 +277,16 @@ describe.skipIf(GIT === undefined)('making the SoloCrew folder a repository', ()
 		expect(readdirSync(folder)).toEqual(['.git']);
 	});
 
+	it('never makes the home folder one, by another path to it either', async () => {
+		const home = folderFor('home-alias');
+		// The same folder through the Data volume, as macOS also reaches it.
+		const alias = path.join('/System/Volumes/Data', home);
+		if (!existsSync(alias)) return;
+		await expect(ensureRepository(alias, gitPath, home)).resolves.toMatchObject({state: 'failed'});
+		await expect(ensureRepository(path.dirname(alias), gitPath, home)).resolves.toMatchObject({state: 'failed'});
+		expect(readdirSync(home)).toEqual([]);
+	});
+
 	it('never makes the home folder one, nor a folder holding it', async () => {
 		const home = folderFor('home');
 		const refused = {
@@ -328,6 +339,27 @@ describe.skipIf(GIT === undefined)('making the SoloCrew folder a repository', ()
 		// The next try starts over from it.
 		await expect(ensureRepository(folder, gitPath)).resolves.toEqual({state: 'repository'});
 		expect(readFileSync(path.join(folder, '.gitignore'), 'utf8')).toBe(`build/\ndist/\n\n${GIT_RULES}`);
+		// Nor when it is replaced meanwhile by a link to the same bytes.
+		const relinked = folderFor('relinked');
+		writeFileSync(path.join(relinked, '.gitignore'), 'build/\n');
+		writeFileSync(path.join(relinked, 'shared-ignore'), 'build/\n');
+		const linking = path.join(root, 'git-while-linking');
+		executable(
+			linking,
+			`#!/bin/sh\ncase " $* " in *" commit "*) ln -sf shared-ignore '${relinked}/.gitignore' ;; esac\nexec '${gitPath}' "$@"\n`,
+		);
+		await expect(ensureRepository(relinked, linking)).resolves.toMatchObject({state: 'failed'});
+		expect(readlinkSync(path.join(relinked, '.gitignore'))).toBe('shared-ignore');
+	});
+
+	it('leaves out the folder of a try cut short, so git add goes on', async () => {
+		const folder = folderFor('cut-short');
+		await expect(ensureRepository(folder, gitPath)).resolves.toEqual({state: 'repository'});
+		// What a try cut short after its git init leaves: a repository without a commit.
+		git(folder, 'init', '-q', '.solocrew-git-a1b2c3');
+		writeFileSync(path.join(folder, 'notes.md'), 'hello\n');
+		git(folder, 'add', '-A');
+		expect(git(folder, 'diff', '--cached', '--name-only')).toBe('notes.md');
 	});
 
 	it('never touches the repository the folder is in once its own is gone midway', async () => {

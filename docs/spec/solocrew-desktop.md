@@ -153,15 +153,17 @@ for git: the Steward and agents run, here and on devices, whether it is there or
   the SoloCrew folder (`.solocrew-git-<random>`) and then moved in, `.gitignore` first and `.git`
   last, so a repository that appears there always has the rules as its first commit; every step
   after `git init` names that folder's `.git`, so none reaches a repository the SoloCrew folder is
-  in. When the `.gitignore` changed meanwhile, or a `.git` appeared, nothing is moved in and the tab
-  says so (the next try starts over from them). A try removes only the folder it made; one cut short
-  (the app quit midway) leaves it there.
+  in. When the `.gitignore` changed meanwhile (edited, or replaced by a link), or a `.git` appeared,
+  nothing is moved in and the tab says so (the next try starts over from them). A try removes only
+  the folder it made; one cut short (the app quit midway) leaves it there, and the repository's own
+  `info/exclude` leaves those folders (`/.solocrew-git-*/`) out, so `git add` doesn't stop at one.
   git runs without the account's own git settings (global and system), hooks or signing, with
   SHA-1 objects and plain refs, and these steps don't start the fsmonitor daemon. A folder that is
   the top of its own repository already is left exactly as it is; a folder inside another
   repository gets one of its own; a `.git` git doesn't read as the folder's repository is left
-  alone; the home folder, or a folder holding it, is never made one. What went wrong is logged
-  (the step, not the path) and said.
+  alone; the home folder, or a folder holding it, is never made one, by identity rather than by path
+  (macOS reaches one folder by more than one path, the Data volume's say), its parents walked by
+  `..`. What went wrong is logged (the step, not the path) and said.
 - The Folder tab says under the folder that it is a git repository, or why not: git isn't installed
   on this Mac, with Install git, which runs `xcode-select --install` (Apple's installer opens in a
   window of its own and takes a few minutes; what `xcode-select` said shows when it can't), and
@@ -171,15 +173,18 @@ for git: the Steward and agents run, here and on devices, whether it is there or
   the Command Line Tools with a git in them, else the first other git in the folders its tools are
   looked for in, looked for only then, never `/usr/bin/git` by another name). Its SoloCrew folder
   (`~/SoloCrew`, made 0700 when missing) becomes a repository unless git reads it as the top of
-  one (whatever its spelling), by a fixed script: one `git init` from a template whose config turns
-  `core.untrackedCache` on, and `core.fsmonitor` on the same terms as on this Mac, and whose
-  `info/exclude` holds the rules, then `main` as its branch, without the account's own git settings.
+  one (whatever its spelling), by a fixed script: in a temporary folder, one `git init` from a
+  template whose config turns `core.untrackedCache` on, and `core.fsmonitor` on the same terms as on
+  this Mac, and whose `info/exclude` holds the rules, then `main` as its branch, without the
+  account's own git settings; then `~/SoloCrew/.git` is claimed with `mkdir`, which fails while
+  anything is there, and the repository is moved into it, so one someone else made meanwhile is
+  never touched.
   There is no `.gitignore` and no commit: the device's history starts when it joins the shared
   repository, which brings the tracked `.gitignore`. Run again, it changes nothing, so rules a
-  later build changes don't rewrite a device's exclude made earlier; a run whose `git init` loses
-  to another one making it at the same moment says it is one, while a branch it couldn't set stays
-  a failure. A `~/SoloCrew` that is, or holds, the home folder (through a link, say) is never made
-  one. Each run first replaces a login script there (`~/.solocrew/start-agents.sh`) that isn't
+  later build changes don't rewrite a device's exclude made earlier; a run that loses the claim to
+  another one says it is one once git reads it so, while a branch it couldn't set stays a failure.
+  A `~/SoloCrew` that is, or holds, the home folder (through a link, say) is never made one, by
+  identity (`-ef`) up the home folder's parents. Each run first replaces a login script there (`~/.solocrew/start-agents.sh`) that isn't
   this build's, repository or not, as this build's checks the settings a repository brings in (see
   Agents on devices); while it can't be, the folder isn't made a repository. It runs right after
   pairing (in the background; how it went is logged), at

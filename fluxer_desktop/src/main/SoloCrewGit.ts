@@ -132,12 +132,37 @@ const isThere = (file: string) =>
 		() => true,
 		() => false,
 	);
-/** A file's bytes, or null when it isn't there; any other error is thrown. */
-const bytesOf = (file: string) =>
-	fs.readFile(file).catch((error: NodeJS.ErrnoException) => {
+/** A .gitignore's bytes, null when it isn't there, or `other` when it isn't a plain file (a link, say). */
+async function ignoreBytes(file: string): Promise<Buffer | null | 'other'> {
+	const stat = await fs.lstat(file).catch((error: NodeJS.ErrnoException) => {
 		if (error.code === 'ENOENT') return null;
 		throw error;
 	});
+	if (stat === null) return null;
+	return stat.isFile() ? fs.readFile(file) : 'other';
+}
+
+/**
+ * Whether `folder` is the home folder or holds it, by identity: macOS reaches one folder by more than
+ * one path (the Data volume's, say), so its parents are walked by `..`, as the disk has them.
+ */
+async function holdsHome(folder: string, homedir: string): Promise<boolean> {
+	const target = await fs.stat(folder);
+	let up = homedir;
+	for (let depth = 0; depth < 64; depth += 1) {
+		const at = await fs.stat(up).catch(() => null);
+		if (at === null) return false;
+		if (at.dev === target.dev && at.ino === target.ino) return true;
+		const parent = await fs.stat(`${up}/..`).catch(() => null);
+		if (parent === null || (parent.dev === at.dev && parent.ino === at.ino)) return false;
+		up = `${up}/..`;
+	}
+	return false;
+}
+
+// The local exclude of a repository made here: the folder of a try cut short (the app quit midway),
+// which holds a repository git add would otherwise stop at.
+const LOCAL_EXCLUDE = '/.solocrew-git-*/\n';
 
 /** The rules after a .gitignore that was there before, its bytes as they were, so the rules win where they differ. */
 function withRules(kept: Buffer | null): Buffer {
@@ -176,8 +201,7 @@ export async function ensureRepository(folder: string, git: string, homedir = os
 	if (real === null) return failed('The SoloCrew folder isn’t there', 'folder');
 	// Every folder in it that isn't a repository of its own would become part of one, and Claude Code
 	// would keep their local settings, trust and memory at its top.
-	const home = await realPath(homedir);
-	if (home !== null && path.relative(real, home).split(path.sep)[0] !== '..') {
+	if (await holdsHome(folder, homedir).catch(() => false)) {
 		return failed(
 			'The SoloCrew folder is, or holds, your home folder, which SoloCrew doesn’t make a git repository',
 			'home',
@@ -194,17 +218,13 @@ export async function ensureRepository(folder: string, git: string, homedir = os
 	const ignore = path.join(folder, '.gitignore');
 	let scratch: string | null = null;
 	try {
-		const before = await fs.lstat(ignore).catch((error: NodeJS.ErrnoException) => {
-			if (error.code === 'ENOENT') return null;
-			throw error;
-		});
-		if (before !== null && !before.isFile()) {
+		const kept = await ignoreBytes(ignore);
+		if (kept === 'other') {
 			return failed('The SoloCrew folder’s .gitignore isn’t a plain file, which SoloCrew doesn’t replace', 'gitignore');
 		}
-		const kept = before === null ? null : await bytesOf(ignore);
 		// This try's own: another try, or another SoloCrew build's at the same moment, has its own.
-		// ponytail: a try cut short (the app quit midway) leaves its folder behind; remove stale ones at
-		// the next try if that ever shows up.
+		// ponytail: a try cut short (the app quit midway) leaves its folder behind, which the repository's
+		// local exclude leaves out; remove stale ones at the next try if they ever pile up.
 		scratch = await fs.mkdtemp(path.join(folder, '.solocrew-git-'));
 		await fs.writeFile(path.join(scratch, '.gitignore'), withRules(kept));
 		const built = await run(git, ['version', '--build-options'], env, 15_000);
@@ -226,10 +246,12 @@ export async function ensureRepository(folder: string, git: string, homedir = os
 			const ran = await run(git, [...ONE_OFF, '-C', scratch, ...(index === 0 ? [] : own), ...step], env, 30_000);
 			if (ran.code !== 0) return failed(lastLine(ran.stderr) || `git ${step[0]} failed`, step[0]);
 		}
-		// What changed there meanwhile wins: a .gitignore someone edited, or a .git another try moved in.
-		// The next try starts over from it.
-		const now = await bytesOf(ignore);
-		const same = now === null || kept === null ? now === kept : now.equals(kept);
+		await fs.mkdir(path.join(scratch, '.git', 'info'), {recursive: true});
+		await fs.writeFile(path.join(scratch, '.git', 'info', 'exclude'), LOCAL_EXCLUDE);
+		// What changed there meanwhile wins: a .gitignore someone edited or replaced, or a .git another try
+		// moved in. The next try starts over from it.
+		const now = await ignoreBytes(ignore);
+		const same = now === null || now === 'other' || kept === null ? now === kept : now.equals(kept);
 		if (!same || (await isThere(path.join(folder, '.git')))) {
 			return failed('The SoloCrew folder changed while it was being made a git repository; check again', 'changed');
 		}
