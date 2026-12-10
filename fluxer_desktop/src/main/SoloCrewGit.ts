@@ -231,8 +231,12 @@ export async function ensureRepository(
 		return {state: 'failed', reason};
 	};
 	const env = gitEnvironment();
+	// The folder as the disk names it, read once: what git records in core.worktree and where the rules
+	// go, the same folder even when a link to it leads elsewhere meanwhile.
+	const real = await fs.realpath(folder).catch(() => null);
 	if (
-		!(await fs.stat(folder).then(
+		real === null ||
+		!(await fs.stat(real).then(
 			(stat) => stat.isDirectory(),
 			() => false,
 		))
@@ -240,24 +244,25 @@ export async function ensureRepository(
 		return failed('The SoloCrew folder isn’t there', 'folder');
 	}
 	// Every file in the home folder would be in its work tree, for a later commit to take.
-	if (await holds(folder, homedir).catch(() => false)) {
+	if (await holds(real, homedir).catch(() => false)) {
 		return failed(
 			'The SoloCrew folder is, or holds, your home folder, which SoloCrew doesn’t keep a history of',
 			'home',
 		);
 	}
-	const dotGit = path.join(folder, '.git');
+	const dotGit = path.join(real, '.git');
 	if (await isThere(dotGit)) {
 		return failed(
 			'The SoloCrew folder is a git repository itself (it has a .git), so SoloCrew can’t keep its history while that’s there',
 			'git',
 		);
 	}
-	// Nor its own folder (picked by mistake, or SOLOCREW_HOME inside it): the history would be in its work
-	// tree. Made first, so it is there to compare; it is SoloCrew's anyway.
+	// Nor its own folder, one holding it (SOLOCREW_HOME inside the SoloCrew folder) or one inside it (the
+	// history itself, picked by mistake): the history would be in its own work tree, or set aside from
+	// under it. Made first, so it is there to compare; it is SoloCrew's anyway.
 	await fs.mkdir(home, {recursive: true, mode: 0o700}).catch(() => undefined);
-	if (await holds(folder, home).catch(() => false)) {
-		return failed('The SoloCrew folder is, or holds, the folder where SoloCrew keeps its history', 'home');
+	if ((await holds(real, home).catch(() => false)) || (await holds(home, real).catch(() => false))) {
+		return failed('The SoloCrew folder is, holds, or is inside the folder where SoloCrew keeps its history', 'home');
 	}
 	const history = path.join(home, HISTORY);
 	// What is there now, by identity: only that is ever set aside, never one another try put there since.
@@ -271,13 +276,13 @@ export async function ensureRepository(
 			15_000,
 		);
 		// Only the line end comes off: a folder's name may end with a space.
-		if (top.code === 0 && (await sameFolder(top.stdout.replace(/\n$/, ''), folder).catch(() => false))) {
+		if (top.code === 0 && (await sameFolder(top.stdout.replace(/\n$/, ''), real).catch(() => false))) {
 			return {state: 'repository'};
 		}
 		// No answer (a slow disk, say) is no reason to set a history aside.
 		if (top.code === null) return failed('git didn’t answer', 'history');
 	}
-	const ignore = path.join(folder, '.gitignore');
+	const ignore = path.join(real, '.gitignore');
 	let scratch: string | null = null;
 	try {
 		const kept = await ignoreBytes(ignore);
@@ -307,7 +312,7 @@ export async function ensureRepository(
 		const steps = [
 			// The SoloCrew folder as its work tree, which git records by its real path in core.worktree. No
 			// template: none of the user's hooks or files.
-			[`--work-tree=${folder}`, 'init', '--quiet', '--template='],
+			[`--work-tree=${real}`, 'init', '--quiet', '--template='],
 			// Rather than init's --initial-branch, which a git before 2.28 doesn't know.
 			['symbolic-ref', 'HEAD', 'refs/heads/main'],
 			// The first commit takes the scratch folder's .gitignore, never anything in the SoloCrew folder.
@@ -323,11 +328,12 @@ export async function ensureRepository(
 			const name = step.find((word) => !word.startsWith('--')) ?? 'git';
 			if (ran.code !== 0) return failed(lastLine(ran.stderr) || `git ${name} failed`, name);
 		}
-		// What changed meanwhile wins: a .gitignore someone edited or replaced, a .git someone made, or a
-		// history another try moved in. The next try starts over from it.
+		// What changed meanwhile wins: a .gitignore someone edited or replaced, a .git someone made, a history
+		// another try moved in, or the folder's path leading elsewhere. The next try starts over from it.
 		const now = await ignoreBytes(ignore);
 		const same = now === null || now === 'other' || kept === null ? now === kept : now.equals(kept);
-		if (!same || (await isThere(dotGit)) || (await isThere(history))) return failed(CHANGED, 'changed');
+		const moved = !(await sameFolder(folder, real).catch(() => false));
+		if (!same || moved || (await isThere(dotGit)) || (await isThere(history))) return failed(CHANGED, 'changed');
 		// The rules first: a history in place without them would leave sign-ins to the next git add. A
 		// .gitignore that appears from here on stays: one is copied in only while none is there.
 		if (kept === null) {

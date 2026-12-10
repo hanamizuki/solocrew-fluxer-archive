@@ -200,10 +200,12 @@ behaves as it would without it. To look at the history by hand:
   folder is a git repository itself, so SoloCrew can't keep its history while that's there. A
   repository the folder is inside doesn't matter to the history, which is outside both; Claude Code
   then keys on that repository, as it did before SoloCrew kept a history. The home folder, the folder
-  the history is kept in (`~/.solocrew`, or `SOLOCREW_HOME`), or a folder holding either, never gets
-  one, by identity rather than by path (macOS reaches one folder by more than one path, the Data
-  volume's say), their parents walked by `..`. What went wrong is logged (the step, not the path) and
-  said.
+  the history is kept in (`~/.solocrew`, or `SOLOCREW_HOME`), a folder holding either, or a folder
+  inside the latter (the history itself, picked by mistake, is never set aside) never gets one, by
+  identity rather than by path (macOS reaches one folder by more than one path, the Data volume's
+  say), their parents walked by `..`. The folder's real path is read once and used for every step, so
+  a link to it that leads elsewhere meanwhile makes none that time. What went wrong is logged (the
+  step, not the path) and said.
 - Another folder: `core.worktree` names the folder the history belongs to. When the app is pointed at
   a different SoloCrew folder, the history there (or anything at `workspace.git` git doesn't read as a
   history) is set aside as `~/.solocrew/workspace-<YYYYMMDD-HHMMSS>.git`, in this Mac's time (with

@@ -428,7 +428,7 @@ describe.skipIf(GIT === undefined)('keeping the SoloCrew folder’s history outs
 	it('never keeps one of the folder its history is kept in, nor of a folder holding it', async () => {
 		const own = {
 			state: 'failed',
-			reason: 'The SoloCrew folder is, or holds, the folder where SoloCrew keeps its history',
+			reason: 'The SoloCrew folder is, holds, or is inside the folder where SoloCrew keeps its history',
 		};
 		// ~/.solocrew picked as the SoloCrew folder, or SOLOCREW_HOME set inside the SoloCrew folder.
 		const home = homeFor('picked-own');
@@ -438,6 +438,33 @@ describe.skipIf(GIT === undefined)('keeping the SoloCrew folder’s history outs
 		const folder = folderFor('holds-own');
 		await expect(ensureRepository(folder, gitPath, path.join(folder, 'state'))).resolves.toEqual(own);
 		expect(readdirSync(path.join(folder, 'state'))).toEqual([]);
+		// Nor one inside it: the history itself, picked as the SoloCrew folder, is never set aside.
+		const kept = homeFor('inside-own');
+		await expect(ensureRepository(folderFor('inside-own-folder'), gitPath, kept)).resolves.toEqual({
+			state: 'repository',
+		});
+		await expect(ensureRepository(path.join(kept, HISTORY), gitPath, kept)).resolves.toEqual(own);
+		expect(readdirSync(kept)).toEqual([HISTORY]);
+	});
+
+	it('makes none when the folder is a link that leads elsewhere once the history is made', async () => {
+		const base = folderFor('relinked-folder');
+		mkdirSync(path.join(base, 'a'));
+		mkdirSync(path.join(base, 'b'));
+		const folder = path.join(base, 'SoloCrew');
+		symlinkSync('a', folder);
+		const home = homeFor('relinked-folder');
+		const relinking = path.join(root, 'git-while-relinking');
+		executable(
+			relinking,
+			`#!/bin/sh\ncase " $* " in *" commit "*) ln -sfn b '${folder}' ;; esac\nexec '${gitPath}' "$@"\n`,
+		);
+		await expect(ensureRepository(folder, relinking, home)).resolves.toEqual(changed);
+		expect([readdirSync(path.join(base, 'a')), readdirSync(path.join(base, 'b')), readdirSync(home)]).toEqual([
+			[],
+			[],
+			[],
+		]);
 	});
 
 	it('leaves nothing behind when a step fails, and only removes what it made', async () => {
