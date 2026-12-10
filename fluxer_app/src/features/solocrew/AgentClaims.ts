@@ -41,14 +41,14 @@ export interface PlatformWords {
 
 /**
  * A platform as an agent's line shows it: its name and OpenClaw's account, then Off for one turned off,
- * on SoloCrew for a Discord account on this server, and Hermes's state, then its error code as it is
- * (a code, never a message).
+ * on SoloCrew for a Discord account on this server that is on (the scan marks one that is off as on this
+ * server too), and Hermes's state, then its error code as it is (a code, never a message).
  */
 export function platformLine(platform: SoloCrewGatewayPlatform, words: PlatformWords): string {
 	const name = PLATFORM_NAMES.get(platform.platform) ?? platform.platform;
 	const parts = [platform.account === null ? name : `${name} ${platform.account}`];
 	if (platform.on === false) parts.push(words.off);
-	if (platform.onThisServer) parts.push(words.onThisServer);
+	if (platform.onThisServer && platform.on !== false) parts.push(words.onThisServer);
 	if (platform.state !== null) parts.push(words.state(platform.state));
 	if (platform.error !== null) parts.push(platform.error);
 	return parts.join(' · ');

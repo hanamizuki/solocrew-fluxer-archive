@@ -1261,15 +1261,14 @@ export const CLAIM_REFUSED_DESCRIPTOR = msg({
 export const REMOVE_FROM_SOLOCREW_DESCRIPTOR = msg({
 	message: 'Remove from SoloCrew',
 	comment:
-		'Button under an OpenClaw or Hermes agent on the Agents tab, and in its confirmation, that makes SoloCrew forget the agent; the agent keeps running on its Mac.',
+		'Button under an OpenClaw or Hermes agent on the Agents tab, and in its confirmation, that makes SoloCrew forget the agent; nothing changes on its Mac.',
 });
 export const UNCLAIM_TITLE_DESCRIPTOR = msg({
 	message: 'Remove {name} from SoloCrew?',
 	comment: 'Title of the confirmation before SoloCrew forgets an OpenClaw or Hermes agent. {name} is the agent’s name.',
 });
 export const UNCLAIM_BODY_DESCRIPTOR = msg({
-	message:
-		'{name} keeps running on its Mac as before. Only SoloCrew’s record of it goes, and you can add it again later.',
+	message: '{name} stays as it is on its Mac. Only SoloCrew’s record of it goes, and you can add it again later.',
 	comment: 'Body of the confirmation before SoloCrew forgets an OpenClaw or Hermes agent. {name} is the agent’s name.',
 });
 export const UNCLAIM_FAILED_DESCRIPTOR = msg({

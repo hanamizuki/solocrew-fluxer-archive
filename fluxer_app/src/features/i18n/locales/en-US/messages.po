@@ -1317,7 +1317,7 @@ msgstr "{count, plural, =0 {Add} one {Add # agent} other {Add # agents}}"
 msgid "Couldn’t add them: {reason}"
 msgstr "Couldn’t add them: {reason}"
 
-#. Button under an OpenClaw or Hermes agent on the Agents tab, and in its confirmation, that makes SoloCrew forget the agent; the agent keeps running on its Mac.
+#. Button under an OpenClaw or Hermes agent on the Agents tab, and in its confirmation, that makes SoloCrew forget the agent; nothing changes on its Mac.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "Remove from SoloCrew"
 msgstr "Remove from SoloCrew"
@@ -1329,8 +1329,8 @@ msgstr "Remove {name} from SoloCrew?"
 
 #. Body of the confirmation before SoloCrew forgets an OpenClaw or Hermes agent. {name} is the agent’s name.
 #: src/features/solocrew/SoloCrewMessages.ts
-msgid "{name} keeps running on its Mac as before. Only SoloCrew’s record of it goes, and you can add it again later."
-msgstr "{name} keeps running on its Mac as before. Only SoloCrew’s record of it goes, and you can add it again later."
+msgid "{name} stays as it is on its Mac. Only SoloCrew’s record of it goes, and you can add it again later."
+msgstr "{name} stays as it is on its Mac. Only SoloCrew’s record of it goes, and you can add it again later."
 
 #. Under an OpenClaw or Hermes agent on the Agents tab when SoloCrew couldn’t forget it. {name} is the agent’s name; {reason} says why, in English.
 #: src/features/solocrew/SoloCrewMessages.ts

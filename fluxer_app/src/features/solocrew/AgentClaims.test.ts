@@ -148,6 +148,7 @@ describe('platformLine', () => {
 
 	it('names the platform and OpenClaw’s account, then says when it is off or on this server', () => {
 		assert.strictEqual(platformLine(writerBot, words), 'Discord writer-bot · on SoloCrew');
+		assert.strictEqual(platformLine({...writerBot, on: false}, words), 'Discord writer-bot · Off');
 		assert.strictEqual(
 			platformLine({...openClaw, platform: 'telegram', account: 'default', on: false}, words),
 			'Telegram default · Off',

@@ -1557,30 +1557,14 @@ const AgentsPage = observer(({desktop, state, onState, onAgent}: AgentsPageProps
 			/>
 		);
 	}
-	const addExisting = (
-		<div className={styles.actions} data-flx="solocrew.solo-crew-settings-modal.agents-page.actions">
-			<Button
-				small
-				onClick={() => setClaiming(true)}
-				data-flx="solocrew.solo-crew-settings-modal.agents-page.button.add-existing-agents"
-			>
-				{i18n._(M.ADD_EXISTING_AGENTS_DESCRIPTOR)}
-			</Button>
-		</div>
-	);
-	if (state.agents.length === 0 && state.claimed.length === 0) {
-		return (
-			<>
+	return (
+		<>
+			{state.agents.length === 0 && state.claimed.length === 0 && (
 				<p className={styles.description} data-flx="solocrew.solo-crew-settings-modal.agents-page.description">
 					{/* A server with one community hides the menu Create an Agent is in. */}
 					{i18n._(RuntimeConfig.singleCommunityEnabled ? M.NO_AGENTS_YET_DESCRIPTOR : M.NO_AGENTS_DESCRIPTOR)}
 				</p>
-				{addExisting}
-			</>
-		);
-	}
-	return (
-		<>
+			)}
 			{state.agents.map((agent) => (
 				<AgentStatusView
 					key={agent.id}
@@ -1611,7 +1595,15 @@ const AgentsPage = observer(({desktop, state, onState, onAgent}: AgentsPageProps
 					data-flx="solocrew.solo-crew-settings-modal.agents-page.claimed-agents"
 				/>
 			)}
-			{addExisting}
+			<div className={styles.actions} data-flx="solocrew.solo-crew-settings-modal.agents-page.actions">
+				<Button
+					small
+					onClick={() => setClaiming(true)}
+					data-flx="solocrew.solo-crew-settings-modal.agents-page.button.add-existing-agents"
+				>
+					{i18n._(M.ADD_EXISTING_AGENTS_DESCRIPTOR)}
+				</Button>
+			</div>
 		</>
 	);
 });

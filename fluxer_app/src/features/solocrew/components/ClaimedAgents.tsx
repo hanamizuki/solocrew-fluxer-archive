@@ -36,7 +36,7 @@ import {
 	type SoloCrewState,
 	THIS_MAC,
 } from '@fluxer/desktop_ipc/src/SoloCrewContract';
-import type {MessageDescriptor} from '@lingui/core';
+import type {I18n, MessageDescriptor} from '@lingui/core';
 import {useLingui} from '@lingui/react/macro';
 import {clsx} from 'clsx';
 import type React from 'react';
@@ -60,11 +60,36 @@ const STATUSES: Readonly<Record<ClaimedLine['status'], {label: MessageDescriptor
 /** An agent on a device removed since: the Mac app no longer reaches it, as its device line says. */
 const ON_REMOVED_DEVICE: ClaimedLine = {status: 'unreachable', reason: null, platforms: null};
 
-/** Scans a Mac, saying why as a failed scan when the call itself fails, so nothing stays on Checking…. */
+// The scan of each Mac under way, which the Agents tab's list and Add existing agents share: a poller
+// stopped when the list closes can't call its scan off, so a list opened again, or the add page, while
+// that scan is pending waits for it rather than scanning the Mac a second time at once.
+// ponytail: module-level, as there is one settings window.
+const scansUnderWay = new Map<SoloCrewDevice, Promise<SoloCrewScan>>();
+
+/**
+ * Scans a Mac, or waits for its scan under way, saying why as a failed scan when the call itself fails,
+ * so nothing stays on Checking….
+ */
 function scanOf(desktop: SoloCrewDesktopAPI, device: SoloCrewDevice): Promise<SoloCrewScan> {
-	return desktop
+	const underWay = scansUnderWay.get(device);
+	if (underWay !== undefined) return underWay;
+	const scan = desktop
 		.scanAgents(device, currentApiUrl())
-		.catch((error: unknown): SoloCrewScan => ({outcome: 'failed', reason: errorReason(error)}));
+		.catch((error: unknown): SoloCrewScan => ({outcome: 'failed', reason: errorReason(error)}))
+		.finally(() => scansUnderWay.delete(device));
+	scansUnderWay.set(device, scan);
+	return scan;
+}
+
+/**
+ * Why a scan's answer is a problem, under a claimed agent and on the add page: its Mac can't be reached
+ * (named as the user knows it), its scan failed, or, for any other status, its gateway's config can't be
+ * read.
+ */
+function problemText(i18n: I18n, status: ClaimedLine['status'], reason: string, deviceName: string): string {
+	if (status === 'unreachable') return i18n._(M.SCAN_UNREACHABLE_DESCRIPTOR, {device: deviceName, reason});
+	if (status === 'failed') return i18n._(M.SCAN_FAILED_DESCRIPTOR, {reason});
+	return i18n._(M.GATEWAY_UNREADABLE_DESCRIPTOR, {reason});
 }
 
 /** Where an agent works, or that its harness decides it, and its platforms, a line each. */
@@ -127,16 +152,18 @@ interface ClaimedAgentRowProps {
 	readonly desktop: SoloCrewDesktopAPI;
 	readonly record: SoloCrewClaimedAgent;
 	/** Its device as the user knows it. */
-	readonly device: string;
+	readonly deviceName: string;
 	readonly line: ClaimedLine;
 	readonly onState: (state: SoloCrewState) => void;
 }
 
 /** A claimed agent: its status, folder and platforms, and Remove from SoloCrew. */
-function ClaimedAgentRow({desktop, record, device, line, onState}: ClaimedAgentRowProps) {
+function ClaimedAgentRow({desktop, record, deviceName, line, onState}: ClaimedAgentRowProps) {
 	const {i18n} = useLingui();
-	// Its name, which describes its Remove from SoloCrew among the other agents'.
+	// Its name, and the line with its harness, device, gateway and status, which describe its Remove from
+	// SoloCrew among the other agents', as two can share a name on different gateways.
 	const nameId = useId();
+	const lineId = useId();
 	const [removing, setRemoving] = useState(false);
 	const [refused, setRefused] = useState<string | null>(null);
 	const remove = async () => {
@@ -167,12 +194,7 @@ function ClaimedAgentRow({desktop, record, device, line, onState}: ClaimedAgentR
 			)),
 		);
 	const status = STATUSES[line.status];
-	let problem: string | null = null;
-	if (line.reason !== null) {
-		if (line.status === 'unreachable') problem = i18n._(M.SCAN_UNREACHABLE_DESCRIPTOR, {device, reason: line.reason});
-		else if (line.status === 'failed') problem = i18n._(M.SCAN_FAILED_DESCRIPTOR, {reason: line.reason});
-		else problem = i18n._(M.GATEWAY_UNREADABLE_DESCRIPTOR, {reason: line.reason});
-	}
+	const problem = line.reason === null ? null : problemText(i18n, line.status, line.reason, deviceName);
 	return (
 		<div className={styles.choice} data-flx="solocrew.claimed-agents.claimed-agent-row.choice">
 			<div className={styles.row} data-flx="solocrew.claimed-agents.claimed-agent-row.row">
@@ -181,8 +203,8 @@ function ClaimedAgentRow({desktop, record, device, line, onState}: ClaimedAgentR
 					{record.name}
 				</h4>
 			</div>
-			<p className={styles.description} data-flx="solocrew.claimed-agents.claimed-agent-row.description">
-				{HARNESS_NAMES[record.harness]} · {device} · {record.gateway} · {i18n._(status.label)}
+			<p id={lineId} className={styles.description} data-flx="solocrew.claimed-agents.claimed-agent-row.description">
+				{HARNESS_NAMES[record.harness]} · {deviceName} · {record.gateway} · {i18n._(status.label)}
 			</p>
 			{problem !== null && (
 				<p className={styles.problem} data-flx="solocrew.claimed-agents.claimed-agent-row.problem">
@@ -205,7 +227,7 @@ function ClaimedAgentRow({desktop, record, device, line, onState}: ClaimedAgentR
 					variant="secondary"
 					small
 					submitting={removing}
-					aria-describedby={nameId}
+					aria-describedby={`${nameId} ${lineId}`}
 					onClick={confirm}
 					data-flx="solocrew.claimed-agents.claimed-agent-row.button.remove"
 				>
@@ -256,7 +278,7 @@ export function ClaimedAgents({desktop, claimed, onState}: ClaimedAgentsProps) {
 					key={record.id}
 					desktop={desktop}
 					record={record}
-					device={deviceLabel(i18n, devices, record.device)}
+					deviceName={deviceLabel(i18n, devices, record.device)}
 					line={removed(record.device) ? ON_REMOVED_DEVICE : claimedLine(record, scans.get(record.device))}
 					onState={onState}
 					data-flx="solocrew.claimed-agents.claimed-agent-row"
@@ -280,33 +302,38 @@ interface AddExistingAgentsProps {
 export function AddExistingAgents({desktop, onState, onDone}: AddExistingAgentsProps) {
 	const {i18n} = useLingui();
 	const devices = useDevices(desktop);
+	// Each gateway's header names its agents' group, as two gateways can each have an agent named alike.
+	const groupId = useId();
 	const [device, setDevice] = useState<SoloCrewDevice | null>(null);
-	// Bumped by Scan again.
+	// Bumped by every choice of a Mac and by Scan again, each of which scans the chosen Mac anew.
 	const [scans, setScans] = useState(0);
-	// The last scan's answer, with the Mac and the Scan again it was for: only the chosen Mac's latest
-	// scan shows, so another Mac's agents are never listed, or added, under this one.
-	const [answered, setAnswered] = useState<{readonly asked: string; readonly scan: SoloCrewScan} | null>(null);
-	const asked = `${device}\n${scans}`;
+	// The chosen Mac's latest scan, null while it runs: only that one is shown and sent, so neither another
+	// Mac's agents nor an older scan's are listed, or added, under this one.
+	const [scan, setScan] = useState<SoloCrewScan | null>(null);
 	const [checked, setChecked] = useState<ReadonlySet<string>>(new Set());
 	const [adding, setAdding] = useState(false);
 	const [refused, setRefused] = useState<string | null>(null);
 	useEffect(() => {
 		if (device === null) return;
-		// An answer that comes after another Mac was chosen, or Scan again pressed, is dropped.
+		// An answer that comes after another choice, or Scan again, is dropped.
 		let latest = true;
-		void scanOf(desktop, device).then((scan) => latest && setAnswered({asked: `${device}\n${scans}`, scan}));
+		void scanOf(desktop, device).then((answer) => latest && setScan(answer));
 		return () => {
 			latest = false;
 		};
 	}, [desktop, device, scans]);
-	// null while the chosen Mac's scan runs.
-	const scan = answered?.asked === asked ? answered.scan : null;
 	const picks = checkedPicks(scan, checked);
 	const scanning = device !== null && scan === null;
+	const scanAgain = () => {
+		setScan(null);
+		setRefused(null);
+		setScans((current) => current + 1);
+	};
+	// Another Mac (the radio group calls this only when the choice changes): the checks go, and it is scanned.
 	const choose = (next: SoloCrewDevice) => {
 		setDevice(next);
 		setChecked(new Set());
-		setRefused(null);
+		scanAgain();
 	};
 	const check = (key: string, on: boolean) =>
 		setChecked((current) => {
@@ -328,7 +355,7 @@ export function AddExistingAgents({desktop, onState, onDone}: AddExistingAgentsP
 			setAdding(false);
 		}
 	};
-	const where = device === null ? '' : deviceLabel(i18n, devices, device);
+	const deviceName = device === null ? '' : deviceLabel(i18n, devices, device);
 	let results: React.ReactNode = null;
 	if (scanning) {
 		results = (
@@ -343,16 +370,10 @@ export function AddExistingAgents({desktop, onState, onDone}: AddExistingAgentsP
 				</p>
 			</div>
 		);
-	} else if (scan?.outcome === 'unreachable') {
+	} else if (scan !== null && scan.outcome !== 'scanned') {
 		results = (
 			<p className={styles.problem} data-flx="solocrew.claimed-agents.add-existing-agents.problem">
-				{i18n._(M.SCAN_UNREACHABLE_DESCRIPTOR, {device: where, reason: scan.reason})}
-			</p>
-		);
-	} else if (scan?.outcome === 'failed') {
-		results = (
-			<p className={styles.problem} data-flx="solocrew.claimed-agents.add-existing-agents.problem--2">
-				{i18n._(M.SCAN_FAILED_DESCRIPTOR, {reason: scan.reason})}
+				{problemText(i18n, scan.outcome, scan.reason, deviceName)}
 			</p>
 		);
 	} else if (scan?.outcome === 'scanned' && scan.gateways.length === 0) {
@@ -363,8 +384,19 @@ export function AddExistingAgents({desktop, onState, onDone}: AddExistingAgentsP
 		);
 	} else if (scan?.outcome === 'scanned') {
 		results = scan.gateways.map((gateway) => (
-			<div key={gateway.label} className={styles.choice} data-flx="solocrew.claimed-agents.add-existing-agents.choice">
-				<h3 className={styles.heading} data-flx="solocrew.claimed-agents.add-existing-agents.heading">
+			<div
+				key={gateway.label}
+				className={styles.choice}
+				role="group"
+				// Its header's: labels are letters, digits, `.`, `_` and `-` only, so each makes a valid id.
+				aria-labelledby={`${groupId}-${gateway.label}`}
+				data-flx="solocrew.claimed-agents.add-existing-agents.choice"
+			>
+				<h3
+					id={`${groupId}-${gateway.label}`}
+					className={styles.heading}
+					data-flx="solocrew.claimed-agents.add-existing-agents.heading"
+				>
 					{HARNESS_NAMES[gateway.harness]} · {gateway.label} · {i18n._(STATUSES[gateway.state].label)}
 				</h3>
 				{gateway.problem !== null && (
@@ -458,11 +490,10 @@ export function AddExistingAgents({desktop, onState, onDone}: AddExistingAgentsP
 					<Button
 						variant="secondary"
 						small
-						disabled={scanning || adding}
-						onClick={() => {
-							setRefused(null);
-							setScans((current) => current + 1);
-						}}
+						// Not disabled while it scans, which would take the keyboard's focus from it.
+						submitting={scanning}
+						disabled={adding}
+						onClick={scanAgain}
 						data-flx="solocrew.claimed-agents.add-existing-agents.button.scan-again"
 					>
 						{i18n._(M.SCAN_AGAIN_DESCRIPTOR)}

@@ -1009,9 +1009,9 @@ agents), each with its name; OpenClaw or Hermes, its device (This Mac, a paired 
 device removed since), its gateway's label and its status; its main folder, or that OpenClaw or Hermes
 decides where it works when the record has none; its platforms from the latest scan, one line each: the
 platform's name (Discord, Telegram, Slack and the like, else its key as written), OpenClaw's account ID,
-Off for one that is off, on SoloCrew for a Discord account on this server, and Hermes's state (the
-states Hermes writes worded, any other as written), then its error code as it is; and Remove from
-SoloCrew. Its status is its gateway's run state (Running, Stopped or Not loaded), with why that
+Off for one that is off, on SoloCrew for a Discord account on this server that is on, and Hermes's
+state (the states Hermes writes worded, any other as written), then its error code as it is; and
+Remove from SoloCrew. Its status is its gateway's run state (Running, Stopped or Not loaded), with why that
 gateway's agents can't be listed when its config can't be read; Checking… until the first scan of its
 device answers; Device unreachable, with the reason; Couldn't check, with the reason, when the scan
 failed; Gateway not found when the device no longer has that job; and Not in this gateway any more when
@@ -1019,7 +1019,7 @@ the gateway no longer lists that agent. When the tab opens, and every 15 seconds
 the window scans each device that has a claimed agent (`scanAgents` with the server it is signed in
 to), one call per device at a time and never while that device's call is pending, as agent statuses
 are polled; a device removed since isn't scanned, and its agents show Device unreachable. Remove from
-SoloCrew asks first, naming the agent and saying it keeps running on its Mac as before and only
+SoloCrew asks first, naming the agent and saying it stays as it is on its Mac and only
 SoloCrew's record of it goes. Confirming calls `unclaimAgent`; meanwhile the button shows it working,
 and a refusal says why under the agent.
 
@@ -1028,8 +1028,9 @@ puts a page in the tab's place, with Back, as Edit does. The page says once what
 records where each agent is and shows its status; nothing on that Mac changes and nothing restarts;
 starting, stopping and connecting them to SoloCrew come later. Its Device field offers This Mac, then
 each paired device by name. Choosing one scans it at once (Looking for agents…), and Scan again scans
-it again; a device the scan can't reach says so, with the reason, as does a scan that failed. The
-results are grouped by gateway: a header with OpenClaw or Hermes, the label and its run state, and why
+it again, each waiting for a scan of that device still under way (the list's, say) rather than
+starting a second; a device the scan can't reach says so, with the reason, as does a scan that failed.
+The results are grouped by gateway: a header with OpenClaw or Hermes, the label and its run state, and why
 a gateway's config can't be read (its agents aren't listed then). Under it, each agent has a checkbox,
 its name, its main folder and its platforms, as in the list; one claimed already shows Added and can't
 be checked. With no gateway, the page says no OpenClaw or Hermes gateway that starts at login was found
