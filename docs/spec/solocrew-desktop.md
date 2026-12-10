@@ -778,6 +778,7 @@ Agent and listed on the Agents tab, both through the settings API.
     file, the main folder's and its checkout's project settings, and besides them the managed settings'
     drop-ins, read the same way here and from a device's inspection) sets in its `env`
     `ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`,
+    `ANTHROPIC_CUSTOM_HEADERS` (headers sent with every request, which may carry another credential),
     `ANTHROPIC_UNIX_SOCKET`, one of the `CLAUDE_CODE_USE_*` switches (`_BEDROCK`, `_VERTEX`, `_FOUNDRY`,
     `_GATEWAY`, `_ANTHROPIC_AWS`, `_ANTHROPIC_GOOGLE_CLOUD`, `_MANTLE`),
     `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`, `CLAUDE_CODE_DISABLE_FEATURE_FLAGS`, `DISABLE_GROWTHBOOK`,

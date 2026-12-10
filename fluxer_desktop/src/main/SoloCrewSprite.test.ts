@@ -2438,6 +2438,13 @@ describe('checking and starting the Steward, with every command answered by the 
 				'start-error',
 				`${settings} sets DO_NOT_TRACK in its env, which outranks what SoloCrew sets for the agent’s model provider`,
 			);
+			// And headers sent with every request, which may carry another credential.
+			writeFileSync(settings, JSON.stringify({env: {ANTHROPIC_CUSTOM_HEADERS: 'X-Api-Key: elsewhere'}}));
+			await refused(
+				{provider: 'lmstudio', model: KEY},
+				'start-error',
+				`${settings} sets ANTHROPIC_CUSTOM_HEADERS in its env, which outranks what SoloCrew sets for the agent’s model provider`,
+			);
 			rmSync(settings);
 			const dropIn = managedFile('20-quiet.json', {env: {CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1'}});
 			await refused(
