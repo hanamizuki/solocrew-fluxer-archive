@@ -47,6 +47,20 @@ pub fn discord_guild_writes_each_key_once_test() {
   |> should.equal(1)
 }
 
+pub fn bot_stickers_update_joins_tags_only_for_discord_test() {
+  let update =
+    raw(
+      "{\"guild_id\":\"1\",\"stickers\":[{\"id\":\"5\",\"tags\":[\"wave\",\"hi\"]}]}",
+    )
+  json.parse(
+    text(payload.bot_stickers(update, session.discord_api_version)),
+    decode.at(["stickers"], decode.list(decode.at(["tags"], decode.string))),
+  )
+  |> should.equal(Ok(["wave, hi"]))
+  // A Fluxer bot gets the event as it was.
+  payload.bot_stickers(update, 1) |> text |> should.equal(text(update))
+}
+
 pub fn bot_guild_create_joins_sticker_tags_only_for_discord_test() {
   let guild =
     raw(

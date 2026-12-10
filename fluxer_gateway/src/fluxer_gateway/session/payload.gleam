@@ -111,7 +111,13 @@ pub fn mark_available(body: RawJson) -> RawJson {
 /// A bot's Guild Create. Every bot gets the added Discord fields; only a session that asked for
 /// Discord's version gets the shapes that change a type a Fluxer bot decodes.
 pub fn bot_guild_create(body: RawJson, version: Int) -> RawJson {
-  let body = discord_guild(body)
+  discord_guild(body) |> bot_stickers(version)
+}
+
+/// The `stickers` at the top level of a bot's Guild Create or Guild Stickers Update: only a session
+/// that asked for Discord's version gets each sticker's tags as one string; a Fluxer bot keeps the
+/// list it decodes.
+pub fn bot_stickers(body: RawJson, version: Int) -> RawJson {
   case version == session.discord_api_version {
     True -> discord_stickers(body)
     False -> body
@@ -156,7 +162,7 @@ pub fn discord_guild(body: RawJson) -> RawJson {
 }
 
 // Discord client libraries read a sticker's tags as one comma-separated string, where Fluxer
-// sends a list; Serenity drops the whole Guild Create otherwise.
+// sends a list; Serenity drops the whole Guild Create or Guild Stickers Update otherwise.
 fn discord_stickers(body: RawJson) -> RawJson {
   case raw_json.field(body, "stickers") |> result.try(raw_json.items) {
     Ok(stickers) ->

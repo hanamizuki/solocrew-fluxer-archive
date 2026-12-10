@@ -13,6 +13,7 @@ import {
 	type AgentSetupRequest,
 	agentChannelBody,
 	agentMainFolder,
+	botUsername,
 	canAddAgent,
 	canMakeFolder,
 	deviceChoices,
@@ -25,10 +26,12 @@ import {
 	type SpritePatch,
 	type SpritePost,
 	setUpAgent,
+	shownUsername,
 	strandsBot,
 	switchSettings,
 	typedFolder,
 	typedFolderOptions,
+	typedUsername,
 	UsernameRefused,
 } from '@app/features/solocrew/SpriteSetup';
 import {AgentSetupState} from '@app/features/solocrew/SpriteSetupState';
@@ -91,6 +94,8 @@ const request: AgentSetupRequest = {
 // without any.
 beforeEach(() => {
 	newBots.botsToAdd = [];
+	newBots.botsToFinish = [];
+	newBots.typedUsernames = {};
 });
 
 /**
@@ -729,6 +734,77 @@ describe('AgentSetupState', () => {
 		assert.strictEqual(server.channels, 1);
 		assert.deepStrictEqual(newBots.botsToAdd, []);
 		assert.partialDeepStrictEqual(desktop.agents.get(made.id), {applicationId: '201', hasToken: true});
+	});
+
+	it('shows the form after a restart the username typed for the agent’s bot, which Try again sends', async () => {
+		const desktop = fakeDesktop();
+		const server = fakeServer({failOnce: '/guilds/300/channels'});
+		const typed = {...request, username: 'Writer_Bot', usernameTyped: true};
+		assert.strictEqual(await new AgentSetupState().create(server.post, server.patch, desktop, typed), false);
+		// A restart forgets the window's memory, its last try included, not what the app's storage kept (newBots).
+		const restarted = new AgentSetupState();
+		const continued = restarted.continued((await desktop.state()).agents, request);
+		const held = typedUsername(null, restarted.request, continued, request);
+		assert.strictEqual(held, 'Writer_Bot');
+		assert.notStrictEqual(shownUsername(held, request.name), botUsername(request.name));
+		const asked = {...request, username: shownUsername(held, request.name), usernameTyped: held !== null};
+		assert.strictEqual(await restarted.create(server.post, server.patch, desktop, asked), true);
+		assert.deepStrictEqual(
+			server.patches.map(({body}) => body),
+			[{username: 'Writer_Bot'}, {username: 'Writer_Bot'}, {nick: 'Writer'}],
+		);
+		assert.strictEqual(server.bots, 1);
+		// Set up, it isn't kept any more.
+		assert.deepStrictEqual(newBots.typedUsernames, {});
+	});
+
+	it('keeps the last try’s username for its own agent, not another unfinished one the name continues', async () => {
+		const desktop = fakeDesktop();
+		// Writer's bot is made with a typed username, then its channel fails.
+		const server = fakeServer({failOnce: '/guilds/300/channels'});
+		const writerTry = {...request, username: 'Writer_Bot', usernameTyped: true};
+		assert.strictEqual(await new AgentSetupState().create(server.post, server.patch, desktop, writerTry), false);
+		// Then Editor's try, typed too, stops before its bot is made, so its name can still change.
+		const creation = new AgentSetupState();
+		const editor = {...request, name: 'Editor', username: 'Editor_Bot', usernameTyped: true};
+		const failing = fakeServer({failOnce: '/oauth2/applications'});
+		assert.strictEqual(await creation.create(failing.post, failing.patch, desktop, editor), false);
+		const {agents} = await desktop.state();
+		// Writer's name continues Writer, which shows the username typed for its own bot, not Editor's.
+		const writer = creation.continued(agents, request);
+		assert.partialDeepStrictEqual(writer, {name: 'Writer'});
+		assert.strictEqual(creation.requestFor(writer), null);
+		assert.strictEqual(typedUsername(null, creation.requestFor(writer), writer, request), 'Writer_Bot');
+		// Editor's own name, a new one (Editor renamed before its bot is made) or none keep the last try's.
+		assert.strictEqual(creation.requestFor(creation.continued(agents, editor)), creation.request);
+		assert.strictEqual(creation.requestFor(creation.continued(agents, {...request, name: 'Reader'})), creation.request);
+		assert.strictEqual(creation.requestFor(undefined), creation.request);
+	});
+
+	it('ties the last try’s username to the agent it was for, not one an earlier try saved', async () => {
+		let refuseWriter = false;
+		const desktop = fakeDesktop({failSave: (update) => refuseWriter && update.name === 'Writer'});
+		// Writer's bot is made with a typed username, then its channel fails.
+		const writerTry = {...request, username: 'Writer_Bot', usernameTyped: true};
+		const first = fakeServer({failOnce: '/guilds/300/channels'});
+		assert.strictEqual(await new AgentSetupState().create(first.post, first.patch, desktop, writerTry), false);
+		// Editor's try saves Editor, then stops before its bot is made.
+		const creation = new AgentSetupState();
+		const editor = {...request, name: 'Editor', username: 'Editor_Bot', usernameTyped: true};
+		const failing = fakeServer({failOnce: '/oauth2/applications'});
+		assert.strictEqual(await creation.create(failing.post, failing.patch, desktop, editor), false);
+		// Writer's next try, typed again, stops at its first save: the agent the last try saved is still Editor.
+		refuseWriter = true;
+		const writerAgain = {...writerTry, username: 'Writer_New'};
+		assert.strictEqual(await creation.create(...fakeServer().calls, desktop, writerAgain), false);
+		const {agents} = await desktop.state();
+		// Editor's name shows the username typed for Editor's own bot, not the last try's.
+		const editorAgent = creation.continued(agents, editor);
+		assert.partialDeepStrictEqual(editorAgent, {name: 'Editor'});
+		assert.strictEqual(creation.requestFor(editorAgent), null);
+		assert.strictEqual(typedUsername(null, creation.requestFor(editorAgent), editorAgent, request), 'Editor_Bot');
+		// Writer's name shows the last try's.
+		assert.strictEqual(creation.requestFor(creation.continued(agents, request))?.username, 'Writer_New');
 	});
 
 	it('saves first what the Mac app could not save, then goes on without another bot', async () => {
