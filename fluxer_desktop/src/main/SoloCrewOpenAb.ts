@@ -378,7 +378,7 @@ export async function ensureOpenAb(
 			330_000,
 		);
 		if (download.code !== 0)
-			throw new Error(`Couldn’t download OpenAB ${release.version} (curl ${download.code ?? 'timed out'})`);
+			throw new Error(`Couldn’t download OpenAB ${release.version} (curl ${download.code ?? 'didn’t finish'})`);
 		const sha256 = createHash('sha256')
 			.update(await fs.readFile(archive))
 			.digest('hex');
@@ -423,7 +423,7 @@ export async function ensureCodexAcp(paths: SoloCrewPaths, bun: string, searchPa
 		await fs.writeFile(path.join(scratch, BUNFIG_FILE), BUNFIG_TEXT, {mode: 0o600});
 		const added = await run(bun, ['add', '--exact', `${CODEX_ACP.name}@${CODEX_ACP.version}`], env, 300_000, scratch);
 		if (added.code !== 0)
-			throw new Error(`Couldn’t install codex-acp ${CODEX_ACP.version} (bun ${added.code ?? 'timed out'})`);
+			throw new Error(`Couldn’t install codex-acp ${CODEX_ACP.version} (bun ${added.code ?? 'didn’t finish'})`);
 		return scratch;
 	});
 	return current;
@@ -552,6 +552,12 @@ export async function startOpenAb(target: TmuxTarget, start: OpenAbStart, owner:
 		return {...status(target, owner, 'failed', 'not-logged-in'), loginCommand: check.loginCommand};
 	}
 	if (process.arch !== 'arm64') throw new Error('OpenAB has builds for Macs with Apple silicon only');
+	// OpenAB's PATH: the one the CLI's check ran with (findPlatformCli: the login shell's absolute folders,
+	// then Homebrew's and ~/.local/bin), read now rather than after the installs, which may take minutes, then
+	// SoloCrew's bin, unless a colon in its path would split it into entries of which one may be relative; and
+	// none of the window shell's own, whose empty or relative entry would find a program in the main folder.
+	const checked = (await findPlatformCli(harness, recentPath, HOMEBREW_FOLDERS, homedir)).searchPath;
+	const searchPath = paths.binDir.includes(':') ? checked : `${checked}:${paths.binDir}`;
 	const openab = await ensureOpenAb(paths, toolchain.path);
 	let codexAcp: CodexAcp | null = null;
 	if (harness === 'codex') {
@@ -585,10 +591,7 @@ export async function startOpenAb(target: TmuxTarget, start: OpenAbStart, owner:
 		window: owner.name,
 		workspace: start.workspace,
 		stateDir: start.stateDir,
-		// The PATH the CLI's check ran with (findPlatformCli: the login shell's absolute folders, then Homebrew's and
-		// ~/.local/bin), then SoloCrew's bin, and none of the window shell's own, whose empty or relative entry
-		// would find a program in the main folder, where OpenAB and its CLI run.
-		searchPath: `${(await findPlatformCli(harness, recentPath, HOMEBREW_FOLDERS, homedir)).searchPath}:${paths.binDir}`,
+		searchPath,
 		openab,
 	};
 	const opened = await changingWindows(async () => {

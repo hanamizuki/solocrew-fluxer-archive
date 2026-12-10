@@ -537,8 +537,9 @@ describe('terminate', () => {
 	it('waits for a process that exits on SIGTERM, and gives up on one that ignores it', async () => {
 		const exits = spawn('/bin/sleep', ['30']);
 		expect(await terminate(exits.pid as number, 5_000)).toBe(true);
-		const stubborn = spawn('/bin/sh', ['-c', 'trap "" TERM; while :; do sleep 1; done']);
-		await new Promise((resolve) => setTimeout(resolve, 200));
+		// Says when its trap is set, so a slow machine's SIGTERM never comes before it.
+		const stubborn = spawn('/bin/sh', ['-c', 'trap "" TERM; echo ready; while :; do sleep 1; done']);
+		await new Promise((resolve) => stubborn.stdout.once('data', resolve));
 		try {
 			expect(await terminate(stubborn.pid as number, 500)).toBe(false);
 		} finally {
