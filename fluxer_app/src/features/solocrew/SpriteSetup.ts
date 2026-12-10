@@ -112,6 +112,33 @@ export function agentChannelBody(name: string, chatMode: SoloCrewChatMode, botId
 }
 
 /**
+ * The body of the call that makes a Steward's channel, this Mac's or one on a device: a text channel
+ * kept from the crew but for its owner and its bot (the crew's owner and its administrators see every
+ * channel), as its replies may hold the owner's paths and settings. The everyone role, whose ID is the
+ * crew's, is denied View Channel; the owner, the signed-in user making it, is allowed what the bot reads
+ * and writes there with, and may let others in later in the channel's settings; the bot gets the
+ * overwrite an agent's channel gives it, so clients can tell the channel is its own whatever it is
+ * called. The server takes these from someone canAddAgent lets add an agent: it checks only what an
+ * overwrite allows, and each allow here is the bot's.
+ */
+export function stewardChannelBody(
+	name: string,
+	guildId: string,
+	ownerId: string,
+	botId: string,
+): Record<string, unknown> {
+	return {
+		name,
+		type: ChannelTypes.GUILD_TEXT,
+		permission_overwrites: [
+			{id: guildId, type: ChannelOverwriteTypes.ROLE, deny: Permissions.VIEW_CHANNEL.toString()},
+			{id: ownerId, type: ChannelOverwriteTypes.MEMBER, allow: SPRITE_PERMISSIONS},
+			{id: botId, type: ChannelOverwriteTypes.MEMBER, allow: AGENT_CHANNEL_ALLOW},
+		],
+	};
+}
+
+/**
  * Whether a Claude plan counts Fable toward the plan, up to half of its weekly limit: Max and Ultra.
  * Pro bills it as extra usage from the first message, and a Team or Enterprise seat may be either
  * (`claude auth status` doesn't tell a standard seat from a premium one), so they don't count.
@@ -172,6 +199,8 @@ export interface AgentSetupRequest extends AgentSettings {
 export type SpritePost = <T>(path: string, body: Record<string, unknown>) => Promise<T>;
 /** A PATCH, sent like a post and behind the same guard. */
 export type SpritePatch = SpritePost;
+/** A PUT, sent like a post and behind the same guard. */
+export type SpritePut = SpritePost;
 /** A DELETE, behind the same guard as a post. */
 export type SpriteRemove = (path: string) => Promise<unknown>;
 
@@ -185,6 +214,11 @@ interface BotRecord {
 	/** Only the Steward makes a community, so only its record says whether it did. */
 	readonly guildCreated?: boolean;
 	readonly channelId: string | null;
+	/**
+	 * The account it belongs to. Each save of a setup gives it and the Mac app keeps it once there is a
+	 * bot, so it is the signed-in user who makes the channel: a Steward's is kept to them.
+	 */
+	readonly ownerId: string | null;
 	readonly hasToken: boolean;
 }
 
@@ -309,7 +343,8 @@ export function isSetUp<R extends BotRecord>(record: R | null): record is R & {g
  * handler: Manage Community or Administrator, and every permission the bot gets), make the bot's
  * channel with its overwrite, which takes Manage Channels, Manage Roles and, since the server refuses
  * an overwrite allowing what its maker lacks, Create Public Threads and Send Messages in Threads, and
- * give the bot its nickname there, which takes Manage Nicknames.
+ * give the bot its nickname there, which takes Manage Nicknames. A Steward's channel takes nothing more
+ * (stewardChannelBody): the server doesn't check a deny, and what its overwrites allow is the bot's.
  */
 export function canAddAgent(guildPermissions: bigint): boolean {
 	// Administrator implies every permission, as it does for the server.
@@ -714,23 +749,31 @@ export function recorder<U extends SoloCrewSpriteUpdate | SoloCrewAgentUpdate, R
 	};
 }
 
-interface BotPlan {
+type BotPlan = {
 	/** The bot application's name. */
 	readonly name: string;
 	readonly community: SpriteCommunity;
 	readonly channelName: string;
-	/**
-	 * An agent's chat mode, which makes its channel with agentChannelBody: a forum or a text channel,
-	 * with the bot's member overwrite; `direct` for a Steward on a device, whose text channel gets that
-	 * overwrite too. null for this Mac's Steward, whose channel is a plain text channel.
-	 */
-	readonly chatMode: SoloCrewChatMode | null;
-}
+} & (
+	| {
+			/**
+			 * An agent's chat mode, which makes its channel with agentChannelBody: a forum or a text
+			 * channel, with the bot's member overwrite.
+			 */
+			readonly chatMode: SoloCrewChatMode;
+	  }
+	| {
+			/** None for a Steward, this Mac's or one on a device, whose channel stewardChannelBody makes. */
+			readonly chatMode: null;
+			/** Lets a bot made to replace a lost token into the Steward's channel, which it can't see otherwise. */
+			readonly put: SpritePut;
+	  }
+);
 
 /**
  * The server calls the Steward, agents and Stewards on devices share: their bot, its community and
  * its channel, from `recorded` as just saved. A bot made because the token was lost after the channel
- * was made is remembered (newBots) until it is in the crew.
+ * was made is remembered (newBots) until it is in the crew and, a Steward's, let into its channel.
  */
 export async function setUpBot<R extends BotRecord>(
 	post: SpritePost,
@@ -778,15 +821,15 @@ export async function setUpBot<R extends BotRecord>(
 	// A recorded channel is kept whatever the chat mode says now: the Mac app refuses a mode of the
 	// other kind for it, and the form doesn't offer one.
 	if (record.channelId === null) {
-		const {applicationId, botId, guildId} = record;
-		if (applicationId === null || guildId === null || (plan.chatMode !== null && botId === null)) {
+		const {applicationId, botId, guildId, ownerId} = record;
+		if (applicationId === null || botId === null || guildId === null || ownerId === null) {
 			throw new Error('The setup has no bot or community yet');
 		}
 		await addBot(applicationId, guildId);
 		const channel = await post<{id: string}>(
 			Endpoints.GUILD_CHANNELS(guildId),
-			plan.chatMode === null || botId === null
-				? {name: plan.channelName, type: ChannelTypes.GUILD_TEXT}
+			plan.chatMode === null
+				? stewardChannelBody(plan.channelName, guildId, ownerId, botId)
 				: agentChannelBody(plan.channelName, plan.chatMode, botId),
 		);
 		record = await save({channelId: channel.id});
@@ -795,16 +838,26 @@ export async function setUpBot<R extends BotRecord>(
 		// as added: a bot made because the token was lost is saved before it is added, so the try after that
 		// add failed has to add it, maybe after a restart (newBots). For any other try, which only finishes a
 		// start or an agent's bot's names, it is one call more.
-		// ponytail: an agent's channel keeps the lost bot's overwrite; the new one's would need a PUT, add it if it matters.
 		await addBot(record.applicationId, record.guildId);
+		// A Steward's channel is kept from the crew, so a bot made because the token was lost also gets the
+		// bot's overwrite there, on each try until one has given it. An agent's channel the crew sees, so its
+		// new bot sees it without one.
+		// ponytail: the lost bot keeps its overwrite, and an agent's new bot gets none; add a DELETE and a PUT if it matters.
+		if (plan.chatMode === null && record.botId !== null && newBots.botsToAdd.includes(key)) {
+			await plan.put(`${Endpoints.CHANNEL(record.channelId)}/permissions/${record.botId}`, {
+				type: ChannelOverwriteTypes.MEMBER,
+				allow: AGENT_CHANNEL_ALLOW,
+			});
+		}
 	}
-	// The bot is in the crew now: added, or found there.
+	// The bot is in the crew now, added or found there, and a Steward's sees its channel.
 	newBots.mark(key, false);
 	return record;
 }
 
 export async function setUpSprite(
 	post: SpritePost,
+	put: SpritePut,
 	desktop: Pick<SoloCrewDesktopAPI, 'saveSprite'>,
 	request: SpriteSetupRequest,
 	options: {readonly unsaved?: SoloCrewSpriteUpdate} = {},
@@ -835,6 +888,7 @@ export async function setUpSprite(
 			community: request.community,
 			channelName: SPRITE_CHANNEL_NAME,
 			chatMode: null,
+			put,
 		},
 	);
 }

@@ -47,10 +47,15 @@ the bot itself allows at least what the Mac's overwrite on an agent's channel
 allows (so an agent's channel is found after a rename even where everyone sees
 it, while a grant added by hand doesn't count), or else one kept from everyone
 that its permission overwrites let the bot or one of its roles see; a bot in
-several crews is shown in the one with its channel. The Mac names the Steward's
-channel `#steward` whatever the Steward is called, so a Steward set up under
-another name is shown in its crew without a channel unless another channel
-matches it one of those ways. Tapping a bot opens its channel. A bot in none of
+several crews is shown in the one with its channel. The Mac names this Mac's
+Steward's channel `#steward` whatever the Steward is called, and gives every
+Steward's channel the overwrite for its bot that it gives an agent's, so a
+Steward set up under another name is found by that overwrite, and the right
+`#steward` wins over another channel so named. A channel this Mac's Steward got
+before the Mac gave it that overwrite has none until a bot replaces a lost
+token, so it is found by name only: such a Steward set up under another name is
+shown in its crew without a channel unless another channel matches it one of
+those ways. Tapping a bot opens its channel. A bot in none of
 the user's crews is listed without a crew or status, and an account without
 bots is told to set up the Steward in SoloCrew settings on a Mac. Nothing on
 the screen changes the Mac or the bots. Its messages are in English and

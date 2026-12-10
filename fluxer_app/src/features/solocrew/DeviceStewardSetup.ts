@@ -2,16 +2,18 @@
 
 // fork: a Steward on a paired Mac, added from the Steward tab of SoloCrew settings. As for an agent, the
 // setup needs the user's sign-in: it saves the Steward, makes its bot, adds the bot to the crew, makes
-// its text channel and has the Mac app start it on its device, each result saved before the next call,
-// so a try that stops part way resumes without a second bot or channel. A device has one Steward at
-// most, so a try continues the Steward on the device it asks for, as Create an Agent continues an agent
-// by its name. The setup outlives the form that started it, which may close while it runs.
+// its private text channel and has the Mac app start it on its device, each result saved before the
+// next call, so a try that stops part way resumes without a second bot or channel. A device has one
+// Steward at most, so a try continues the Steward on the device it asks for, as Create an Agent
+// continues an agent by its name. The setup outlives the form that started it, which may close while
+// it runs.
 
 import {
 	givesAnotherBot,
 	isSetUp,
 	recorder,
 	type SpritePost,
+	type SpritePut,
 	setUpBot,
 	strandsBot,
 } from '@app/features/solocrew/SpriteSetup';
@@ -63,12 +65,13 @@ export interface DeviceStewardSetupRequest {
 
 /**
  * Saves the Steward, then makes its bot, named after it, adds the bot to the crew with the Steward's
- * permissions and gives it a text channel named after it with the bot's member overwrite, as an agent's
- * text channel gets, so clients can tell the channel is the bot's. With `id` it continues that Steward,
- * whose saved bot, crew and channel it keeps.
+ * permissions and gives it a text channel named after it that only the owner and the bot see, as this
+ * Mac's Steward's (stewardChannelBody); `put` lets a bot made to replace a lost token into it. With `id`
+ * it continues that Steward, whose saved bot, crew and channel it keeps.
  */
 export async function setUpDeviceSteward(
 	post: SpritePost,
+	put: SpritePut,
 	desktop: Pick<SoloCrewDesktopAPI, 'saveDeviceSteward' | 'stopDeviceSteward'>,
 	request: DeviceStewardSetupRequest,
 	options: {
@@ -135,7 +138,8 @@ export async function setUpDeviceSteward(
 			name,
 			community: {kind: 'existing', guildId},
 			channelName: name,
-			chatMode: 'direct',
+			chatMode: null,
+			put,
 		},
 	);
 }
@@ -161,6 +165,7 @@ export class DeviceStewardSetupState {
 
 	async create(
 		post: SpritePost,
+		put: SpritePut,
 		desktop: Pick<SoloCrewDesktopAPI, 'state' | 'saveDeviceSteward' | 'startDeviceSteward' | 'stopDeviceSteward'>,
 		request: DeviceStewardSetupRequest,
 	): Promise<boolean> {
@@ -179,7 +184,7 @@ export class DeviceStewardSetupState {
 				if (continued?.applicationId != null && continued.name !== request.name) {
 					throw new Error(`The Steward’s bot was already made as ${continued.name}, so the Steward keeps that name.`);
 				}
-				return setUpDeviceSteward(post, desktop, request, {
+				return setUpDeviceSteward(post, put, desktop, request, {
 					id: continued?.id,
 					unsaved: kept,
 					stewards,

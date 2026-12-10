@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // fork: the agents and Stewards that got a new bot because their token was lost after their channel was
-// made, until a try has added that bot to their crew. The bot is saved before it joins the crew, and from
-// then the record has its token, crew and channel, so this is all that keeps it unfinished (isSetUp) and has
-// the next try send the invite again once the try that made the bot is forgotten. The settings window
-// keeps it in the app's storage, outside any account's, so a restart or signing out does too.
+// made, until a try has added that bot to their crew and, a Steward's, let it into its private channel. The
+// bot is saved before it joins the crew, and from then the record has its token, crew and channel, so this
+// is all that keeps it unfinished (isSetUp) and has the next try send the invite and that overwrite again
+// once the try that made the bot is forgotten. The settings window keeps it in the app's storage, outside
+// any account's, so a restart or signing out does too.
 
 import {makeAutoObservable} from 'mobx';
 
