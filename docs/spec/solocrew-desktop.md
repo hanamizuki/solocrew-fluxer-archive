@@ -109,6 +109,7 @@ for git: the Steward and agents run, here and on devices, whether it is there or
   !/harness/claude/*/CLAUDE.md
   !/harness/claude/*/settings.json
   !/harness/claude/*/skills/
+  /harness/claude/*/skills/synced/
   !/harness/claude/*/agents/
   !/harness/claude/*/commands/
   !/harness/claude/*/hooks/
@@ -130,6 +131,9 @@ for git: the Steward and agents run, here and on devices, whether it is there or
   .venv/
   ```
 
+  `skills/synced/` is where Claude Code keeps the skills synced from the signed-in claude.ai account
+  (one folder per account bucket): that account's cache, never tracked. A link in `skills/` (to a
+  skill kept elsewhere in the SoloCrew folder, say) is tracked as the link it is.
 - git on this Mac: `/usr/bin/git` while `xcode-select -p` names Apple's Command Line Tools, or
   Xcode, with a git in them; else the first other git on the login shell's PATH (Homebrew's, say).
   `/usr/bin/git` is never run without them: it would open Apple's installer instead.

@@ -23,14 +23,16 @@ const logger = createChildLogger('SoloCrewGit');
  */
 export const GIT_RULES = `# SoloCrew: what the SoloCrew folder's git repository leaves out, on every Mac: sign-ins,
 # conversations, caches and keys. A Claude config in harness/claude/ is tracked by allowlist (its
-# instructions, settings, skills, agents, commands, hooks and output styles); other harnesses' folders
-# aren't tracked yet. Which folders each Mac keeps isn't chosen in this file.
+# instructions, settings, skills, agents, commands, hooks and output styles), but not skills/synced/,
+# the skills its claude.ai account syncs; other harnesses' folders aren't tracked yet. Which folders
+# each Mac keeps isn't chosen in this file.
 /harness/*
 !/harness/claude/
 /harness/claude/*/*
 !/harness/claude/*/CLAUDE.md
 !/harness/claude/*/settings.json
 !/harness/claude/*/skills/
+/harness/claude/*/skills/synced/
 !/harness/claude/*/agents/
 !/harness/claude/*/commands/
 !/harness/claude/*/hooks/

@@ -14,6 +14,7 @@ import {
 	readFileSync,
 	realpathSync,
 	rmSync,
+	symlinkSync,
 	writeFileSync,
 } from 'node:fs';
 import os from 'node:os';
@@ -270,6 +271,9 @@ describe.skipIf(GIT === undefined)('making the SoloCrew folder a repository', ()
 			'harness/claude/steward/CLAUDE.md',
 			'harness/claude/steward/skills/tasks/SKILL.md',
 			'harness/claude/steward/skills/tasks/.env',
+			// The skills the signed-in claude.ai account syncs: one folder per account bucket, and a marker.
+			'harness/claude/steward/skills/synced/0a1b2c3d/digest/SKILL.md',
+			'harness/claude/steward/skills/synced/.bucket-0a1b2c3d',
 			'harness/claude/steward/agents/reviewer.md',
 			'harness/claude/steward/commands/standup.md',
 			'harness/claude/steward/hooks/notify.sh',
@@ -293,19 +297,25 @@ describe.skipIf(GIT === undefined)('making the SoloCrew folder a repository', ()
 			'workspace/scout/.cache/data',
 			'.DS_Store',
 			'tasks/inbox.md',
+			// Shared instructions and skills, as later work keeps them.
+			'configs/writer/skills/review/SKILL.md',
 		];
 		for (const file of files) {
 			mkdirSync(path.dirname(path.join(folder, file)), {recursive: true});
 			writeFileSync(path.join(folder, file), '');
 		}
+		// A skill a config takes from configs/, by a relative link: tracked as the link it is.
+		symlinkSync('../../../../configs/writer/skills/review', path.join(folder, 'harness/claude/steward/skills/review'));
 		expect(git(folder, 'ls-files', '--others', '--exclude-standard').split('\n').sort()).toEqual(
 			[
+				'configs/writer/skills/review/SKILL.md',
 				'harness/claude/steward/CLAUDE.md',
 				'harness/claude/steward/agents/reviewer.md',
 				'harness/claude/steward/commands/standup.md',
 				'harness/claude/steward/hooks/notify.sh',
 				'harness/claude/steward/output-styles/brief.md',
 				'harness/claude/steward/settings.json',
+				'harness/claude/steward/skills/review',
 				'harness/claude/steward/skills/tasks/SKILL.md',
 				'harness/claude/writer/settings.json',
 				'tasks/inbox.md',
@@ -313,10 +323,17 @@ describe.skipIf(GIT === undefined)('making the SoloCrew folder a repository', ()
 				'workspace/scout/notes.md',
 			].sort(),
 		);
-		// The rule that leaves a folder's local settings out, as git check-ignore -v names it.
-		const line = GIT_RULES.split('\n').indexOf('**/.claude/settings.local.json') + 1;
+		git(folder, 'add', '--', 'harness/claude/steward/skills/review');
+		expect(git(folder, 'ls-files', '--stage', '--', 'harness/claude/steward/skills/review')).toMatch(/^120000 /);
+		// The rules that leave a folder's local settings and the account's synced skills out, as git
+		// check-ignore -v names them.
+		const line = (rule: string) => GIT_RULES.split('\n').indexOf(rule) + 1;
 		expect(git(folder, 'check-ignore', '-v', 'workspace/scout/.claude/settings.local.json')).toBe(
-			`.gitignore:${line}:**/.claude/settings.local.json\tworkspace/scout/.claude/settings.local.json`,
+			`.gitignore:${line('**/.claude/settings.local.json')}:**/.claude/settings.local.json\tworkspace/scout/.claude/settings.local.json`,
+		);
+		const synced = 'harness/claude/steward/skills/synced/.bucket-0a1b2c3d';
+		expect(git(folder, 'check-ignore', '-v', synced)).toBe(
+			`.gitignore:${line('/harness/claude/*/skills/synced/')}:/harness/claude/*/skills/synced/\t${synced}`,
 		);
 	});
 });
