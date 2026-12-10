@@ -111,7 +111,7 @@ const STATUS_POLL_MS = 5000;
 // saves late.
 // ponytail: the write is queued, not awaited, a round trip before that token or channel is saved, so a crash
 // in between loses the mark; keep the mark with the Mac app's record if that ever matters.
-void makePersistent(newBots, AppStorageKey.SOLOCREW_BOTS_TO_ADD, ['botsToAdd'], {
+void makePersistent(newBots, AppStorageKey.SOLOCREW_BOTS_TO_ADD, ['botsToAdd', 'botsToLetIn'], {
 	writeDelayMs: 0,
 });
 

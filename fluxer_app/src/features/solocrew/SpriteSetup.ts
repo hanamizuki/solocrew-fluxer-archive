@@ -823,11 +823,10 @@ export async function setUpBot<R extends BotRecord>(
 	// crew with its username: a bot made because the token was lost is saved before it joins the crew, and a
 	// channel an earlier try made but couldn't save is saved before this try gives the username; either
 	// would otherwise look set up.
-	// Read before that mark: a bot this try or an unfinished earlier one made because the token was lost,
-	// which a Steward's private channel lets in only with its overwrite (below). A mark an earlier try left
-	// for its channel saved late or its username gives the overwrite the channel already has, the same one.
-	const letIn = !recorded.hasToken || newBots.botsToAdd.includes(key);
 	if (recorded.channelId !== null) newBots.mark(key, true);
+	// A Steward's bot made because the token was lost, which its private channel lets in only with its
+	// overwrite (below), until a try has given it.
+	if (plan.chatMode === null && recorded.channelId !== null && !recorded.hasToken) newBots.markLetIn(key, true);
 	let record = recorded;
 	if (record.applicationId === null || !record.hasToken) {
 		// Made with the username asked for, so what the server would make of the name doesn't matter.
@@ -895,11 +894,12 @@ export async function setUpBot<R extends BotRecord>(
 		// bot's overwrite there, on each try until one has given it. An agent's channel the crew sees, so its
 		// new bot sees it without one.
 		// ponytail: the lost bot keeps its overwrite, and an agent's new bot gets none; add a DELETE and a PUT if it matters.
-		if (plan.chatMode === null && record.botId !== null && letIn) {
+		if (plan.chatMode === null && record.botId !== null && newBots.botsToLetIn.includes(key)) {
 			await plan.put(`${Endpoints.CHANNEL(record.channelId)}/permissions/${record.botId}`, {
 				type: ChannelOverwriteTypes.MEMBER,
 				allow: AGENT_CHANNEL_ALLOW,
 			});
+			newBots.markLetIn(key, false);
 		}
 	}
 	// The bot is in the crew now, added or found there, with its username, and a Steward's sees its channel.

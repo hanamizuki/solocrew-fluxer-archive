@@ -70,6 +70,7 @@ const request: DeviceStewardSetupRequest = {
 // without any.
 beforeEach(() => {
 	newBots.botsToAdd = [];
+	newBots.botsToLetIn = [];
 });
 
 const RUNNING: SoloCrewStatus = {
@@ -603,12 +604,12 @@ describe('DeviceStewardSetupState', () => {
 			creation.offered(devices, (await desktop.state()).stewards, request).map((offer) => offer.id),
 			[MINI],
 		);
-		// Its next try only adds the bot again and gives its username and overwrite: no second channel.
+		// Its next try only adds the bot again and gives its username: no second channel.
 		const before = server.requests.length;
 		assert.strictEqual(await creation.create(server.post, server.patch, server.put, desktop, request), true);
 		assert.deepStrictEqual(
 			server.requests.slice(before).map(({path}) => path),
-			['/oauth2/authorize/consent', '/channels/400/permissions/200'],
+			['/oauth2/authorize/consent'],
 		);
 		assert.deepStrictEqual(newBots.botsToAdd, []);
 		assert.strictEqual(desktop.stewards.get(mini.id)?.channelId, '400');

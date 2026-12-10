@@ -7,6 +7,9 @@
 // token, crew and channel, this is all that keeps it unfinished (isSetUp) and has the next try send the
 // invite, the username and that overwrite again once the try that marked it is forgotten. The settings
 // window keeps it in the app's storage, outside any account's, so a restart or signing out does too.
+// The Stewards whose new bot is yet to get that overwrite are kept apart (botsToLetIn): other tries
+// mark a Steward unfinished too, and a bot that has its overwrite, maybe one its owner changed since,
+// mustn't get the default again.
 
 import {makeAutoObservable} from 'mobx';
 
@@ -17,6 +20,8 @@ class NewBots {
 	 * storage kept then still loads.
 	 */
 	botsToAdd: ReadonlyArray<string> = [];
+	/** The Stewards, by the same key, whose bot made because the token was lost is yet to see their channel. */
+	botsToLetIn: ReadonlyArray<string> = [];
 
 	constructor() {
 		makeAutoObservable(this, {}, {autoBind: true, deep: false});
@@ -30,6 +35,12 @@ class NewBots {
 		// Only a change is written: each write goes to the app's storage at once and redraws what reads it.
 		if (this.botsToAdd.includes(key) === toAdd) return;
 		this.botsToAdd = toAdd ? [...this.botsToAdd, key] : this.botsToAdd.filter((known) => known !== key);
+	}
+
+	/** Remembers that the Steward `key` names has a new bot to let into its channel, or forgets it. */
+	markLetIn(key: string, toLetIn: boolean): void {
+		if (this.botsToLetIn.includes(key) === toLetIn) return;
+		this.botsToLetIn = toLetIn ? [...this.botsToLetIn, key] : this.botsToLetIn.filter((known) => known !== key);
 	}
 }
 

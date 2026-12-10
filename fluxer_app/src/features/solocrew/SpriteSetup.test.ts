@@ -62,6 +62,7 @@ const request: SpriteSetupRequest = {
 // The bots to add (newBots) are the app's, shared by every test here: each starts without any.
 beforeEach(() => {
 	newBots.botsToAdd = [];
+	newBots.botsToLetIn = [];
 });
 
 /** Records each update the way the Mac app merges it; the token only flips hasToken. */
@@ -544,11 +545,7 @@ describe('setUpBot', () => {
 		assert.strictEqual(isSetUp(desktop.sprite), false);
 		const last = fakeServer({botAlreadyInGuild: true});
 		await setUpSprite(...last.calls, desktop, {...typed, username: 'Sprite_3'});
-		assert.deepStrictEqual(last.log, [
-			'POST /oauth2/authorize/consent',
-			'PATCH /oauth2/applications/200/bot',
-			'PUT /channels/400/permissions/201',
-		]);
+		assert.deepStrictEqual(last.log, ['POST /oauth2/authorize/consent', 'PATCH /oauth2/applications/200/bot']);
 		assert.deepStrictEqual(last.patches[0]?.body, {username: 'Sprite_3'});
 		assert.deepStrictEqual(newBots.botsToAdd, []);
 		assert.strictEqual(isSetUp(desktop.sprite), true);
@@ -573,16 +570,11 @@ describe('setUpBot', () => {
 		assert.strictEqual(desktop.sprite?.channelId, '400');
 		assert.deepStrictEqual(newBots.botsToAdd, [THIS_MAC]);
 		assert.strictEqual(isSetUp(desktop.sprite), false);
-		// With nothing kept, the next try only adds the bot again and gives its username and overwrite: no
-		// second channel.
+		// With nothing kept, the next try only adds the bot again and gives its username: no second channel.
 		refused = null;
 		const last = fakeServer({botAlreadyInGuild: true});
 		await setUpSprite(...last.calls, desktop, request);
-		assert.deepStrictEqual(last.log, [
-			'POST /oauth2/authorize/consent',
-			'PATCH /oauth2/applications/200/bot',
-			'PUT /channels/400/permissions/201',
-		]);
+		assert.deepStrictEqual(last.log, ['POST /oauth2/authorize/consent', 'PATCH /oauth2/applications/200/bot']);
 		assert.deepStrictEqual(newBots.botsToAdd, []);
 		assert.strictEqual(isSetUp(desktop.sprite), true);
 		assert.strictEqual(desktop.sprite?.channelId, '400');
