@@ -2768,7 +2768,7 @@ as Figma lets only known clients like Claude Code sign in. Only Claude Code's us
   ASCII letters, digits, `-` and `_`, not starting with `-`, which claude would read as an option (so never
   a plugin's `plugin:…` server or a claude.ai `claude.ai …` connector), unique ignoring case; a
   `transport`, `http` or `sse` with a `url` (`https`, or `http` to
-  `localhost` or `127.0.0.1` with a port, without a user or password in it) and maybe `headers`, or `stdio`
+  `localhost` or `127.0.0.1` with a port, `:80` too, without a user or password in it) and maybe `headers`, or `stdio`
   with a `command` and `args`, kept as given, and maybe `env`; and `catalog`, the catalog ID it came from,
   if any. The list holds names, addresses, commands and key names, never a secret: each header's and
   variable's value holds at least one key, `${NAME}` (`NAME` a key's name as the key store has it: a
@@ -2781,7 +2781,7 @@ as Figma lets only known clients like Claude Code sign in. Only Claude Code's us
   path); a heuristic, which a short password or a token without digits passes. The file is read
   leniently: an entry that breaks a rule, or takes a name an earlier one has, is skipped and reported (a
   server the app wrote for an entry that breaks a rule stays as it is, and recorded, until the entry is
-  fixed or taken away), and fields the app doesn't know, in an entry or around the list, are kept when it writes the file again. A
+  fixed or taken away, its name compared ignoring case), and fields the app doesn't know, in an entry or around the list, are kept when it writes the file again. A
   file that isn't a list SoloCrew can read (not JSON, say, one whose `version` isn't 1, one without its
   `connectors` array, which is never read as an empty list, one that isn't a regular file, which is
   never waited on, or one that is there but can't be read, a link whose target is missing now, say) stops
@@ -2818,8 +2818,9 @@ as Figma lets only known clients like Claude Code sign in. Only Claude Code's us
   worked takes its name away, an add puts its fingerprint in before it runs and takes it out again when
   it fails (the fingerprint keeps it from claiming a server of the user's by that name; on this Mac an
   add claude says failed, or that timed out, whose server is there after all with that fingerprint, as
-  claude may die after it wrote, is the app's and done; a device's script can't tell, so there such a
-  server is left the user's), and runs only
+  claude may die after it wrote, is the app's and done, but never one claude refused as there already,
+  which the user added meanwhile and is theirs however like the app's it is; a device's script can't tell,
+  so there such a server is left the user's), and runs only
   once that record is saved (a record that can't be written, in a folder it may not write in say, adds
   nothing),
   and what couldn't be removed stays the app's, its replacement not added over it (that would fail as a
@@ -2846,7 +2847,8 @@ as Figma lets only known clients like Claude Code sign in. Only Claude Code's us
   there is read at all.
   On this Mac too a record that is a link, or not a file, is never read or written through: the apply, a
   reading and an adoption fail, saying so, before claude runs. A config's writes take
-  turns in this Mac: this Mac's by the config folder, a device's by the device (the lists read in that
+  turns in this Mac: this Mac's by the config folder's real path (one folder spelled two ways on a volume
+  that ignores case takes one turn), a device's by the device (the lists read in that
   turn too, so an apply that waited writes them as they are then; one that can't be read fails its name
   alone), and an adoption reads the record again
   in its turn before it adds to it.
@@ -2872,8 +2874,9 @@ as Figma lets only known clients like Claude Code sign in. Only Claude Code's us
   reason, any address, anything after a `?` or `#`, what looks like a secret (a UUID, or a run of 20 or
   more letters and digits with both), and the value of each key its connectors need that this Mac holds
   (this Mac holds every key the user set, and a device copies of them; those of 6 bytes or more, so a
-  short one takes no ordinary word out), as a server's error may echo the key it was given, taken out, 300
-  characters at most, `not-checked` or
+  short one takes no ordinary word out), as a server's error may echo the key it was given, taken out (on a
+  device each value claude was given there is taken out there too, before its output leaves the device, as
+  an old one a device that slept through a change still holds), 300 characters at most, `not-checked` or
   `pending-approval`; a status SoloCrew doesn't know is `failed`, with it as the reason); for a managed
   config, the list's connectors with their state there, `written`,
   `conflict` or `missing` (not written yet, or written as the list had it before: an apply writes it), and
@@ -2935,7 +2938,8 @@ as Figma lets only known clients like Claude Code sign in. Only Claude Code's us
   after authorizing; `pasteConnectorLogin(loginId, url)` writes it after the same checks (`http`, that port,
   `/callback`, that state, no control character). `connectorLoginStatus(loginId)` says `waiting`,
   `signed-in` (claude ended well; the window then reads the connectors again), `failed` (claude's last
-  line, cleaned as a reason is, the keys it was given taken out too, or ssh's), `cancelled` or `expired` (10 minutes);
+  line, cleaned as a reason is, the keys it was given taken out too, on a device those this Mac holds: an
+  old value the device still holds of a key changed while it slept isn't; or ssh's), `cancelled` or `expired` (10 minutes);
   `cancelConnectorLogin(loginId)` ends it. When a sign-in ends, its listeners close, its input ends and its
   process is killed if it lingers; 10 minutes later it is forgotten.
 - Never logged: a sign-in's address (its `state` and `code_challenge`), the redirect that comes back (its

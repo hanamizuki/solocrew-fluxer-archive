@@ -115,7 +115,9 @@ function inTurn<T>(key: string, task: () => Promise<T>): Promise<T> {
 }
 
 const listTurn = (name: string) => `list:${fold(name)}`;
-const hereTurn = (folder: string) => `here:${folder}`;
+// By its real path (realpath gives each name the case the disk has), so `steward` and `Steward`, one folder on a
+// volume that ignores case, take one turn; a folder that isn't there yet, by the path as given.
+const hereTurn = async (folder: string) => `here:${await fs.realpath(folder).catch(() => folder)}`;
 const deviceTurn = (device: SoloCrewDeviceRecord) => `device:${device.id}`;
 
 /** A connector of a list, as it is checked: what is written into Claude Code comes from these fields alone. */
@@ -136,7 +138,12 @@ function isServerUrl(value: unknown): value is string {
 		const url = new URL(value);
 		if (url.username !== '' || url.password !== '') return false;
 		if (url.protocol === 'https:') return url.hostname !== '';
-		return url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname) && url.port !== '';
+		// With a port given, :80 too, which the parsed address drops as http's own.
+		return (
+			url.protocol === 'http:' &&
+			['localhost', '127.0.0.1'].includes(url.hostname) &&
+			(url.port !== '' || /^http:\/\/[^/?#]*:\d+(?:[/?#]|$)/i.test(value))
+		);
 	} catch {
 		return false;
 	}
@@ -471,11 +478,13 @@ export function planConnectors(
 	const listed = new Set(desired.map((connector) => connector.name));
 	const there = (name: string) => Object.hasOwn(servers, name);
 	const mine = (name: string) => isMine(record, servers, name);
+	// Ignoring case, as the list's names are: an entry renamed SENTRY that broke a rule keeps sentry's server.
+	const isHeld = (name: string) => held.some((other) => fold(other) === fold(name));
 	const unlisted = [...record].filter(([name]) => !listed.has(name) && mine(name));
 	const steps: Array<ConnectorStep> = unlisted
-		.filter(([name]) => !held.includes(name))
+		.filter(([name]) => !isHeld(name))
 		.map(([name, fingerprint]) => ({op: 'remove', name, fingerprint}));
-	const kept = new Map<string, string>(unlisted.filter(([name]) => held.includes(name)));
+	const kept = new Map<string, string>(unlisted.filter(([name]) => isHeld(name)));
 	const states = new Map<string, SoloCrewConnectorEntry['state']>();
 	for (const connector of desired) {
 		const {name} = connector;
@@ -833,8 +842,8 @@ async function recordHere(file: string): Promise<Map<string, string>> {
  * applying a config. Nothing is read beyond the list and the record, and nothing runs, for a name with no
  * list where the app wrote nothing. It throws the first failure, naming the connector; what worked is recorded.
  */
-export function applyConnectorsHere(soloCrewFolder: string, folder: string, name: string): Promise<void> {
-	return inTurn(hereTurn(folder), () => writeConnectorsHere(soloCrewFolder, folder, name));
+export async function applyConnectorsHere(soloCrewFolder: string, folder: string, name: string): Promise<void> {
+	return inTurn(await hereTurn(folder), () => writeConnectorsHere(soloCrewFolder, folder, name));
 }
 
 async function writeConnectorsHere(soloCrewFolder: string, folder: string, name: string): Promise<void> {
@@ -882,10 +891,13 @@ async function writeConnectorsHere(soloCrewFolder: string, folder: string, name:
 				step.op === 'add' ? ['add-json', '-s', 'user', step.name, step.json] : ['remove', '-s', 'user', step.name];
 			const result = await mcp(args);
 			// An add that failed or timed out may still have landed (claude killed after it wrote): one there with
-			// the add's fingerprint is the app's, the step done.
+			// the add's fingerprint is the app's, the step done. Not one claude refused as there already: the user
+			// added it meanwhile, so it is theirs, however like the app's it is.
+			const refusedAsThere = `${result.stderr}\n${result.stdout}`.includes(`MCP server ${step.name} already exists`);
 			const landed =
 				step.op === 'add' &&
 				result.code !== 0 &&
+				!refusedAsThere &&
 				(await serversHere(folder).then(
 					(now) => Object.hasOwn(now, step.name) && fingerprintOf(now[step.name]) === step.fingerprint,
 					() => false,
@@ -923,6 +935,9 @@ export async function connectorsHere(
 	managed: string | null,
 ): Promise<SoloCrewConnectors> {
 	try {
+		// Read before claude runs: a record that is a link, or not a file, fails with nothing probed.
+		const record = managed === null ? new Map() : await recordHere(path.join(folder, CONNECTOR_RECORD));
+		const servers = managed === null ? {} : await serversHere(folder);
 		// claude would make a config folder that isn't there yet.
 		let listed: Array<ListedServer> = [];
 		if (await isDirectory(folder)) {
@@ -937,8 +952,6 @@ export async function connectorsHere(
 			if (result.code !== 0) return {outcome: 'failed', reason: said(result, held) || 'claude mcp list failed'};
 			listed = parseMcpList(result.stdout, held);
 		}
-		const record = managed === null ? new Map() : await recordHere(path.join(folder, CONNECTOR_RECORD));
-		const servers = managed === null ? {} : await serversHere(folder);
 		return await connectorsFrom(THIS_MAC, folder, soloCrewFolder, managed, listed, record, servers);
 	} catch (error) {
 		return {outcome: 'failed', reason: errorMessage(error)};
@@ -1073,7 +1086,9 @@ finish`;
 // manages there (harness/claude/<name>, that very folder or not there yet), and for one, its files. claude
 // lists a managed one with the keys its connectors need ($keys, their names), from the key store's files
 // there, as an agent's start has them: never printed, and never for another config, a link by a managed
-// config's name among them.
+// config's name among them. What claude printed leaves the device with each key it was given taken out (6
+// bytes or more, the longest first, as this Mac takes its own out): read from the environment, never an
+// argument, and replaced as text, never as a pattern.
 const LIST_CONNECTORS = `config=$1 probe=$2 brew_dirs=$3 keys=$4; shift 4
 h="$HOME/SoloCrew/harness/claude" root="$HOME/SoloCrew"
 ${KNOWN_CONFIG}
@@ -1081,7 +1096,7 @@ ${FILES}
 ${MCP}
 section values
 [ $known = 1 ] || { say unknown 1; finish; }
-want=0 n=${'$'}{config##*/}
+want=0 sent= n=${'$'}{config##*/}
 case $config in "$h"/*/* | "$h"/.*) ;; "$h"/?*)
 	case $n in -* | *[!A-Za-z0-9_-]*) ;; *)
 		if { [ ! -e "$config" ] && [ ! -L "$config" ]; } || { inside "$config" && [ "$kept" = "$config" ]; }; then
@@ -1100,12 +1115,23 @@ if [ -n "$claude" ] && [ -d "$config" ]; then
 	trap 'exit 3' HUP PIPE TERM
 	[ "$want" = 1 ] && for k in $keys; do
 		f="$HOME/.solocrew/data/keys/$k"
-		[ -f "$f" ] && [ ! -L "$f" ] && v=$(cat "$f") && export "$k=$v"
+		[ -f "$f" ] && [ ! -L "$f" ] && v=$(cat "$f") && export "$k=$v" && sent="$sent $k"
 	done
 	mcp list; say listed "$?"
 fi
 pass=values; [ "$want" = 0 ] || files 0
-[ -z "$o" ] || { section list; /usr/bin/base64 < "$o"; rm -f "$o"; }
+# Bytes, not characters (LC_ALL=C), so a key is matched as it is stored.
+[ -z "$o" ] || { section list; LC_ALL=C /usr/bin/awk -v names="$sent" '
+BEGIN {
+	n = split(names, k, " ")
+	for (i = 1; i <= n; i++) if (length(ENVIRON[k[i]]) >= 6) s[++c] = ENVIRON[k[i]]
+	for (i = 2; i <= c; i++) { v = s[i]; for (j = i - 1; j > 0 && length(s[j]) < length(v); j--) s[j + 1] = s[j]; s[j + 1] = v }
+}
+{
+	t = $0
+	for (i = 1; i <= c; i++) { u = ""; while ((p = index(t, s[i])) > 0) { u = u substr(t, 1, p - 1) "…"; t = substr(t, p + length(s[i])) } t = u t }
+	print t
+}' "$o" | /usr/bin/base64; rm -f "$o"; }
 pass=texts; [ "$want" = 0 ] || files 0
 finish`;
 
@@ -1247,7 +1273,8 @@ export async function connectorsOnDevice(
 	recorded: ReadonlyArray<string>,
 ): Promise<SoloCrewConnectors> {
 	const keys = (await connectorStartKeys(soloCrewFolder, managedNameThere(folder))).map((pair) => pair.key);
-	// The device holds copies of this Mac's keys: what this Mac holds is what a reason never shows.
+	// The device holds copies of this Mac's keys, and takes out of claude's output what it gave claude (an old
+	// value, for one changed while it slept); this Mac takes out what it holds.
 	const held = secretsOf(await keysHere(paths, keys));
 	const values = [folder, PROBE_SCRIPT, DEVICE_SETTING.brewDirs, keys.join(' '), ...recorded];
 	const answer = await askDevice(tools, paths, device, LIST_CONNECTORS, values, LIST_MS);
@@ -1654,8 +1681,8 @@ export async function adoptConnector(
 		const read = await recordHere(file).catch((error: unknown) => errorMessage(error));
 		if (typeof read === 'string') return refused(read);
 		record = read;
-		recordThere = (fingerprint) =>
-			inTurn(hereTurn(from.folder), async () => {
+		recordThere = async (fingerprint) =>
+			inTurn(await hereTurn(from.folder), async () => {
 				const written = (await recordHere(file)).set(server, fingerprint);
 				await writeFileAtomically(file, recordText(written), 0o600);
 			});
@@ -2025,6 +2052,9 @@ export async function startLoginOnDevice(
 	const alive = ['-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=4'];
 	const args = [...alive, ...sshArgs(paths, device, {key: deviceKey(paths, device.id)}, DEVICE_SHELL)];
 	// The device holds copies of this Mac's keys: what this Mac holds is what a reason never shows.
+	// ponytail: a sign-in's output is a live stream, read here as it comes, so only this Mac's values are taken
+	// out: a key the device holds that this Mac no longer has (changed while the device slept), echoed by
+	// claude while signing in, isn't. A masking filter between script and ssh there if that ever bites.
 	const held = secretsOf(await keysHere(paths, keys));
 	return begin(
 		`${device.id}\n${config}`,

@@ -205,6 +205,8 @@ describe('reading what is added', () => {
 		expect(parsed('http://localhost:3000/mcp')).toMatch(/needs a name/);
 		expect(parsed('http://example.com/mcp', 'example')).toMatch(/https address/);
 		expect(parsed('http://localhost/mcp', 'dev')).toMatch(/https address/);
+		// Port 80 given is a port given, though a parsed address drops it as http's own.
+		expect(parsed('http://localhost:80/mcp', 'dev')).toMatchObject({url: 'http://localhost:80/mcp'});
 		expect(parsed('https://someone:secret@mcp.example.com/mcp', 'example')).toMatch(/https address/);
 	});
 
@@ -600,6 +602,11 @@ describe('what is written into a config', () => {
 		expect(plan.steps).toEqual([{op: 'remove', name: 'notion', fingerprint: fingerprintOf(servers.notion)}]);
 		expect(plan.kept).toEqual(new Map([['sentry', fingerprintOf(servers.sentry)]]));
 		expect(plan.states.has('sentry')).toBe(false);
+		// By its name in any case, as the list names it: renamed SENTRY as it broke a rule, it keeps sentry.
+		expect(planConnectors([], servers, wrote(servers, 'sentry'), ['SENTRY'])).toMatchObject({
+			steps: [],
+			kept: new Map([['sentry', fingerprintOf(servers.sentry)]]),
+		});
 		// One the user changed since is theirs, held or not: it only leaves the record.
 		const theirs = {sentry: {type: 'http', url: 'https://sentry.example.com/theirs'}};
 		expect(planConnectors([], theirs, wrote(servers, 'sentry'), ['sentry'])).toMatchObject({
@@ -882,6 +889,8 @@ describe('writing connectors into a config this Mac manages', () => {
 			outcome: 'failed',
 			reason: 'Its record is a link',
 		});
+		// Nor does the reading run claude, which would reach every server first.
+		expect(callsOf(folder)).toEqual([]);
 	});
 
 	it('does nothing at all for a name without a list where the app wrote nothing', async () => {
@@ -918,6 +927,39 @@ describe('writing connectors into a config this Mac manages', () => {
 		rmSync(path.join(folder, 'test-mcp-refuse.json'));
 		await applyConnectorsHere(soloCrew, folder, 'builder');
 		expect(callsOf(folder).map((call) => call.args.slice(1, 5))).toEqual([['add-json', '-s', 'user', 'sentry']]);
+	});
+
+	it('never takes a server claude refused as there already for the app’s, however like it it is', async () => {
+		list('builder', [FIGMA, SENTRY]);
+		const folder = config('builder');
+		// While figma is added, the user adds sentry by hand, just as the app would write it.
+		const same = {type: 'http', url: SENTRY.url, headers: SENTRY.headers};
+		writeFileSync(path.join(folder, 'test-mcp-meanwhile.json'), JSON.stringify({figma: {sentry: same}}));
+		await expect(applyConnectorsHere(soloCrew, folder, 'builder')).rejects.toThrow(
+			'sentry: MCP server sentry already exists in user config',
+		);
+		expect(recordOf(folder)).toEqual(['figma']);
+		// The user's: taken off the list, it stays.
+		rmSync(path.join(folder, 'test-mcp-meanwhile.json'));
+		list('builder', [FIGMA]);
+		await applyConnectorsHere(soloCrew, folder, 'builder');
+		expect(serversOf(folder).sentry).toEqual(same);
+	});
+
+	// A volume that ignores case (macOS's own, as a rule) spells one folder either way.
+	it.skipIf(!existsSync(root.toUpperCase()))('takes one turn for a config folder however it is spelled', async () => {
+		list('builder', [FIGMA, SENTRY]);
+		const folder = config('builder');
+		await Promise.all([
+			applyConnectorsHere(soloCrew, folder, 'builder'),
+			applyConnectorsHere(soloCrew, path.join(path.dirname(folder), 'BUILDER'), 'builder'),
+		]);
+		// The second waited for the first, so it found nothing left to do.
+		expect(callsOf(folder).map((call) => call.args.slice(1, 5))).toEqual([
+			['add-json', '-s', 'user', 'figma'],
+			['add-json', '-s', 'user', 'sentry'],
+		]);
+		expect(recordOf(folder)).toEqual(['figma', 'sentry']);
 	});
 
 	it('keeps a server claude couldn’t remove the app’s, adds no replacement over it, and tries again next time', async () => {

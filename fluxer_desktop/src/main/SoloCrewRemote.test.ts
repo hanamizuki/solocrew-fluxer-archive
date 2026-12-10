@@ -3762,6 +3762,29 @@ describe.skipIf(!MAC)('connectors on a device', () => {
 		expect(fake.logs.join('\n')).not.toMatch(/the-sentry-value|the-figma-value/);
 	});
 
+	it('takes out of a reason there the key that device gave claude, an old one this Mac no longer has', async () => {
+		const device = setDevice();
+		await paired(device);
+		list('builder', [SENTRY]);
+		const folder = configThere('builder', {sentry: {type: 'http', url: SENTRY.url, headers: SENTRY.headers}});
+		// Changed on this Mac while that device slept: it still holds the old value.
+		const keys = path.join(deviceHome(), '.solocrew', 'data', 'keys');
+		mkdirSync(keys, {recursive: true, mode: 0o700});
+		writeFileSync(path.join(keys, 'SENTRY_TOKEN'), 'old-sentry-value', {mode: 0o600});
+		await setKeyHere(paths, 'SENTRY_TOKEN', 'new-sentry-value');
+		writeFileSync(
+			path.join(folder, 'test-mcp-status.json'),
+			JSON.stringify({sentry: '✘ Failed to connect — HTTP 401: old-sentry-value was refused'}),
+		);
+		const read = await connectorsOnDevice(fake.tools, paths, device, here(), folder, []);
+		expect(read).toMatchObject({
+			outcome: 'listed',
+			servers: [expect.objectContaining({name: 'sentry', status: 'failed', reason: 'HTTP 401: … was refused'})],
+		});
+		expect(JSON.stringify(read)).not.toContain('old-sentry-value');
+		expect(fake.logs.join('\n')).not.toContain('old-sentry-value');
+	});
+
 	it('keeps a server there whose entry has since broken a rule, until the entry is fixed or taken away', async () => {
 		const device = setDevice();
 		const config = await paired(device);
