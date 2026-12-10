@@ -1167,3 +1167,112 @@ export const RESIDENT_FAILED_DESCRIPTOR = msg({
 	comment:
 		'Under the list of Stewards when the Mac app refused to mark one resident. {name} is the Steward’s name; {reason} says why, in English.',
 });
+export const CLAIMED_AGENTS_DESCRIPTOR = msg({
+	message: 'OpenClaw and Hermes',
+	comment:
+		'Heading on the Agents tab of SoloCrew settings above the agents of OpenClaw and Hermes gateways SoloCrew was told about. OpenClaw and Hermes are the names of two agent programs; keep them as they are.',
+});
+export const ADD_EXISTING_AGENTS_DESCRIPTOR = msg({
+	message: 'Add existing agents',
+	comment:
+		'Button on the Agents tab of SoloCrew settings, and the page it opens, that finds the OpenClaw and Hermes agents already running on a Mac and lets SoloCrew show them.',
+});
+export const CLAIM_INTRO_DESCRIPTOR = msg({
+	message:
+		'SoloCrew looks for the OpenClaw and Hermes agents a Mac already runs. Adding them records where each one is, so this tab shows it with its status. Nothing on that Mac changes and nothing restarts; starting and stopping them, and connecting them to SoloCrew, come later.',
+	comment: 'At the top of the Add existing agents page on the Agents tab of SoloCrew settings.',
+});
+export const LOOKING_FOR_AGENTS_DESCRIPTOR = msg({
+	message: 'Looking for agents…',
+	comment: 'Shown on the Add existing agents page while SoloCrew scans the chosen Mac for OpenClaw and Hermes agents.',
+});
+export const SCAN_AGAIN_DESCRIPTOR = msg({
+	message: 'Scan again',
+	comment: 'Button on the Add existing agents page that scans the chosen Mac for OpenClaw and Hermes agents again.',
+});
+export const SCAN_UNREACHABLE_DESCRIPTOR = msg({
+	message: 'This Mac can’t reach {device}: {reason}',
+	comment:
+		'On the Add existing agents page, and under an OpenClaw or Hermes agent on the Agents tab, when this Mac can’t reach the Mac it scans. {device} is that Mac’s name; {reason} says why, in English.',
+});
+export const SCAN_FAILED_DESCRIPTOR = msg({
+	message: 'Couldn’t look for agents: {reason}',
+	comment:
+		'On the Add existing agents page, and under an OpenClaw or Hermes agent on the Agents tab, when scanning its Mac failed. {reason} says why, in English.',
+});
+export const NO_GATEWAYS_DESCRIPTOR = msg({
+	message:
+		'No OpenClaw or Hermes gateway that starts at login was found on that Mac. Only gateways launchd starts at login are found.',
+	comment:
+		'On the Add existing agents page when the chosen Mac has no OpenClaw or Hermes gateway. A gateway is the program that runs the agents; launchd is the macOS service that starts programs at login.',
+});
+export const GATEWAY_UNREADABLE_DESCRIPTOR = msg({
+	message: 'This gateway’s agents can’t be listed: {reason}',
+	comment:
+		'Under an OpenClaw gateway on the Add existing agents page, and under its agent on the Agents tab, when its config can’t be read. {reason} says why, in English.',
+});
+export const GATEWAY_NOT_LOADED_DESCRIPTOR = msg({
+	message: 'Not loaded',
+	comment: 'Status of an OpenClaw or Hermes gateway whose job launchd, the macOS service that starts it, doesn’t know.',
+});
+export const GATEWAY_GONE_DESCRIPTOR = msg({
+	message: 'Gateway not found',
+	comment:
+		'Status of an OpenClaw or Hermes agent on the Agents tab when its Mac no longer has the gateway SoloCrew recorded it in.',
+});
+export const AGENT_LEFT_GATEWAY_DESCRIPTOR = msg({
+	message: 'Not in this gateway any more',
+	comment: 'Status of an OpenClaw or Hermes agent on the Agents tab when its gateway no longer lists it.',
+});
+export const FOLDER_BY_HARNESS_DESCRIPTOR = msg({
+	message: '{harness} decides where it works',
+	comment:
+		'Shown in place of the main folder of an OpenClaw or Hermes agent whose files don’t name one. {harness} is OpenClaw or Hermes.',
+});
+export const PLATFORM_OFF_DESCRIPTOR = msg({
+	message: 'Off',
+	context: 'solocrew-platform',
+	comment: 'After a chat account of an OpenClaw agent, such as Discord writer-bot, when the account is turned off.',
+});
+export const ON_SOLOCREW_DESCRIPTOR = msg({
+	message: 'on SoloCrew',
+	comment:
+		'After a Discord account of an OpenClaw agent, such as Discord writer-bot, when the account talks to this SoloCrew server.',
+});
+export const PLATFORM_STATE_DESCRIPTOR = msg({
+	message:
+		'{state, select, connected {Connected} connecting {Connecting} retrying {Retrying} disconnected {Disconnected} disabled {Disabled} paused {Paused} fatal {Failed} running {Running} other {{state}}}',
+	comment:
+		'The state of a chat platform of a Hermes agent, after its name, such as Discord. Translate each branch; keep {state} in the last one, a state Hermes writes that SoloCrew doesn’t know.',
+});
+export const ADDED_DESCRIPTOR = msg({
+	message: 'Added',
+	comment: 'Next to an agent on the Add existing agents page that SoloCrew already shows on the Agents tab.',
+});
+export const ADD_CHECKED_DESCRIPTOR = msg({
+	message: '{count, plural, =0 {Add} one {Add # agent} other {Add # agents}}',
+	comment: 'Button on the Add existing agents page that adds the checked agents. {count} is how many are checked.',
+});
+export const CLAIM_REFUSED_DESCRIPTOR = msg({
+	message: 'Couldn’t add them: {reason}',
+	comment:
+		'Above the Add button on the Add existing agents page when adding the checked agents was refused, for example because a gateway changed since the scan. {reason} says why, in English.',
+});
+export const REMOVE_FROM_SOLOCREW_DESCRIPTOR = msg({
+	message: 'Remove from SoloCrew',
+	comment:
+		'Button under an OpenClaw or Hermes agent on the Agents tab, and in its confirmation, that makes SoloCrew forget the agent; nothing changes on its Mac.',
+});
+export const UNCLAIM_TITLE_DESCRIPTOR = msg({
+	message: 'Remove {name} from SoloCrew?',
+	comment: 'Title of the confirmation before SoloCrew forgets an OpenClaw or Hermes agent. {name} is the agent’s name.',
+});
+export const UNCLAIM_BODY_DESCRIPTOR = msg({
+	message: '{name} stays as it is on its Mac. Only SoloCrew’s record of it goes, and you can add it again later.',
+	comment: 'Body of the confirmation before SoloCrew forgets an OpenClaw or Hermes agent. {name} is the agent’s name.',
+});
+export const UNCLAIM_FAILED_DESCRIPTOR = msg({
+	message: 'Couldn’t remove {name} from SoloCrew: {reason}',
+	comment:
+		'Under an OpenClaw or Hermes agent on the Agents tab when SoloCrew couldn’t forget it. {name} is the agent’s name; {reason} says why, in English.',
+});

@@ -112,9 +112,24 @@ export function mapGuildEmojiToResponse(emoji: GuildEmoji): GuildEmojiResponse {
 	};
 }
 
-// Discord client libraries require these: a guild sticker, served as PNG or GIF, always usable.
+// Discord's sticker format types are 1 PNG, 2 APNG, 3 LOTTIE and 4 GIF. `format` is the one the sticker was
+// uploaded in; the media proxy names an APNG apng, the test media service an animated png. A format Discord has
+// no type for, or none (a sticker made before formats were recorded), is guessed from `animated`.
+export function discordStickerFormatType(format: string | null, animated: boolean): number {
+	if (format === 'apng' || (format === 'png' && animated)) return 2;
+	if (format === 'png') return 1;
+	if (format === 'gif') return 4;
+	return animated ? 4 : 1;
+}
+
+// Discord client libraries require these: a guild sticker, in the format it was uploaded in, always usable.
 function discordStickerFields(sticker: GuildSticker) {
-	return {type: 2, format_type: sticker.animated ? 4 : 1, guild_id: sticker.guildId.toString(), available: true};
+	return {
+		type: 2,
+		format_type: discordStickerFormatType(sticker.format, sticker.animated),
+		guild_id: sticker.guildId.toString(),
+		available: true,
+	};
 }
 
 export function mapGuildStickerToResponse(sticker: GuildSticker): GuildStickerResponse {

@@ -37,7 +37,9 @@ export const GuildStickerResponse = z.object({
 		.number()
 		.int()
 		.optional()
-		.describe('1 (PNG) for a still sticker and 4 (GIF) for an animated one, for Discord client libraries'),
+		.describe(
+			'The format the sticker was uploaded in, for Discord client libraries: 1 (PNG), 2 (APNG) or 4 (GIF). Another format, or a sticker from before formats were recorded, is 4 when animated and 1 when still',
+		),
 	guild_id: SnowflakeStringType.optional().describe('The guild the sticker belongs to'),
 	available: z.boolean().optional().describe('Always true, for Discord client libraries'),
 });

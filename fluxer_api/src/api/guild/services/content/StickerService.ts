@@ -78,7 +78,7 @@ export class StickerService {
 		if (allStickers.length >= maxStickers) {
 			throw new MaxGuildStickersStaticError(maxStickers);
 		}
-		const {animated, imageBuffer} = await this.avatarService.processSticker({
+		const {animated, format, imageBuffer} = await this.avatarService.processSticker({
 			errorPath: 'image',
 			base64Image: image,
 			guildFeatures,
@@ -91,6 +91,7 @@ export class StickerService {
 			name,
 			description: description ?? null,
 			animated,
+			format,
 			tags,
 			creator_id: user.id,
 			version: 1,
@@ -125,6 +126,7 @@ export class StickerService {
 			name: sourceSticker.name,
 			description: sourceSticker.description,
 			animated: sourceSticker.animated,
+			format: sourceSticker.format,
 			tags: sourceSticker.tags,
 			creator_id: user.id,
 			version: 1,
@@ -181,7 +183,7 @@ export class StickerService {
 				contentModerationService.scanText(stickerData.name, bulkStickerModCtx);
 				contentModerationService.scanText(stickerData.description, bulkStickerModCtx);
 				contentModerationService.scanText(stickerData.tags.join(' '), bulkStickerModCtx);
-				const {animated, imageBuffer} = await this.avatarService.processSticker({
+				const {animated, format, imageBuffer} = await this.avatarService.processSticker({
 					errorPath: `stickers[${success.length + failed.length}].image`,
 					base64Image: stickerData.image,
 					guildFeatures,
@@ -195,6 +197,7 @@ export class StickerService {
 					description: stickerData.description ?? null,
 					tags: stickerData.tags,
 					animated,
+					format,
 					creator_id: user.id,
 					version: 1,
 				});

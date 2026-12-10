@@ -78,17 +78,20 @@ export function reachDot(reach: SoloCrewDeviceReach | null): string | undefined 
 }
 
 /**
- * The paired devices, read when the view shows: null until then, and when they couldn't be read, so no
- * device reads as removed.
+ * The paired devices, read when the view shows, once a removal under way has ended (removalUnderWay), as
+ * the Devices tab's list reads them: null until then, and when they couldn't be read, so no device reads
+ * as removed.
  */
 export function useDevices(desktop: SoloCrewDesktopAPI): ReadonlyArray<SoloCrewDeviceRecord> | null {
 	const [devices, setDevices] = useState<ReadonlyArray<SoloCrewDeviceRecord> | null>(null);
 	useEffect(() => {
 		let shown = true;
-		desktop.devices().then(
-			(read) => shown && setDevices(read),
-			() => undefined,
-		);
+		removalUnderWay
+			.then(() => desktop.devices())
+			.then(
+				(read) => shown && setDevices(read),
+				() => undefined,
+			);
 		return () => {
 			shown = false;
 		};
@@ -500,7 +503,8 @@ function DeviceRow({
 }
 
 // fork: a removal goes on after the list that started it closes (Add a Device or another tab meanwhile),
-// so a list opened before it ends reads the devices after it, not with the device about to go.
+// so a list, or any other view that reads the devices (useDevices), opened before it ends reads them
+// after it, not with the device about to go. removeOnce never rejects, so this always settles.
 // ponytail: module-level, as there is one settings window; the result's notice stays with the old list.
 let removalUnderWay: Promise<unknown> = Promise.resolve();
 
