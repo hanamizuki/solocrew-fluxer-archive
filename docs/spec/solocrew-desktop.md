@@ -2785,10 +2785,12 @@ as Figma lets only known clients like Claude Code sign in. Only Claude Code's us
   fixed or taken away, its name compared ignoring case), and fields the app doesn't know, in an entry or around the list, are kept when it writes the file again. A
   file that isn't a list SoloCrew can read (not JSON, say, one whose `version` isn't 1, one without its
   `connectors` array, which is never read as an empty list, one that isn't a regular file, which is
-  never waited on, or one that is there but can't be read, a link whose target is missing now, a path
+  never waited on, or one that is there but can't be read, one it may not open or a link whose target is
+  missing now, a path
   that can't be followed, `configs/<name>` a file, say, or one behind `configs/` or `configs/<name>/` as a
   link that doesn't resolve now) stops
-  every change of it, and an apply of its name, which reports it; only nothing at all at its path (its
+  every change of it (refused, saying so), and an apply of its name, which reports it, and a reading lists the
+  config's servers with it as the list's problem; only nothing at all at its path (its
   folder missing too), or `"connectors": []`, is an empty list. It is written beside itself
   and moved over itself, 0644 with `configs/` and `configs/<name>/` made 0755 as needed, only while it is
   what was read.
@@ -2850,7 +2852,11 @@ as Figma lets only known clients like Claude Code sign in. Only Claude Code's us
   whose list is emptied, and the apply, a reading and an adoption fail, saying so. Only a config that is that very folder of the SoloCrew folder
   there is read at all.
   On this Mac too a record that is a link, or not a file, is never read or written through: the apply, a
-  reading and an adoption fail, saying so, before claude runs. A config's writes take
+  reading and an adoption fail, saying so, before claude runs. The configs' apply checks a config's folder
+  before its own changes, and the connector step may wait for its turn after that: in its turn the folder
+  is checked again before the record is read, and right before each write (a record saved, a claude
+  command), to be a folder still and not a link, so one made a link or taken away since stops the step,
+  saying so, and nothing goes where a link leads (what was written before stays recorded). A config's writes take
   turns in this Mac: this Mac's by the config folder's real path (one folder spelled two ways on a volume
   that ignores case takes one turn), a device's by the device (the lists read in that
   turn too, so an apply that waited writes them as they are then; one that can't be read fails its name
@@ -2893,7 +2899,8 @@ as Figma lets only known clients like Claude Code sign in. Only Claude Code's us
 - Changing: `addConnector(name, input)` takes a catalog pick (`{catalog, variable}`) or text, read and
   never run: an `https` address (an http server named after its host unless a name is given); a JSON server
   entry in Claude Code's `mcpServers` form, `{"name": {…}}`, `{"mcpServers": {"name": {…}}}` (one server)
-  or a bare entry with a name (one whose `type`, `url` or `command` is text: a server can be named `type`);
+  or a bare entry with a name (one whose `type`, `url` or `command` is text: a server can be named `type`,
+  and `{"mcpServers": {"type": …}}` is one server named `mcpServers`);
   or one `claude mcp add …` line, with `-t`/`--transport`, `-e KEY=value…`,
   `-H "Name: value"…` (each, given its value as the next word, takes every word after it up to the next
   option or `--`, as Claude Code's do, each refused unless it is `KEY=value` or `Name: value`, so

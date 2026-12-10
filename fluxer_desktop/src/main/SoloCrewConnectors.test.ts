@@ -13,6 +13,7 @@ import {
 	mkdtempSync,
 	readFileSync,
 	realpathSync,
+	renameSync,
 	rmSync,
 	statSync,
 	symlinkSync,
@@ -230,6 +231,12 @@ describe('reading what is added', () => {
 		expect(parsed(JSON.stringify({figma: {...figma, oauth: {clientId: 'abc'}}}))).toMatch(/doesn’t keep: oauth/);
 		// A server may be named type, url or command: a bare entry is one whose field is a string.
 		expect(parsed(JSON.stringify({type: figma}))).toEqual({name: 'type', transport: 'http', url: figma.url});
+		// Or mcpServers: the wrapper holds servers, so one whose value is an entry itself is that server.
+		expect(parsed(JSON.stringify({mcpServers: figma}))).toEqual({
+			name: 'mcpServers',
+			transport: 'http',
+			url: figma.url,
+		});
 		expect(parsed(JSON.stringify({url: {command: 'npx', args: []}}))).toEqual({
 			name: 'url',
 			transport: 'stdio',
@@ -919,6 +926,23 @@ describe('writing connectors into a config this Mac manages', () => {
 		expect(callsOf(folder)).toEqual([]);
 	});
 
+	it('writes nothing where its folder leads once it is made a link, nor makes it again once taken away', async () => {
+		list('builder', [FIGMA]);
+		const folder = config('builder');
+		// Made a link to another config after the configs' apply checked it, before the connector step ran.
+		const other = config('other');
+		renameSync(folder, `${folder}-moved`);
+		symlinkSync(other, folder);
+		await expect(applyConnectorsHere(soloCrew, folder, 'builder')).rejects.toThrow(/made a link or taken away/);
+		expect(callsOf(other)).toEqual([]);
+		expect(serversOf(other)).toEqual({});
+		expect(existsSync(path.join(other, '.solocrew-connectors.json'))).toBe(false);
+		// Taken away: claude would make it again.
+		rmSync(folder);
+		await expect(applyConnectorsHere(soloCrew, folder, 'builder')).rejects.toThrow(/made a link or taken away/);
+		expect(existsSync(folder)).toBe(false);
+	});
+
 	it('does nothing at all for a name without a list where the app wrote nothing', async () => {
 		const folder = config('builder');
 		await applyConnectorsHere(soloCrew, folder, 'builder');
@@ -1258,6 +1282,31 @@ describe('changing a list', () => {
 			reason: expect.stringMatching(/isn’t a list SoloCrew can read; fix it or take it away first/),
 		});
 		expect(readFileSync(file, 'utf8')).toBe('not json');
+	});
+
+	// Root opens any file.
+	it.skipIf(process.getuid?.() === 0)('refuses to change a list it may not open, and a reading says so', async () => {
+		const file = list('builder', [FIGMA]);
+		const folder = config('builder');
+		await applyConnectorsHere(soloCrew, folder, 'builder');
+		chmodSync(file, 0o000);
+		try {
+			await expect(addConnector(soloCrew, 'builder', {catalog: 'context7'}, apply, HERE)).resolves.toMatchObject({
+				outcome: 'refused',
+				reason: expect.stringMatching(/^configs\/builder\/connectors\.json isn’t a list SoloCrew can read/),
+			});
+			await expect(connectorsHere(paths, soloCrew, folder, 'builder')).resolves.toMatchObject({
+				outcome: 'listed',
+				servers: [expect.objectContaining({name: 'figma', source: 'solocrew'})],
+				connectors: [],
+				problems: ['configs/builder/connectors.json isn’t a list SoloCrew can read'],
+			});
+		} finally {
+			chmodSync(file, 0o644);
+		}
+		expect(applied).toEqual([]);
+		expect(JSON.parse(readFileSync(file, 'utf8')).connectors).toEqual([FIGMA]);
+		expect(fake.logs.join('\n')).toContain('"code":"EACCES"');
 	});
 
 	it('refuses a connector whose keys would be more than an agent’s start takes, and says so of a list with them', async () => {

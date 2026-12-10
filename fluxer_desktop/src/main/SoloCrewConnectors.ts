@@ -96,6 +96,7 @@ const gone = (error: unknown) => ['ENOENT', 'ENOTDIR'].includes((error as NodeJS
 const hasControl = (text: string) => /\p{Cc}/u.test(text);
 const shown = (name: string) => `configs/${name}/${LIST_FILE}`;
 const unreadable = (name: string) => `${shown(name)} isn’t a list SoloCrew can read`;
+const FOLDER_GONE = 'Its folder was made a link or taken away since it was read, so its connectors weren’t written';
 
 // What takes turns here, by key: a list's changes (read, change, write and apply), by its name ignoring case;
 // writing a config's connectors and record, here by its folder, on a device by the device, so two applies or
@@ -301,7 +302,12 @@ async function readListFile(
 	name: string,
 ): Promise<{readonly list: List | null; readonly revision: string | null}> {
 	const file = listFile(soloCrewFolder, name);
-	const text = await readFileText(file);
+	// One it may not open (EACCES, say) is a list it can't read, as one that isn't a file is: a change is refused
+	// and a reading says so, never an empty list written over it. Its code alone is logged, not its path.
+	const text = await readFileText(file).catch((error: unknown) => {
+		logger.warn('Couldn’t read a config’s connectors', {config: name, code: (error as NodeJS.ErrnoException).code});
+		return undefined;
+	});
 	const there =
 		text === null &&
 		(await fs.lstat(file).then(
@@ -885,6 +891,14 @@ export async function applyConnectorsHere(soloCrewFolder: string, folder: string
 async function writeConnectorsHere(soloCrewFolder: string, folder: string, name: string): Promise<void> {
 	const {list} = await readListFile(soloCrewFolder, name);
 	if (list === null) throw new Error(unreadable(name));
+	// The configs' apply checked the folder before its own changes, and this turn may have waited since: it is
+	// checked again here, and right before each write (a record saved, a claude command), to be a folder still
+	// and not a link, so neither the record nor claude's write goes where a link made since leads. Reading
+	// through one writes nothing.
+	const stillThere = async () => {
+		if (!(await fs.lstat(folder).catch(() => null))?.isDirectory()) throw new Error(FOLDER_GONE);
+	};
+	await stillThere();
 	const recordFile = path.join(folder, CONNECTOR_RECORD);
 	const record = await recordHere(recordFile);
 	if (list.connectors.length === 0 && record.size === 0) return;
@@ -894,8 +908,12 @@ async function writeConnectorsHere(soloCrewFolder: string, folder: string, name:
 	// Written again around every step, so a server is never there without its record however the apply ends;
 	// with none left, no record, so the name costs nothing again (the configs' read looks for one).
 	const written = startingRecord(plan.kept, plan.steps);
-	const save = () =>
-		written.size === 0 ? fs.rm(recordFile, {force: true}) : writeFileAtomically(recordFile, recordText(written), 0o600);
+	const save = async () => {
+		await stillThere();
+		await (written.size === 0
+			? fs.rm(recordFile, {force: true})
+			: writeFileAtomically(recordFile, recordText(written), 0o600));
+	};
 	let failure: string | null = null;
 	if (plan.steps.length > 0) {
 		const mcp = await mcpHere(soloCrewPaths(), folder);
@@ -925,6 +943,7 @@ async function writeConnectorsHere(soloCrewFolder: string, folder: string, name:
 			}
 			const args =
 				step.op === 'add' ? ['add-json', '-s', 'user', step.name, step.json] : ['remove', '-s', 'user', step.name];
+			await stillThere();
 			const result = await mcp(args);
 			// An add that failed or timed out may still have landed (claude killed after it wrote): one there with
 			// the add's fingerprint is the app's, the step done. Not one claude refused as there already: the user
@@ -1229,10 +1248,7 @@ export function applyConnectorsOnDevice(
 		const lists: Array<NamedList> = [];
 		for (const name of names) {
 			// A list that can't be read (one it may not open, say) is that name's failure alone: the rest apply.
-			const {list} = await readListFile(soloCrewFolder, name).catch((error: unknown) => {
-				logger.warn('Couldn’t read a config’s connectors', {config: name, reason: errorMessage(error)});
-				return {list: null};
-			});
+			const {list} = await readListFile(soloCrewFolder, name);
 			if (list === null) reason ??= `${name}: ${unreadable(name)}`;
 			else if (list.connectors.length > 0 || recorded.has(name) || gaveRecord.has(recordKey(device, name))) {
 				lists.push({name, ...list});
@@ -1388,17 +1404,22 @@ function fromClaudeEntry(name: string, entry: unknown): Record<string, unknown> 
 	return {name, transport: type, url, ...(headers !== undefined && {headers})};
 }
 
+/** A bare server entry: its `type`, `url` or `command` a string (a server may be named `type`). */
+const isEntry = (value: unknown): boolean =>
+	isPlainRecord(value) && ['type', 'url', 'command'].some((key) => typeof value[key] === 'string');
+
 /**
- * A JSON server entry: one `{"name": {…}}`, `{"mcpServers": {"name": {…}}}`, or a bare entry (its `type`, `url`
- * or `command` a string: a server may be named `type`) and `name`.
+ * A JSON server entry: one `{"name": {…}}`, `{"mcpServers": {"name": {…}}}`, or a bare entry and `name`.
  */
 function fromJson(value: unknown, name: string | undefined): Record<string, unknown> | string {
 	if (!isPlainRecord(value)) return 'That JSON isn’t a server entry';
 	const keys = Object.keys(value);
-	if (['type', 'url', 'command'].some((key) => typeof value[key] === 'string')) {
+	if (isEntry(value)) {
 		return name === undefined ? 'A server entry without its name needs one' : fromClaudeEntry(name, value);
 	}
-	const servers = keys.length === 1 && keys[0] === 'mcpServers' ? value.mcpServers : value;
+	// `{"mcpServers": {"type": …}}` is one server named mcpServers, not the wrapper around none.
+	const wrapped = keys.length === 1 && keys[0] === 'mcpServers' && !isEntry(value.mcpServers);
+	const servers = wrapped ? value.mcpServers : value;
 	if (!isPlainRecord(servers) || Object.keys(servers).length !== 1) return 'Add one server at a time';
 	const [[named, entry]] = Object.entries(servers);
 	return fromClaudeEntry(named, entry);
