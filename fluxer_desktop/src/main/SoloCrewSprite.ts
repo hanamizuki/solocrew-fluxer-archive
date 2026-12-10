@@ -739,6 +739,17 @@ export function classifySprite(
 /** fork: what an OpenAB agent's window script passes on (SoloCrewOpenAb's OPENAB_WINDOW_SCRIPT), and nothing else's. */
 export const OPENAB_MARK = 'SOLOCREW_OPENAB="$SOLOCREW_OPENAB"';
 
+/** fork: `openab`, SoloCrew's (WindowOwner.openab), running as the window shell's child, if it is. */
+export function openAbProcess(
+	panePid: number,
+	processes: ReadonlyArray<ProcessEntry>,
+	openab: string,
+): ProcessEntry | undefined {
+	return processes.find(
+		(entry) => entry.ppid === panePid && (entry.args === openab || entry.args.startsWith(`${openab} `)),
+	);
+}
+
 /**
  * fork: an OpenAB agent's window. Running while `openab`, SoloCrew's (WindowOwner.openab), runs as the window
  * shell's child, or while that shell is still on its way to it, running the OpenAB window script, which then
@@ -752,13 +763,12 @@ export function classifyOpenAb(
 	openab: string,
 ): SoloCrewSpriteState {
 	if (paneDead) return 'failed';
-	const runs = (entry: ProcessEntry) => entry.args === openab || entry.args.startsWith(`${openab} `);
-	if (processes.some((entry) => entry.ppid === panePid && runs(entry))) return 'running';
+	if (openAbProcess(panePid, processes, openab) !== undefined) return 'running';
 	const shell = processes.find((entry) => entry.pid === panePid);
 	return shell?.args.includes(OPENAB_MARK) === true ? 'running' : 'failed';
 }
 
-function status(
+export function status(
 	target: TmuxTarget,
 	owner: WindowOwner,
 	state: SoloCrewSpriteState,
@@ -818,12 +828,19 @@ export function changingWindows<T>(task: () => Promise<T>): Promise<T> {
 	return next;
 }
 
-/** Closes the owner's own window only; a foreign one with the same name stays. */
-export async function stopSprite(target: TmuxTarget, owner: WindowOwner): Promise<SoloCrewStatus> {
-	const toolchain = await resolveToolchain();
-	const window = await spriteWindow(toolchain, target, owner);
-	if (window.kind === 'ours') await changingWindows(() => tmux(toolchain, target, 'kill-window', '-t', window.id));
-	return readStatus(toolchain, target, owner);
+/**
+ * Closes the owner's own window only; a foreign one with the same name stays. fork: with the `toolchain` of a
+ * stop that probed the login shell already (stopOpenAb's), so it is probed once.
+ */
+export async function stopSprite(
+	target: TmuxTarget,
+	owner: WindowOwner,
+	toolchain?: Toolchain,
+): Promise<SoloCrewStatus> {
+	const tools = toolchain ?? (await resolveToolchain());
+	const window = await spriteWindow(tools, target, owner);
+	if (window.kind === 'ours') await changingWindows(() => tmux(tools, target, 'kill-window', '-t', window.id));
+	return readStatus(tools, target, owner);
 }
 
 /** Claude Code's settings for every session on the Mac, whatever the config (code.claude.com/docs/en/settings). */

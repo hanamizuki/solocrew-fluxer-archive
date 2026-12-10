@@ -8,10 +8,10 @@
 // queue and its status are the Claude agents' (SoloCrewSprite); only what runs in it differs.
 
 import {createHash, randomBytes} from 'node:crypto';
-import {createReadStream} from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import {setTimeout as sleep} from 'node:timers/promises';
 import {createChildLogger} from '@electron/common/Logger';
 import {writeFileAtomically} from '@electron/main/AtomicFile';
 import {checkConfig} from '@electron/main/SoloCrewConfigs';
@@ -21,17 +21,18 @@ import {PLATFORMS, platformEnvironment} from '@electron/main/SoloCrewPlatforms';
 import {
 	accountEnvironment,
 	applyConfigFirst,
-	attachCommand,
 	changingWindows,
 	ensureBun,
 	lastLines,
 	OPENAB_MARK,
+	openAbProcess,
 	parseProcessTable,
 	readStatus,
 	resolveToolchain,
 	run,
 	type SpriteStart,
 	spriteWindow,
+	status,
 	stopSprite,
 	type TmuxTarget,
 	tmux,
@@ -41,7 +42,6 @@ import {
 	type SoloCrewAgentRecord,
 	type SoloCrewAgentUpdate,
 	type SoloCrewChatMode,
-	type SoloCrewProblem,
 	type SoloCrewStatus,
 	THIS_MAC,
 } from '@fluxer/desktop_ipc/src/SoloCrewContract';
@@ -56,12 +56,13 @@ import {
 const logger = createChildLogger('SoloCrewOpenAb');
 
 /**
- * The OpenAB build agents run: a release of SoloCrew's fork, for Apple silicon. A new release is its tag, its
- * archive's name and hash here, and what its --version prints.
+ * The OpenAB build agents run: a release of SoloCrew's fork, for Apple silicon. A new release is its version and
+ * hash here (the version names its tag and archive), and what its --version prints when that changes too.
  */
+const OPENAB_VERSION = '0.10.1-1';
 const OPENAB_RELEASE = {
-	version: '0.10.1-1',
-	url: 'https://github.com/hanamizuki/solocrew-openab/releases/download/solocrew%400.10.1-1/openab-0.10.1-1-macos-arm64.tar.gz',
+	version: OPENAB_VERSION,
+	url: `https://github.com/hanamizuki/solocrew-openab/releases/download/solocrew%40${OPENAB_VERSION}/openab-${OPENAB_VERSION}-macos-arm64.tar.gz`,
 	sha256: '83a0876e48c5fae140cee59bc64e011f66d5bdcf43b12829c7d6e195aa4751af',
 	prints: 'openab 0.10.1',
 } as const;
@@ -77,6 +78,8 @@ export type OpenAbRelease = {readonly [K in keyof typeof OPENAB_RELEASE]: string
  */
 export const CODEX_ACP = {name: '@agentclientprotocol/codex-acp', version: '2.13.0'} as const;
 const CODEX_ACP_ENTRY = ['node_modules', '@agentclientprotocol', 'codex-acp', 'dist', 'index.js'];
+/** The bunfig.toml installed with codex-acp, which bun reads in place of the main folder's (codexAcpArgs). */
+const BUNFIG_FILE = 'bunfig.toml';
 
 /** What each CLI is started with to speak ACP on its standard input and output. */
 const ACP_ARGS: Readonly<Record<Exclude<OpenAbHarness, 'codex'>, ReadonlyArray<string>>> = {
@@ -158,22 +161,14 @@ export function openAbRecord(
 
 /**
  * `value` as a TOML basic string. Besides what TOML escapes (`\`, `"`, control characters, DEL), `$` is
- * written as `$`: OpenAB replaces every ${NAME} in the raw text of its config with that environment
+ * written as `\u0024`: OpenAB replaces every ${NAME} in the raw text of its config with that environment
  * variable before it parses it, so a folder named ${DISCORD_BOT_TOKEN} would otherwise put the bot token there.
- * Only `\uXXXX` escapes, which TOML 1.0 has.
  */
 export function tomlString(value: string): string {
-	let out = '"';
-	for (const char of value) {
-		const code = char.codePointAt(0) ?? 0;
-		// One OpenAB couldn't pass on to its CLI, which would then fail only at its first message.
-		if (code === 0) throw new Error('A value for OpenAB has a NUL character');
-		if (char === '\\') out += '\\\\';
-		else if (char === '"') out += '\\"';
-		else if (char === '$' || code <= 0x1f || code === 0x7f) out += `\\u${code.toString(16).padStart(4, '0')}`;
-		else out += char;
-	}
-	return `${out}"`;
+	// One OpenAB couldn't pass on to its CLI, which would then fail only at its first message.
+	if (value.includes('\0')) throw new Error('A value for OpenAB has a NUL character');
+	// JSON's escapes are all TOML 1.0 basic-string escapes; TOML also wants DEL escaped, and `$` goes as \u0024.
+	return JSON.stringify(value).replaceAll('$', '\\u0024').replaceAll('\x7f', '\\u007f');
 }
 
 const tomlList = (values: ReadonlyArray<string>) => `[${values.map(tomlString).join(', ')}]`;
@@ -242,10 +237,19 @@ export function openAbToml(config: OpenAbConfig): string {
 	].join('\n');
 }
 
-/** codex-acp installed: the bun that runs it, and its entry point. */
+/** codex-acp installed: the bun that runs it, and the folder it is in (`current`, or a release's). */
 export interface CodexAcp {
 	readonly bun: string;
-	readonly entry: string;
+	readonly folder: string;
+}
+
+/**
+ * What bun runs codex-acp in `folder` with: the bunfig.toml installed beside it and no .env file, then its entry
+ * point. bun otherwise loads the .env files of the folder it runs in and runs the preloads of that folder's
+ * bunfig.toml, and OpenAB runs it in the main folder.
+ */
+function codexAcpArgs(folder: string): Array<string> {
+	return [`--config=${path.join(folder, BUNFIG_FILE)}`, '--no-env-file', path.join(folder, ...CODEX_ACP_ENTRY)];
 }
 
 /**
@@ -260,15 +264,10 @@ export function openAbAgent(
 	homedir: string,
 	folder: string,
 ): Pick<OpenAbConfig, 'command' | 'args' | 'env'> {
-	const env = {...(harness === 'antigravity' ? {} : {HOME: homedir}), ...platformEnvironment(harness, folder)};
+	const env = {HOME: homedir, ...platformEnvironment(harness, folder)};
 	if (harness !== 'codex') return {command: cli, args: ACP_ARGS[harness], env};
 	if (codexAcp === null) throw new Error('A Codex agent runs through codex-acp, which isn’t installed');
-	return {command: codexAcp.bun, args: [codexAcp.entry], env};
-}
-
-/** What a tool's install, and its check, run with: the account's names and the login shell's PATH, nothing of the app's. */
-function toolEnvironment(searchPath: string): NodeJS.ProcessEnv {
-	return {...accountEnvironment(), PATH: searchPath};
+	return {command: codexAcp.bun, args: codexAcpArgs(codexAcp.folder), env};
 }
 
 /**
@@ -319,12 +318,6 @@ async function ensureTool(
 	return path.join(folder, 'current');
 }
 
-async function sha256Of(file: string): Promise<string> {
-	const hash = createHash('sha256');
-	for await (const chunk of createReadStream(file)) hash.update(chunk as Buffer);
-	return hash.digest('hex');
-}
-
 /**
  * OpenAB, from `release` (the pinned one), into tools/openab/: downloaded with /usr/bin/curl (`--disable`, so no
  * ~/.curlrc), checked against its SHA-256, unpacked with /usr/bin/tar, and kept once its --version prints what
@@ -335,7 +328,8 @@ export async function ensureOpenAb(
 	searchPath: string,
 	release: OpenAbRelease = OPENAB_RELEASE,
 ): Promise<string> {
-	const env = toolEnvironment(searchPath);
+	// The install and its check run with the account's names and the login shell's PATH, nothing of the app's.
+	const env = {...accountEnvironment(), PATH: searchPath};
 	const runs = async (folder: string) => {
 		const answer = await run(path.join(folder, 'openab'), ['--version'], env, 15_000);
 		return answer.code === 0 && answer.stdout.trim() === release.prints;
@@ -350,7 +344,10 @@ export async function ensureOpenAb(
 		);
 		if (download.code !== 0)
 			throw new Error(`Couldn’t download OpenAB ${release.version} (curl ${download.code ?? 'timed out'})`);
-		if ((await sha256Of(archive)) !== release.sha256) {
+		const sha256 = createHash('sha256')
+			.update(await fs.readFile(archive))
+			.digest('hex');
+		if (sha256 !== release.sha256) {
 			throw new Error(`Couldn’t install OpenAB ${release.version}: the download isn’t the release SoloCrew expects`);
 		}
 		const unpacked = path.join(scratch, 'release');
@@ -363,24 +360,30 @@ export async function ensureOpenAb(
 }
 
 /**
- * codex-acp, pinned, into tools/codex-acp/ with `bun` (`bun add --exact` in a folder of its own), kept once
- * it answers --version with that version. Returns its entry point, which `bun` runs.
+ * codex-acp, pinned, into tools/codex-acp/ with `bun` (`bun add --exact` in a folder of its own, with a
+ * bunfig.toml that loads no .env file), kept once it answers --version with that version and the Codex it
+ * carries runs, each run as the agent's (codexAcpArgs), so a release without its bunfig.toml is installed
+ * again. Returns the folder it is in, through `current`.
  */
 export async function ensureCodexAcp(paths: SoloCrewPaths, bun: string, searchPath: string): Promise<string> {
-	const env = toolEnvironment(searchPath);
+	const env = {...accountEnvironment(), PATH: searchPath};
 	const runs = async (folder: string) => {
-		const answer = await run(bun, [path.join(folder, ...CODEX_ACP_ENTRY), '--version'], env, 30_000);
-		return answer.code === 0 && answer.stdout.includes(CODEX_ACP.version);
+		const answer = await run(bun, [...codexAcpArgs(folder), '--version'], env, 30_000);
+		if (answer.code !== 0 || !answer.stdout.includes(CODEX_ACP.version)) return false;
+		// And the Codex it carries runs: `cli` hands it the rest, but codex-acp answers a --version there itself.
+		const codex = await run(bun, [...codexAcpArgs(folder), 'cli', '-V'], env, 30_000);
+		return codex.code === 0 && codex.stdout.startsWith('codex-cli');
 	};
 	const current = await ensureTool(paths, 'codex-acp', CODEX_ACP.version, runs, async (scratch) => {
 		// A package.json of its own, so bun installs here, never into one it would find above (the home folder's).
 		await fs.writeFile(path.join(scratch, 'package.json'), '{"private": true}\n', {mode: 0o600});
+		await fs.writeFile(path.join(scratch, BUNFIG_FILE), 'env = false\n', {mode: 0o600});
 		const added = await run(bun, ['add', '--exact', `${CODEX_ACP.name}@${CODEX_ACP.version}`], env, 300_000, scratch);
 		if (added.code !== 0)
 			throw new Error(`Couldn’t install codex-acp ${CODEX_ACP.version} (bun ${added.code ?? 'timed out'})`);
 		return scratch;
 	});
-	return path.join(current, ...CODEX_ACP_ENTRY);
+	return current;
 }
 
 // The inner /bin/sh script, inside single quotes in OPENAB_WINDOW_SCRIPT, so no single quote or backslash in
@@ -466,23 +469,6 @@ export interface OpenAbStart extends SpriteStart {
 	readonly chatMode: SoloCrewChatMode;
 }
 
-function failed(
-	target: TmuxTarget,
-	owner: WindowOwner,
-	problem: SoloCrewProblem,
-	more: Partial<Pick<SoloCrewStatus, 'reason' | 'loginCommand'>> = {},
-): SoloCrewStatus {
-	return {
-		state: 'failed',
-		lastLines: null,
-		attachCommand: attachCommand(target, owner.target),
-		problem,
-		reason: more.reason ?? null,
-		runningWithoutAsking: null,
-		loginCommand: more.loginCommand ?? null,
-	};
-}
-
 /**
  * Starts an agent that runs through OpenAB in its window, as startSprite starts a Claude agent's, with the same
  * window, marks and problems: tmux; a window with its name that isn't its own is taken, and one running stays
@@ -496,28 +482,30 @@ export async function startOpenAb(target: TmuxTarget, start: OpenAbStart, owner:
 	if ((start.keys ?? []).length > 0) logger.warn('Starting an agent through OpenAB without its keys');
 	const homedir = start.homedir ?? os.homedir();
 	const toolchain = await resolveToolchain();
-	if (toolchain.tools.tmux === null) return failed(target, owner, 'missing-tools', {reason: 'tmux'});
+	if (toolchain.tools.tmux === null) return {...status(target, owner, 'failed', 'missing-tools'), reason: 'tmux'};
 	const window = await spriteWindow(toolchain, target, owner);
-	if (window.kind === 'foreign') return failed(target, owner, 'window-taken');
+	if (window.kind === 'foreign') return status(target, owner, 'failed', 'window-taken');
 	const current = await readStatus(toolchain, target, owner, window);
 	if (current.state === 'running') return current;
 	const {harness, paths} = start;
 	const row = PLATFORMS[harness];
 	const check = await checkConfig(SYSTEM_OPENSSH, paths, null, harness, start.claudeConfig);
-	if (check.cli === null) return failed(target, owner, 'missing-tools', {reason: row.cli});
+	if (check.cli === null) return {...status(target, owner, 'failed', 'missing-tools'), reason: row.cli};
 	if (check.problem === 'too-old') {
 		throw new Error(
 			`${row.cli} ${check.version ?? ''} is too old to run an agent: update it to ${row.minVersion} or later`,
 		);
 	}
-	if (check.signedIn === false) return failed(target, owner, 'not-logged-in', {loginCommand: check.loginCommand});
+	if (check.signedIn === false) {
+		return {...status(target, owner, 'failed', 'not-logged-in'), loginCommand: check.loginCommand};
+	}
 	if (process.arch !== 'arm64') throw new Error('OpenAB has builds for Macs with Apple silicon only');
 	const openab = await ensureOpenAb(paths, toolchain.path);
 	let codexAcp: CodexAcp | null = null;
 	if (harness === 'codex') {
 		const bun = await ensureBun(toolchain, paths);
-		if (bun === null) return failed(target, owner, 'bun-install-failed');
-		codexAcp = {bun, entry: await ensureCodexAcp(paths, bun, toolchain.path)};
+		if (bun === null) return status(target, owner, 'failed', 'bun-install-failed');
+		codexAcp = {bun, folder: await ensureCodexAcp(paths, bun, toolchain.path)};
 	}
 	await applyConfigFirst(start);
 	// An agent's main folder was there when its start began, and one made again here would be empty.
@@ -555,7 +543,7 @@ export async function startOpenAb(target: TmuxTarget, start: OpenAbStart, owner:
 	const id = opened.stdout.trim();
 	if (opened.code !== 0 || !/^@\d+$/.test(id)) {
 		logger.warn('Opening an OpenAB agent’s window failed', {code: opened.code});
-		return {...failed(target, owner, 'tmux-failed'), lastLines: lastLines(opened.stderr)};
+		return status(target, owner, 'failed', 'tmux-failed', lastLines(opened.stderr));
 	}
 	await tmux(toolchain, target, 'set-option', '-w', '-t', id, owner.option, owner.value);
 	// If even the login shell exits, keep the pane so its last lines can still be read.
@@ -573,8 +561,7 @@ const STOP_GRACE_MS = 10_000;
 export async function terminate(pid: number, graceMs: number): Promise<boolean> {
 	const alive = () => {
 		try {
-			process.kill(pid, 0);
-			return true;
+			return process.kill(pid, 0);
 		} catch {
 			return false;
 		}
@@ -586,7 +573,7 @@ export async function terminate(pid: number, graceMs: number): Promise<boolean> 
 	}
 	for (const until = Date.now() + graceMs; alive(); ) {
 		if (Date.now() >= until) return false;
-		await new Promise((resolve) => setTimeout(resolve, 200));
+		await sleep(200);
 	}
 	return true;
 }
@@ -604,12 +591,10 @@ export async function stopOpenAb(target: TmuxTarget, owner: WindowOwner): Promis
 	const window = await spriteWindow(toolchain, target, owner);
 	if (openab !== undefined && window.kind === 'ours' && !window.paneDead) {
 		const ps = await run('/bin/ps', ['-A', '-o', 'pid=,ppid=,args='], process.env, 10_000);
-		const running = parseProcessTable(ps.stdout).find(
-			(entry) => entry.ppid === window.panePid && (entry.args === openab || entry.args.startsWith(`${openab} `)),
-		);
+		const running = openAbProcess(window.panePid, parseProcessTable(ps.stdout), openab);
 		if (running !== undefined && !(await terminate(running.pid, STOP_GRACE_MS))) {
 			logger.warn('OpenAB didn’t exit within its grace period; closing its window');
 		}
 	}
-	return stopSprite(target, owner);
+	return stopSprite(target, owner, toolchain);
 }

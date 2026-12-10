@@ -174,13 +174,16 @@ describe('openab.toml', () => {
 			args: ['agent', 'stdio'],
 			env: {HOME: home, GROK_HOME: folder('grok')},
 		});
-		const codexAcp = {
-			bun: '/opt/homebrew/bin/bun',
-			entry: '/Users/someone/.solocrew/tools/codex-acp/current/x/index.js',
-		};
+		const codexAcp = {bun: '/opt/homebrew/bin/bun', folder: '/Users/someone/.solocrew/tools/codex-acp/current'};
+		// With its own bunfig and no .env file: bun would otherwise read the main folder's, where OpenAB runs it.
+		const bunArgs = [
+			`--config=${codexAcp.folder}/bunfig.toml`,
+			'--no-env-file',
+			`${codexAcp.folder}/node_modules/@agentclientprotocol/codex-acp/dist/index.js`,
+		];
 		expect(openAbAgent('codex', '/opt/homebrew/bin/codex', codexAcp, home, folder('codex'))).toEqual({
 			command: '/opt/homebrew/bin/bun',
-			args: [codexAcp.entry],
+			args: bunArgs,
 			env: {HOME: home, CODEX_HOME: folder('codex')},
 		});
 		expect(() => openAbAgent('codex', '/opt/homebrew/bin/codex', null, home, folder('codex'))).toThrow(/codex-acp/);
@@ -190,7 +193,7 @@ describe('openab.toml', () => {
 			...openAbAgent('codex', 'codex', codexAcp, home, folder('codex')),
 		});
 		expect(toml).toContain(
-			`[agent]\ncommand = "/opt/homebrew/bin/bun"\nargs = ["${codexAcp.entry}"]\nworking_dir = "${values.workingDir}"\n\n[agent.env]\nHOME = "${home}"\nCODEX_HOME = "${folder('codex')}"\n`,
+			`[agent]\ncommand = "/opt/homebrew/bin/bun"\nargs = ["${bunArgs.join('", "')}"]\nworking_dir = "${values.workingDir}"\n\n[agent.env]\nHOME = "${home}"\nCODEX_HOME = "${folder('codex')}"\n`,
 		);
 	});
 
@@ -362,9 +365,11 @@ describe('installing the tools', () => {
 		expect(execFileSync(openAbProgram(paths), ['--version'], {encoding: 'utf8'})).toBe('openab 0.10.1\n');
 	});
 
-	it('installs codex-acp with bun into a folder of its own, once', async () => {
+	it('installs codex-acp with bun into a folder of its own, once, with a bunfig of its own', async () => {
 		const paths = home();
-		// Plays bun: `add` makes the package where it runs, and the entry point answers --version.
+		// Plays bun: --config and --no-env-file come first, and as bun does it ends on a --config file that
+		// isn't there; `add` makes the package where it runs, and the entry point answers --version, and `cli -V`
+		// for the Codex it carries.
 		const bun = path.join(scratch, 'bun');
 		const log = path.join(scratch, 'bun.log');
 		writeFileSync(
@@ -372,38 +377,47 @@ describe('installing the tools', () => {
 			[
 				'#!/bin/sh',
 				`echo "$PWD $*" >> "${log}"`,
+				'while :; do',
+				'  case $1 in',
+				'    --config=*) [ -f "$(echo "$1" | sed s/^--config=//)" ] || exit 1; shift ;;',
+				'    --no-env-file) shift ;;',
+				'    *) break ;;',
+				'  esac',
+				'done',
 				'if [ "$1" = add ]; then',
-				'  [ -f package.json ] || exit 3',
+				'  [ -f package.json ] && [ -f bunfig.toml ] || exit 3',
 				'  mkdir -p node_modules/@agentclientprotocol/codex-acp/dist',
 				`  printf '%s\\n' 'console.log("@agentclientprotocol/codex-acp ${CODEX_ACP.version}")' > node_modules/@agentclientprotocol/codex-acp/dist/index.js`,
 				'  exit 0',
 				'fi',
-				'[ -f "$1" ] && [ "$2" = --version ] && grep -q codex-acp "$1" && echo "@agentclientprotocol/codex-acp 2.13.0"',
+				'[ -f "$1" ] && grep -q codex-acp "$1" || exit 1',
+				'[ "$2" = --version ] && { echo "@agentclientprotocol/codex-acp 2.13.0"; exit 0; }',
+				'[ "$2 $3" = "cli -V" ] && { echo "codex-cli 0.172.0"; exit 0; }',
+				'exit 1',
 				'',
 			].join('\n'),
 		);
 		chmodSync(bun, 0o755);
-		const entry = await ensureCodexAcp(paths, bun, searchPath);
-		expect(entry).toBe(
-			path.join(
-				paths.home,
-				'tools',
-				'codex-acp',
-				'current',
-				'node_modules',
-				'@agentclientprotocol',
-				'codex-acp',
-				'dist',
-				'index.js',
-			),
-		);
+		const current = path.join(paths.home, 'tools', 'codex-acp', 'current');
+		await expect(ensureCodexAcp(paths, bun, searchPath)).resolves.toBe(current);
 		expect(readFileSync(log, 'utf8')).toContain(`add --exact ${CODEX_ACP.name}@${CODEX_ACP.version}`);
+		expect(readFileSync(path.join(current, 'bunfig.toml'), 'utf8')).toBe('env = false\n');
 		const adds = () =>
 			readFileSync(log, 'utf8')
 				.split('\n')
 				.filter((line) => line.includes(' add ')).length;
 		await ensureCodexAcp(paths, bun, searchPath);
 		expect(adds()).toBe(1);
+		// Checked as the agent runs it: with that bunfig, no .env file, and its Codex too.
+		const release = path.join(paths.home, 'tools', 'codex-acp', 'releases', CODEX_ACP.version);
+		expect(readFileSync(log, 'utf8')).toContain(
+			` --config=${release}/bunfig.toml --no-env-file ${release}/node_modules/@agentclientprotocol/codex-acp/dist/index.js cli -V\n`,
+		);
+		// A release without its bunfig.toml doesn't run, and is installed again.
+		rmSync(path.join(release, 'bunfig.toml'));
+		await ensureCodexAcp(paths, bun, searchPath);
+		expect(adds()).toBe(2);
+		expect(readFileSync(path.join(current, 'bunfig.toml'), 'utf8')).toBe('env = false\n');
 	});
 });
 

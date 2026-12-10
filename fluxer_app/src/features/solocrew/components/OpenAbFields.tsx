@@ -5,17 +5,13 @@
 // and shows its check, and Conversations at once; with what an OpenAB agent's status says differently
 // from a Claude agent's. The rules are OpenAbSetup's.
 
-import * as Modal from '@app/features/app/components/dialogs/Modal';
-import {
-	CANCEL_DESCRIPTOR,
-	CREATE_DESCRIPTOR,
-	TRY_AGAIN_DESCRIPTOR,
-} from '@app/features/i18n/utils/CommonMessageDescriptors';
-import {isIMEComposing} from '@app/features/messaging/utils/IMECompositionUtils';
+import {TRY_AGAIN_DESCRIPTOR} from '@app/features/i18n/utils/CommonMessageDescriptors';
 import {Command} from '@app/features/solocrew/components/Command';
 import {trackCreation} from '@app/features/solocrew/components/Configs';
+import {NewDeviceConfigModal} from '@app/features/solocrew/components/SoloCrewSettingsModal';
 import styles from '@app/features/solocrew/components/SoloCrewSettingsModal.module.css';
 import {
+	chosenOpenAbConfig,
 	HARNESS_NAMES,
 	harnessChoices,
 	harnessLimit,
@@ -29,12 +25,9 @@ import {errorReason} from '@app/features/solocrew/SpriteSetup';
 import {Button} from '@app/features/ui/button/Button';
 import * as ModalCommands from '@app/features/ui/commands/ModalCommands';
 import {Combobox} from '@app/features/ui/components/form/FormCombobox';
-import {Input} from '@app/features/ui/components/form/FormInput';
 import {Spinner} from '@app/features/ui/components/Spinner';
 import {RadioGroup} from '@app/features/ui/radio_group/RadioGroup';
-import {usePopOwningModal} from '@app/features/ui/utils/ModalUtils';
 import {
-	isNewConfigName,
 	type SoloCrewConfigCheck,
 	type SoloCrewDesktopAPI,
 	type SoloCrewDevice,
@@ -45,7 +38,6 @@ import {
 import {isOpenAbHarness, type OpenAbHarness} from '@fluxer/desktop_ipc/src/SoloCrewHarnesses';
 import type {MessageDescriptor} from '@lingui/core';
 import {useLingui} from '@lingui/react/macro';
-import type React from 'react';
 import {useCallback, useEffect, useRef, useState} from 'react';
 
 /** What an OpenAB agent's status says in place of a Claude agent's (AGENT_PROBLEMS). */
@@ -101,6 +93,8 @@ export function HarnessField({
 				options={harnessChoices(device, openAbHere).map(({harness, available}) => ({
 					value: harness,
 					name: HARNESS_NAMES[harness],
+					// Each one a device can't run says why under it, read out with the option.
+					desc: available ? undefined : i18n._(M.RUNS_WITH_DEVICE_DESCRIPTOR),
 					disabled: !available,
 				}))}
 				value={value}
@@ -108,9 +102,9 @@ export function HarnessField({
 				disabled={disabled}
 				data-flx="solocrew.open-ab-fields.harness-field.radio-group"
 			/>
-			{limit !== null && (
+			{limit === 'chip' && (
 				<p className={styles.description} data-flx="solocrew.open-ab-fields.harness-field.limit">
-					{i18n._(limit === 'device' ? M.RUNS_WITH_DEVICE_DESCRIPTOR : M.RUNS_WITH_CHIP_DESCRIPTOR)}
+					{i18n._(M.RUNS_WITH_CHIP_DESCRIPTOR)}
 				</p>
 			)}
 			{isOpenAbHarness(value) && <OpenAbNote harness={value} data-flx="solocrew.open-ab-fields.harness-field.note" />}
@@ -154,8 +148,8 @@ interface ConfigCheck {
 
 /**
  * An OpenAB agent's config: the configs of its platform this Mac's app manages, read when the harness changes
- * and on `reload`; the one chosen while listed; and its check, whenever the choice changes and on `runCheck`.
- * Nothing runs for Claude Code, whose configs are ClaudeConfigChoice's.
+ * and on `reload`; the one chosen while listed, else the first (chosenOpenAbConfig); and its check, whenever the
+ * choice changes and on `runCheck`. Nothing runs for Claude Code, whose configs are ClaudeConfigChoice's.
  */
 export function useOpenAbConfig(desktop: SoloCrewDesktopAPI, harness: SoloCrewHarness, picked: string | null) {
 	const [listed, setListed] = useState<{
@@ -182,7 +176,7 @@ export function useOpenAbConfig(desktop: SoloCrewDesktopAPI, harness: SoloCrewHa
 		};
 	}, [desktop, harness, reads]);
 	const current = listed?.harness === harness ? listed : null;
-	const config = picked !== null && current?.configs?.includes(picked) === true ? picked : null;
+	const config = chosenOpenAbConfig(picked, current?.configs ?? null);
 	const [check, setCheck] = useState<ConfigCheck | null>(null);
 	const [checking, setChecking] = useState<string | null>(null);
 	// Only the latest check counts: an earlier one that answers last mustn't replace its result.
@@ -222,66 +216,6 @@ export function useOpenAbConfig(desktop: SoloCrewDesktopAPI, harness: SoloCrewHa
 		runCheck,
 		passed: openAbCheckPassed(done?.result ?? null),
 	};
-}
-
-/** Asks for the name of a config to make on this Mac, harness/<platform>/<name> in its SoloCrew folder. */
-function NewOpenAbConfigModal({harness, onCreate}: {harness: OpenAbHarness; onCreate: (name: string) => void}) {
-	const {i18n} = useLingui();
-	const [typed, setTyped] = useState('');
-	const field = useRef<HTMLInputElement>(null);
-	const popSelf = usePopOwningModal();
-	const name = typed.trim();
-	const valid = isNewConfigName(name);
-	const values = {harness: HARNESS_NAMES[harness], folder: harness};
-	const create = () => {
-		if (!valid) return;
-		// Cleared first: a second Return while the dialog slides out finds no name.
-		setTyped('');
-		popSelf();
-		onCreate(name);
-	};
-	return (
-		<Modal.Root
-			size="small"
-			centered
-			initialFocusRef={field}
-			data-flx="solocrew.open-ab-fields.new-config-modal.modal-root"
-		>
-			<Modal.Header
-				title={i18n._(M.NEW_OPENAB_CONFIG_TITLE_DESCRIPTOR, values)}
-				data-flx="solocrew.open-ab-fields.new-config-modal.modal-header"
-			/>
-			<Modal.Content data-flx="solocrew.open-ab-fields.new-config-modal.modal-content">
-				<Modal.ContentLayout data-flx="solocrew.open-ab-fields.new-config-modal.modal-content-layout">
-					<Modal.Description data-flx="solocrew.open-ab-fields.new-config-modal.description">
-						{i18n._(M.NEW_OPENAB_CONFIG_DESCRIPTION_DESCRIPTOR, values)}
-					</Modal.Description>
-					<Input
-						ref={field}
-						label={i18n._(M.NEW_CONFIG_NAME_DESCRIPTOR)}
-						error={name === '' || valid ? null : i18n._(M.NEW_CONFIG_NAME_RULE_DESCRIPTOR)}
-						value={typed}
-						autoComplete="off"
-						spellCheck={false}
-						onChange={(event: React.ChangeEvent<HTMLInputElement>) => setTyped(event.target.value)}
-						// Return creates it, unless it only ends an input method's composition.
-						onKeyDown={(event: React.KeyboardEvent<HTMLInputElement>) => {
-							if (event.key === 'Enter' && !isIMEComposing(event)) create();
-						}}
-						data-flx="solocrew.open-ab-fields.new-config-modal.input.name"
-					/>
-				</Modal.ContentLayout>
-			</Modal.Content>
-			<Modal.Footer data-flx="solocrew.open-ab-fields.new-config-modal.footer">
-				<Button variant="secondary" onClick={popSelf} data-flx="solocrew.open-ab-fields.new-config-modal.button.cancel">
-					{i18n._(CANCEL_DESCRIPTOR)}
-				</Button>
-				<Button disabled={!valid} onClick={create} data-flx="solocrew.open-ab-fields.new-config-modal.button.create">
-					{i18n._(CREATE_DESCRIPTOR)}
-				</Button>
-			</Modal.Footer>
-		</Modal.Root>
-	);
 }
 
 /**
@@ -347,16 +281,20 @@ export function OpenAbConfigChoice({
 		const text = i18n._(M.NEW_CONFIG_EXISTS_DESCRIPTOR, values);
 		setAsked(made.outcome === 'exists' ? {state: 'found', text, config: made.config} : null);
 	};
-	const newConfig = () =>
+	const newConfig = () => {
+		const values = {harness: name, folder: harness};
 		ModalCommands.push(
 			ModalCommands.modal(() => (
-				<NewOpenAbConfigModal
-					harness={harness}
+				<NewDeviceConfigModal
+					device={{id: THIS_MAC, name: thisMac}}
+					title={i18n._(M.NEW_OPENAB_CONFIG_TITLE_DESCRIPTOR, values)}
+					description={i18n._(M.NEW_OPENAB_CONFIG_DESCRIPTION_DESCRIPTOR, values)}
 					onCreate={(folderName) => void make(folderName)}
 					data-flx="solocrew.open-ab-fields.open-ab-config-choice.new-config-modal"
 				/>
 			)),
 		);
+	};
 	return (
 		<>
 			<h3 className={styles.heading} data-flx="solocrew.open-ab-fields.open-ab-config-choice.heading">

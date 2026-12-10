@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import {describe, it} from 'node:test';
 import {
+	chosenOpenAbConfig,
 	forHarness,
 	harnessAllowed,
 	harnessChoices,
@@ -45,6 +46,8 @@ describe('the Runs with field', () => {
 		assert.equal(withHarness(codex, 'antigravity').maxSessions, 1);
 		assert.equal(withHarness(codex, 'claude').maxSessions, null);
 		assert.equal(withHarness(codex, 'codex'), codex);
+		// An OpenAB agent never asks, which was never the user's choice: back to Claude Code, it asks again.
+		assert.equal(withHarness({...codex, skipPermissions: true}, 'claude').skipPermissions, false);
 	});
 });
 
@@ -76,6 +79,15 @@ describe('the config field', () => {
 		assert.deepEqual(openAbConfigs(listed, 'codex'), ['/Users/someone/SoloCrew/harness/codex/builder']);
 		assert.deepEqual(openAbConfigs(listed, 'antigravity'), []);
 		assert.equal(openAbConfigs({outcome: 'failed', reason: 'EACCES'}, 'codex'), null);
+	});
+
+	it('chooses the pick while it is listed, else the first listed, as the Claude config field does', () => {
+		const configs = ['/Users/someone/SoloCrew/harness/codex/builder', '/Users/someone/SoloCrew/harness/codex/reader'];
+		assert.equal(chosenOpenAbConfig(configs[1], configs), configs[1]);
+		assert.equal(chosenOpenAbConfig(null, configs), configs[0]);
+		assert.equal(chosenOpenAbConfig('/Users/someone/SoloCrew/harness/codex/gone', configs), configs[0]);
+		assert.equal(chosenOpenAbConfig(configs[0], []), null);
+		assert.equal(chosenOpenAbConfig(configs[0], null), null);
 	});
 
 	it('lets Create go ahead once the check finds the CLI and the config signed in, or can’t tell', () => {

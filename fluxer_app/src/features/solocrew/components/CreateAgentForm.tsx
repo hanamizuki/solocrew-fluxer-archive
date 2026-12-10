@@ -725,8 +725,9 @@ const NewAgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktop
 		username: username.valid,
 		chatMode: offeredModes.includes(settings.chatMode),
 		harness: harnessAllowed(settings.harness, settings.device, state?.openAbHere === true),
-		config: claude ? claudeConfig !== null && check.passed : openAb.config !== null && openAb.passed,
-		model: modelProblem(settings.model, subscription) === null,
+		config: config !== null && (claude ? check.passed : openAb.passed),
+		// fork: an agent through OpenAB has no model, so a Fable chosen under Claude Code doesn't hold it back.
+		model: !claude || modelProblem(settings.model, subscription) === null,
 		folder: settings.mainFolder !== null || canMakeFolder(trimmed),
 		// Create also waits for the folder list, whose root gives the new folder's path, and for an extra
 		// folder being checked on the device, which would be left out.
@@ -1529,8 +1530,9 @@ const EditAgentForm = observer((props: EditAgentFormProps) => {
 	const busy = saving || converting;
 	const valid = {
 		chatMode: offeredModes.includes(settings.chatMode),
-		config: claude ? claudeConfig !== null && check.passed : openAb.config !== null && openAb.passed,
-		model: modelProblem(settings.model, check.checked?.subscription ?? null) === null,
+		config: config !== null && (claude ? check.passed : openAb.passed),
+		// fork: an agent through OpenAB has no model.
+		model: !claude || modelProblem(settings.model, check.checked?.subscription ?? null) === null,
 		folder: settings.mainFolder === null ? canMakeFolder(opened.name) : !folderGone,
 		// Save doesn't wait for the bot's names: without them it changes neither.
 		username: bot === null || UsernameType.safeParse(username).success,

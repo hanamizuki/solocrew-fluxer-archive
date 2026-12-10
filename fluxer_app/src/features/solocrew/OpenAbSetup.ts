@@ -69,6 +69,12 @@ export function openAbConfigs(listed: SoloCrewConfigs, harness: OpenAbHarness): 
 	return listed.configs.flatMap((entry) => (entry.platform === harness && entry.name !== null ? [entry.path] : []));
 }
 
+/** The config chosen, as the Claude config field chooses one: the pick while it is listed, else the first listed. */
+export function chosenOpenAbConfig(picked: string | null, configs: ReadonlyArray<string> | null): string | null {
+	if (configs === null) return null;
+	return picked !== null && configs.includes(picked) ? picked : (configs[0] ?? null);
+}
+
 /** Whether a config's check lets Create go ahead: its CLI there and the config signed in, or not known to be. */
 export function openAbCheckPassed(check: SoloCrewConfigCheck | null): boolean {
 	return check !== null && check.cli !== null && (check.signedIn === true || check.problem === 'unknown');
@@ -79,10 +85,15 @@ export function sessionChoices(harness: OpenAbHarness): ReadonlyArray<number> {
 	return Array.from({length: SESSION_LIMITS[harness].most}, (_, index) => index + 1);
 }
 
-/** The settings once Runs with changes to `harness`: its config chosen afresh, its conversations at once its default. */
+/**
+ * The settings once Runs with changes to `harness`: its config chosen afresh, its conversations at once its
+ * default; and back to Claude Code from OpenAB, asking before acting again, as an OpenAB agent's true was
+ * never the user's choice.
+ */
 export function withHarness(settings: AgentSettings, harness: SoloCrewHarness): AgentSettings {
 	if (settings.harness === harness) return settings;
-	return {...settings, harness, claudeConfig: null, maxSessions: defaultMaxSessions(harness)};
+	const next = {...settings, harness, claudeConfig: null, maxSessions: defaultMaxSessions(harness)};
+	return isOpenAbHarness(settings.harness) && harness === 'claude' ? {...next, skipPermissions: false} : next;
 }
 
 /**

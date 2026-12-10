@@ -1049,7 +1049,8 @@ async function saveRecord<R extends Member>(
 		// A device's window was read before the queue (askDeviceFacts): a start asked since may have opened
 		// it, and a save meanwhile may have changed what this one renames.
 		const here = current.device === THIS_MAC;
-		const open = here ? await spriteStatus(tmuxTarget(), agentWindow(current)) : facts.open;
+		// fork: read as its start and stop read it (windowsOf), an agent through OpenAB's by its openab.
+		const open = here ? await spriteStatus(tmuxTarget(), (await windowsOf(paths, current)).owner) : facts.open;
 		if (open === null || (!here && facts.starts !== (startRequests.get(id) ?? 0))) {
 			throw new Error(`The ${noun} changed while it was saved; save it again`);
 		}

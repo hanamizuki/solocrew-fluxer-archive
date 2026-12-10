@@ -463,7 +463,18 @@ function HomebrewPasswordModal({
  * SoloCrew folder; a name the Mac app doesn't take is said as it is typed. Create hands it over and closes the
  * dialog at once, so it never offers a Cancel that wouldn't stop it: the field says what comes of it.
  */
-function NewDeviceConfigModal({device, onCreate}: {device: AgentDevice; onCreate: (name: string) => void}) {
+export function NewDeviceConfigModal({
+	device,
+	onCreate,
+	title,
+	description,
+}: {
+	device: AgentDevice;
+	onCreate: (name: string) => void;
+	// fork: another platform's config (an agent through OpenAB's) says what it makes in its own title and description.
+	title?: string;
+	description?: string;
+}) {
 	const {i18n} = useLingui();
 	const [typed, setTyped] = useState('');
 	const field = useRef<HTMLInputElement>(null);
@@ -487,18 +498,20 @@ function NewDeviceConfigModal({device, onCreate}: {device: AgentDevice; onCreate
 		>
 			<Modal.Header
 				title={
-					device.id === THIS_MAC
+					title ??
+					(device.id === THIS_MAC
 						? i18n._(M.NEW_THIS_MAC_CONFIG_TITLE_DESCRIPTOR)
-						: i18n._(M.NEW_DEVICE_CONFIG_TITLE_DESCRIPTOR, {device: device.name})
+						: i18n._(M.NEW_DEVICE_CONFIG_TITLE_DESCRIPTOR, {device: device.name}))
 				}
 				data-flx="solocrew.solo-crew-settings-modal.new-device-config-modal.modal-header"
 			/>
 			<Modal.Content data-flx="solocrew.solo-crew-settings-modal.new-device-config-modal.modal-content">
 				<Modal.ContentLayout data-flx="solocrew.solo-crew-settings-modal.new-device-config-modal.modal-content-layout">
 					<Modal.Description data-flx="solocrew.solo-crew-settings-modal.new-device-config-modal.description">
-						{device.id === THIS_MAC
-							? i18n._(M.NEW_THIS_MAC_CONFIG_DESCRIPTION_DESCRIPTOR)
-							: i18n._(M.NEW_DEVICE_CONFIG_DESCRIPTION_DESCRIPTOR, {device: device.name})}
+						{description ??
+							(device.id === THIS_MAC
+								? i18n._(M.NEW_THIS_MAC_CONFIG_DESCRIPTION_DESCRIPTOR)
+								: i18n._(M.NEW_DEVICE_CONFIG_DESCRIPTION_DESCRIPTOR, {device: device.name}))}
 					</Modal.Description>
 					<Input
 						ref={field}
