@@ -1097,8 +1097,8 @@ msgstr "設為常駐"
 
 #. Under the list of Stewards on the Steward tab of SoloCrew settings, explaining the Resident mark.
 #: src/features/solocrew/SoloCrewMessages.ts
-msgid "The resident Steward runs the work only one Steward should do, such as keeping project forums in step with the task files (coming next), so it should be on a Mac that stays on."
-msgstr "常駐的小精靈負責只該由一隻小精靈做的工作，例如讓專案論壇跟任務檔保持同步（即將推出），所以應該放在一直開著的 Mac 上。"
+msgid "The resident Steward does the jobs only one Steward should do, so they aren’t done twice: keeping project forums in step with the task files; posting tasks that are overdue, waiting for your OK or assigned to you to your inbox; and passing what you pick on a decision card on to the agent. Put it on a Mac that stays on: on a laptop, these jobs stop while it sleeps or is off. One Steward is resident at a time; Make resident on another moves the mark. Nothing uses the mark yet: these jobs come with the task system."
+msgstr "常駐的小精靈負責只要一隻小精靈做的工作，免得每台都做一遍：讓專案論壇跟任務檔保持一致；把到期、等你確認和指派給你的任務發到你的收件匣；把你在決策卡上點的選項轉給 agent。請放在一直開著的 Mac 上；放在筆電的話，電腦睡眠或關機時這些工作就會停。同一時間只有一隻常駐，在別隻按「設為常駐」就會換過去。目前還沒有功能用到常駐，這些工作會隨任務系統推出。"
 
 #. Under the list of Stewards when the Mac app refused to mark one resident. {name} is the Steward’s name; {reason} says why, in English.
 #: src/features/solocrew/SoloCrewMessages.ts
