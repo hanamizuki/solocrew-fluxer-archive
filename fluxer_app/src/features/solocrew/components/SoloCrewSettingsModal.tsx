@@ -3,7 +3,8 @@
 // fork: SoloCrew's settings window on the Mac: the folder the agents work in, the Steward, set up
 // here with the user's sign-in and run by the Mac app (SoloCrewContract), the Stewards on paired Macs
 // and which Steward is resident, the agents made with Create an Agent, which shares the setup parts
-// exported here and edits them on the Agents tab, and the devices (Devices).
+// exported here and edits them on the Agents tab, the OpenClaw and Hermes agents SoloCrew was told about
+// (ClaimedAgents), and the devices (Devices).
 
 import {Routes} from '@app/app/Routes';
 import {ConfirmModal} from '@app/features/app/components/dialogs/ConfirmModal';
@@ -22,10 +23,11 @@ import {AccountScopedWork, type AccountScopedWorkTicket} from '@app/features/pla
 import {AppStorageKey} from '@app/features/platform/state/AppStorageKeys';
 import {http} from '@app/features/platform/transport/RestTransport';
 import {makePersistent} from '@app/features/platform/utils/MobXPersistence';
-import {Command} from '@app/features/solocrew/components/Command';
-// ponytail: CreateAgentForm and DeviceStewardForm import this file's shared parts too, and
+// ponytail: CreateAgentForm, DeviceStewardForm and ClaimedAgents import this file's shared parts too, and
 // DeviceStewardForm CreateAgentForm's. None uses another's exports before render (nothing at the top
 // level of a module), so the cycles are safe; move the shared parts to a file of their own if that changes.
+import {AddExistingAgents, ClaimedAgents} from '@app/features/solocrew/components/ClaimedAgents';
+import {Command} from '@app/features/solocrew/components/Command';
 import {AgentForm, isMine} from '@app/features/solocrew/components/CreateAgentForm';
 import {DeviceStewardForm} from '@app/features/solocrew/components/DeviceStewardForm';
 import {DevicesPage, deviceLabel, useDevices} from '@app/features/solocrew/components/Devices';
@@ -1346,17 +1348,24 @@ const OldChannelNotice = observer(({agent}: {agent: SoloCrewAgent}) => {
 	);
 });
 
-interface AgentsPageProps extends Omit<PageProps, 'onState'> {
+interface AgentsPageProps extends PageProps {
 	/** Puts an agent as the Mac app saved it into the window's state. */
 	readonly onAgent: (agent: SoloCrewAgent) => void;
 }
 
-const AgentsPage = observer(({desktop, state, onAgent}: AgentsPageProps) => {
+/**
+ * The Agents tab: the agents made with Create an Agent, then the OpenClaw and Hermes agents SoloCrew was
+ * told about (ClaimedAgents), and Add existing agents. An agent's edit, or Add existing agents' page,
+ * takes the tab's place.
+ */
+const AgentsPage = observer(({desktop, state, onState, onAgent}: AgentsPageProps) => {
 	const {i18n} = useLingui();
 	// The agent whose edit takes the tab's place, while it may still be edited, and its form's opening:
 	// a save the server didn't take the bot's names for opens it anew on what was saved.
 	const [editing, setEditing] = useState<string | null>(null);
 	const [opening, setOpening] = useState(0);
+	// Add existing agents' page, in the tab's place.
+	const [claiming, setClaiming] = useState(false);
 	// What that save couldn't change, for the form opened anew; an edit opened from the list starts clean.
 	const [handed, setHanded] = useState<BotNameProblems | null>(null);
 	const account = currentAccount();
@@ -1389,12 +1398,36 @@ const AgentsPage = observer(({desktop, state, onAgent}: AgentsPageProps) => {
 			/>
 		);
 	}
-	if (state.agents.length === 0) {
+	if (claiming) {
 		return (
-			<p className={styles.description} data-flx="solocrew.solo-crew-settings-modal.agents-page.description">
-				{/* A server with one community hides the menu Create an Agent is in. */}
-				{i18n._(RuntimeConfig.singleCommunityEnabled ? M.NO_AGENTS_YET_DESCRIPTOR : M.NO_AGENTS_DESCRIPTOR)}
-			</p>
+			<AddExistingAgents
+				desktop={desktop}
+				onState={onState}
+				onDone={() => setClaiming(false)}
+				data-flx="solocrew.solo-crew-settings-modal.agents-page.add-existing-agents"
+			/>
+		);
+	}
+	const addExisting = (
+		<div className={styles.actions} data-flx="solocrew.solo-crew-settings-modal.agents-page.actions">
+			<Button
+				small
+				onClick={() => setClaiming(true)}
+				data-flx="solocrew.solo-crew-settings-modal.agents-page.button.add-existing-agents"
+			>
+				{i18n._(M.ADD_EXISTING_AGENTS_DESCRIPTOR)}
+			</Button>
+		</div>
+	);
+	if (state.agents.length === 0 && state.claimed.length === 0) {
+		return (
+			<>
+				<p className={styles.description} data-flx="solocrew.solo-crew-settings-modal.agents-page.description">
+					{/* A server with one community hides the menu Create an Agent is in. */}
+					{i18n._(RuntimeConfig.singleCommunityEnabled ? M.NO_AGENTS_YET_DESCRIPTOR : M.NO_AGENTS_DESCRIPTOR)}
+				</p>
+				{addExisting}
+			</>
 		);
 	}
 	return (
@@ -1420,6 +1453,15 @@ const AgentsPage = observer(({desktop, state, onAgent}: AgentsPageProps) => {
 					data-flx="solocrew.solo-crew-settings-modal.agents-page.agent-status-view"
 				/>
 			))}
+			{state.claimed.length > 0 && (
+				<ClaimedAgents
+					desktop={desktop}
+					claimed={state.claimed}
+					onState={onState}
+					data-flx="solocrew.solo-crew-settings-modal.agents-page.claimed-agents"
+				/>
+			)}
+			{addExisting}
 		</>
 	);
 });
@@ -1777,6 +1819,7 @@ export const SoloCrewSettingsModal = observer(({desktop}: {desktop: SoloCrewDesk
 			<AgentsPage
 				desktop={desktop}
 				state={state}
+				onState={setState}
 				onAgent={putAgent}
 				data-flx="solocrew.solo-crew-settings-modal.agents-page"
 			/>

@@ -1151,6 +1151,122 @@ msgstr "無法讀取它的機器人的使用者名稱：{reason}"
 msgid "Couldn’t give its bot {name} as its nickname in its community: {reason}"
 msgstr "無法在它的社群裡將機器人的暱稱設為 {name}：{reason}"
 
+#. Heading on the Agents tab of SoloCrew settings above the agents of OpenClaw and Hermes gateways SoloCrew was told about. OpenClaw and Hermes are the names of two agent programs; keep them as they are.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "OpenClaw and Hermes"
+msgstr "OpenClaw、Hermes"
+
+#. Button on the Agents tab of SoloCrew settings, and the page it opens, that finds the OpenClaw and Hermes agents already running on a Mac and lets SoloCrew show them.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Add existing agents"
+msgstr "接上現有的 Agent"
+
+#. At the top of the Add existing agents page on the Agents tab of SoloCrew settings.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "SoloCrew looks for the OpenClaw and Hermes agents a Mac already runs. Adding them records where each one is, so this tab shows it with its status. Nothing on that Mac changes and nothing restarts; starting and stopping them, and connecting them to SoloCrew, come later."
+msgstr "SoloCrew 會找出一台 Mac 上已經在跑的 OpenClaw、Hermes Agent。接上後會記下每個 Agent 在哪裡，讓這個分頁顯示它和它的狀態。那台 Mac 上什麼都不會改，也不會重新啟動任何東西；啟動、停止它們，以及把它們連到 SoloCrew，之後才會有。"
+
+#. Shown on the Add existing agents page while SoloCrew scans the chosen Mac for OpenClaw and Hermes agents.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Looking for agents…"
+msgstr "正在尋找 Agent…"
+
+#. Button on the Add existing agents page that scans the chosen Mac for OpenClaw and Hermes agents again.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Scan again"
+msgstr "重新掃描"
+
+#. On the Add existing agents page, and under an OpenClaw or Hermes agent on the Agents tab, when this Mac can’t reach the Mac it scans. {device} is that Mac’s name; {reason} says why, in English.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "This Mac can’t reach {device}: {reason}"
+msgstr "這台 Mac 連不上 {device}：{reason}"
+
+#. On the Add existing agents page, and under an OpenClaw or Hermes agent on the Agents tab, when scanning its Mac failed. {reason} says why, in English.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Couldn’t look for agents: {reason}"
+msgstr "無法尋找 Agent：{reason}"
+
+#. On the Add existing agents page when the chosen Mac has no OpenClaw or Hermes gateway. A gateway is the program that runs the agents; launchd is the macOS service that starts programs at login.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "No OpenClaw or Hermes gateway that starts at login was found on that Mac. Only gateways launchd starts at login are found."
+msgstr "那台 Mac 上沒有找到登入時會啟動的 OpenClaw 或 Hermes gateway。只會找到 launchd 在登入時啟動的 gateway。"
+
+#. Under an OpenClaw gateway on the Add existing agents page, and under its agent on the Agents tab, when its config can’t be read. {reason} says why, in English.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "This gateway’s agents can’t be listed: {reason}"
+msgstr "無法列出這個 gateway 的 Agent：{reason}"
+
+#. Status of an OpenClaw or Hermes gateway whose job launchd, the macOS service that starts it, doesn’t know.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Not loaded"
+msgstr "未載入"
+
+#. Status of an OpenClaw or Hermes agent on the Agents tab when its Mac no longer has the gateway SoloCrew recorded it in.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Gateway not found"
+msgstr "找不到 gateway"
+
+#. Status of an OpenClaw or Hermes agent on the Agents tab when its gateway no longer lists it.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Not in this gateway any more"
+msgstr "已不在這個 gateway 裡"
+
+#. Shown in place of the main folder of an OpenClaw or Hermes agent whose files don’t name one. {harness} is OpenClaw or Hermes.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "{harness} decides where it works"
+msgstr "工作資料夾由 {harness} 決定"
+
+#. After a chat account of an OpenClaw agent, such as Discord writer-bot, when the account is turned off.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgctxt "solocrew-platform"
+msgid "Off"
+msgstr "已關閉"
+
+#. After a Discord account of an OpenClaw agent, such as Discord writer-bot, when the account talks to this SoloCrew server.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "on SoloCrew"
+msgstr "在 SoloCrew 上"
+
+#. The state of a chat platform of a Hermes agent, after its name, such as Discord. Translate each branch; keep {state} in the last one, a state Hermes writes that SoloCrew doesn’t know.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "{state, select, connected {Connected} connecting {Connecting} retrying {Retrying} disconnected {Disconnected} disabled {Disabled} paused {Paused} fatal {Failed} running {Running} other {{state}}}"
+msgstr "{state, select, connected {已連線} connecting {連線中} retrying {重試中} disconnected {已斷線} disabled {已停用} paused {已暫停} fatal {失敗} running {執行中} other {{state}}}"
+
+#. Next to an agent on the Add existing agents page that SoloCrew already shows on the Agents tab.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Added"
+msgstr "已接上"
+
+#. Button on the Add existing agents page that adds the checked agents. {count} is how many are checked.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "{count, plural, =0 {Add} one {Add # agent} other {Add # agents}}"
+msgstr "{count, plural, =0 {接上} other {接上 # 個 Agent}}"
+
+#. Above the Add button on the Add existing agents page when adding the checked agents was refused, for example because a gateway changed since the scan. {reason} says why, in English.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Couldn’t add them: {reason}"
+msgstr "無法接上：{reason}"
+
+#. Button under an OpenClaw or Hermes agent on the Agents tab, and in its confirmation, that makes SoloCrew forget the agent; the agent keeps running on its Mac.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Remove from SoloCrew"
+msgstr "從 SoloCrew 移除"
+
+#. Title of the confirmation before SoloCrew forgets an OpenClaw or Hermes agent. {name} is the agent’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Remove {name} from SoloCrew?"
+msgstr "要把 {name} 從 SoloCrew 移除嗎？"
+
+#. Body of the confirmation before SoloCrew forgets an OpenClaw or Hermes agent. {name} is the agent’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "{name} keeps running on its Mac as before. Only SoloCrew’s record of it goes, and you can add it again later."
+msgstr "{name} 會照常在它的 Mac 上執行，只會刪掉 SoloCrew 對它的紀錄，之後也可以再接上。"
+
+#. Under an OpenClaw or Hermes agent on the Agents tab when SoloCrew couldn’t forget it. {name} is the agent’s name; {reason} says why, in English.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Couldn’t remove {name} from SoloCrew: {reason}"
+msgstr "無法把 {name} 從 SoloCrew 移除：{reason}"
+
 #. placeholder {0}: guild.member_count
 #: src/features/discovery/discovery/DiscoveryGuildCard.tsx
 msgid "{0, plural, one {# member} other {# members}}"
