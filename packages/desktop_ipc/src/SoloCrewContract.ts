@@ -361,13 +361,15 @@ export type SoloCrewClaimUpdate = Partial<
  * try. `stopped`: at `step` (`device`: it couldn't be reached; `gateway`: its LaunchAgent no longer runs that
  * gateway as a scan finds it, or OpenClaw's command didn't answer; `apply`: written, but OpenClaw says the
  * gateway has to restart to apply it), with what it found there (`found`): for `reload-mode` the mode the
- * change isn't made under (`off`, `restart`, …), for `account` why the change wouldn't only add the crew
- * (`no-entry`: the account has no settings of its own; `keyed`: its own list names a crew by anything but
- * its ID, by its name or `*`, whose settings a new entry for the ID would override; `shared`: it takes its
- * gateway's shared list of crews; `open`: it answers in every crew; `disabled`: in none; `existing`: it has
- * settings for this crew already; `changed`: a scan of its Mac just before the step no longer lists it as
- * the window offered it, on, on this server, reaching this agent from a new crew, with the record's bot;
- * `bound`: a binding gives this crew to another agent), null when OpenClaw's answer couldn't be read.
+ * change isn't made under (`off`, `restart`, …), for `account` why the change wouldn't only add the crew, or
+ * couldn't be made so (`no-entry`: the account has no settings of its own; `keyed`: its own list names a crew
+ * by anything but its ID, by its name or `*`, whose settings a new entry for the ID would override; `shared`:
+ * it takes its gateway's shared list of crews; `open`: it answers in every crew; `disabled`: in none;
+ * `existing`: it has settings for this crew already; `changed`: a scan of its Mac just before the step no
+ * longer lists it as the window offered it, on, on this server, reaching this agent from a new crew, with the
+ * record's bot; `bound`: a binding gives this crew to another agent; `old`: its gateway's OpenClaw can't
+ * write a setting create-only, `config set --expect-current-absent`, which the check finds), null when
+ * OpenClaw's answer couldn't be read.
  * Nothing was written before the `write` step.
  */
 export type SoloCrewCrewJoin =

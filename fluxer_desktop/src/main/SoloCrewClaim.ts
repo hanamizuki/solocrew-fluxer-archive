@@ -303,18 +303,17 @@ const JXA = String.raw`function run(argv) {
 		if (ambient && discordToken && !has(channels, 'discord')) channels.discord = {};
 		// The bindings OpenClaw routes by (an ACP one, type acp, routes nothing): the agent each points at, the
 		// channel and account it names (none for the default account, * for every one), the account's ID
-		// normalized, and the community it names. One scoped to a peer, guild, team or roles gets its agent only
-		// some of the account's messages, the owner the rest.
+		// normalized, the community it names and whether it has roles. One scoped to a peer, guild, team or roles
+		// gets its agent only some of the account's messages, the owner the rest.
 		const routes = (Array.isArray(settings.bindings) ? settings.bindings : [])
 			.filter((binding) => record(binding).type !== 'acp')
 			.map((binding) => {
 				const match = record(record(binding).match);
 				const peer = match.peer != null ? record(match.peer) : null;
+				// For members with one of its roles only.
+				const roles = Array.isArray(match.roles) && match.roles.length > 0;
 				// Narrowed to a guild, a team or roles.
-				const narrowed =
-					string(match.guildId) !== '' ||
-					string(match.teamId) !== '' ||
-					(Array.isArray(match.roles) && match.roles.length > 0);
+				const narrowed = string(match.guildId) !== '' || string(match.teamId) !== '' || roles;
 				// For every channel or group chat (peer ID *).
 				const allChats =
 					peer !== null && string(peer.id) === '*' && ['group', 'channel'].includes(string(peer.kind).toLowerCase());
@@ -326,6 +325,7 @@ const JXA = String.raw`function run(argv) {
 					// One for every channel or group chat of the account, which OpenClaw tries before the account's.
 					everyChannel: allChats && !narrowed,
 					guild: string(match.guildId),
+					roles,
 					// No peer, or one for every channel or group chat: a channel it names is never one SoloCrew makes.
 					anyChannel: peer === null || allChats,
 				};
@@ -368,16 +368,18 @@ const JXA = String.raw`function run(argv) {
 				accountsOf(channel).includes(account) && shared.enabled !== false && (own === null || own.enabled !== false);
 			return {shared, own, on};
 		};
-		// A Discord account's token as OpenClaw takes it: the account's own key, else the channel's, else, for
-		// the default account, DISCORD_BOT_TOKEN, a 'Bot ' prefix dropped. Only one in plain text is read: a
-		// reference or a file is none ('').
-		const tokenOf = (account) => {
+		// A Discord account's token as OpenClaw looks one up (resolveDiscordToken), as it is configured: the
+		// account's own key when it has one, alone (an empty one is none, and the channel's isn't taken); else
+		// the channel's, when set; else, for the default account, DISCORD_BOT_TOKEN. Text, or a reference, which
+		// is never resolved here.
+		const configuredToken = (account) => {
 			const {shared, own} = accountOf('discord', account);
-			const plain = (value) => string(value).replace(/^Bot\s+/i, '');
-			if (own !== null && has(own, 'token')) return plain(own.token);
-			if (isSet(shared.token)) return plain(shared.token);
-			return accountId(account) === 'default' ? plain(discordBotToken) : '';
+			if (own !== null && has(own, 'token')) return own.token;
+			if (isSet(shared.token)) return shared.token;
+			return accountId(account) === 'default' ? discordBotToken : '';
 		};
+		// That token's text, a 'Bot ' prefix dropped: none ('') for a reference.
+		const tokenOf = (account) => string(configuredToken(account)).replace(/^Bot\s+/i, '');
 		// One of an agent's accounts on a channel.
 		const platform = (channel, account, agent) => {
 			const {shared, own, on} = accountOf(channel, account);
@@ -399,10 +401,26 @@ const JXA = String.raw`function run(argv) {
 			const shares =
 				token !== '' &&
 				accountsOf(channel).some((other) => other !== account && accountOf(channel, other).on && tokenOf(other) === token);
+			// A binding of the account with roles but no community, for another agent, with no peer or one for
+			// every channel or group chat: OpenClaw tries it in every community (with that peer in its tier for
+			// every chat, else in the account's or every account's), for members with one of its roles, so it
+			// takes the owner's messages from this agent wherever the owner holds one, and the scan can't know the
+			// owner's roles.
+			// ponytail: such a binding blocks every community, though it reaches only those where the owner holds
+			// its roles; checking the owner's roles in the chosen community would lift it.
+			const roleBound = routesFor(channel, account).some(
+				(route) => route.roles && route.guild === '' && route.agent !== agent && route.anyChannel,
+			);
 			// Whether a community added to its own settings reaches the agent: it has settings of its own (an
-			// entry under accounts), no other account that is on has its token, and a community no binding names
-			// routes to the agent.
-			const newGuilds = own !== null && !shares && newGuildAgent(channel, account) === agent;
+			// entry under accounts) and a token (OpenClaw never starts an account without one), no other account
+			// that is on has its token, no binding with roles takes the owner's messages from it, and a community
+			// no binding names routes to the agent.
+			const newGuilds =
+				own !== null &&
+				isSet(configuredToken(account)) &&
+				!shares &&
+				!roleBound &&
+				newGuildAgent(channel, account) === agent;
 			// The communities whose every channel a binding of the account gives another agent: OpenClaw tries
 			// those (a community's, its members' roles' too) before the account's own, so in one of them this
 			// agent wouldn't answer, or not to everyone.
@@ -869,8 +887,8 @@ interface CrewChange {
  * the account (isGatewayAccount, so a quoted bracket key holds it as it is) and snowflakes. A dry run names
  * a stand-in for a channel the server hasn't made yet. The setting goes at the crew's own entry, create-only:
  * OpenClaw refuses the write once that entry is there, so it never replaces settings that appeared after the
- * check, and a build without that option refuses it and changes nothing. A quoted bracket key of digits stays
- * an object key, in a parent the write makes too.
+ * check, and a build without that option, which the check stops at first (JOIN), would refuse it and change
+ * nothing. A quoted bracket key of digits stays an object key, in a parent the write makes too.
  */
 function crewChange(record: SoloCrewClaimedAgent, dryRun: boolean): CrewChange {
 	const {gateway: label, account, ownerId, guildId} = record;
@@ -914,8 +932,9 @@ function crewChange(record: SoloCrewClaimedAgent, dryRun: boolean): CrewChange {
  * - this crew's entry, read only in a list of the account's own (without one it can't be there): written
  *   only when there is none, so the step never changes settings it didn't make, and a try that wrote them
  *   and stopped finds them.
- * Then the dry run, or the write, create-only (`--expect-current-absent`, see crewChange), and the
- * read-back, which also follows a write that failed: OpenClaw may have applied one it reports failed. What
+ * Then, for the check, `config set --help`, whose usage has to list `--expect-current-absent` (else `old`: a
+ * build without it couldn't make the write), and the dry run; or the write, create-only (see crewChange), and
+ * the read-back, which also follows a write that failed: OpenClaw may have applied one it reports failed. What
  * each step printed, every line marked with `|` so none reads as a section or the end, comes back: in full
  * for the reload mode, this crew's entry and the read-back (IDs only), the last lines for the dry run and the
  * write, and only error output for the other reads, whose settings stay on that Mac; with its exit code,
@@ -1072,8 +1091,15 @@ if [ -n "$listed" ]; then
 	case $? in 0) existed=1 ;; 1) ;; *) stop unreadable entry ;; esac
 fi
 if [ "$kind" = dry ]; then
+	# The write is create-only, which a dry run can't try (OpenClaw refuses a condition there): this build's
+	# usage of config set, which lists every option, has to name it, so one without it stops here, before the
+	# server's steps, not at the write.
+	run help cli "$@" config set --help
+	grep -q -F -e --expect-current-absent "$answers/help.out" || stop old
 	run check cli "$@" config set "$entry" "$value" --strict-json --dry-run
 else
+	# Nothing ties the write to the rest of the config read above: OpenClaw's conditional write takes one path
+	# and no batch, so a shared list added since those reads would be shadowed by the account's new one.
 	[ -n "$existed" ] || run write cli "$@" config set "$entry" "$value" --strict-json --expect-current-absent
 	run read cli "$@" config get "$entry" --json
 fi
@@ -1120,8 +1146,8 @@ function printedJson(text: string): unknown {
 
 type Stopped = Extract<SoloCrewCrewJoin, {outcome: 'stopped'}>;
 
-/** Why the change wouldn't only add the crew, as the script says it. */
-const FOUND = ['no-entry', 'keyed', 'shared', 'open', 'disabled'];
+/** Why the change wouldn't only add the crew, or couldn't be made create-only (`old`), as the script says it. */
+const FOUND = ['no-entry', 'keyed', 'shared', 'open', 'disabled', 'old'];
 
 /** What the device step's answer (JOIN) comes to, every word OpenClaw's own. */
 function readJoin(answer: Answer, change: CrewChange, dryRun: boolean): SoloCrewCrewJoin {

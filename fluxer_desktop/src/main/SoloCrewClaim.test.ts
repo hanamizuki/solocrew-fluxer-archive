@@ -623,9 +623,8 @@ describe.skipIf(!MAC)('scanning for OpenClaw gateways', () => {
 				// b: a binding for every channel goes before the account's own.
 				{agentId: 'writer', match: {channel: 'discord', accountId: 'b'}},
 				{agentId: 'coder', match: {channel: 'discord', accountId: 'b', peer: {kind: 'group', id: '*'}}},
-				// d: one for every direct chat, or for members with a role, reaches no community's channel.
+				// d: one for every direct chat reaches no community's channel (for one with roles, see the next case).
 				{agentId: 'coder', match: {channel: 'discord', accountId: 'd', peer: {kind: 'direct', id: '*'}}},
-				{agentId: 'coder', match: {channel: 'discord', accountId: 'd', peer: {kind: 'channel', id: '*'}, roles: ['9']}},
 				{agentId: 'writer', match: {channel: 'discord', accountId: 'd'}},
 			],
 			// e: no binding, so the owner's.
@@ -654,6 +653,55 @@ describe.skipIf(!MAC)('scanning for OpenClaw gateways', () => {
 			coder: {b: true, d: false},
 		});
 		expect(reach('ai.openclaw.other')).toEqual({main: {}, writer: {c: true}, coder: {c: false, f: true}});
+	});
+
+	it('offers no Discord account where another agent’s binding with roles but no community may take the owner', async () => {
+		const home = freshHome();
+		const discord = (accountId: string, scope: object) => ({channel: 'discord', accountId, ...scope});
+		const roles = {roles: ['9']};
+		openclawGateway(home, 'ai.openclaw.gateway', {
+			agents: {entries: {main: {default: true}, writer: {}}},
+			bindings: [
+				// Another agent's for members with a role, in no community, with no peer or for every channel:
+				// OpenClaw tries it in every community, and the owner may hold that role in the one chosen.
+				{agentId: 'writer', match: discord('a', roles)},
+				{agentId: 'writer', match: discord('b', {peer: {kind: 'channel', id: '*'}, ...roles})},
+				// The same for this agent, or in one community: as before.
+				{agentId: 'main', match: discord('c', roles)},
+				{agentId: 'writer', match: discord('d', {guildId: '1', ...roles})},
+			],
+			channels: {discord: {accounts: Object.fromEntries(['a', 'b', 'c', 'd'].map((id) => [id, {token: id}]))}},
+		});
+		const [found] = await gateways('local', null);
+		const main = found?.agents.find((agent) => agent.key === 'main');
+		expect(Object.fromEntries((main?.platforms ?? []).map(({account, newGuilds}) => [account, newGuilds]))).toEqual({
+			a: false,
+			b: false,
+			c: true,
+			d: true,
+		});
+	});
+
+	it('offers no Discord account without a bot token, which OpenClaw never starts', async () => {
+		const home = freshHome();
+		const reach = async (discord: object, env: Record<string, string> = {}) => {
+			openclawGateway(home, 'ai.openclaw.gateway', {channels: {discord}}, env);
+			const [found] = await gateways('local', null);
+			return Object.fromEntries(
+				(found?.agents[0]?.platforms ?? []).map(({account, newGuilds}) => [account, newGuilds]),
+			);
+		};
+		// No token of its own or the channel's: DISCORD_BOT_TOKEN gives one to the default account alone.
+		const named = {applicationId: '1576000000000000001'};
+		expect(await reach({accounts: {bot: named, default: named}}, {DISCORD_BOT_TOKEN: 'x'})).toEqual({
+			bot: false,
+			default: true,
+		});
+		// Its own key decides alone: an empty one is none, though the channel has one.
+		expect(await reach({token: 'shared', accounts: {bot: {token: ''}}})).toEqual({bot: false, default: false});
+		// A reference is one, which the scan never resolves.
+		const reference = {source: 'env', provider: 'default', id: 'BOT_TOKEN'};
+		expect(await reach({accounts: {bot: {token: reference}}})).toEqual({bot: true});
 	});
 
 	it('offers no Discord account whose token another account that is on has, as OpenClaw runs one account per token', async () => {
@@ -2045,13 +2093,14 @@ describe.skipIf(!MAC)('adding a claimed agent to a crew', () => {
 		'Config change declined (conditional config set expectation did not match the authored config). No settings were saved. Review the current config and any conditional expectations before retrying.';
 	// OpenClaw's CLI as a gateway's command line runs it (the entry, then what to do), over a config of its
 	// own in world/openclaw/config.json, its paths as OpenClaw's: a write sets its path, making missing
-	// parents, and one with --expect-current-absent is refused, as OpenClaw refuses it, while the path is set.
-	// Each call is logged with the environment and folder it got. Files beside it change its answers: `older`
-	// (an unset path in an older OpenClaw's words), `get-fail` (the reload mode unreadable), `fail` (a path
-	// whose read fails), `dry-fail`, `write-fail` (refused, nothing written), `write-applied` (written, then
-	// reported failed), `race` (another writer's settings for the path, there before a write checks it),
-	// `hint` (the line after a write), `readback` (what a read of a crew's entry prints once it is there) and
-	// `hang` (a write that waits a minute, once it has written `hung`: its PID and its parent's).
+	// parents, and one with --expect-current-absent is refused, as OpenClaw refuses it, while the path is set;
+	// config set --help prints its usage. Each call is logged with the environment and folder it got. Files
+	// beside it change its answers: `older` (an unset path in an older OpenClaw's words), `no-absent` (a usage
+	// without --expect-current-absent, as a build without it prints), `get-fail` (the reload mode unreadable),
+	// `fail` (a path whose read fails), `dry-fail`, `write-fail` (refused, nothing written), `write-applied`
+	// (written, then reported failed), `race` (another writer's settings for the path, there before a write
+	// checks it), `hint` (the line after a write), `readback` (what a read of a crew's entry prints once it is
+	// there) and `hang` (a write that waits a minute, once it has written `hung`: its PID and its parent's).
 	const FAKE_OPENCLAW = `#!${process.execPath}
 const fs = require('node:fs');
 const path = require('node:path');
@@ -2088,6 +2137,11 @@ if (command === 'config' && sub === 'get') {
 	process.exit(0);
 }
 if (command === 'config' && sub === 'set') {
+	if (p === '--help') {
+		const absent = has('no-absent') ? '' : '  --expect-current-absent  Write only when the authored path is absent\\n';
+		process.stdout.write('Usage: openclaw config set [options] [path] [value]\\n\\nOptions:\\n  --strict-json            Strict JSON parsing\\n' + absent + '  --dry-run                Validate changes without writing openclaw.json\\n  -h, --help               Display help for command\\n');
+		process.exit(0);
+	}
 	if (args.includes('--dry-run')) {
 		if (has('dry-fail')) {
 			process.stderr.write('Error: Dry run failed: config schema validation failed.\\n- channels.discord.accounts.writer-bot: Unrecognized key "tokn": 1576000000000000001.AbCdEfGhIjKlMnOpQrStUvWx\\n');
@@ -2236,8 +2290,10 @@ process.exit(64);
 			said: 'Dry run successful: 1 update(s) validated against ~/.openclaw/openclaw.json.',
 		});
 		const env = `STATE=${state} COLOR=1 FORCE=0 NOTES=1 ZED= CWD=/`;
+		// Its usage first: whether this build can make the write create-only.
 		expect(calls()).toEqual([
 			...reads.map((each) => `${entry} ${each} --json ${env}`),
+			`${entry} config set --help ${env}`,
 			`${entry} config set ${crewEntry} ${JSON.stringify(setting('0'))} --strict-json --dry-run ${env}`,
 		]);
 		expect(stored()).toEqual(before);
@@ -2378,6 +2434,7 @@ process.exit(64);
 			`config get ${guilds}`,
 			`config get ${acct}.groupPolicy`,
 			'config get channels.discord.groupPolicy',
+			'config set --help',
 			`config set ${crewEntry}`,
 		]);
 		// An answer that isn't a list of crews is no list.
@@ -2424,7 +2481,11 @@ process.exit(64);
 		rmSync(log);
 		expect(await join(record.id)).toMatchObject({outcome: 'checked'});
 		expect(await join(record.id, {dryRun: false})).toEqual({outcome: 'joined', said: ''});
-		expect(calls().filter((each) => each.includes(' config set ') && !each.includes(' --dry-run '))).toEqual([]);
+		// No write: the check's usage and dry run write nothing.
+		const writes = calls().filter(
+			(each) => each.includes(' config set ') && !each.includes(' --dry-run ') && !each.includes(' --help '),
+		);
+		expect(writes).toEqual([]);
 		expect((await readSoloCrewConfig(paths)).claimed?.[0]?.joined).toBe(true);
 	}, 30_000);
 
@@ -2451,6 +2512,19 @@ process.exit(64);
 			[CREW]: {users: ['42']},
 		});
 		expect((await readSoloCrewConfig(paths)).claimed?.[0]?.joined).toBeUndefined();
+	}, 30_000);
+
+	it('stops the check, before the server’s steps, when this OpenClaw can’t write create-only', async () => {
+		gatewayAgent(freshHome());
+		const record = await claimed({...first, channelId: CHANNEL});
+		// A build whose config set has no --expect-current-absent: its usage doesn't list it.
+		put(path.join(cli, 'no-absent'), '');
+		expect(await join(record.id)).toEqual({outcome: 'stopped', step: 'account', found: 'old', said: ''});
+		expect(commands().filter((each) => each.startsWith('config set'))).toEqual(['config set --help']);
+		// The real step doesn't ask again (the check before the server's steps did): it goes on to the write.
+		rmSync(log);
+		expect(await join(record.id, {dryRun: false})).toMatchObject({outcome: 'joined'});
+		expect(commands()).not.toContain('config set --help');
 	}, 30_000);
 
 	it('scans its Mac first, and stops before anything runs there when the account changed or a binding takes the crew', async () => {

@@ -1428,7 +1428,8 @@ the gateway's Discord accounts, listed from the scan with their agents, for a fe
 runs the try (see Claimed agents): while it runs the page says its step and, once the check passed, what
 OpenClaw's dry run said; a failure says why, at which step and for which crew (stopped before anything
 was sent, for the check; what in the account's settings the change would do besides adding the crew,
-that the account isn't as the page read it any more, or that a binding gives the crew to another agent),
+that the account isn't as the page read it any more, that a binding gives the crew to another agent, or
+that its gateway's OpenClaw can't add the setting create-only),
 with Try again; once the agent is in the crew, it says so, with what OpenClaw printed of the write and
 the button that opens its channel. What OpenClaw or the device said keeps its lines. The try goes on
 when the page or the window closes, and one at a time: the page of another agent meanwhile waits for it.
@@ -2463,9 +2464,14 @@ which changes one setting of its gateway, with OpenClaw's own command (below).
   channel is made, its community, account and bot stay; and one that is in its community takes no other
   save. A scan gives a Discord account of an OpenClaw gateway `newGuilds`: whether a community added to
   its own settings reaches this agent. The account has an entry of its own under the channel's
-  `accounts`, no other account of the channel that is on has its token (OpenClaw runs one account for a
-  bot token and turns the others with it off, the first by account ID of those whose token is the
-  config's, else the environment's; neither is offered, as the scan doesn't follow that order), and
+  `accounts` and a bot token (the token below, a secret reference counting, which the scan never
+  resolves: OpenClaw never starts an account without one), no other account of the channel that is on
+  has its token (OpenClaw runs one account for a bot token and turns the others with it off, the first by
+  account ID of those whose token is the config's, else the environment's; neither is offered, as the
+  scan doesn't follow that order), no binding of the account with roles but no community, for another
+  agent, has no peer or one for every channel or group chat (OpenClaw tries such a binding in every
+  community, with that peer in its tier for every chat, else in the account's or every account's, for
+  members holding one of its roles, and the scan can't know the owner's roles), and
   OpenClaw's routing sends a message in a community's channel that no binding names to this agent (the
   first binding for every channel or group chat of the account, else the first for the
   account alone, else the first for every account, else the owner), as an account bound to the agent only
@@ -2476,9 +2482,10 @@ which changes one setting of its gateway, with OpenClaw's own command (below).
   account's own binding, so there this agent wouldn't answer, or not to everyone; the Mac app keeps
   community IDs only, every one of them. Its application ID is the one the config
   names, which a token of this server's (`<application ID>.<secret>`) has to name too, else none; with
-  none named, the token's. The token is the one OpenClaw takes: the account's own, else the channel's,
-  else, for the default account (its ID normalized), `DISCORD_BOT_TOKEN`, a `Bot ` prefix dropped, and
-  only one in plain text is read.
+  none named, the token's. The token is the one OpenClaw takes: the account's own `token` key when it has
+  one, alone (an empty one is none, and the channel's isn't taken), else the channel's, else, for the
+  default account (its ID normalized), `DISCORD_BOT_TOKEN`, a `Bot ` prefix dropped, and only one in plain
+  text is read.
 - The device step: on the agent's device, as a fixed script over SSH (on this Mac, as a scan runs), with
   five minutes to answer, as OpenClaw's CLI starts node up to three times for each read; the script ends
   itself before the Mac app gives up, and the CLI it waits for with it, as over SSH no signal comes when
@@ -2537,14 +2544,17 @@ which changes one setting of its gateway, with OpenClaw's own command (below).
     it was written, and a community's settings have no defaults): the agent is in its community without
     another write. Any other, even one with another channel's rule, a changed `*`, or another user or
     role, stops it, before any request to the server when the check finds it.
-  Then, for the check, `config set <entry> <setting> --strict-json --dry-run`, with a stand-in for a
-  channel the server hasn't made yet, as OpenClaw's validation doesn't depend on it; for real, `config
-  set <entry> <setting> --strict-json --expect-current-absent`, which only creates: OpenClaw refuses it
-  once the entry is there, so it never replaces settings that appeared after the check, and a build
-  without that option refuses it and changes nothing (a quoted bracket key of digits stays an object key,
-  in the `guilds` the write makes for an account without one too). Then a read of the community's entry,
-  which has to be exactly what the write gives (above), also after a write OpenClaw reports failed, which
-  it may have applied. A write OpenClaw says applies only once the gateway restarts
+  Then, for the check, `config set --help`, whose usage (every option of `config set`) has to list
+  `--expect-current-absent`, else it stops there (`old`), before any request to the server: the write
+  needs that option, which OpenClaw refuses in a dry run; then `config set <entry> <setting> --strict-json
+  --dry-run`, with a stand-in for a channel the server hasn't made yet, as OpenClaw's validation doesn't
+  depend on it. For real, `config set <entry> <setting> --strict-json --expect-current-absent`, which only
+  creates: OpenClaw refuses it once the entry is there, so it never replaces settings that appeared after
+  the check, and a build without that option would refuse it and change nothing (a quoted bracket key of
+  digits stays an object key, in the `guilds` the write makes for an account without one too). Then a read
+  of the community's entry, which has to be exactly what the write gives (above), also after a write
+  OpenClaw reports failed, which it may have applied. A write OpenClaw says applies only once the gateway
+  restarts
   (`Restart the gateway to apply.`) stops there, as SoloCrew doesn't restart gateways; the next try finds
   it written. What OpenClaw printed (its output's last lines, its JSON error's message, else its error
   output's last lines) comes back with the step it stopped at and what it found there: the device out of
@@ -2964,11 +2974,16 @@ setting into another, or change a binding. A binding for one named channel of th
 counted: it can't name the channel SoloCrew makes, though in the channel it names another agent answers
 in this one's place. Removing a claimed agent doesn't undo adding it to a community, and the default
 account of a channel's own token, without an entry of its own, isn't offered, nor is either of two
-accounts with one bot token, though OpenClaw runs one of them. A gateway whose Discord plugin isn't
+accounts with one bot token, though OpenClaw runs one of them, nor, for any community, an account where a
+binding for another agent has roles but names no community or channel, though that binding reaches only
+the communities where the owner holds one of its roles. A gateway whose Discord plugin isn't
 loaded would restart to apply the setting even in hybrid mode; an account a scan reports on and on
 this server is taken to have it loaded. An account whose ID has a word OpenClaw redacts the settings under (`secret`, say) isn't
 offered, as its settings would never read back holding the owner. After a write OpenClaw said needs a
-restart, the next try records the agent in its community whether or not the gateway restarted. A scan
+restart, the next try records the agent in its community whether or not the gateway restarted. Nothing
+ties the write to the rest of the config the script checked, as OpenClaw's conditional writes take one
+path and can't be batched: a shared community list added between the script's reads and its create-only
+write would be shadowed by the account's new list. A scan
 doesn't read `OPENCLAW_HOME`. It follows OpenClaw's
 current layout, not the `~/.openclaw/workspace-<profile>` workspace OpenClaw 2026.5 gave a named
 profile. A `--profile` given with another profile's standard paths inherited in the environment still
