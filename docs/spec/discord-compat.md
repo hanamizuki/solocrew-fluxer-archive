@@ -79,8 +79,8 @@ with `v=1` get the same events with these extra fields.
 A shape that would change a type, rename or remove something for a client that connects
 with `v=1` goes only to sessions that asked for `v=10`:
 
-- In a bot's Guild Create, each sticker's `tags` is one comma-separated string, as Discord
-  sends it, where Fluxer sends a list.
+- In a bot's Guild Create and Guild Stickers Update, each sticker's `tags` is one
+  comma-separated string, as Discord sends it, where Fluxer sends a list.
 - Ready's `version` and `v` are `10`.
 
 ## What they still can't do
@@ -100,12 +100,11 @@ These need changes on the bot's side, or aren't on this server:
   `premium_tier`.
 - Serenity drops Guild Update, which has no `roles`, so its cache keeps the old guild
   settings until the next Guild Create. It drops events it can't read without a warning.
-- A sticker's `tags` is one comma-separated string only in the Guild Create of a bot that
-  connected with `v=10`. Everywhere else it is a list, as it was before these changes:
-  over HTTP, where stickers are listed, created and edited and in `/guilds/{guild_id}`,
-  under `/v1` and `/v10` alike, and in Guild Stickers Update. So Serenity's
-  `get_guild_stickers` fails on a guild with stickers, and Serenity drops Guild Stickers
-  Update, keeping the stickers from the last Guild Create.
+- A sticker's `tags` is one comma-separated string only in the Guild Create and Guild
+  Stickers Update of a bot that connected with `v=10`. Everywhere else it is a list, as it
+  was before these changes: over HTTP, where stickers are listed, created and edited and in
+  `/guilds/{guild_id}`, under `/v1` and `/v10` alike. So Serenity's `get_guild_stickers`
+  fails on a guild with stickers.
 - An embed refers to a file attached to the same message by the file's name as the server
   stores it, after its filename rules: runs of dots become one dot, whitespace and slashes
   become `_`, and characters such as `<>:"|?*` are dropped. An `attachment://` reference

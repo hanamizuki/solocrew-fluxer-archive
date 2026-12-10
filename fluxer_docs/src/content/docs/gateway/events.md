@@ -474,6 +474,8 @@ A guild's stickers changed. Replace your stored stickers with the array.
 | guild_id | snowflake | Guild the stickers belong to |
 | stickers | array[[guild sticker](/http-api/guild-stickers/#guild-sticker-object) object] | Every sticker in the guild |
 
+When a bot session connected with `v=10`, each sticker's `tags` is one comma-separated string, as Discord sends it; otherwise it stays a list.
+
 ### <span id="channel-create"></span>CHANNEL_CREATE
 
 A channel was created or the session can see it for the first time. The payload is the [channel object](/http-api/channels/#channel-object).

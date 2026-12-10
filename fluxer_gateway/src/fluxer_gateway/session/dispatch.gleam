@@ -200,6 +200,10 @@ fn bot_guild_event(
       ),
       payload,
     )
+    True, "GUILD_STICKERS_UPDATE", _, _ -> #(
+      state,
+      body.bot_stickers(payload, state.version),
+    )
     True, _, _, _ -> #(state, payload)
   }
 }
