@@ -28,7 +28,7 @@ import {
 	writeSoloCrewConfig,
 	writeSpriteEnv,
 } from '@electron/main/SoloCrewHome';
-import {addStartKeys, type KeyPair, type KeyStart} from '@electron/main/SoloCrewKeys';
+import {addStartKeys, type KeyPair, type KeyStart, startKeys} from '@electron/main/SoloCrewKeys';
 import {startOpenAb, stopOpenAb} from '@electron/main/SoloCrewOpenAb';
 import {GROK_CONFIG} from '@electron/main/SoloCrewPlatforms';
 import {
@@ -2549,5 +2549,63 @@ describe('configs', () => {
 		}
 		await expect(call(SOLOCREW_CHANNELS.checkConfig, 'codex', folder, randomUUID())).rejects.toThrow('Unknown device');
 		expect(vi.mocked(checkConfig)).not.toHaveBeenCalled();
+	});
+});
+
+describe('connector keys', () => {
+	it('gives a start of a config the app manages the keys its connectors need, on this Mac and on a device', async () => {
+		if (!handlers.has(SOLOCREW_CHANNELS.connectors)) {
+			// Registering is macOS-only; set here too, so the test runs alone (afterAll puts it back).
+			Object.defineProperty(process, 'platform', {value: 'darwin'});
+			const {registerSoloCrewHandlers} = await import('@electron/main/SoloCrewIpc');
+			registerSoloCrewHandlers();
+		}
+		await writeSoloCrewConfig(soloCrewPaths(), {workspace: WORKSPACE, claudeConfigs: [], sprite: null, agents: []});
+		const folder = path.join(WORKSPACE, 'configs', 'steward');
+		mkdirSync(folder, {recursive: true});
+		const sentry = {
+			name: 'sentry',
+			transport: 'http',
+			url: 'https://mcp.sentry.dev/mcp',
+			headers: {Authorization: `Bearer \${SENTRY_TOKEN}`},
+		};
+		writeFileSync(path.join(folder, 'connectors.json'), JSON.stringify({version: 1, connectors: [sentry]}));
+		try {
+			const pair = {env: 'SENTRY_TOKEN', key: 'SENTRY_TOKEN'};
+			const own = path.join(WORKSPACE, 'harness', 'claude', 'steward');
+			await expect(startKeys({id: 'local', device: 'local', claudeConfig: own})).resolves.toEqual([pair]);
+			const there = '/Users/someone/SoloCrew/harness/claude/steward';
+			await expect(startKeys({id: randomUUID(), device: randomUUID(), claudeConfig: there})).resolves.toEqual([pair]);
+			// Recorded as harness/claude/steward, its folder spelled Steward: on a volume that ignores case it is that
+			// config still, and gets its keys.
+			const spelled = path.join(WORKSPACE, 'harness', 'claude', 'Steward');
+			mkdirSync(spelled, {recursive: true});
+			if (existsSync(own)) {
+				await expect(startKeys({id: 'local', device: 'local', claudeConfig: own})).resolves.toEqual([pair]);
+			}
+			rmSync(spelled, {recursive: true, force: true});
+			// A config the app doesn't manage gets none of them, nor does a link by a config's name to one.
+			const elsewhere = path.join(home, 'other-claude');
+			mkdirSync(elsewhere, {recursive: true});
+			await expect(startKeys({id: 'local', device: 'local', claudeConfig: elsewhere})).resolves.toEqual([]);
+			mkdirSync(path.join(WORKSPACE, 'configs', 'linked'), {recursive: true});
+			writeFileSync(
+				path.join(WORKSPACE, 'configs', 'linked', 'connectors.json'),
+				JSON.stringify({version: 1, connectors: [sentry]}),
+			);
+			const linked = path.join(WORKSPACE, 'harness', 'claude', 'linked');
+			mkdirSync(path.dirname(linked), {recursive: true});
+			symlinkSync(elsewhere, linked);
+			await expect(startKeys({id: 'local', device: 'local', claudeConfig: linked})).resolves.toEqual([]);
+		} finally {
+			for (const made of [
+				folder,
+				path.join(WORKSPACE, 'configs', 'linked'),
+				path.join(WORKSPACE, 'harness', 'claude', 'linked'),
+				path.join(home, 'other-claude'),
+			]) {
+				rmSync(made, {recursive: true, force: true});
+			}
+		}
 	});
 });

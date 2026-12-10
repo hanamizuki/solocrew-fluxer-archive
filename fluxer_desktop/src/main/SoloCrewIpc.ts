@@ -10,6 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {errorMessage} from '@electron/common/ErrorMessage';
 import {createChildLogger} from '@electron/common/Logger';
+import {readExactPlainRecord} from '@electron/common/PlainRecord';
 import {requirePrivilegedRendererDocumentSender} from '@electron/main/PrivilegedRendererDocuments';
 import {chatModeInstructions, stewardInstructions} from '@electron/main/SoloCrewChatModes';
 import {claimsFromScan, readPicks, scanAgents, withClaims} from '@electron/main/SoloCrewClaim';
@@ -27,6 +28,7 @@ import {
 	everyConfig,
 	harnessFolders,
 	logApplied,
+	managedConfigName,
 	managedFolders,
 	named,
 	newConfigHere,
@@ -35,6 +37,24 @@ import {
 	readInstructionsSave,
 	saveInstructions,
 } from '@electron/main/SoloCrewConfigs';
+import {
+	type AdoptFrom,
+	addConnector,
+	adoptConnector,
+	cancelLogin,
+	connectorStartKeys,
+	connectorsHere,
+	connectorsOnDevice,
+	isServerName,
+	loginStatus,
+	loginUrl,
+	managedNameThere,
+	pasteLogin,
+	readConnectorInput,
+	removeConnector,
+	startLoginHere,
+	startLoginOnDevice,
+} from '@electron/main/SoloCrewConnectors';
 import {
 	discoverDevices,
 	isDevicePassword,
@@ -77,7 +97,7 @@ import {
 	writeSoloCrewConfig,
 	writeSpriteEnv,
 } from '@electron/main/SoloCrewHome';
-import {keysHere, keysOnHere, removeKeyHere, setKeyHere, startKeys} from '@electron/main/SoloCrewKeys';
+import {addStartKeys, keysHere, keysOnHere, removeKeyHere, setKeyHere, startKeys} from '@electron/main/SoloCrewKeys';
 import {openAbProgram, openAbRecord, startOpenAb, stopOpenAb} from '@electron/main/SoloCrewOpenAb';
 import {
 	checkOnDevice,
@@ -142,6 +162,7 @@ import {
 	type SoloCrewClaimedAgent,
 	type SoloCrewConfigApplied,
 	type SoloCrewConnect,
+	type SoloCrewConnectorChange,
 	type SoloCrewDevice,
 	type SoloCrewDeviceRecord,
 	type SoloCrewDeviceSteward,
@@ -166,7 +187,7 @@ import {
 import {isOpenAbHarness, SESSION_LIMITS} from '@fluxer/desktop_ipc/src/SoloCrewHarnesses';
 import {LMSTUDIO, modelFits, soloCrewProvider} from '@fluxer/desktop_ipc/src/SoloCrewProviders';
 import {isRecord} from '@fluxer/record_utils/src/RecordGuards';
-import {BrowserWindow, dialog, type IpcMainInvokeEvent, ipcMain, type OpenDialogOptions} from 'electron';
+import {BrowserWindow, dialog, type IpcMainInvokeEvent, ipcMain, type OpenDialogOptions, shell} from 'electron';
 
 const logger = createChildLogger('SoloCrewIpc');
 
@@ -409,8 +430,9 @@ async function start(
 			result = failed(owner, 'not-set-up', null, attach);
 		} else {
 			const {claudeConfig, apiUrl, ownerId, channelId, skipPermissions} = record;
-			// fork: the keys the code that hands keys to starts gives this one (SoloCrewKeys), as names; none so
-			// far. Whose start it is goes as a config's users name it: this Mac's Steward is `local`.
+			// fork: the keys the code that hands keys to starts gives this one (SoloCrewKeys), as names: its
+			// config's connectors' (registerConnectorHandlers). Whose start it is goes as a config's users name it:
+			// this Mac's Steward is `local`.
 			const id = owner === STEWARD_WINDOW ? THIS_MAC : owner.value;
 			const keys = await startKeys({id, device: record.device ?? THIS_MAC, claudeConfig});
 			const spriteStart = {
@@ -1579,6 +1601,7 @@ export function registerSoloCrewHandlers(): void {
 	registerDeviceHandlers();
 	registerConfigHandlers();
 	registerKeyHandlers();
+	registerConnectorHandlers();
 	registerClaimHandlers();
 }
 
@@ -1750,6 +1773,135 @@ function registerKeyHandlers(): void {
 		},
 		false,
 	);
+}
+
+/** What the window sends for a server of a config on a Mac: the Mac, the config's folder and the server's name. */
+function readServerPick(value: unknown): {readonly device: unknown; readonly config: string; readonly server: string} {
+	const record = readExactPlainRecord({value, expectedKeys: ['device', 'config', 'server']});
+	if (record === null || !isAbsolutePathValue(record.config) || !isServerName(record.server)) {
+		throw new Error('Invalid connector');
+	}
+	return {device: record.device, config: record.config, server: record.server};
+}
+
+/** A config of this Mac a connector call names: one it offers, as `check` takes one. */
+async function offeredHere(config: SoloCrewConfig, folder: unknown): Promise<string> {
+	if (typeof folder !== 'string' || !(await claudeConfigCandidates(config)).includes(folder)) {
+		throw new Error('Unknown Claude config');
+	}
+	return folder;
+}
+
+/**
+ * Connectors, one list per config name, written into the Claude configs the app manages, and Claude Code's
+ * sign-ins to them (SoloCrewConnectors). Reading runs claude, a device's takes seconds over SSH and a
+ * sign-in minutes: all of them are outside the shared queue, and a list's changes take turns of their own.
+ */
+function registerConnectorHandlers(): void {
+	// A start, this Mac's or a device's, gets the keys its config's connectors need from the key store
+	// (SoloCrewKeys), in variables of their names; a start never fails for them.
+	addStartKeys(async (start) => {
+		try {
+			const config = await readSoloCrewConfig(soloCrewPaths());
+			// This Mac's managed config itself (a case alias of its folder is it; a link never is);
+			// a device's by its path's shape.
+			// ponytail: a link there by a managed config's name gets that name's keys; telling would cost an SSH
+			// round trip per start.
+			const name =
+				start.device === THIS_MAC
+					? await managedConfigName(config, start.claudeConfig)
+					: managedNameThere(start.claudeConfig);
+			return await connectorStartKeys(config.workspace, name);
+		} catch (error) {
+			logger.warn('Couldn’t tell a start’s connector keys', {reason: errorMessage(error)});
+			return [];
+		}
+	});
+	// A list changed: that name's configs on every Mac, as a saved part of the instructions is.
+	const applyName = (paths: SoloCrewPaths, config: SoloCrewConfig) => (name: string) =>
+		applyEverywhere(paths, config, named(name), false);
+	handle(
+		SOLOCREW_CHANNELS.connectors,
+		async (_event, value, folder) => {
+			const paths = soloCrewPaths();
+			const config = await readSoloCrewConfig(paths);
+			const device = deviceNamed(config, value);
+			if (device === null) {
+				const offered = await offeredHere(config, folder);
+				return connectorsHere(paths, config.workspace, offered, await managedConfigName(config, offered));
+			}
+			if (!isAbsolutePathValue(folder)) throw new Error('Unknown Claude config');
+			return connectorsOnDevice(SYSTEM_OPENSSH, paths, device, config.workspace, folder, configsOn(config, device.id));
+		},
+		false,
+	);
+	handle(
+		SOLOCREW_CHANNELS.addConnector,
+		async (_event, value, input) => {
+			if (!isConfigName(value)) throw new Error('Invalid config name');
+			const asked = readConnectorInput(input);
+			const paths = soloCrewPaths();
+			const config = await readSoloCrewConfig(paths);
+			const macs = [THIS_MAC, ...(config.devices ?? []).map((device) => device.id)];
+			return addConnector(config.workspace, value, asked, applyName(paths, config), macs);
+		},
+		false,
+	);
+	handle(
+		SOLOCREW_CHANNELS.removeConnector,
+		async (_event, value, connector) => {
+			if (!isConfigName(value)) throw new Error('Invalid config name');
+			if (typeof connector !== 'string' || connector.length > 64) throw new Error('Invalid connector');
+			const paths = soloCrewPaths();
+			const config = await readSoloCrewConfig(paths);
+			return removeConnector(config.workspace, value, connector, applyName(paths, config));
+		},
+		false,
+	);
+	handle(
+		SOLOCREW_CHANNELS.adoptConnector,
+		async (_event, value): Promise<SoloCrewConnectorChange> => {
+			const pick = readServerPick(value);
+			const paths = soloCrewPaths();
+			const config = await readSoloCrewConfig(paths);
+			const device = deviceNamed(config, pick.device);
+			let from: AdoptFrom;
+			if (device === null) {
+				const folder = await offeredHere(config, pick.config);
+				const name = await managedConfigName(config, folder);
+				if (name === null) return {outcome: 'refused', reason: 'SoloCrew doesn’t manage that config'};
+				from = {device: null, folder, name};
+			} else from = {device, tools: SYSTEM_OPENSSH, paths, folder: pick.config};
+			return adoptConnector(config.workspace, from, pick.server, applyName(paths, config));
+		},
+		false,
+	);
+	handle(
+		SOLOCREW_CHANNELS.startConnectorLogin,
+		async (_event, value) => {
+			const pick = readServerPick(value);
+			const paths = soloCrewPaths();
+			const config = await readSoloCrewConfig(paths);
+			const device = deviceNamed(config, pick.device);
+			// With the keys its connectors need, as an agent's start has them (an address can name its tenant with one).
+			const name = device === null ? await managedConfigName(config, pick.config) : managedNameThere(pick.config);
+			const keys = (await connectorStartKeys(config.workspace, name)).map((pair) => pair.key);
+			if (device !== null) {
+				const recorded = configsOn(config, device.id);
+				return startLoginOnDevice(SYSTEM_OPENSSH, paths, device, pick.config, pick.server, recorded, keys);
+			}
+			// claude would make a config folder that isn't there yet.
+			const folder = await offeredHere(config, pick.config);
+			if (!(await isDirectory(folder))) throw new Error('That Claude config isn’t there yet');
+			return startLoginHere(paths, folder, pick.server, keys);
+		},
+		false,
+	);
+	// Only the address that sign-in's claude printed, an https one, is ever opened.
+	handle(SOLOCREW_CHANNELS.openConnectorLogin, (_event, value) => shell.openExternal(loginUrl(value)), false);
+	handle(SOLOCREW_CHANNELS.pasteConnectorLogin, async (_event, value, url) => pasteLogin(value, url), false);
+	handle(SOLOCREW_CHANNELS.connectorLoginStatus, async (_event, value) => loginStatus(value), false);
+	handle(SOLOCREW_CHANNELS.cancelConnectorLogin, async (_event, value) => cancelLogin(value), false);
 }
 
 /**

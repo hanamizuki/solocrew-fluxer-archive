@@ -562,7 +562,7 @@ export async function findPlatformCli(
 }
 
 /** claude runs with the login shell's PATH, then SoloCrew's bin folder, where its own bun may be. */
-function toolEnvironment(
+export function toolEnvironment(
 	toolchain: Toolchain,
 	claudeConfig: string,
 	binDir: string,
@@ -1452,7 +1452,7 @@ async function resolveRealPath(target: string): Promise<string> {
  * when both exist, a non-empty exact-case .config.json wins over a non-empty .claude.json, and an
  * empty .claude.json still yields to a non-empty .config.json. Otherwise .claude.json wins.
  */
-async function resolveClaudeStateFile(claudeConfig: string, homedir: string): Promise<string> {
+export async function resolveClaudeStateFile(claudeConfig: string, homedir: string): Promise<string> {
 	const primary = isDefaultClaudeConfig(claudeConfig, homedir)
 		? path.join(homedir, '.claude.json')
 		: path.join(claudeConfig, '.claude.json');

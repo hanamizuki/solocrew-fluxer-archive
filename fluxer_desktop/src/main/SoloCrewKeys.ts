@@ -167,7 +167,7 @@ export function addStartKeys(source: StartKeys): void {
 // The most the pairs take as the window gets them: with 4 KB of extra folders and an agent on LM Studio, whose
 // model and step the window gets too, 1 KB keeps its tmux command under 14 KB, here and as a device's login list
 // replays it; tmux refuses one over about 16 KB.
-const MAX_PAIRS_BYTES = 1024;
+export const MAX_PAIRS_BYTES = 1024;
 
 /**
  * The pairs every source gives `start`, in the order the sources were added, each once. A pair whose variable

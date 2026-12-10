@@ -34,6 +34,7 @@ import {
 	configsHere,
 	everyConfig,
 	MAX_INSTRUCTIONS_BYTES,
+	managedConfigName,
 	named,
 	newConfigHere,
 	planConfig,
@@ -592,6 +593,27 @@ describe('config names', () => {
 			{name: 'steward', shared: false},
 			{name: 'Writer', shared: true},
 		]);
+	});
+
+	it('names a managed config by its very folder, never by a link to one', async () => {
+		madeConfig('writer');
+		await expect(managedConfigName(config, harness('writer'))).resolves.toBe('writer');
+		await expect(managedConfigName(config, harness('later'))).resolves.toBe('later');
+		symlinkSync(harness('writer'), harness('alias'));
+		await expect(managedConfigName(config, harness('alias'))).resolves.toBeNull();
+		// Writer: on a volume that ignores case, writer's folder spelled otherwise, which is it; on one that minds
+		// case, a link there to writer, which isn't.
+		if (!CASE_INSENSITIVE) symlinkSync(harness('writer'), harness('Writer'));
+		await expect(managedConfigName(config, harness('Writer'))).resolves.toBe(CASE_INSENSITIVE ? 'Writer' : null);
+		await expect(managedConfigName(config, path.join(root, 'elsewhere', 'writer'))).resolves.toBeNull();
+	});
+
+	it('names no config reached through a harness/claude/ that is a link, there or not there yet', async () => {
+		// On a volume that minds case, one to a sibling spelled otherwise would fold to the managed path.
+		mkdirSync(path.join(soloCrew, 'harness', 'claude-real', 'writer'), {recursive: true});
+		symlinkSync(path.join(soloCrew, 'harness', 'claude-real'), path.join(soloCrew, 'harness', 'claude'));
+		await expect(managedConfigName(config, harness('writer'))).resolves.toBeNull();
+		await expect(managedConfigName(config, harness('later'))).resolves.toBeNull();
 	});
 
 	it.skipIf(!CASE_INSENSITIVE)('serves a config from configs/<name>/ in another case, as the volume does', async () => {

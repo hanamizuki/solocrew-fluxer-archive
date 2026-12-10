@@ -12,6 +12,7 @@
 // reads and writes the files itself; on a device a fixed script reads them, this Mac decides with the same
 // code, and a second fixed script makes the changes, each only while what it changes is as it was read. A
 // Codex, Grok or Antigravity config is also checked here (checkConfig): Claude's keep their own check.
+// Applying a Claude config also writes its name's connectors into it (SoloCrewConnectors).
 
 import {createHash, randomBytes} from 'node:crypto';
 import fs, {type FileHandle} from 'node:fs/promises';
@@ -20,6 +21,7 @@ import path from 'node:path';
 import {errorMessage} from '@electron/common/ErrorMessage';
 import {createChildLogger} from '@electron/common/Logger';
 import {readExactPlainRecord} from '@electron/common/PlainRecord';
+import {applyConnectorsHere, applyConnectorsOnDevice, CONNECTOR_RECORD} from '@electron/main/SoloCrewConnectors';
 import type {DeviceTools} from '@electron/main/SoloCrewDevices';
 import {
 	folderInside,
@@ -618,6 +620,28 @@ export async function changeHere(changes: ReadonlyArray<ConfigChange>): Promise<
 	}
 }
 
+/**
+ * The name of the Claude config this Mac manages in `folder`, or null for one it doesn't: that very folder of
+ * the SoloCrew folder's harness/claude/, never a link (to another config, to that one spelled otherwise on a
+ * volume that minds case, or out of the SoloCrew folder), nor reached through one (harness/ or harness/claude/
+ * a link), its name compared ignoring case, as a volume that ignores case may spell the folder otherwise than
+ * the path a config records; one not there yet is, as managedHere says. Writes keep managedHere's exact check.
+ */
+export async function managedConfigName(config: SoloCrewConfig, folder: string): Promise<string | null> {
+	const shaped = managedName(config.workspace, folder);
+	if (shaped === null) return null;
+	// On a volume that minds case, harness/claude/ a link to a sibling spelled otherwise would fold to the path.
+	for (const above of [path.join(config.workspace, 'harness'), harnessFolder(config.workspace, 'claude')]) {
+		if ((await fs.lstat(above).catch(() => null))?.isSymbolicLink()) return null;
+	}
+	const stats = await fs.lstat(folder).catch(() => null);
+	if (stats === null) return shaped;
+	if (stats.isSymbolicLink()) return null;
+	const inside = await folderInside(config.workspace, folder);
+	const own = path.join(harnessFolder(config.workspace, 'claude'), shaped);
+	return inside !== null && fold(inside) === fold(own) ? shaped : null;
+}
+
 async function entryHere(
 	config: SoloCrewConfig,
 	platform: SoloCrewPlatform,
@@ -689,6 +713,8 @@ export function applyHere(
 						adoptedOne ||= plan.adopt !== null && adopted;
 						await changeHere(adopted ? plan.changes : plan.changes.filter(isSkillChange));
 						configs.push(await entryHere(config, platform, folder));
+						// fork: a Claude config's connectors too, one more step of applying it (SoloCrewConnectors).
+						if (platform === 'claude') await applyConnectorsHere(soloCrew, folder, name);
 					} catch (error) {
 						reason ??= `${label(platform, name)}: ${errorMessage(error)}`;
 					}
@@ -755,6 +781,9 @@ for p in ${SOLOCREW_PLATFORMS.join(' ')}; do
 		[ -n "$c" ] || c=$(now "$f")
 		case $c in missing | other | elsewhere) say "$p:$n" "$c" ;; *) say "$p:$n" "$c$tab$(stat -f %Lp "$f")" ;; esac
 		own "$d" "$s" && say linkable "$p:$n"
+		# fork: whether anything is at the connectors' record of a Claude config there (one the app wrote, or a
+		# link or folder the connectors' read says it can't read), so a name without a list costs no other read.
+		[ "$p" = claude ] && { [ -e "$d/${CONNECTOR_RECORD}" ] || [ -L "$d/${CONNECTOR_RECORD}" ]; } && say connectors "$n"
 	done
 done
 seen=
@@ -979,7 +1008,15 @@ export async function applyOnDevice(
 				.filter(({key}) => after.values.has(key))
 				.map(({platform, folder}) => entryThere(config, device, after, platform, folder)),
 		);
-		return {device: device.id, outcome: 'applied', reason: null, configs};
+		// fork: the Claude configs' connectors too, one more step of applying a Claude config (SoloCrewConnectors).
+		const claude = managed.filter(({platform, key}) => platform === 'claude' && after.values.has(key));
+		const recorded = new Set(after.values.get('connectors') ?? []);
+		const harness = harnessFolder(there, 'claude');
+		const names = claude.map(({name}) => name);
+		const unwritten = await applyConnectorsOnDevice(tools, paths, device, config.workspace, harness, names, recorded);
+		if (unwritten === null) return {device: device.id, outcome: 'applied', reason: null, configs};
+		const outcome = unwritten.unreachable ? 'unreachable' : 'failed';
+		return {device: device.id, outcome, reason: unwritten.reason, configs};
 	} catch (error) {
 		return failed(errorMessage(error));
 	}
