@@ -1032,9 +1032,10 @@ it again, each waiting for a scan of that device still under way (the list's, sa
 starting a second; a device the scan can't reach says so, with the reason, as does a scan that failed.
 The results are grouped by gateway: a header with OpenClaw or Hermes, the label and its run state, and why
 a gateway's config can't be read (its agents aren't listed then). Under it, each agent has a checkbox,
-its name, its main folder and its platforms, as in the list; one claimed already shows Added and can't
-be checked. With no gateway, the page says no OpenClaw or Hermes gateway that starts at login was found
-on that Mac, as only those launchd starts are found. Add, with how many are checked, calls
+its name, its main folder and its platforms, as in the list; one claimed already (as SoloCrew's
+records say now, not the scan) shows Added and can't be checked. With no gateway, the page says no
+OpenClaw or Hermes gateway that starts at login was found on that Mac, as only those launchd starts
+are found. Add, with how many are checked, calls
 `claimAgents` with the device and each checked agent's gateway label and key, then returns to the
 list, which shows them; while it runs, nothing on the page can change. A refusal (the gateway changed
 since the scan, say) says why above Add and keeps the checks, with Scan again beside Add. Another

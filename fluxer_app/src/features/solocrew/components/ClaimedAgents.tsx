@@ -60,24 +60,30 @@ const STATUSES: Readonly<Record<ClaimedLine['status'], {label: MessageDescriptor
 /** An agent on a device removed since: the Mac app no longer reaches it, as its device line says. */
 const ON_REMOVED_DEVICE: ClaimedLine = {status: 'unreachable', reason: null, platforms: null};
 
-// The scan of each Mac under way, which the Agents tab's list and Add existing agents share: a poller
-// stopped when the list closes can't call its scan off, so a list opened again, or the add page, while
-// that scan is pending waits for it rather than scanning the Mac a second time at once.
+// The scan of each Mac under way and the server it asks about, which the Agents tab's list and Add
+// existing agents share: a poller stopped when the list closes can't call its scan off, so a list opened
+// again, or the add page, while that scan is pending waits for it rather than scanning the Mac a second
+// time at once. Its answer says which Discord accounts are on that server, so one for the server the
+// window was signed in to before is waited for and then the Mac is scanned anew.
 // ponytail: module-level, as there is one settings window.
-const scansUnderWay = new Map<SoloCrewDevice, Promise<SoloCrewScan>>();
+const scansUnderWay = new Map<SoloCrewDevice, {readonly apiUrl: string; readonly scan: Promise<SoloCrewScan>}>();
 
 /**
- * Scans a Mac, or waits for its scan under way, saying why as a failed scan when the call itself fails,
- * so nothing stays on Checking….
+ * Scans a Mac, or waits for its scan under way for the same server, saying why as a failed scan when the
+ * call itself fails, so nothing stays on Checking….
  */
 function scanOf(desktop: SoloCrewDesktopAPI, device: SoloCrewDevice): Promise<SoloCrewScan> {
+	const apiUrl = currentApiUrl();
 	const underWay = scansUnderWay.get(device);
-	if (underWay !== undefined) return underWay;
+	if (underWay?.apiUrl === apiUrl) return underWay.scan;
+	// One for another server: its .finally has removed it once it settles, so the Mac still has one call
+	// at a time.
+	if (underWay !== undefined) return underWay.scan.then(() => scanOf(desktop, device));
 	const scan = desktop
-		.scanAgents(device, currentApiUrl())
+		.scanAgents(device, apiUrl)
 		.catch((error: unknown): SoloCrewScan => ({outcome: 'failed', reason: errorReason(error)}))
 		.finally(() => scansUnderWay.delete(device));
-	scansUnderWay.set(device, scan);
+	scansUnderWay.set(device, {apiUrl, scan});
 	return scan;
 }
 
@@ -290,6 +296,8 @@ export function ClaimedAgents({desktop, claimed, onState}: ClaimedAgentsProps) {
 
 interface AddExistingAgentsProps {
 	readonly desktop: SoloCrewDesktopAPI;
+	/** SoloCrew's records of the claimed agents, as the window has them now: which agents show Added. */
+	readonly claimed: ReadonlyArray<SoloCrewClaimedAgent>;
 	readonly onState: (state: SoloCrewState) => void;
 	/** Back to the Agents tab's list, also once the agents are added. */
 	readonly onDone: () => void;
@@ -299,7 +307,7 @@ interface AddExistingAgentsProps {
  * Add existing agents, in the Agents tab's place: the chosen Mac is scanned at once, its gateways and
  * their agents are listed, and Add records the ones checked (claimAgents), after which the list shows them.
  */
-export function AddExistingAgents({desktop, onState, onDone}: AddExistingAgentsProps) {
+export function AddExistingAgents({desktop, claimed, onState, onDone}: AddExistingAgentsProps) {
 	const {i18n} = useLingui();
 	const devices = useDevices(desktop);
 	// Each gateway's header names its agents' group, as two gateways can each have an agent named alike.
@@ -322,7 +330,12 @@ export function AddExistingAgents({desktop, onState, onDone}: AddExistingAgentsP
 			latest = false;
 		};
 	}, [desktop, device, scans]);
-	const picks = checkedPicks(scan, checked);
+	// The chosen Mac's agents SoloCrew's records have now, by pick key: Added comes from the records, not
+	// the scan, which one begun before a removal or a claim doesn't know (as one the list started can be).
+	const added = new Set(
+		claimed.filter((record) => record.device === device).map((record) => pickKey(record.gateway, record.agent)),
+	);
+	const picks = checkedPicks(scan, checked, added);
 	const scanning = device !== null && scan === null;
 	const scanAgain = () => {
 		setScan(null);
@@ -406,7 +419,6 @@ export function AddExistingAgents({desktop, onState, onDone}: AddExistingAgentsP
 				)}
 				{gateway.agents.map((agent) => {
 					const key = pickKey(gateway.label, agent.key);
-					const added = agent.claimed !== null;
 					return (
 						<div
 							key={agent.key}
@@ -414,14 +426,14 @@ export function AddExistingAgents({desktop, onState, onDone}: AddExistingAgentsP
 							data-flx="solocrew.claimed-agents.add-existing-agents.choice--2"
 						>
 							<Checkbox
-								checked={!added && checked.has(key)}
-								disabled={added || adding}
+								checked={!added.has(key) && checked.has(key)}
+								disabled={added.has(key) || adding}
 								onChange={(on) => check(key, on)}
 								data-flx="solocrew.claimed-agents.add-existing-agents.checkbox"
 							>
 								<span className={styles.row} data-flx="solocrew.claimed-agents.add-existing-agents.name-row">
 									<span data-flx="solocrew.claimed-agents.add-existing-agents.name">{agent.name}</span>
-									{added && (
+									{added.has(key) && (
 										<span className={styles.mark} data-flx="solocrew.claimed-agents.add-existing-agents.added">
 											{i18n._(M.ADDED_DESCRIPTOR)}
 										</span>

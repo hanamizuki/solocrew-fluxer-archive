@@ -118,10 +118,12 @@ describe('claimedLine', () => {
 
 describe('checkedPicks', () => {
 	const both = scanned(openClawGateway, hermesGateway);
+	/** writer, which SoloCrew's records have. */
+	const writerAdded = new Set([pickKey('ai.openclaw.gateway', 'writer')]);
 
 	it('sends the checked agents the scan lists, in its order', () => {
 		const checked = new Set([pickKey('ai.hermes.gateway-helper', 'helper'), pickKey('ai.openclaw.gateway', 'coder')]);
-		assert.deepStrictEqual(checkedPicks(both, checked), [
+		assert.deepStrictEqual(checkedPicks(both, checked, new Set()), [
 			{gateway: 'ai.openclaw.gateway', agent: 'coder'},
 			{gateway: 'ai.hermes.gateway-helper', agent: 'helper'},
 		]);
@@ -133,13 +135,18 @@ describe('checkedPicks', () => {
 			pickKey('ai.openclaw.gateway', 'gone'),
 			pickKey('ai.hermes.gateway-other', 'helper'),
 		]);
-		assert.deepStrictEqual(checkedPicks(both, checked), []);
+		assert.deepStrictEqual(checkedPicks(both, checked, writerAdded), []);
+	});
+
+	it('sends an agent the scan still marks claimed but SoloCrew’s records no longer have, removed since', () => {
+		const checked = new Set([pickKey('ai.openclaw.gateway', 'writer')]);
+		assert.deepStrictEqual(checkedPicks(both, checked, new Set()), [{gateway: 'ai.openclaw.gateway', agent: 'writer'}]);
 	});
 
 	it('sends nothing without a finished scan', () => {
 		const checked = new Set([pickKey('ai.openclaw.gateway', 'coder')]);
-		assert.deepStrictEqual(checkedPicks(null, checked), []);
-		assert.deepStrictEqual(checkedPicks({outcome: 'unreachable', reason: 'Offline'}, checked), []);
+		assert.deepStrictEqual(checkedPicks(null, checked, new Set()), []);
+		assert.deepStrictEqual(checkedPicks({outcome: 'unreachable', reason: 'Offline'}, checked, new Set()), []);
 	});
 });
 

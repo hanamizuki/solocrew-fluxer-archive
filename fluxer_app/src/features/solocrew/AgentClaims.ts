@@ -101,12 +101,21 @@ export function pickKey(gateway: string, agent: string): string {
 /**
  * What Add sends: the checked agents of the latest scan, in its order, but none claimed already (Added)
  * and none the scan no longer lists, though its check stays for a later scan that lists it again.
+ * `added` holds the pick keys of the agents SoloCrew's records have now: the records, not the scan,
+ * which one begun before a removal or a claim doesn't know.
  */
-export function checkedPicks(scan: SoloCrewScan | null, checked: ReadonlySet<string>): Array<SoloCrewClaimPick> {
+export function checkedPicks(
+	scan: SoloCrewScan | null,
+	checked: ReadonlySet<string>,
+	added: ReadonlySet<string>,
+): Array<SoloCrewClaimPick> {
 	if (scan?.outcome !== 'scanned') return [];
 	return scan.gateways.flatMap((gateway) =>
 		gateway.agents
-			.filter((agent) => agent.claimed === null && checked.has(pickKey(gateway.label, agent.key)))
+			.filter((agent) => {
+				const key = pickKey(gateway.label, agent.key);
+				return !added.has(key) && checked.has(key);
+			})
 			.map((agent) => ({gateway: gateway.label, agent: agent.key})),
 	);
 }

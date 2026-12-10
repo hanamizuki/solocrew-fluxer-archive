@@ -1551,6 +1551,7 @@ const AgentsPage = observer(({desktop, state, onState, onAgent}: AgentsPageProps
 		return (
 			<AddExistingAgents
 				desktop={desktop}
+				claimed={state.claimed}
 				onState={onState}
 				onDone={() => setClaiming(false)}
 				data-flx="solocrew.solo-crew-settings-modal.agents-page.add-existing-agents"
