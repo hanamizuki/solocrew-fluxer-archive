@@ -78,11 +78,22 @@ const SHARED_PREVIEW_LINES = 4;
 const TYPED_NAME = '';
 
 /**
- * The configs New config is making, kept outside the tab as the part store keeps saves: one that ends after its tab
- * went away (another tab, settings closed) still has the Configs tab open then read its Mac again (ConfigsPage).
- * ponytail: module-level, as there is one settings window.
+ * The configs being made, by New config or a form's config choice, kept outside the tab as the part store keeps
+ * saves: one that ends after its page went away (another tab, settings closed) still has the Configs tab open then
+ * read its Mac again (ConfigsPage). ponytail: module-level, as there is one settings window.
  */
 const creations = new Set<{readonly device: SoloCrewDevice; readonly made: Promise<SoloCrewNewConfig>}>();
+
+/** Records `made`, a config being made on `device`, until it ends (see creations), and hands it back. */
+export function trackCreation(device: SoloCrewDevice, made: Promise<SoloCrewNewConfig>): Promise<SoloCrewNewConfig> {
+	const creation = {device, made};
+	creations.add(creation);
+	const done = () => {
+		creations.delete(creation);
+	};
+	made.then(done, done);
+	return made;
+}
 
 const MARKS: Readonly<Record<SignIn, string>> = {yes: '✓', no: '✗', checking: '…', unknown: '?'};
 const SIGN_IN_TEXTS: Readonly<Record<SignIn, MessageDescriptor>> = {
@@ -378,19 +389,26 @@ export function ConfigsPage({
 			}
 		}
 	};
-	// A save that a page of an earlier opening of the tab started still updates these listings once it ends, and a
-	// config New config was making then has its Mac read again once it is made, the new one checked first; those
-	// started here do so from their own pages.
+	// A save that a page of an earlier opening of the tab started has each Mac it reached read again once it ends:
+	// these listings were read after it began, so what it answers for a Mac is as new as them at best (a CLAUDE.md
+	// replaced meanwhile would come back as edited). A config being made then has its Mac read again once it is made,
+	// the new one checked first. Those started here update the tab from their own pages.
 	useEffect(() => {
 		for (const saving of pendingSaves()) {
 			void saving.then((applied) => {
-				if (applied !== null) onApplied(applied);
+				for (const each of applied ?? []) {
+					// A Mac without a config of that name has nothing new to show.
+					if (each.outcome !== 'applied' || each.configs.length > 0) void relist(each.device);
+				}
 			});
 		}
 		for (const {device, made} of creations) {
-			void made.then((answer) => {
-				if ('config' in answer) void relist(device, answer.config);
-			});
+			made.then(
+				(answer) => {
+					if ('config' in answer) void relist(device, answer.config);
+				},
+				() => undefined,
+			);
 		}
 	}, []);
 	const lists: Listings = {
@@ -762,6 +780,10 @@ const NamedConfigPage = observer(function NamedConfigPage(props: NamedConfigPage
 		} catch (error) {
 			why = errorReason(error);
 		}
+		// While this name has no own part, an apply can make one of a CLAUDE.md written by hand (it adopts it): the
+		// editor reads it again then, unless text is typed there or a save runs, which open() leaves as they are.
+		const own = workspace === null ? null : partEdit(workspace, name);
+		if (own?.base?.revision === null) void own.open(desktop);
 		setApplying(null);
 		setRefused((before) => {
 			const next = new Map(before);
@@ -1308,15 +1330,12 @@ function NewConfigPage(props: NewConfigPageProps) {
 		if (!ready || making) return;
 		setMaking(true);
 		setFailed(null);
-		const creation = {
+		const made = await trackCreation(
 			device,
-			made: desktop
+			desktop
 				.newDeviceConfig(device, name)
 				.catch((error: unknown): SoloCrewNewConfig => ({outcome: 'failed', reason: errorReason(error)})),
-		};
-		creations.add(creation);
-		const made = await creation.made;
-		creations.delete(creation);
+		);
 		if ('config' in made) {
 			await onMade(device, made.config);
 			return;

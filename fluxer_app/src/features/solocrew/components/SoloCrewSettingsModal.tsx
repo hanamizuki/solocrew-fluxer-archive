@@ -28,7 +28,7 @@ import {makePersistent} from '@app/features/platform/utils/MobXPersistence';
 // level of a module), so the cycles are safe; move the shared parts to a file of their own if that changes.
 import {AddExistingAgents, ClaimedAgents, recordsSettled} from '@app/features/solocrew/components/ClaimedAgents';
 import {Command} from '@app/features/solocrew/components/Command';
-import {ConfigNameOffers, ConfigsPage} from '@app/features/solocrew/components/Configs';
+import {ConfigNameOffers, ConfigsPage, trackCreation} from '@app/features/solocrew/components/Configs';
 import {
 	AgentForm,
 	isMine,
@@ -714,9 +714,13 @@ export const ClaudeConfigChoice = observer(function ClaudeConfigChoice({
 		const values = {name, device: target.name};
 		setAsked({state: 'making', text: i18n._(M.NEW_CONFIG_MAKING_DESCRIPTOR, values)});
 		onMaking?.(1);
-		const made = await desktop
-			.newDeviceConfig(target.id, name)
-			.catch((error: unknown) => ({outcome: 'failed' as const, reason: errorReason(error)}));
+		// Tracked for a Configs tab that opens meanwhile, which reads that Mac again once it is made.
+		const made = await trackCreation(
+			target.id,
+			desktop
+				.newDeviceConfig(target.id, name)
+				.catch((error: unknown) => ({outcome: 'failed' as const, reason: errorReason(error)})),
+		);
 		onMaking?.(-1);
 		if (!open.current) {
 			// This Mac's configs are the window's, not the form's: the other forms list the new one.

@@ -414,7 +414,8 @@ describe('a part being edited', () => {
 		assert.strictEqual(part.saving, true);
 		// For a page opened meanwhile.
 		assert.strictEqual(part.pending, saving);
-		assert.deepStrictEqual(mac.saves, [{name: 'saved-part', text: 'new', revision: 'a'.repeat(64)}]);
+		// With the SoloCrew folder it was edited for, which the Mac app checks is still the one set.
+		assert.deepStrictEqual(mac.saves, [{name: 'saved-part', text: 'new', revision: 'a'.repeat(64), workspace: HERE}]);
 		const applied = [{device: 'local', outcome: 'applied' as const, reason: null, configs: []}];
 		mac.answer({outcome: 'saved', revision: 'b'.repeat(64), applied});
 		assert.deepStrictEqual(await saving, applied);
@@ -438,7 +439,12 @@ describe('a part being edited', () => {
 		assert.strictEqual(part.text, 'mine');
 		// Keep mine: the same text over their revision.
 		const again = part.save(mac.desktop, theirs.revision);
-		assert.deepStrictEqual(mac.saves[1], {name: 'changed-part', text: 'mine', revision: theirs.revision});
+		assert.deepStrictEqual(mac.saves[1], {
+			name: 'changed-part',
+			text: 'mine',
+			revision: theirs.revision,
+			workspace: HERE,
+		});
 		mac.answer(new Error("Error invoking remote method 'solocrew:save-config-instructions': Error: Disk full"));
 		assert.strictEqual(await again, null);
 		assert.deepStrictEqual(part.outcome, {kind: 'failed', reason: 'Disk full'});

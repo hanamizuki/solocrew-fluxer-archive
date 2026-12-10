@@ -2004,8 +2004,11 @@ lists every Mac's Claude configs and writes the instructions and skills into eac
     and the names recorded for the Steward, agents and Stewards on devices), once each ignoring case, each
     `shared` when `configs/<name>/` has an own part or a skill.
   - `configInstructions(name)`, or with null the shared part: its text and `revision`, the SHA-256 of the
-    bytes read (null while the file is missing). `saveConfigInstructions({name, text, revision})` is
-    refused (`changed`, with the text and revision there now) when the file isn't at that revision any
+    bytes read (null while the file is missing). `saveConfigInstructions({name, text, revision, workspace})`
+    names the SoloCrew folder the text was edited for, and one for any other than the folder set now is
+    refused with an error before any file is touched: the folder changes before the window's state follows,
+    and a draft for the one before shares a revision with the new one when neither has the file. A save is
+    also refused (`changed`, with the text and revision there now) when the file isn't at that revision any
     more (an agent, or another Mac's sync, changed it); else the text is written as `CLAUDE.md` is, with
     `configs/` and `configs/<name>/` made 0755 as needed, an empty text removing the file (with none there
     when read, one a sync made since stays), and then applied as above; it answers with the new revision
@@ -2045,9 +2048,10 @@ Back.
   opens for that folder (a folder there already may be one SoloCrew doesn't manage, a link elsewhere, say),
   without waiting for the checks, the new config checked first, so its sign-in command follows; a device out of
   reach, or a folder that couldn't be made, is said above Create, which then reads Try again. A config made on
-  This Mac also reads the window's state again, so the other tabs list it. One still being made when its tab
-  goes away (another tab, settings closed) has its Mac read again, the new config checked first, by the Configs
-  tab open when it is made.
+  This Mac also reads the window's state again, so the other tabs list it. One still being made when its page
+  goes away (another tab, settings closed), and one a form's config choice is making (New config on <Mac>…, or a
+  name other Macs have), has its Mac read again, the new config checked first, by the Configs tab open when it is
+  made.
 - A managed config's page: its name and platform, then each Mac that has a config of that name, each config
   with its sign-in, Sign in (when it isn't signed in, its command shows at once) or Sign in again, which shows
   the command from `check` with a copy button, and Check again, which reads that Mac's configs again and checks
@@ -2056,7 +2060,9 @@ Back.
   so, and one with a skill not linked yet says that, each with Apply; one whose `CLAUDE.md` is `edited` says it
   was changed outside SoloCrew and left as it is, with Use SoloCrew's, which asks first (the file is kept beside
   the new one as `CLAUDE.md.edited-<date and time>`) and then applies with `replaceEdited`; an apply that doesn't
-  apply says why. While one Mac applies, the other Macs' buttons wait. A Mac whose configs are still being read, or couldn't be, says so. Then:
+  apply says why. While the name has no own part, an apply makes one of a `CLAUDE.md` written by hand (it adopts
+  it), so the page's editor reads that part again afterwards, unless text is typed there or a save runs. While
+  one Mac applies, the other Macs' buttons wait. A Mac whose configs are still being read, or couldn't be, says so. Then:
   - Instructions: the shared part, read-only, its first lines with Show all and Edit shared, and this name's own
     part in a text field with Save.
   - Skills: each skill with its state on each Mac whose config is there (linked; arriving when the SoloCrew
@@ -2085,8 +2091,9 @@ Back.
   meanwhile is read again, and so is one that couldn't be read and has just applied, as it is back in reach. Back
   from a page whose text isn't saved asks first; Edit shared, switching tabs or closing settings keeps that text,
   with the revision it was edited from, for the page's next opening, until the app reloads, as it keeps a save
-  under way, which Back and the field wait for, and whose answer still updates the tab's configs when the tab
-  opened again meanwhile. Text is kept for this Mac's SoloCrew folder, whose files a save writes, so another
+  under way, which Back and the field wait for; a tab opened again meanwhile reads each Mac that save reached
+  again once it ends, as what it answers for a Mac can be older than what that tab read since. Text is kept for
+  this Mac's SoloCrew folder, whose files a save writes (the Mac app refuses a save for another), so another
   folder chosen since starts from its own; the editors and the shared part's preview wait for the window's
   state, which names that folder, while the list doesn't. It is kept for a name as spelled, too, as a
   case-sensitive volume finds `configs/<name>/` only so. A part's preview and its editor read it once between them. A page that opens with

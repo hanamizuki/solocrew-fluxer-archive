@@ -126,7 +126,7 @@ describe('createSoloCrewPreloadAPI', () => {
 		};
 		const api = createSoloCrewPreloadAPI({invoke}, 'darwin').soloCrew;
 		const id = '0b5e7c2a-4d1f-4c3e-9a8b-1f2e3d4c5b6a';
-		const save = {name: 'builder', text: 'Build things.\n', revision: null};
+		const save = {name: 'builder', text: 'Build things.\n', revision: null, workspace: '/Users/someone/SoloCrew'};
 		await api?.configs('local');
 		await api?.configs(id);
 		await api?.configNames();

@@ -344,7 +344,11 @@ class PartEdit {
 	/** The read under way, which open() joins meanwhile: one at a time, so no older answer lands over a newer one. */
 	private reading: Promise<void> | null = null;
 
-	constructor(private readonly name: string | null) {
+	constructor(
+		/** The SoloCrew folder it is edited for, which its save names: the Mac app refuses one for another. */
+		private readonly workspace: string,
+		private readonly name: string | null,
+	) {
 		makeAutoObservable<PartEdit, 'reading'>(this, {reading: false}, {autoBind: true, deep: false});
 	}
 
@@ -414,7 +418,7 @@ class PartEdit {
 		revision: string | null,
 	): Promise<ReadonlyArray<SoloCrewConfigApplied> | null> {
 		try {
-			const saved = await desktop.saveConfigInstructions({name: this.name, text, revision});
+			const saved = await desktop.saveConfigInstructions({name: this.name, text, revision, workspace: this.workspace});
 			runInAction(() => {
 				if (saved.outcome === 'changed') {
 					this.outcome = {kind: 'changed', theirs: {text: saved.text, revision: saved.revision}};
@@ -478,7 +482,7 @@ const partKey = (workspace: string, name: string | null) => JSON.stringify([work
  */
 export function partEdit(workspace: string, name: string | null): PartEdit {
 	const key = partKey(workspace, name);
-	const part = parts.get(key) ?? new PartEdit(name);
+	const part = parts.get(key) ?? new PartEdit(workspace, name);
 	parts.set(key, part);
 	return part;
 }

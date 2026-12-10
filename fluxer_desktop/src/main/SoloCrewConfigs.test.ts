@@ -637,8 +637,8 @@ describe('editing the instructions', () => {
 		expect(readFileSync(file, 'utf8')).toBe('Synced.\n');
 	});
 
-	it('refuses a text too long or with a NUL, and a name or revision it doesn’t take', () => {
-		const ok = {name: 'builder', text: 'x', revision: null};
+	it('refuses a text too long or with a NUL, and a name, revision or SoloCrew folder it doesn’t take', () => {
+		const ok = {name: 'builder', text: 'x', revision: null, workspace: soloCrew};
 		expect(readInstructionsSave(ok)).toEqual(ok);
 		const most = 'é'.repeat(MAX_INSTRUCTIONS_BYTES / 2);
 		expect(readInstructionsSave({...ok, name: null, text: most})).toMatchObject({name: null});
@@ -646,7 +646,18 @@ describe('editing the instructions', () => {
 		for (const name of ['', '../x', 'a/b', 'two words', '-n', 'x'.repeat(41), 7, undefined]) {
 			expect(() => readInstructionsSave({...ok, name})).toThrow(/^Invalid/);
 		}
-		const bad = [{...ok, text: 'a\0b'}, {...ok, text: 7}, {...ok, revision: 'abc'}, {...ok, extra: 1}, null, 'x'];
+		const noFolder = {name: ok.name, text: ok.text, revision: ok.revision};
+		const bad = [
+			{...ok, text: 'a\0b'},
+			{...ok, text: 7},
+			{...ok, revision: 'abc'},
+			{...ok, extra: 1},
+			{...ok, workspace: ''},
+			{...ok, workspace: 7},
+			noFolder,
+			null,
+			'x',
+		];
 		for (const value of bad) expect(() => readInstructionsSave(value)).toThrow('Invalid instructions');
 		expect(readInstructionsSave({...ok, name: 'steward', revision: 'a'.repeat(64)})).toMatchObject({name: 'steward'});
 	});

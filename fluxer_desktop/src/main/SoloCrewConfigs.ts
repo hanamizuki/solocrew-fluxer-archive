@@ -811,19 +811,23 @@ export async function readInstructions(soloCrewFolder: string, name: string | nu
 
 /** What the window sends to save a part, checked before any file is touched. */
 export function readInstructionsSave(value: unknown): SoloCrewInstructionsSave {
-	const record = readExactPlainRecord({value, expectedKeys: ['name', 'text', 'revision']});
+	const record = readExactPlainRecord({value, expectedKeys: ['name', 'text', 'revision', 'workspace']});
 	if (record === null) throw new Error('Invalid instructions');
-	const {name, text, revision} = record;
+	const {name, text, revision, workspace} = record;
 	if (name !== null && !isConfigName(name)) throw new Error('Invalid config name');
 	if (typeof text !== 'string' || text.includes('\0')) throw new Error('Invalid instructions');
 	if (revision !== null && (typeof revision !== 'string' || !REVISION.test(revision))) {
 		throw new Error('Invalid instructions');
 	}
+	if (typeof workspace !== 'string' || workspace === '') throw new Error('Invalid instructions');
 	if (Buffer.byteLength(text, 'utf8') > MAX_INSTRUCTIONS_BYTES) {
 		throw new Error('The instructions are too long, 256 KB at most');
 	}
-	return {name, text, revision};
+	return {name, text, revision, workspace};
 }
+
+/** A part to save in a SoloCrew folder the caller names: the window's save, its folder checked already, or an adopt. */
+type PartSave = Omit<SoloCrewInstructionsSave, 'workspace'>;
 
 type Saved =
 	| {readonly outcome: 'saved'; readonly revision: string | null}
@@ -835,7 +839,7 @@ type Saved =
  * saveInstructions takes one for it, and a task already in its turn (an apply here adopting a CLAUDE.md)
  * calls it as it is, since one waiting for a later turn there would wait for itself.
  */
-async function savePart(soloCrewFolder: string, save: SoloCrewInstructionsSave): Promise<Saved> {
+async function savePart(soloCrewFolder: string, save: PartSave): Promise<Saved> {
 	const current = await readInstructions(soloCrewFolder, save.name);
 	if (current.revision !== save.revision) return {outcome: 'changed', ...current};
 	const file = instructionsPath(soloCrewFolder, save.name);
@@ -857,7 +861,7 @@ async function savePart(soloCrewFolder: string, save: SoloCrewInstructionsSave):
 }
 
 /** Saves a part (savePart), in its turn. */
-export function saveInstructions(soloCrewFolder: string, save: SoloCrewInstructionsSave): Promise<Saved> {
+export function saveInstructions(soloCrewFolder: string, save: PartSave): Promise<Saved> {
 	return oneAtATime(() => savePart(soloCrewFolder, save));
 }
 

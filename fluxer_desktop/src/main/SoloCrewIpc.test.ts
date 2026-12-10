@@ -1891,7 +1891,12 @@ describe('configs', () => {
 			{name: 'builder', shared: false},
 			{name: 'steward', shared: false},
 		]);
-		const save = {name: 'builder', text: 'Own.\n', revision: null};
+		const save = {name: 'builder', text: 'Own.\n', revision: null, workspace: WORKSPACE};
+		// Edited for another SoloCrew folder (the window's state not yet following a change): refused, nothing written.
+		await expect(
+			call(SOLOCREW_CHANNELS.saveConfigInstructions, {...save, workspace: path.join(home, 'Elsewhere')}),
+		).rejects.toThrow('The SoloCrew folder changed');
+		expect(existsSync(path.join(WORKSPACE, 'configs'))).toBe(false);
 		const saved = (await call(SOLOCREW_CHANNELS.saveConfigInstructions, save)) as {revision: string};
 		expect(saved).toMatchObject({
 			outcome: 'saved',
@@ -1929,7 +1934,7 @@ describe('configs', () => {
 		);
 		await expect(call(SOLOCREW_CHANNELS.configs, randomUUID())).rejects.toThrow('Unknown device');
 		await expect(
-			call(SOLOCREW_CHANNELS.saveConfigInstructions, {name: '../x', text: 'x', revision: null}),
+			call(SOLOCREW_CHANNELS.saveConfigInstructions, {name: '../x', text: 'x', revision: null, workspace: WORKSPACE}),
 		).rejects.toThrow('Invalid config name');
 		expect(existsSync(path.join(WORKSPACE, 'configs'))).toBe(false);
 	});
