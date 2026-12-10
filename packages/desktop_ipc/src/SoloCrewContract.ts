@@ -56,10 +56,10 @@ export type SoloCrewDeviceTool = SoloCrewTool | 'git';
  * Whether a SoloCrew folder, this Mac's or a device's, is a git repository. `missing`: git isn't
  * installed there. `failed`: making it one failed, or it can't be one; `reason` says why.
  */
-export interface SoloCrewGit {
-	readonly state: 'repository' | 'missing' | 'failed';
-	readonly reason: string | null;
-}
+export type SoloCrewGit =
+	| {readonly state: 'repository'}
+	| {readonly state: 'missing'}
+	| {readonly state: 'failed'; readonly reason: string};
 
 /** The Sprite as config.json records it. The bot token is kept only in the plugin's state folder. */
 export interface SoloCrewSpriteRecord {

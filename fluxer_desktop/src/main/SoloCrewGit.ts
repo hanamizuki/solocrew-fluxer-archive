@@ -10,6 +10,7 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import {errorMessage} from '@electron/common/ErrorMessage';
 import {createChildLogger} from '@electron/common/Logger';
 import {findOnPath, recentPath, run} from '@electron/main/SoloCrewSprite';
 import type {SoloCrewGit} from '@fluxer/desktop_ipc/src/SoloCrewContract';
@@ -66,21 +67,22 @@ export const GIT_SETTING: GitSetting = {xcodeSelect: '/usr/bin/xcode-select', st
 
 /**
  * The git to run: the stub while the Command Line Tools, or Xcode, are there with a git in them, else
- * the first other git on the login shell's PATH (Homebrew's, say), which is read only then; null when
- * there is none.
+ * the first other git on the login shell's PATH (Homebrew's, say), which is read only then, never the
+ * stub by another name (a link to it, or its folder spelled another way); null when there is none.
  */
 export async function findGit(
 	searchPath: () => Promise<string>,
 	setting: GitSetting = GIT_SETTING,
 ): Promise<string | null> {
 	const developer = await run(setting.xcodeSelect, ['-p'], process.env, 15_000);
-	const folder = developer.stdout.trim();
-	if (developer.code === 0 && path.isAbsolute(folder)) {
-		if ((await findOnPath('git', path.join(folder, 'usr', 'bin'))) !== null) return setting.stub;
+	const tools = path.join(developer.stdout.trim(), 'usr', 'bin');
+	if (developer.code === 0 && (await findOnPath('git', tools)) !== null) return setting.stub;
+	const stub = await fs.realpath(setting.stub).catch(() => setting.stub);
+	for (const folder of (await searchPath()).split(':')) {
+		const found = await findOnPath('git', folder);
+		if (found !== null && (await fs.realpath(found).catch(() => found)) !== stub) return found;
 	}
-	const stubFolder = path.dirname(setting.stub);
-	const others = (await searchPath()).split(':').filter((each) => path.resolve(each) !== stubFolder);
-	return findOnPath('git', others.join(':'));
+	return null;
 }
 
 const AUTHOR = {name: 'SoloCrew', email: 'noreply@solocrew.invalid'};
@@ -104,8 +106,8 @@ export function gitEnvironment(): NodeJS.ProcessEnv {
 }
 
 // The same for a git too old to know GIT_CONFIG_GLOBAL: no signature, no hooks, SHA-1 and plain refs,
-// as any git reads them. And the fsmonitor daemon, which the repository turns on for later commands,
-// isn't started by these.
+// as any git reads them. And the fsmonitor daemon, which the repository may turn on for later
+// commands, isn't started by these.
 const ONE_OFF = [
 	'-c',
 	'commit.gpgsign=false',
@@ -119,9 +121,6 @@ const ONE_OFF = [
 	'core.fsmonitor=false',
 ];
 
-// Where the repository is made before it is moved in, inside the folder so it is on the same disk.
-const SCRATCH = '.solocrew-git-new';
-
 const lastLine = (text: string) => text.trim().split('\n').at(-1) ?? '';
 const realPath = (folder: string) =>
 	fs.realpath(folder).then(
@@ -129,18 +128,32 @@ const realPath = (folder: string) =>
 		() => null,
 	);
 
-/** The rules after the lines of a .gitignore that was there before, so the rules win where they differ. */
-function withRules(kept: string | null): string {
-	if (kept === null || kept.trim() === '') return GIT_RULES;
-	if (kept.includes(GIT_RULES)) return kept;
-	return `${kept.endsWith('\n') ? kept : `${kept}\n`}\n${GIT_RULES}`;
+/** The rules after a .gitignore that was there before, its bytes as they were, so the rules win where they differ. */
+function withRules(kept: Buffer | null): Buffer {
+	const rules = Buffer.from(GIT_RULES);
+	if (kept === null || kept.toString('latin1').trim() === '') return rules;
+	if (kept.includes(rules)) return kept;
+	return Buffer.concat([kept, Buffer.from(kept.at(-1) === 0x0a ? '\n' : '\n\n'), rules]);
+}
+
+/**
+ * Whether the git `git version --build-options` describes reads core.fsmonitor=true as its own daemon,
+ * with the daemon's macOS fixes (2.48): before 2.36 the value names a hook to run, which makes a git
+ * before 2.26 miss changes and later ones warn on every command.
+ */
+export function fsmonitorDaemon(built: string): boolean {
+	const [, major = '0', minor = '0'] = /^git version (\d+)\.(\d+)/.exec(built) ?? [];
+	const recent = Number(major) > 2 || (Number(major) === 2 && Number(minor) >= 48);
+	return recent && built.includes('fsmonitor--daemon');
 }
 
 /**
  * Makes `folder` a git repository with `git`, unless it is the top of its own work tree already, which
  * is left exactly as it is; a folder inside another repository gets its own. The repository is made in
- * a folder of its own inside it, then moved in, so one that appears there always has the rules as its
- * first commit. The home folder is never made one. Never throws: what went wrong is logged and said.
+ * a folder of this try's own inside it, then moved in, so one that appears there always has the rules
+ * as its first commit. The home folder, and one holding it, is never made one, and a .gitignore that
+ * isn't a plain file, or can't be read, is never replaced. Never throws: what went wrong is logged and
+ * said.
  */
 export async function ensureRepository(folder: string, git: string, homedir = os.homedir()): Promise<SoloCrewGit> {
 	const failed = (reason: string, step: string): SoloCrewGit => {
@@ -151,15 +164,17 @@ export async function ensureRepository(folder: string, git: string, homedir = os
 	const real = await realPath(folder);
 	if (real === null) return failed('The SoloCrew folder isn’t there', 'folder');
 	// Every folder in it that isn't a repository of its own would become part of one, and Claude Code
-	// would keep their local settings in the home folder's .claude.
-	if (real === (await realPath(homedir))) {
-		return failed('The SoloCrew folder is your home folder, which SoloCrew doesn’t make a git repository', 'home');
+	// would keep their local settings, trust and memory at its top.
+	const home = await realPath(homedir);
+	if (home !== null && path.relative(real, home).split(path.sep)[0] !== '..') {
+		return failed(
+			'The SoloCrew folder is, or holds, your home folder, which SoloCrew doesn’t make a git repository',
+			'home',
+		);
 	}
 	const top = await run(git, [...ONE_OFF, '-C', folder, 'rev-parse', '--show-toplevel'], env, 15_000);
 	// Only the line end comes off: a folder's name may end with a space.
-	if (top.code === 0 && (await realPath(top.stdout.replace(/\n$/, ''))) === real) {
-		return {state: 'repository', reason: null};
-	}
+	if (top.code === 0 && (await realPath(top.stdout.replace(/\n$/, ''))) === real) return {state: 'repository'};
 	// A .git git doesn't read as this folder's own (broken, or another account's) is left alone.
 	if (
 		await fs.lstat(path.join(folder, '.git')).then(
@@ -170,13 +185,23 @@ export async function ensureRepository(folder: string, git: string, homedir = os
 		const why = lastLine(top.stderr);
 		return failed(`The SoloCrew folder has a .git that git doesn’t read as its repository${why && `: ${why}`}`, 'git');
 	}
-	const scratch = path.join(folder, SCRATCH);
+	const ignore = path.join(folder, '.gitignore');
+	let scratch: string | null = null;
 	try {
-		// What an earlier try left, cut short before it moved the repository in.
-		await fs.rm(scratch, {recursive: true, force: true});
-		await fs.mkdir(scratch);
-		const kept = await fs.readFile(path.join(folder, '.gitignore'), 'utf8').catch(() => null);
+		const before = await fs.lstat(ignore).catch((error: NodeJS.ErrnoException) => {
+			if (error.code === 'ENOENT') return null;
+			throw error;
+		});
+		if (before !== null && !before.isFile()) {
+			return failed('The SoloCrew folder’s .gitignore isn’t a plain file, which SoloCrew doesn’t replace', 'gitignore');
+		}
+		const kept = before === null ? null : await fs.readFile(ignore);
+		// This try's own: another try, or another SoloCrew build's at the same moment, has its own.
+		// ponytail: a try cut short (the app quit midway) leaves its folder behind; remove stale ones at
+		// the next try if that ever shows up.
+		scratch = await fs.mkdtemp(path.join(folder, '.solocrew-git-'));
 		await fs.writeFile(path.join(scratch, '.gitignore'), withRules(kept));
+		const built = await run(git, ['version', '--build-options'], env, 15_000);
 		const steps = [
 			// No template: none of the user's hooks or files.
 			['init', '--quiet', '--template='],
@@ -187,34 +212,36 @@ export async function ensureRepository(folder: string, git: string, homedir = os
 			// The folder can hold many thousands of files, which git would otherwise look through in full for
 			// every status.
 			['config', 'core.untrackedCache', 'true'],
-			['config', 'core.fsmonitor', 'true'],
+			...(fsmonitorDaemon(built.stdout) ? [['config', 'core.fsmonitor', 'true']] : []),
 		];
-		for (const step of steps) {
-			const ran = await run(git, [...ONE_OFF, '-C', scratch, ...step], env, 30_000);
+		// After init, the scratch's own .git by name: never a repository the SoloCrew folder may be in.
+		const own = [`--git-dir=${path.join(scratch, '.git')}`, `--work-tree=${scratch}`];
+		for (const [index, step] of steps.entries()) {
+			const ran = await run(git, [...ONE_OFF, '-C', scratch, ...(index === 0 ? [] : own), ...step], env, 30_000);
 			if (ran.code !== 0) return failed(lastLine(ran.stderr) || `git ${step[0]} failed`, step[0]);
 		}
 		// The rules first: a repository moved in without them would leave sign-ins to the next git add.
-		await fs.rename(path.join(scratch, '.gitignore'), path.join(folder, '.gitignore'));
+		await fs.rename(path.join(scratch, '.gitignore'), ignore);
 		await fs.rename(path.join(scratch, '.git'), path.join(folder, '.git'));
-		return {state: 'repository', reason: null};
+		return {state: 'repository'};
 	} catch (error) {
-		return failed(error instanceof Error ? error.message : String(error), 'files');
+		return failed(errorMessage(error), 'files');
 	} finally {
-		await fs.rm(scratch, {recursive: true, force: true}).catch(() => undefined);
+		if (scratch !== null) await fs.rm(scratch, {recursive: true, force: true}).catch(() => undefined);
 	}
 }
 
 /** The SoloCrew folder made a repository once git is there: whether it is one, and why not. */
 export async function makeRepository(folder: string): Promise<SoloCrewGit> {
 	const git = await findGit(recentPath).catch(() => null);
-	return git === null ? {state: 'missing', reason: null} : ensureRepository(folder, git);
+	return git === null ? {state: 'missing'} : ensureRepository(folder, git);
 }
 
 /**
  * Opens Apple's installer for the Command Line Tools, which include git, and returns at once: it runs in
  * a window of its own for a few minutes. Fails with what xcode-select said, as when they're there.
  */
-export async function installGit(setting: GitSetting = GIT_SETTING): Promise<void> {
-	const ran = await run(setting.xcodeSelect, ['--install'], process.env, 30_000);
+export async function installGit(xcodeSelect = GIT_SETTING.xcodeSelect): Promise<void> {
+	const ran = await run(xcodeSelect, ['--install'], process.env, 30_000);
 	if (ran.code !== 0) throw new Error(lastLine(`${ran.stdout}\n${ran.stderr}`) || 'xcode-select couldn’t start it');
 }

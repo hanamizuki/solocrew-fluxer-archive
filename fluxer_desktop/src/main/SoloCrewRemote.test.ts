@@ -16,6 +16,7 @@ import {
 	readdirSync,
 	readFileSync,
 	realpathSync,
+	renameSync,
 	rmSync,
 	statSync,
 	symlinkSync,
@@ -26,7 +27,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {stewardInstructions} from '@electron/main/SoloCrewChatModes';
 import {deviceKey, makeDeviceKey} from '@electron/main/SoloCrewDevices';
-import {GIT_RULES, gitEnvironment} from '@electron/main/SoloCrewGit';
+import {fsmonitorDaemon, GIT_RULES, gitEnvironment} from '@electron/main/SoloCrewGit';
 import {readSoloCrewConfig, soloCrewPaths, writeSoloCrewConfig} from '@electron/main/SoloCrewHome';
 import {FLUXER_ENDPOINT_MARKER} from '@electron/main/SoloCrewPluginPatch';
 import {
@@ -88,7 +89,7 @@ vi.mock('@electron/main/SoloCrewDevices', async (importOriginal) => ({
 // This Mac's own SoloCrew folder isn't these tests' (SoloCrewGit's are): reading the state leaves it as it is.
 vi.mock('@electron/main/SoloCrewGit', async (importOriginal) => ({
 	...(await importOriginal<typeof import('@electron/main/SoloCrewGit')>()),
-	makeRepository: async () => ({state: 'repository', reason: null}),
+	makeRepository: async () => ({state: 'repository'}),
 }));
 
 // The scripts run here as on a device, so they need macOS's own tools (stat -f, base64 -D).
@@ -887,7 +888,19 @@ describe.skipIf(!MAC || GIT === undefined)('the SoloCrew folder on a device as a
 			encoding: 'utf8',
 			env: gitEnvironment(),
 		}).trim();
-	const repository = {state: 'repository', reason: null};
+	const repository = {state: 'repository'};
+	/** Whether the repository there has core.fsmonitor on. */
+	const fsmonitor = () =>
+		spawnSync(GIT as string, ['-C', folder(), 'config', '--local', '--get', 'core.fsmonitor'], {
+			encoding: 'utf8',
+			env: gitEnvironment(),
+		}).stdout.trim() === 'true';
+	/** The device's git, answering `version --build-options` with `built` and running this Mac's for the rest. */
+	const gitAnswering = (built: string) =>
+		executable(
+			path.join(deviceBin(), 'git'),
+			`#!/bin/sh\n[ "$1 $2" = 'version --build-options' ] && { printf '%s\\n' '${built}'; exit 0; }\nexec '${GIT}' "$@"\n`,
+		);
 
 	it('makes it one with git there: 0700, the rules in its own exclude, no .gitignore nor commit, on main', async () => {
 		const device = setDevice({git: true});
@@ -902,7 +915,9 @@ describe.skipIf(!MAC || GIT === undefined)('the SoloCrew folder on a device as a
 		expect(readdirSync(folder())).toEqual(['.git']);
 		expect(readFileSync(path.join(folder(), '.git', 'info', 'exclude'), 'utf8')).toBe(GIT_RULES);
 		expect(git('config', '--local', '--get', 'core.untrackedCache')).toBe('true');
-		expect(git('config', '--local', '--get', 'core.fsmonitor')).toBe('true');
+		expect(fsmonitor()).toBe(
+			fsmonitorDaemon(execFileSync(GIT as string, ['version', '--build-options'], {encoding: 'utf8'})),
+		);
 		expect(git('symbolic-ref', 'HEAD')).toBe('refs/heads/main');
 		expect(spawnSync(GIT as string, ['-C', folder(), 'rev-parse', '--verify', '-q', 'HEAD']).status).not.toBe(0);
 		// The rules work there as a .gitignore would.
@@ -920,10 +935,7 @@ describe.skipIf(!MAC || GIT === undefined)('the SoloCrew folder on a device as a
 
 	it('says git is missing when only /usr/bin’s is there, and still makes the folder', async () => {
 		const device = setDevice();
-		await expect(repositoryOnDevice(fake.tools, paths, device, SETTING)).resolves.toEqual({
-			state: 'missing',
-			reason: null,
-		});
+		await expect(repositoryOnDevice(fake.tools, paths, device, SETTING)).resolves.toEqual({state: 'missing'});
 		expect(readdirSync(folder())).toEqual([]);
 	});
 
@@ -954,6 +966,81 @@ describe.skipIf(!MAC || GIT === undefined)('the SoloCrew folder on a device as a
 			reason: `${folder()}/.git is there, but git doesn’t read it as a repository`,
 		});
 		expect(readFileSync(path.join(folder(), '.git'), 'utf8')).toBe('not a repository\n');
+	});
+
+	it('turns on fsmonitor only with a git whose daemon has its macOS fixes, as this Mac decides', async () => {
+		for (const [built, on] of [
+			['git version 2.39.5 (Apple Git-154) feature: fsmonitor--daemon', false],
+			['git version 2.50.1 cpu: arm64', false],
+			['git version 2.48.0 feature: fsmonitor--daemon', true],
+			['git version 2.54.0 (Apple Git-170) feature: fsmonitor--daemon', true],
+		] as const) {
+			const device = setDevice({git: true});
+			gitAnswering(built);
+			await expect(repositoryOnDevice(fake.tools, paths, device, SETTING)).resolves.toEqual(repository);
+			expect([fsmonitor(), fsmonitorDaemon(built)]).toEqual([on, on]);
+			expect(git('config', '--local', '--get', 'core.untrackedCache')).toBe('true');
+		}
+	});
+
+	it('never makes the home folder one, through a link or as the folder holding it', async () => {
+		const device = setDevice({git: true});
+		symlinkSync(deviceHome(), folder());
+		await expect(repositoryOnDevice(fake.tools, paths, device, SETTING)).resolves.toEqual({
+			state: 'failed',
+			reason: `${folder()} is, or holds, the home folder, which SoloCrew doesn’t make a git repository`,
+		});
+		expect(existsSync(path.join(deviceHome(), '.git'))).toBe(false);
+	});
+
+	it('reads a repository git spells another way as the same one', async (context) => {
+		const device = setDevice({git: true});
+		mkdirSync(path.join(deviceHome(), 'solocrew'));
+		// Only on a disk that doesn't tell the two apart, as a Mac's own is by default.
+		if (!existsSync(folder())) context.skip();
+		execFileSync(GIT as string, ['init', '-q', path.join(deviceHome(), 'solocrew')], {env: gitEnvironment()});
+		await expect(repositoryOnDevice(fake.tools, paths, device, SETTING)).resolves.toEqual(repository);
+		expect(readFileSync(path.join(deviceHome(), 'git-runs'), 'utf8')).not.toMatch(/ init /);
+	});
+
+	it('takes it as one when another run made it a moment before', async () => {
+		const device = setDevice({git: true});
+		// Another run's init wins: this one's finds the files there.
+		executable(
+			path.join(deviceBin(), 'git'),
+			`#!/bin/sh\ncase " $* " in *" init -q "*) '${GIT}' init -q "$HOME/SoloCrew"; echo "fatal: cannot copy 'config': File exists" >&2; exit 128 ;; esac\nexec '${GIT}' "$@"\n`,
+		);
+		await expect(repositoryOnDevice(fake.tools, paths, device, SETTING)).resolves.toEqual(repository);
+	});
+
+	it('replaces a login script an older app left before it makes one, and makes none until it can', async () => {
+		const device = setDevice({git: true});
+		const login = path.join(deviceHome(), '.solocrew', 'start-agents.sh');
+		mkdirSync(path.dirname(login), {recursive: true});
+		writeFileSync(login, '#!/bin/sh\n# an older app’s\n');
+		chmodSync(path.dirname(login), 0o500);
+		try {
+			await expect(repositoryOnDevice(fake.tools, paths, device, SETTING)).resolves.toEqual({
+				state: 'failed',
+				reason: 'Couldn’t update the script that starts agents at login',
+			});
+		} finally {
+			chmodSync(path.dirname(login), 0o700);
+		}
+		expect(existsSync(path.join(folder(), '.git'))).toBe(false);
+		await expect(repositoryOnDevice(fake.tools, paths, device, SETTING)).resolves.toEqual(repository);
+		expect(readFileSync(login, 'utf8')).toContain('checkout() (');
+		expect(statSync(login).mode & 0o777).toBe(0o700);
+		// None where there was none.
+		const fresh = setDevice({git: true});
+		await expect(repositoryOnDevice(fake.tools, paths, fresh, SETTING)).resolves.toEqual(repository);
+		expect(existsSync(login)).toBe(false);
+	});
+
+	it('never runs /usr/bin/git by another name without the Command Line Tools', async () => {
+		const device = setDevice();
+		symlinkSync('/usr/bin/git', path.join(deviceBin(), 'git'));
+		await expect(repositoryOnDevice(fake.tools, paths, device, SETTING)).resolves.toEqual({state: 'missing'});
 	});
 
 	it('says the device is unreachable', async () => {
@@ -1552,12 +1639,29 @@ describe.skipIf(!MAC || TMUX === undefined)('an agent on a device', () => {
 		it('makes it one before the plugin is looked at, and takes the Steward’s copy for an agent in it', async () => {
 			const soloCrew = path.join(deviceHome(), 'SoloCrew');
 			// The Steward's, installed for the SoloCrew folder.
-			const {copy, start, installs} = agentInRepository([{projectPath: soloCrew, enabled: true}]);
+			const {config, agent, copy, start, installs} = agentInRepository([{projectPath: soloCrew, enabled: true}]);
 			await expect(start()).resolves.toMatchObject({problem: null});
 			expect(readFileSync(path.join(soloCrew, '.git', 'info', 'exclude'), 'utf8')).toBe(GIT_RULES);
 			// None installed for the agent's folder: claude loads that one there, which is patched.
 			expect(existsSync(installs)).toBe(false);
 			expect(readFileSync(path.join(copy, 'server.ts'), 'utf8')).toContain(FLUXER_ENDPOINT_MARKER);
+			// Its folder trusted, and the repository's top, where Claude Code keys trust in a repository.
+			const state = JSON.parse(readFileSync(path.join(config, '.claude.json'), 'utf8'));
+			expect(state.projects[realpathSync(agent.mainFolder)]).toEqual({hasTrustDialogAccepted: true});
+			expect(state.projects[realpathSync(soloCrew)]).toEqual({hasTrustDialogAccepted: true});
+		});
+
+		it('installs the plugin for an agent whose folder is in workspace/ by a link to a folder outside it', async () => {
+			const soloCrew = path.join(deviceHome(), 'SoloCrew');
+			const {start, installs} = agentInRepository([{projectPath: soloCrew, enabled: true}]);
+			// workspace/ moved out, and linked back.
+			const outside = path.join(deviceHome(), 'Work');
+			renameSync(path.join(soloCrew, 'workspace'), outside);
+			symlinkSync(outside, path.join(soloCrew, 'workspace'));
+			await expect(start()).resolves.toMatchObject({problem: null});
+			// claude in that folder finds no repository: the Steward's copy isn't loaded there.
+			const main = realpathSync(path.join(outside, 'Writer'));
+			expect(JSON.parse(readFileSync(installs, 'utf8'))).toEqual([{projectPath: main, enabled: true}]);
 		});
 
 		it('installs the plugin for an agent in a repository of its own there, where the Steward’s isn’t loaded', async () => {

@@ -30,7 +30,13 @@ import {AgentForm, isMine} from '@app/features/solocrew/components/CreateAgentFo
 import {DeviceStewardForm} from '@app/features/solocrew/components/DeviceStewardForm';
 import {DevicesPage, deviceLabel, useDevices} from '@app/features/solocrew/components/Devices';
 import styles from '@app/features/solocrew/components/SoloCrewSettingsModal.module.css';
-import {type DeviceInstall, deviceInstalls, type InstallFailure} from '@app/features/solocrew/DeviceInstalls';
+import {
+	type DeviceInstall,
+	deviceInstalls,
+	gitInstall,
+	type InstallFailure,
+	stillMissing,
+} from '@app/features/solocrew/DeviceInstalls';
 import {deviceStewardSetup, residentMark} from '@app/features/solocrew/DeviceStewardSetup';
 import {forumConversion, oldChannelName} from '@app/features/solocrew/ForumConversion';
 import {newBots} from '@app/features/solocrew/NewBots';
@@ -492,16 +498,6 @@ function NewDeviceConfigModal({device, onCreate}: {device: AgentDevice; onCreate
 }
 
 /**
- * Whether what `install` was for is still missing on the device by `checked`: git isn't among `missing`,
- * as nothing waits for it, and Homebrew's install was for tmux, or for git, which it brings.
- */
-function stillMissing(checked: SoloCrewCheck, install: DeviceInstall): boolean {
-	if (install === 'git') return checked.git === false;
-	if (install === 'homebrew') return checked.missing.includes('tmux') || checked.git === false;
-	return checked.missing.includes(install);
-}
-
-/**
  * What a device's installs say in the form: the one running there, and why the last one failed while
  * its tool is still missing, or no check says otherwise. Shown with the config's check, and on its own
  * while the device's configs can't be read, so a form opened during an install says so either way.
@@ -697,13 +693,7 @@ export const ClaudeConfigChoice = observer(function ClaudeConfigChoice({
 				/>
 			)),
 		);
-	// git on the device comes from brew, or with Homebrew's own install, which brings Apple's Command Line
-	// Tools; none here while tmux's line above offers that install already.
-	let gitInstall: DeviceInstall | null = null;
-	if (checked?.git === false) {
-		if (checked.homebrew !== false) gitInstall = 'git';
-		else if (!checked.missing.includes('tmux')) gitInstall = 'homebrew';
-	}
+	const gitBy = gitInstall(checked);
 	return (
 		<>
 			<h3 className={styles.heading} data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.heading">
@@ -858,7 +848,7 @@ export const ClaudeConfigChoice = observer(function ClaudeConfigChoice({
 							{i18n._(M.GIT_WITH_HOMEBREW_DESCRIPTOR, {device: device.name})}
 						</p>
 					)}
-					{gitInstall !== null && (
+					{gitBy !== null && (
 						<div
 							className={styles.actions}
 							data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.git-install"
@@ -866,12 +856,12 @@ export const ClaudeConfigChoice = observer(function ClaudeConfigChoice({
 							<Button
 								variant="secondary"
 								small
-								submitting={installing === gitInstall}
-								disabled={disabled || (installing !== null && installing !== gitInstall)}
-								onClick={() => (gitInstall === 'homebrew' ? installHomebrew(device) : install(device, 'git'))}
+								submitting={installing === gitBy}
+								disabled={disabled || (installing !== null && installing !== gitBy)}
+								onClick={() => (gitBy === 'homebrew' ? installHomebrew(device) : install(device, 'git'))}
 								data-flx="solocrew.solo-crew-settings-modal.claude-config-choice.button.install-git"
 							>
-								{i18n._(INSTALL_BUTTONS[gitInstall], {device: device.name})}
+								{i18n._(INSTALL_BUTTONS[gitBy], {device: device.name})}
 							</Button>
 						</div>
 					)}
@@ -918,11 +908,12 @@ interface PageProps {
 
 const FolderPage = observer(({desktop, state, onState}: PageProps) => {
 	const {i18n} = useLingui();
-	// What Install git came to: Apple's installer opened, which runs on its own, or why it couldn't.
-	const [installer, setInstaller] = useState<{readonly error: string | null} | null>(null);
-	const [checking, setChecking] = useState(false);
+	// What Install git came to: Apple's installer opening, opened (it runs on its own), or why it couldn't.
+	const [installer, setInstaller] = useState<'opening' | {readonly error: string | null} | null>(null);
+	// Check again running, or failed: the git line still says what the last reading found.
+	const [checking, setChecking] = useState<'running' | 'failed' | null>(null);
 	const installGit = async () => {
-		setInstaller(null);
+		setInstaller('opening');
 		try {
 			await desktop.installGit();
 			setInstaller({error: null});
@@ -932,16 +923,18 @@ const FolderPage = observer(({desktop, state, onState}: PageProps) => {
 	};
 	// Reading the state makes the folder a repository once git is there.
 	const checkAgain = async () => {
-		setChecking(true);
+		setChecking('running');
 		try {
 			onState(await desktop.state());
+			setChecking(null);
 		} catch {
-			// The line keeps saying what the last reading found.
-		} finally {
-			setChecking(false);
+			setChecking('failed');
 		}
 	};
 	const {git} = state;
+	let gitLine = i18n._(M.FOLDER_GIT_REPOSITORY_DESCRIPTOR);
+	if (git.state === 'missing') gitLine = i18n._(M.FOLDER_GIT_MISSING_DESCRIPTOR);
+	else if (git.state === 'failed') gitLine = i18n._(M.FOLDER_GIT_FAILED_DESCRIPTOR, {reason: git.reason});
 	return (
 		<section className={styles.section} data-flx="solocrew.solo-crew-settings-modal.folder-page.section">
 			<h3 className={styles.heading} data-flx="solocrew.solo-crew-settings-modal.folder-page.heading">
@@ -963,18 +956,25 @@ const FolderPage = observer(({desktop, state, onState}: PageProps) => {
 					{i18n._(M.CHANGE_FOLDER_DESCRIPTOR)}
 				</Button>
 			</div>
-			{git.state === 'repository' ? (
-				<p className={styles.description} data-flx="solocrew.solo-crew-settings-modal.folder-page.git">
-					{i18n._(M.FOLDER_GIT_REPOSITORY_DESCRIPTOR)}
-				</p>
-			) : (
+			<p
+				className={git.state === 'repository' ? styles.description : styles.problem}
+				role="status"
+				data-flx="solocrew.solo-crew-settings-modal.folder-page.git"
+			>
+				{gitLine}
+			</p>
+			{git.state !== 'repository' && (
 				<>
-					<p className={styles.problem} data-flx="solocrew.solo-crew-settings-modal.folder-page.git-problem">
-						{git.state === 'missing'
-							? i18n._(M.FOLDER_GIT_MISSING_DESCRIPTOR)
-							: i18n._(M.FOLDER_GIT_FAILED_DESCRIPTOR, {reason: git.reason ?? ''})}
-					</p>
-					{git.state === 'missing' && installer !== null && (
+					{checking === 'failed' && (
+						<p
+							className={styles.problem}
+							role="alert"
+							data-flx="solocrew.solo-crew-settings-modal.folder-page.git-check-failed"
+						>
+							{i18n._(M.STATE_FAILED_DESCRIPTOR)}
+						</p>
+					)}
+					{git.state === 'missing' && installer !== null && installer !== 'opening' && (
 						<p
 							className={installer.error === null ? styles.description : styles.problem}
 							role={installer.error === null ? 'status' : 'alert'}
@@ -990,6 +990,7 @@ const FolderPage = observer(({desktop, state, onState}: PageProps) => {
 							<Button
 								variant="secondary"
 								small
+								submitting={installer === 'opening'}
 								onClick={installGit}
 								data-flx="solocrew.solo-crew-settings-modal.folder-page.button.install-git"
 							>
@@ -999,7 +1000,7 @@ const FolderPage = observer(({desktop, state, onState}: PageProps) => {
 						<Button
 							variant="secondary"
 							small
-							submitting={checking}
+							submitting={checking === 'running'}
 							onClick={checkAgain}
 							data-flx="solocrew.solo-crew-settings-modal.folder-page.button.check-git"
 						>

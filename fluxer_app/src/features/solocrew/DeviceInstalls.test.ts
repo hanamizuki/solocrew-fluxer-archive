@@ -2,8 +2,12 @@
 
 import assert from 'node:assert/strict';
 import {describe, it} from 'node:test';
-import {deviceInstalls} from '@app/features/solocrew/DeviceInstalls';
-import type {SoloCrewDesktopAPI, SoloCrewHomebrewInstall} from '@fluxer/desktop_ipc/src/SoloCrewContract';
+import {deviceInstalls, gitInstall, stillMissing} from '@app/features/solocrew/DeviceInstalls';
+import type {
+	SoloCrewCheck,
+	SoloCrewDesktopAPI,
+	SoloCrewHomebrewInstall,
+} from '@fluxer/desktop_ipc/src/SoloCrewContract';
 import {reaction, spy} from 'mobx';
 
 const PASSWORD = 'correct horse battery staple';
@@ -141,5 +145,36 @@ describe('device installs', () => {
 			mac.calls.map(({password}) => password),
 			[PASSWORD, PASSWORD, PASSWORD],
 		);
+	});
+});
+
+describe('what an install on a device is for', () => {
+	const check = (missing: SoloCrewCheck['missing'], homebrew: boolean, git: boolean): SoloCrewCheck => ({
+		missing,
+		loggedIn: true,
+		subscription: null,
+		pluginInstalled: true,
+		loginCommand: 'claude',
+		homebrew,
+		git,
+	});
+
+	it('installs git with brew, or with Homebrew’s own install without Homebrew, unless tmux’s line offers that', () => {
+		assert.equal(gitInstall(null), null);
+		assert.equal(gitInstall(check([], true, true)), null);
+		assert.equal(gitInstall(check([], true, false)), 'git');
+		assert.equal(gitInstall(check(['tmux'], true, false)), 'git');
+		assert.equal(gitInstall(check([], false, false)), 'homebrew');
+		assert.equal(gitInstall(check(['tmux'], false, false)), null);
+	});
+
+	it('says what an install was for is still missing: git apart from `missing`, and Homebrew’s for tmux or git', () => {
+		assert.equal(stillMissing(check([], true, false), 'git'), true);
+		assert.equal(stillMissing(check(['tmux'], true, true), 'git'), false);
+		assert.equal(stillMissing(check([], false, false), 'homebrew'), true);
+		assert.equal(stillMissing(check(['tmux'], false, true), 'homebrew'), true);
+		assert.equal(stillMissing(check([], true, true), 'homebrew'), false);
+		assert.equal(stillMissing(check(['claude'], true, false), 'claude'), true);
+		assert.equal(stillMissing(check([], true, false), 'claude'), false);
 	});
 });

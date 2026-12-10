@@ -126,7 +126,7 @@ vi.mock('@electron/main/SoloCrewRemote', async (importOriginal) => ({
 vi.mock('@electron/main/SoloCrewGit', async (importOriginal) => ({
 	...(await importOriginal<typeof import('@electron/main/SoloCrewGit')>()),
 	installGit: vi.fn(),
-	makeRepository: vi.fn(async () => ({state: 'repository', reason: null})),
+	makeRepository: vi.fn(async () => ({state: 'repository'})),
 }));
 
 const platform = Object.getOwnPropertyDescriptor(process, 'platform');
@@ -240,12 +240,12 @@ describe('registerSoloCrewHandlers', () => {
 	it('makes the SoloCrew folder a repository with it, and says whether it is one', async () => {
 		vi.mocked(makeRepository).mockClear();
 		const state = (await handlers.get(SOLOCREW_CHANNELS.state)?.({trusted: true})) as SoloCrewState;
-		expect(state.git).toEqual({state: 'repository', reason: null});
+		expect(state.git).toEqual({state: 'repository'});
 		expect(makeRepository).toHaveBeenCalledWith(WORKSPACE);
 		// Without git, every reading of the state tries again, as once git is installed.
-		vi.mocked(makeRepository).mockResolvedValueOnce({state: 'missing', reason: null});
+		vi.mocked(makeRepository).mockResolvedValueOnce({state: 'missing'});
 		await expect(handlers.get(SOLOCREW_CHANNELS.state)?.({trusted: true})).resolves.toMatchObject({
-			git: {state: 'missing', reason: null},
+			git: {state: 'missing'},
 		});
 		// A folder picked is made one as soon as it is.
 		const picked = path.join(home, 'Picked', 'SoloCrew');
@@ -1448,8 +1448,8 @@ describe('Stewards on devices', () => {
 	});
 
 	it('makes a paired device’s SoloCrew folder a repository when asked, and says whether it is one', async () => {
-		vi.mocked(repositoryOnDevice).mockReset().mockResolvedValueOnce({state: 'missing', reason: null});
-		await expect(call(SOLOCREW_CHANNELS.deviceGit, STUDIO.id)).resolves.toEqual({state: 'missing', reason: null});
+		vi.mocked(repositoryOnDevice).mockReset().mockResolvedValueOnce({state: 'missing'});
+		await expect(call(SOLOCREW_CHANNELS.deviceGit, STUDIO.id)).resolves.toEqual({state: 'missing'});
 		expect(vi.mocked(repositoryOnDevice).mock.calls.map((args) => args[2])).toEqual([STUDIO]);
 		await expect(call(SOLOCREW_CHANNELS.deviceGit, randomUUID())).rejects.toThrow('Unknown device');
 		await expect(call(SOLOCREW_CHANNELS.deviceGit, 'local')).rejects.toThrow('Invalid device');

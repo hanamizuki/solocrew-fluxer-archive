@@ -86,11 +86,11 @@ vi.mock('@electron/main/SoloCrewDevices', async (importOriginal) => ({
 // here only the calls.
 vi.mock('@electron/main/SoloCrewRemote', async (importOriginal) => ({
 	...(await importOriginal<typeof import('@electron/main/SoloCrewRemote')>()),
-	repositoryOnDevice: vi.fn(async () => ({state: 'repository', reason: null})),
+	repositoryOnDevice: vi.fn(async () => ({state: 'repository'})),
 }));
 vi.mock('@electron/main/SoloCrewGit', async (importOriginal) => ({
 	...(await importOriginal<typeof import('@electron/main/SoloCrewGit')>()),
-	makeRepository: async () => ({state: 'repository', reason: null}),
+	makeRepository: async () => ({state: 'repository'}),
 }));
 
 // The device scripts run here as on a device, so they need macOS's /usr/bin/lockf. Read at import,
@@ -503,7 +503,7 @@ describe.skipIf(!DEVICE_SCRIPTS)('pairing', () => {
 			.mockClear()
 			.mockImplementationOnce(async () => {
 				recorded.push(await devices());
-				return {state: 'repository', reason: null};
+				return {state: 'repository'};
 			});
 		const pairing = await pair(STUDIO);
 		expect(pairing).toMatchObject({

@@ -40,7 +40,7 @@ function stateWith(agents: ReadonlyArray<SoloCrewAgent>): SoloCrewState {
 		agents,
 		stewards: [],
 		resident: null,
-		git: {state: 'repository', reason: null},
+		git: {state: 'repository'},
 	};
 }
 

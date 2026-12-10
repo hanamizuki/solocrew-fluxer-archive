@@ -433,9 +433,10 @@ function DeviceRow({
 		setGit(null);
 		if (reach !== 'reachable') return;
 		let shown = true;
+		// Not asked at all, rather than a folder git can't make a repository: the device went out of reach.
 		desktop.deviceGit(device.id).then(
 			(result) => shown && setGit(result),
-			(error: unknown) => shown && setGit({state: 'failed', reason: errorReason(error)}),
+			() => shown && setReach('failed'),
 		);
 		return () => {
 			shown = false;
@@ -464,7 +465,7 @@ function DeviceRow({
 				<p className={styles.problem} data-flx="solocrew.devices.device-row.git">
 					{git.state === 'missing'
 						? i18n._(M.DEVICE_GIT_MISSING_DESCRIPTOR, {name: device.name})
-						: i18n._(M.DEVICE_GIT_FAILED_DESCRIPTOR, {name: device.name, reason: git.reason ?? ''})}
+						: i18n._(M.DEVICE_GIT_FAILED_DESCRIPTOR, {name: device.name, reason: git.reason})}
 				</p>
 			)}
 			<p className={styles.description} data-flx="solocrew.devices.device-row.host-key-label">

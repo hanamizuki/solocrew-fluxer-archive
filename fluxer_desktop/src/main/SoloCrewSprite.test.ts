@@ -1778,6 +1778,11 @@ describe('checking and starting the Steward, with every command answered by the 
 			await expect(startAlpha(paths)).resolves.toMatchObject({problem: null});
 			expect(patched(steward)).toBe(true);
 			expect(installsOrEnables()).toEqual([]);
+			// Its folder trusted, and the repository's top, where Claude Code keys trust in a repository.
+			const state = JSON.parse(readFileSync(path.join(config(), '.claude.json'), 'utf8'));
+			expect(Object.keys(state.projects).sort()).toEqual(
+				[realpathSync(alpha()), realpathSync(path.join(root, 'SoloCrew'))].sort(),
+			);
 		});
 
 		it('takes an agent’s copy for the Steward once the SoloCrew folder is a repository', async () => {

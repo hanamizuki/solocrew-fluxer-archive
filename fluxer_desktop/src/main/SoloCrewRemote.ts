@@ -55,6 +55,7 @@ import {
 	TOOLS,
 	tmuxArgument,
 	tmuxTarget,
+	trustedFolders,
 	type WindowOwner,
 	windowArgs,
 } from '@electron/main/SoloCrewSprite';
@@ -137,17 +138,25 @@ echo "$id"`;
 const CHANGE_LOCK = `/usr/bin/lockf -k -t ${WINDOW_LOCK_SECONDS} "$HOME/.solocrew/.windows-lock"`;
 const CHANGE_WINDOWS = `${CHANGE_LOCK} /bin/sh -c "$windows" solocrew`;
 
-// Shared by the scripts and the login script: the nearest folder at or above $1 (absolute) with a .git
-// in it, a folder or a linked worktree's file, as Claude Code finds a folder's checkout, where it keeps
-// that folder's local settings; printed as its real path, nothing outside one. Each step up cuts the last
-// name off, / last (as ''), without starting a program.
+// Shared by the scripts and the login script: where Claude Code keeps the local settings of the folder
+// $1 (absolute), as it finds it from that folder's real path: the nearest folder at or above it with a
+// .git in it, a folder or a linked worktree's file; outside one, the folder itself. Printed as a real
+// path, as /bin/pwd spells it on disk (the shell's own pwd keeps the spelling it was given). Each step up
+// cuts the last name off, / last (as ''), without starting a program.
+// ponytail: a linked worktree counts as a checkout of its own here, where this Mac counts its main
+// checkout as Claude Code does: a worktree's folder gets a plugin copy of its own.
 const CHECKOUT = `checkout() (
-	c=$1
-	while :; do
-		if [ -d "$c/.git" ] || [ -f "$c/.git" ]; then cd -P "${'$'}{c:-/}" 2>/dev/null && pwd -P; exit; fi
-		case $c in */*) c=${'$'}{c%/*} ;; *) exit 1 ;; esac
+	s=$(cd -P "$1" 2>/dev/null && /bin/pwd -P) || s=$1
+	c=$s
+	until [ -d "$c/.git" ] || [ -f "$c/.git" ]; do
+		case $c in */*) c=${'$'}{c%/*} ;; *) printf '%s' "$s"; exit ;; esac
 	done
+	cd -P "${'$'}{c:-/}" 2>/dev/null && /bin/pwd -P
 )`;
+
+// The settings files of the folders given (shell words) that claude reads there: each one's own.
+const projectSettingsIn = (...folders: ReadonlyArray<string>) =>
+	folders.flatMap((folder) => PROJECT_SETTINGS.map((file) => `"${folder}/${file}"`)).join(' ');
 
 // Shared by every script. `say` prints a value, `section` starts a block of output (claude's JSON is
 // pretty-printed, so none of its lines is a mark), `finish` says the script ran to its end. Tools are
@@ -169,12 +178,14 @@ find_tool() {
 }
 # git as this Mac looks for its own (SoloCrewGit's findGit): /usr/bin/git while Apple's Command Line Tools,
 # or Xcode, are there with a git in them, as $xcode_select says, else the first other git in the tool
-# folders. /usr/bin/git is never run without them: it opens Apple's installer on that Mac's screen instead.
+# folders (looked for only then), never /usr/bin/git by another name or a link to it. /usr/bin/git is
+# never run without them: it opens Apple's installer on that Mac's screen instead.
 find_git() (
 	x=$("$xcode_select" -p 2>/dev/null) && [ -f "$x/usr/bin/git" ] && [ -x "$x/usr/bin/git" ] && { printf /usr/bin/git; exit 0; }
+	[ -n "$search" ] || search=$(tools_path)
 	IFS=:; set -f
 	for d in $search; do
-		case $d in /usr/bin | /usr/bin/) ;; /*) if [ -f "$d/git" ] && [ -x "$d/git" ]; then printf '%s' "$d/git"; exit 0; fi ;; esac
+		case $d in /*) if [ -f "$d/git" ] && [ -x "$d/git" ] && ! [ "$d/git" -ef /usr/bin/git ]; then printf '%s' "$d/git"; exit 0; fi ;; esac
 	done
 	exit 1
 )
@@ -182,28 +193,46 @@ find_git() (
 # the one command, never exported: the tmux server a start opens, and the agents in it, keep them.
 plain_git() { GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 "$@"; }
 ${CHECKOUT}
+# Whether git reads ~/SoloCrew as the top of its own work tree: the same folder, whatever its spelling.
+repo_top() { repo_t=$(plain_git "$repo_g" -C "$repo_d" rev-parse --show-toplevel 2>/dev/null) && [ -n "$repo_t" ] && [ "$repo_t" -ef "$repo_d" ]; }
 # ~/SoloCrew made a git repository unless it is the top of one already, which is left as it is: one git
-# init from a template whose config turns on core.untrackedCache and core.fsmonitor and whose info/exclude
-# holds the rules ($rules), so a repository made there never lacks them. No .gitignore and no commit: the
-# device's history starts when it joins the shared repository, which brings the tracked .gitignore. Sets
-# git_state (repository, missing or failed) and git_reason; its other variables start with repo_.
+# init from a template whose config turns on core.untrackedCache (and core.fsmonitor, on a git whose
+# daemon has its macOS fixes, as SoloCrewGit's fsmonitorDaemon says) and whose info/exclude holds the
+# rules ($rules), so a repository made there never lacks them. No .gitignore and no commit: the device's
+# history starts when it joins the shared repository, which brings the tracked .gitignore. Never the
+# home folder or one holding it. A login script an older app left is replaced first ($boot): the
+# repository changes which settings claude reads in the folders in it, which that one doesn't check.
+# Sets git_state (repository, missing or failed) and git_reason; its other variables start with repo_.
 repository() {
 	git_state=failed git_reason=
 	repo_d="$HOME/SoloCrew"
 	mkdir -p "$repo_d" 2>/dev/null
 	repo_g=$(find_git) || { git_state=missing; return 0; }
-	repo_t=$(plain_git "$repo_g" -C "$repo_d" rev-parse --show-toplevel 2>/dev/null) &&
-		[ "$(cd -P "$repo_t" 2>/dev/null && pwd -P)" = "$(cd -P "$repo_d" 2>/dev/null && pwd -P)" ] && { git_state=repository; return 0; }
+	repo_top && { git_state=repository; return 0; }
+	repo_r=$(cd -P "$repo_d" 2>/dev/null && /bin/pwd -P) && repo_h=$(cd -P "$HOME" 2>/dev/null && /bin/pwd -P) ||
+		{ git_reason="$repo_d isn’t a folder"; return 0; }
+	case $repo_h/ in "$repo_r"/*)
+		git_reason="$repo_d is, or holds, the home folder, which SoloCrew doesn’t make a git repository"; return 0 ;;
+	esac
 	if [ -e "$repo_d/.git" ] || [ -L "$repo_d/.git" ]; then
 		git_reason="$repo_d/.git is there, but git doesn’t read it as a repository"; return 0
 	fi
+	if [ -n "$boot" ] && [ -f "$HOME/.solocrew/start-agents.sh" ] && ! put "$HOME/.solocrew/start-agents.sh" 700 "$boot"; then
+		git_reason='Couldn’t update the script that starts agents at login'; return 0
+	fi
+	repo_f=
+	case $(plain_git "$repo_g" version --build-options 2>/dev/null) in
+		'git version 2.'4[89]*fsmonitor--daemon* | 'git version 2.'[5-9][0-9]*fsmonitor--daemon* | 'git version '[3-9]*fsmonitor--daemon*) repo_f=1 ;;
+	esac
 	repo_w=$(mktemp -d) || { git_reason='Couldn’t make a temporary folder'; return 0; }
 	if mkdir "$repo_w/info" && printf '%s' "$rules" > "$repo_w/info/exclude" &&
-		printf '[core]\n\tuntrackedCache = true\n\tfsmonitor = true\n' > "$repo_w/config"; then
+		{ printf '[core]\n\tuntrackedCache = true\n'; [ -z "$repo_f" ] || printf '\tfsmonitor = true\n'; } > "$repo_w/config"; then
 		# On main by symbolic-ref, which any git knows, rather than init's --initial-branch (2.28).
 		git_reason=$({ plain_git "$repo_g" -c init.defaultObjectFormat=sha1 -c init.defaultRefFormat=files init -q --template="$repo_w" "$repo_d" &&
 			plain_git "$repo_g" -C "$repo_d" symbolic-ref HEAD refs/heads/main; } 2>&1 >/dev/null) && git_state=repository git_reason=
 	fi
+	# Another run (pairing's, the Devices tab's, a start's) may have made it a moment before.
+	[ "$git_state" = repository ] || ! repo_top || git_state=repository git_reason=
 	git_reason=$(printf '%s\n' "$git_reason" | tail -n 1)
 	rm -rf -- "${'$'}{repo_w:?}"
 }
@@ -319,7 +348,7 @@ section values
 say home "$HOME"
 search=$(tools_path)
 tmux=$(find_tool tmux); claude=$(find_tool claude); brew=$(find_tool brew)
-say tmux "$tmux"; say claude "$claude"; say brew "$brew"; say git "$(find_git)"
+say tmux "$tmux"; say claude "$claude"; say brew "$brew"; say git_path "$(find_git)"
 if [ -n "$claude" ] && [ -d "$config" ]; then
 	say folder 1
 	section auth; claude_run auth status 2>/dev/null
@@ -361,9 +390,9 @@ if [ "$tool" = git ]; then say path "$(find_git)"; else say path "$(find_tool "$
 finish`;
 
 // The device's SoloCrew folder made a git repository unless it is one, right after pairing and when the
-// Devices tab shows the device; a start does the same in INSPECT.
-const REPOSITORY = `probe=$1 brew_dirs=$2 xcode_select=$3 rules=$4
-search=$(tools_path)
+// Devices tab shows the device; a start does the same in INSPECT. The login shell's PATH is read only
+// while the Command Line Tools are missing there.
+const REPOSITORY = `probe=$1 brew_dirs=$2 xcode_select=$3 rules=$4 boot=$5
 repository
 section values
 say git "$git_state"
@@ -533,13 +562,14 @@ finish`;
 
 // What a start needs to know before it changes anything: the window, the tools, the sign-in, bun, the
 // main folder, the plugin (from the main folder, as claude would load it there), every copy of it in
-// the config's cache, the checkout the main folder is in and the one each listed copy's folder is in,
-// the settings files whose \`env\` reaches its sessions there (the config's, the Mac's managed settings,
-// the main folder's own and its checkout's), and Claude's state file (links followed, eight at most). A
-// Steward's folder comes empty: it runs in the SoloCrew folder there, made when missing, as this Mac
-// makes its own, and said as `workspace`. First of all, as part of every start, the SoloCrew folder
-// there is made a git repository (`repository`); whether that worked is said, and the start goes on.
-const INSPECT = String.raw`probe=$1 brew_dirs=$2 socket=$3 session=$4 agent=$5 format=$6 config=$7 main=$8 managed=$9 xcode_select=${'$'}{10} rules=${'$'}{11}
+// the config's cache, the main folder's checkout (where Claude Code keeps its trust and local settings)
+// and the folders of the copies it lists that are in that checkout too, the settings files whose \`env\`
+// reaches its sessions there (the config's, the Mac's managed settings, the main folder's own and its
+// checkout's), and Claude's state file (links followed, eight at most). A Steward's folder comes empty:
+// it runs in the SoloCrew folder there, made when missing, as this Mac makes its own, and said as
+// `workspace`. First of all, as part of every start, the SoloCrew folder there is made a git
+// repository (`repository`); whether that worked is said, and the start goes on.
+const INSPECT = String.raw`probe=$1 brew_dirs=$2 socket=$3 session=$4 agent=$5 format=$6 config=$7 main=$8 managed=$9 xcode_select=${'$'}{10} rules=${'$'}{11} boot=${'$'}{12}
 [ -n "$main" ] || { main="$HOME/SoloCrew"; mkdir -p "$main"; }
 search=$(tools_path)
 # Before the plugin is listed, so it is listed, installed and turned on as claude will load it there.
@@ -565,7 +595,8 @@ if [ -n "$list" ] && pl=$(mktemp); then
 	printf '%s' "$list" > "$pl"
 	i=0
 	while id=$(plutil -extract "$i.id" raw -o - "$pl" 2>/dev/null); do
-		[ "$id" = '${DISCORD_PLUGIN}' ] && pp=$(plutil -extract "$i.projectPath" raw -o - "$pl" 2>/dev/null) && say project "$pp$tab$(checkout "$pp")"
+		[ "$id" = '${DISCORD_PLUGIN}' ] && pp=$(plutil -extract "$i.projectPath" raw -o - "$pl" 2>/dev/null) &&
+			[ "$(checkout "$pp")" = "$main_root" ] && say same_checkout "$pp"
 		i=$((i + 1))
 	done
 	rm -f -- "$pl"
@@ -577,8 +608,7 @@ if [ -n "$claude" ] && [ -d "$config" ]; then
 fi
 [ -n "$tmux" ] && status_sections
 copies
-settings_root=$main_root; [ -n "$settings_root" ] || settings_root=$main
-for f in "$config/settings.json" "$managed" ${[...PROJECT_SETTINGS.map((file) => `"$main/${file}"`), ...PROJECT_SETTINGS.map((file) => `"$settings_root/${file}"`)].join(' ')}; do
+for f in "$config/settings.json" "$managed" ${projectSettingsIn('$main', '$main_root')}; do
 	[ -f "$f" ] && { section "settings:$f"; /usr/bin/base64 < "$f"; }
 done
 state_body
@@ -706,8 +736,8 @@ verified() (
 	. "$1"
 	window=$5 config=$6
 	skip() { echo "$(date): $window not started: $1; start it from the SoloCrew app" >> "$log"; exit 1; }
-	root=$(checkout "$main") || root=$main
-	for f in "$config/settings.json" "${MANAGED_SETTINGS}" ${[...PROJECT_SETTINGS.map((file) => `"$main/${file}"`), ...PROJECT_SETTINGS.map((file) => `"$root/${file}"`)].join(' ')}; do
+	root=$(checkout "$main")
+	for f in "$config/settings.json" "${MANAGED_SETTINGS}" ${projectSettingsIn('$main', '$root')}; do
 		if grep -Eqs 'CLAUDE_CODE_PLUGIN_(DIRS|SEED_DIR|CACHE_DIR)' "$f"; then skip "$f names a folder Claude Code loads plugins from"; fi
 	done
 	l=$(mktemp) || exit 1
@@ -1061,46 +1091,29 @@ function pluginCopies(answer: Answer): Array<PluginCopy> {
 	});
 }
 
-/** The checkout the main folder is in there, and the one each listed copy's folder is in, as INSPECT said. */
-interface Checkouts {
-	readonly main: string;
-	readonly of: ReadonlyMap<string, string>;
-}
-
-function checkoutsFrom(answer: Answer): Checkouts {
-	const of = new Map<string, string>();
-	for (const line of answer.values.get('project') ?? []) {
-		const at = line.indexOf('\t');
-		if (at > 0) of.set(line.slice(0, at), line.slice(at + 1));
-	}
-	return {main: first(answer, 'main_checkout'), of};
-}
-
 /**
  * Whether the plugin is installed for the main folder, and turned on there: a copy that is the user's,
  * one installed for that folder, or one installed for another folder of its checkout (the SoloCrew
  * folder's, once it is a repository, for an agent in workspace/), among `copies`, as claude loads them
  * there; one claude lists without its files is none, and is installed again, as this Mac's start does.
  * Whichever copy claude loads there is patched (every copy in the config's cache and every one it lists
- * is), so unlike this Mac's own start, the copies that may load aren't told apart.
- * ponytail: a checkout is the nearest .git, a linked worktree not counted as its main checkout as this
- * Mac counts it: never a copy claude wouldn't load there, but a worktree's folder gets one of its own.
+ * is), so unlike this Mac's own start, the copies that may load aren't told apart. `sameCheckout` holds
+ * the folders INSPECT found in the main folder's checkout.
  */
 function pluginHere(
 	answer: Answer,
 	realMain: string,
 	copies: ReadonlyArray<PluginCopy>,
-	checkouts: Checkouts,
+	sameCheckout: ReadonlySet<string>,
 ): {readonly installed: boolean; readonly enabled: boolean} {
 	const entries = (discordPluginEntries(answer.sections.get('plugins') ?? '') ?? []).filter((entry) =>
 		copies.some((copy) => copy.path === `${entry.installPath}/server.ts`),
 	);
-	const sameCheckout = (folder: string) => checkouts.main !== '' && checkouts.of.get(folder) === checkouts.main;
 	const here = entries.find(
 		(entry) =>
 			typeof entry.projectPath !== 'string' ||
 			entry.projectPath.normalize('NFC') === realMain ||
-			sameCheckout(entry.projectPath),
+			sameCheckout.has(entry.projectPath),
 	);
 	return {installed: here !== undefined, enabled: here !== undefined && here.enabled !== false};
 }
@@ -1108,7 +1121,7 @@ function pluginHere(
 /** Whether a device's SoloCrew folder is a git repository, as `repository` there said. */
 function gitFrom(answer: Answer): SoloCrewGit {
 	const state = first(answer, 'git');
-	if (state === 'repository' || state === 'missing') return {state, reason: null};
+	if (state === 'repository' || state === 'missing') return {state};
 	return {state: 'failed', reason: first(answer, 'git_reason') || 'git couldn’t make it a repository'};
 }
 
@@ -1133,8 +1146,7 @@ async function loadableCopies(
 /** Onboarding marked complete and the main folder trusted in Claude's state file as `answer` read it. */
 function preparedState(
 	answer: Answer,
-	realMain: string,
-	trust: boolean,
+	trusted: ReadonlyArray<string>,
 ): {text: string; sum: string; mode: string} | null {
 	const kind = first(answer, 'state_kind');
 	if (kind !== 'missing' && kind !== 'file') {
@@ -1152,7 +1164,7 @@ function preparedState(
 			return null;
 		}
 	}
-	const merged = mergeClaudeStateData(data, realMain, trust);
+	const merged = mergeClaudeStateData(data, trusted);
 	if (merged === 'unchanged' || merged === 'invalid') return null;
 	return {
 		text: `${JSON.stringify(merged, null, 2)}\n`,
@@ -1173,11 +1185,12 @@ async function prepareStateOnDevice(
 	realMain: string,
 	inspected: Answer,
 ): Promise<void> {
-	// Claude Code never trusts the home folder itself for good.
-	const trust = realMain !== first(inspected, 'real_home').normalize('NFC');
+	// The main folder and its checkout, where Claude Code keys trust; never the home folder itself.
+	const checkout = first(inspected, 'main_checkout').normalize('NFC') || null;
+	const trusted = trustedFolders(realMain, checkout, first(inspected, 'real_home').normalize('NFC'));
 	let read: Answer = inspected;
 	for (let attempt = 0; attempt < 3; attempt += 1) {
-		const state = preparedState(read, realMain, trust);
+		const state = preparedState(read, trusted);
 		if (state === null) return;
 		const values = [claudeConfig, state.sum, state.text, state.mode];
 		const answer = await askDevice(tools, paths, device, STATE, values, TIMEOUTS.windows);
@@ -1214,8 +1227,18 @@ export async function startOnDevice(
 		device,
 		INSPECT,
 		[
-			...[PROBE_SCRIPT, setting.brewDirs, socket, session, owner.value, PANE_FORMAT, claudeConfig, folder],
-			...[MANAGED_SETTINGS, setting.xcodeSelect, GIT_RULES],
+			PROBE_SCRIPT,
+			setting.brewDirs,
+			socket,
+			session,
+			owner.value,
+			PANE_FORMAT,
+			claudeConfig,
+			folder,
+			MANAGED_SETTINGS,
+			setting.xcodeSelect,
+			GIT_RULES,
+			START_AGENTS_SCRIPT,
 		],
 		TIMEOUTS.start,
 	);
@@ -1250,8 +1273,8 @@ export async function startOnDevice(
 	let copies = await loadableCopies(tools, paths, device, inspected);
 	// Read once: installing or turning the plugin on there changes no copy's folder, and a copy installed
 	// for the main folder counts as its own.
-	const checkouts = checkoutsFrom(inspected);
-	const plugin = pluginHere(inspected, realMain, copies, checkouts);
+	const sameCheckout = new Set(inspected.values.get('same_checkout') ?? []);
+	const plugin = pluginHere(inspected, realMain, copies, sameCheckout);
 	const needBun = first(inspected, 'bun') === '';
 	let action = '';
 	if (!plugin.installed) action = 'install';
@@ -1268,7 +1291,7 @@ export async function startOnDevice(
 		if (!prepared.ok) return notAnswered(prepared);
 		if (needBun && first(prepared, 'bun') === '') return failedStatus('bun-install-failed');
 		copies = await loadableCopies(tools, paths, device, prepared);
-		const after = pluginHere(prepared, realMain, copies, checkouts);
+		const after = pluginHere(prepared, realMain, copies, sameCheckout);
 		if (!after.installed || !after.enabled) return failedStatus('plugin-install-failed');
 	}
 	if (copies.length === 0) throw new Error('The Discord plugin isn’t in the Claude config’s plugin folder');
@@ -1399,7 +1422,7 @@ export async function checkOnDevice(
 	const missing = TOOLS.filter((tool) => first(answer, tool) === '');
 	const loginCommand = deviceLoginCommand(tools, paths, device, first(answer, 'home'), claudeConfig, claude);
 	// Said apart from `missing`: nothing waits for git.
-	const there = {homebrew: first(answer, 'brew') !== '', git: first(answer, 'git') !== ''};
+	const there = {homebrew: first(answer, 'brew') !== '', git: first(answer, 'git_path') !== ''};
 	if (claude === '')
 		return {missing, loggedIn: null, subscription: null, pluginInstalled: null, loginCommand, ...there};
 	if (first(answer, 'folder') !== '1') {
@@ -1420,7 +1443,7 @@ export async function repositoryOnDevice(
 	device: SoloCrewDeviceRecord,
 	setting: DeviceSetting = DEVICE_SETTING,
 ): Promise<SoloCrewGit> {
-	const values = [PROBE_SCRIPT, setting.brewDirs, setting.xcodeSelect, GIT_RULES];
+	const values = [PROBE_SCRIPT, setting.brewDirs, setting.xcodeSelect, GIT_RULES, START_AGENTS_SCRIPT];
 	const answer = await askDevice(tools, paths, device, REPOSITORY, values);
 	if (!answer.ok) throw new Error(`Couldn’t reach ${device.name}: ${answer.reason}`);
 	return gitFrom(answer);

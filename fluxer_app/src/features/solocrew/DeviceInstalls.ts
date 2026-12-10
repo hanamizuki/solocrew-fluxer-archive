@@ -8,6 +8,7 @@
 
 import {errorReason} from '@app/features/solocrew/SpriteSetup';
 import type {
+	SoloCrewCheck,
 	SoloCrewDesktopAPI,
 	SoloCrewDeviceTool,
 	SoloCrewHomebrewInstall,
@@ -19,6 +20,27 @@ import {makeAutoObservable, runInAction} from 'mobx';
  * which brings Apple's Command Line Tools, and git with them.
  */
 export type DeviceInstall = SoloCrewDeviceTool | 'homebrew';
+
+/**
+ * Whether what `install` was for is still missing on the device by `checked`: git isn't among `missing`,
+ * as nothing waits for it, and Homebrew's install was for tmux, or for git, which it brings.
+ */
+export function stillMissing(checked: SoloCrewCheck, install: DeviceInstall): boolean {
+	if (install === 'git') return checked.git === false;
+	if (install === 'homebrew') return checked.missing.includes('tmux') || checked.git === false;
+	return checked.missing.includes(install);
+}
+
+/**
+ * What installs git on a device by `checked`: brew, with Homebrew there, else Homebrew's own install,
+ * which brings Apple's Command Line Tools; none while git is there, or while tmux is missing too, whose
+ * line offers Homebrew's install already.
+ */
+export function gitInstall(checked: SoloCrewCheck | null): DeviceInstall | null {
+	if (checked?.git !== false) return null;
+	if (checked.homebrew !== false) return 'git';
+	return checked.missing.includes('tmux') ? null : 'homebrew';
+}
 
 /** How an install ended: as installing Homebrew can, or `error` when the Mac app gave an error instead. */
 type InstallOutcome = SoloCrewHomebrewInstall['outcome'] | 'error';

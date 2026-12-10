@@ -22,6 +22,7 @@ import path from 'node:path';
 import {
 	ensureRepository,
 	findGit,
+	fsmonitorDaemon,
 	GIT_RULES,
 	type GitSetting,
 	gitEnvironment,
@@ -115,7 +116,26 @@ describe('finding git', () => {
 		// xcode-select can still name their folder once its git is gone.
 		await expect(findGit(async () => `${stubFolder}/:${brew}`, setting(deleted))).resolves.toBe(path.join(brew, 'git'));
 		await expect(findGit(async () => stubFolder, setting(missing))).resolves.toBeNull();
+		// Nor by another name: its folder spelled another way, or a link to it in another folder.
+		const linked = path.join(path.dirname(brew), 'linked');
+		mkdirSync(linked);
+		symlinkSync(stub, path.join(linked, 'git'));
+		const others = [`${stubFolder}//`, path.join(stubFolder, '..', 'usr-bin'), linked].join(':');
+		await expect(findGit(async () => others, setting(missing))).resolves.toBeNull();
 		expect(existsSync(ran)).toBe(false);
+	});
+
+	it('turns on fsmonitor for a git whose daemon has its macOS fixes, 2.48 on', () => {
+		const built = (version: string, daemon: boolean) =>
+			`git version ${version}\ncpu: arm64\n${daemon ? 'feature: fsmonitor--daemon\n' : ''}`;
+		expect(fsmonitorDaemon(built('2.54.0', true))).toBe(true);
+		expect(fsmonitorDaemon(built('2.48.1', true))).toBe(true);
+		expect(fsmonitorDaemon(built('3.0.0', true))).toBe(true);
+		// Apple's Command Line Tools have shipped 2.39 for years.
+		expect(fsmonitorDaemon(built('2.39.5 (Apple Git-154)', true))).toBe(false);
+		expect(fsmonitorDaemon(built('2.50.1', false))).toBe(false);
+		expect(fsmonitorDaemon(built('2.24.3', false))).toBe(false);
+		expect(fsmonitorDaemon('')).toBe(false);
 	});
 
 	it('opens Apple’s installer, and says why when it can’t', async () => {
@@ -126,16 +146,14 @@ describe('finding git', () => {
 			opens,
 			`#!/bin/sh\necho "$@" > '${asked}'\necho 'xcode-select: note: install requested for command line developer tools'\n`,
 		);
-		await expect(installGit({xcodeSelect: opens, stub: '/nowhere/git'})).resolves.toBeUndefined();
+		await expect(installGit(opens)).resolves.toBeUndefined();
 		expect(readFileSync(asked, 'utf8')).toBe('--install\n');
 		const refuses = path.join(folder, 'xcode-select-refuses');
 		executable(
 			refuses,
 			`#!/bin/sh\necho 'xcode-select: note: Command line tools are already installed.' >&2\nexit 1\n`,
 		);
-		await expect(installGit({xcodeSelect: refuses, stub: '/nowhere/git'})).rejects.toThrow(
-			'xcode-select: note: Command line tools are already installed.',
-		);
+		await expect(installGit(refuses)).rejects.toThrow('xcode-select: note: Command line tools are already installed.');
 	});
 });
 
@@ -150,7 +168,7 @@ describe.skipIf(GIT === undefined)('making the SoloCrew folder a repository', ()
 		vi.stubEnv('GIT_AUTHOR_NAME', 'Someone Else');
 		vi.stubEnv('GIT_DIR', path.join(root, 'elsewhere'));
 		try {
-			await expect(ensureRepository(folder, gitPath)).resolves.toEqual({state: 'repository', reason: null});
+			await expect(ensureRepository(folder, gitPath)).resolves.toEqual({state: 'repository'});
 		} finally {
 			vi.unstubAllEnvs();
 		}
@@ -162,14 +180,19 @@ describe.skipIf(GIT === undefined)('making the SoloCrew folder a repository', ()
 		expect(git(folder, 'symbolic-ref', '--short', 'HEAD')).toBe('main');
 		expect(git(folder, 'rev-parse', '--show-toplevel')).toBe(folder);
 		expect(git(folder, 'config', '--local', '--get', 'core.untrackedCache')).toBe('true');
-		expect(git(folder, 'config', '--local', '--get', 'core.fsmonitor')).toBe('true');
+		const daemon = fsmonitorDaemon(execFileSync(gitPath, ['version', '--build-options'], {encoding: 'utf8'}));
+		const fsmonitor = spawnSync(gitPath, ['-C', folder, 'config', '--local', '--get', 'core.fsmonitor'], {
+			encoding: 'utf8',
+			env: gitEnvironment(),
+		});
+		expect(fsmonitor.stdout.trim()).toBe(daemon ? 'true' : '');
 		expect(git(folder, 'status', '--porcelain')).toBe('?? notes.md');
 		// Nothing left of where it was made.
 		expect(readdirSync(folder).sort()).toEqual(['.git', '.gitignore', 'notes.md']);
 		expect(existsSync(path.join(root, 'elsewhere'))).toBe(false);
 		// Asked again, it is one: left as it is.
 		const head = git(folder, 'rev-parse', 'HEAD');
-		await expect(ensureRepository(folder, gitPath)).resolves.toEqual({state: 'repository', reason: null});
+		await expect(ensureRepository(folder, gitPath)).resolves.toEqual({state: 'repository'});
 		expect(git(folder, 'rev-parse', 'HEAD')).toBe(head);
 	});
 
@@ -181,7 +204,7 @@ describe.skipIf(GIT === undefined)('making the SoloCrew folder a repository', ()
 		git(folder, 'commit', '-q', '-m', 'mine');
 		const head = git(folder, 'rev-parse', 'HEAD');
 		const config = readFileSync(path.join(folder, '.git', 'config'), 'utf8');
-		await expect(ensureRepository(folder, gitPath)).resolves.toEqual({state: 'repository', reason: null});
+		await expect(ensureRepository(folder, gitPath)).resolves.toEqual({state: 'repository'});
 		expect(git(folder, 'rev-parse', 'HEAD')).toBe(head);
 		expect(readFileSync(path.join(folder, '.git', 'config'), 'utf8')).toBe(config);
 		expect(existsSync(path.join(folder, '.gitignore'))).toBe(false);
@@ -196,7 +219,7 @@ describe.skipIf(GIT === undefined)('making the SoloCrew folder a repository', ()
 		const head = git(parent, 'rev-parse', 'HEAD');
 		const folder = path.join(parent, 'SoloCrew');
 		mkdirSync(folder);
-		await expect(ensureRepository(folder, gitPath)).resolves.toEqual({state: 'repository', reason: null});
+		await expect(ensureRepository(folder, gitPath)).resolves.toEqual({state: 'repository'});
 		expect(git(folder, 'rev-parse', '--show-toplevel')).toBe(folder);
 		expect(git(folder, 'ls-tree', '-r', '--name-only', 'HEAD')).toBe('.gitignore');
 		expect(git(parent, 'rev-parse', 'HEAD')).toBe(head);
@@ -207,30 +230,71 @@ describe.skipIf(GIT === undefined)('making the SoloCrew folder a repository', ()
 		writeFileSync(path.join(folder, '.gitignore'), 'build/');
 		await expect(ensureRepository(folder, gitPath)).resolves.toMatchObject({state: 'repository'});
 		expect(readFileSync(path.join(folder, '.gitignore'), 'utf8')).toBe(`build/\n\n${GIT_RULES}`);
+		// Byte for byte, whatever their encoding, and once: a .gitignore holding the rules already keeps them.
+		const bytes = Buffer.from([0x62, 0xe9, 0x0a]);
+		const latin = folderFor('kept-latin');
+		writeFileSync(path.join(latin, '.gitignore'), bytes);
+		await expect(ensureRepository(latin, gitPath)).resolves.toMatchObject({state: 'repository'});
+		expect(readFileSync(path.join(latin, '.gitignore'))).toEqual(Buffer.concat([bytes, Buffer.from(`\n${GIT_RULES}`)]));
+		const again = folderFor('kept-again');
+		writeFileSync(path.join(again, '.gitignore'), `mine/\n${GIT_RULES}`);
+		await expect(ensureRepository(again, gitPath)).resolves.toMatchObject({state: 'repository'});
+		expect(readFileSync(path.join(again, '.gitignore'), 'utf8')).toBe(`mine/\n${GIT_RULES}`);
+	});
+
+	it('never replaces a .gitignore it can’t read, or one that isn’t a plain file', async () => {
+		// root reads it anyway.
+		if (process.getuid?.() !== 0) {
+			const unreadable = folderFor('unreadable');
+			writeFileSync(path.join(unreadable, '.gitignore'), 'secret/\n');
+			chmodSync(path.join(unreadable, '.gitignore'), 0o000);
+			try {
+				await expect(ensureRepository(unreadable, gitPath)).resolves.toMatchObject({state: 'failed'});
+			} finally {
+				chmodSync(path.join(unreadable, '.gitignore'), 0o644);
+			}
+			expect(readFileSync(path.join(unreadable, '.gitignore'), 'utf8')).toBe('secret/\n');
+			expect(readdirSync(unreadable)).toEqual(['.gitignore']);
+		}
+		const linked = folderFor('linked-ignore');
+		writeFileSync(path.join(linked, 'shared-ignore'), 'shared/\n');
+		symlinkSync('shared-ignore', path.join(linked, '.gitignore'));
+		await expect(ensureRepository(linked, gitPath)).resolves.toEqual({
+			state: 'failed',
+			reason: 'The SoloCrew folder’s .gitignore isn’t a plain file, which SoloCrew doesn’t replace',
+		});
+		expect(readFileSync(path.join(linked, 'shared-ignore'), 'utf8')).toBe('shared/\n');
+		expect(readdirSync(linked).sort()).toEqual(['.gitignore', 'shared-ignore']);
 	});
 
 	it('leaves a .git git doesn’t read alone, and says so', async () => {
 		const folder = folderFor('broken');
 		writeFileSync(path.join(folder, '.git'), 'not a repository\n');
 		const made = await ensureRepository(folder, gitPath);
-		expect(made).toMatchObject({state: 'failed'});
-		expect(made.reason).toContain('has a .git that git doesn’t read as its repository');
+		expect(made.state === 'failed' && made.reason).toContain('has a .git that git doesn’t read as its repository');
 		expect(readFileSync(path.join(folder, '.git'), 'utf8')).toBe('not a repository\n');
 		expect(readdirSync(folder)).toEqual(['.git']);
 	});
 
-	it('never makes the home folder one', async () => {
+	it('never makes the home folder one, nor a folder holding it', async () => {
 		const home = folderFor('home');
-		await expect(ensureRepository(home, gitPath, home)).resolves.toEqual({
+		const refused = {
 			state: 'failed',
-			reason: 'The SoloCrew folder is your home folder, which SoloCrew doesn’t make a git repository',
-		});
+			reason: 'The SoloCrew folder is, or holds, your home folder, which SoloCrew doesn’t make a git repository',
+		};
+		await expect(ensureRepository(home, gitPath, home)).resolves.toEqual(refused);
 		expect(readdirSync(home)).toEqual([]);
+		mkdirSync(path.join(home, 'someone'));
+		await expect(ensureRepository(home, gitPath, path.join(home, 'someone'))).resolves.toEqual(refused);
+		expect(readdirSync(home)).toEqual(['someone']);
 	});
 
-	it('leaves nothing behind when a step fails, and an earlier try’s leftovers go', async () => {
+	it('leaves nothing behind when a step fails, and only removes what it made', async () => {
 		const folder = folderFor('fails');
 		writeFileSync(path.join(folder, 'notes.md'), 'hello\n');
+		// Named as SoloCrew names its own, but someone else's.
+		mkdirSync(path.join(folder, '.solocrew-git-new'));
+		writeFileSync(path.join(folder, '.solocrew-git-new', 'keep.md'), 'mine\n');
 		const failing = path.join(root, 'git-without-commits');
 		executable(
 			failing,
@@ -240,11 +304,35 @@ describe.skipIf(GIT === undefined)('making the SoloCrew folder a repository', ()
 			state: 'failed',
 			reason: 'fatal: no commit today',
 		});
-		expect(readdirSync(folder)).toEqual(['notes.md']);
-		// A try cut short before it moved the repository in left its folder there.
-		mkdirSync(path.join(folder, '.solocrew-git-new', '.git'), {recursive: true});
+		expect(readdirSync(folder).sort()).toEqual(['.solocrew-git-new', 'notes.md']);
 		await expect(ensureRepository(folder, gitPath)).resolves.toMatchObject({state: 'repository'});
-		expect(readdirSync(folder).sort()).toEqual(['.git', '.gitignore', 'notes.md']);
+		expect(readdirSync(folder).sort()).toEqual(['.git', '.gitignore', '.solocrew-git-new', 'notes.md']);
+		expect(readFileSync(path.join(folder, '.solocrew-git-new', 'keep.md'), 'utf8')).toBe('mine\n');
+	});
+
+	it('never touches the repository the folder is in once its own is gone midway', async () => {
+		const parent = folderFor('outer');
+		git(parent, 'init', '-q', '--initial-branch=trunk');
+		const config = readFileSync(path.join(parent, '.git', 'config'), 'utf8');
+		const folder = path.join(parent, 'SoloCrew');
+		mkdirSync(folder);
+		// Another try, or another build, removing this one's repository right after it is made.
+		const losing = path.join(root, 'git-losing-its-repository');
+		executable(
+			losing,
+			[
+				'#!/bin/sh',
+				'c= p=',
+				'for a; do [ "$p" = -C ] && c=$a; p=$a; done',
+				`case " $* " in *" symbolic-ref "*) case $c in '${parent}'/*) rm -rf -- "$c/.git" ;; esac ;; esac`,
+				`exec '${gitPath}' "$@"`,
+				'',
+			].join('\n'),
+		);
+		await expect(ensureRepository(folder, losing)).resolves.toMatchObject({state: 'failed'});
+		expect(git(parent, 'symbolic-ref', '--short', 'HEAD')).toBe('trunk');
+		expect(readFileSync(path.join(parent, '.git', 'config'), 'utf8')).toBe(config);
+		expect(readdirSync(folder)).toEqual([]);
 	});
 
 	it('tracks only what the rules allow, against the names a Steward’s Claude config holds', async () => {

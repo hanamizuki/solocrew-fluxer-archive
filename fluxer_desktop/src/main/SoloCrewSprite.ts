@@ -321,24 +321,25 @@ async function resolveToolchain(): Promise<Toolchain> {
 const STATUS_PROBE_TTL_MS = 60_000;
 let lastToolchain: {readonly at: number; readonly toolchain: Toolchain} | null = null;
 
+/** The last probe's toolchain while it is under a minute old. */
+function freshToolchain(): Toolchain | null {
+	const recent = lastToolchain;
+	return recent !== null && Date.now() - recent.at < STATUS_PROBE_TTL_MS ? recent.toolchain : null;
+}
+
 /** Status polls reuse a recent probe rather than start a login shell every few seconds. */
 export async function recentToolchain(): Promise<Toolchain> {
-	const recent = lastToolchain;
-	if (recent !== null && Date.now() - recent.at < STATUS_PROBE_TTL_MS && recent.toolchain.tools.tmux !== null) {
-		return recent.toolchain;
-	}
-	return resolveToolchain();
+	const fresh = freshToolchain();
+	return fresh !== null && fresh.tools.tmux !== null ? fresh : resolveToolchain();
 }
 
 /**
- * The login shell's PATH from a probe under a minute old, else a new one's. Unlike recentToolchain,
- * also while tmux is missing: looking for git at every read of the settings would otherwise start a
- * login shell each time on a Mac without the Command Line Tools.
+ * The login shell's PATH from a recent probe, else a new one's. Unlike recentToolchain, also while tmux
+ * is missing: looking for git at every read of the settings would otherwise start a login shell each
+ * time on a Mac without the Command Line Tools.
  */
 export async function recentPath(): Promise<string> {
-	const recent = lastToolchain;
-	if (recent !== null && Date.now() - recent.at < STATUS_PROBE_TTL_MS) return recent.toolchain.path;
-	return (await resolveToolchain()).path;
+	return (freshToolchain() ?? (await resolveToolchain())).path;
 }
 
 /** claude runs with the login shell's PATH, then SoloCrew's bin folder, where its own bun may be. */
@@ -391,12 +392,14 @@ interface InstalledPlugin {
 }
 
 /**
- * The checkout `folder` is in: the nearest folder at or above it with a .git in it, a folder or, for a
- * linked worktree, a file, as Claude Code finds one; null outside one. Claude Code keeps a folder's
- * local scope in that folder's .claude/settings.local.json.
+ * The checkout `folder` is in: the nearest folder at or above its real path with a .git in it, a folder
+ * or, for a linked worktree, a file, as Claude Code finds one from the folder it runs in; null outside
+ * one. Claude Code keeps a folder's local scope in that folder's .claude/settings.local.json.
  */
 async function checkoutOf(folder: string): Promise<{readonly root: string; readonly linked: boolean} | null> {
-	for (let current = folder; ; current = path.dirname(current)) {
+	// A link on the way (a linked workspace/, say) leads where claude, in the folder itself, looks.
+	const real = await fs.realpath(folder).catch(() => folder);
+	for (let current = real; ; current = path.dirname(current)) {
 		const git = await fs.stat(path.join(current, '.git')).catch(() => null);
 		// A .git folder is never read, only looked at: reading another project's files from the app
 		// can ask the user for access to the folder it is in.
@@ -1080,10 +1083,9 @@ async function withClaudeStateLock(
 
 export function mergeClaudeStateData(
 	data: Record<string, unknown>,
-	realWorkspace: string,
-	trustWorkspace: boolean,
+	trusted: ReadonlyArray<string>,
 ): Record<string, unknown> | 'unchanged' | 'invalid' {
-	if (!trustWorkspace) {
+	if (trusted.length === 0) {
 		return data.hasCompletedOnboarding === true ? 'unchanged' : {...data, hasCompletedOnboarding: true};
 	}
 	let projects: Record<string, unknown> = {};
@@ -1094,32 +1096,36 @@ export function mergeClaudeStateData(
 		}
 		projects = data.projects;
 	}
-	let project: Record<string, unknown> = {};
-	if (Object.hasOwn(projects, realWorkspace)) {
-		const entry = projects[realWorkspace];
+	const entries: Array<Record<string, unknown>> = [];
+	for (const folder of trusted) {
+		const entry = Object.hasOwn(projects, folder) ? projects[folder] : {};
 		if (!isPlainObject(entry)) {
 			logger.warn('Leaving the Claude state file untouched because the folder entry is not a JSON object');
 			return 'invalid';
 		}
-		project = entry;
+		entries.push(entry);
 	}
-	if (data.hasCompletedOnboarding === true && project.hasTrustDialogAccepted === true) return 'unchanged';
-	return {
-		...data,
-		hasCompletedOnboarding: true,
-		projects: {
-			...projects,
-			[realWorkspace]: {
-				...project,
-				hasTrustDialogAccepted: true,
-			},
-		},
-	};
+	if (data.hasCompletedOnboarding === true && entries.every((entry) => entry.hasTrustDialogAccepted === true)) {
+		return 'unchanged';
+	}
+	const trust = trusted.map((folder, at) => [folder, {...entries[at], hasTrustDialogAccepted: true}]);
+	return {...data, hasCompletedOnboarding: true, projects: {...projects, ...Object.fromEntries(trust)}};
 }
 
 /**
- * Marks onboarding complete and trusts the folder claude runs in (except the user's home directory
- * itself, which Claude Code never trusts persistently) in the active Claude state file.
+ * The folders whose trust Claude Code checks for a session in `realWorkspace`: the folder, and in a
+ * repository its top (a linked worktree's main checkout), where Claude Code keys trust, as the SoloCrew
+ * folder is for an agent in workspace/ once it is a repository. Never the home folder, which Claude Code
+ * never trusts for good.
+ */
+export function trustedFolders(realWorkspace: string, repository: string | null, realHome: string): Array<string> {
+	return [...new Set([realWorkspace, repository ?? realWorkspace])].filter((folder) => folder !== realHome);
+}
+
+/**
+ * Marks onboarding complete and trusts the folder claude runs in and, in a repository, its top (except
+ * the user's home directory itself, which Claude Code never trusts persistently) in the active Claude
+ * state file.
  */
 async function prepareClaudeStateFile(claudeConfig: string, workspace: string, homedir: string): Promise<void> {
 	try {
@@ -1128,18 +1134,18 @@ async function prepareClaudeStateFile(claudeConfig: string, workspace: string, h
 			resolveRealPath(workspace),
 			resolveRealPath(homedir),
 		]);
-		const trustWorkspace = realWorkspace !== realHome;
+		const trusted = trustedFolders(realWorkspace, await repositoryOf(realWorkspace), realHome);
 		const initial = await readStateObjectFile(stateFile);
 		if (initial === null) return;
 		if (initial.exists) {
-			const precheck = mergeClaudeStateData(initial.data, realWorkspace, trustWorkspace);
+			const precheck = mergeClaudeStateData(initial.data, trusted);
 			if (precheck === 'unchanged' || precheck === 'invalid') return;
 		}
 		await fs.mkdir(path.dirname(stateFile), {recursive: true, mode: 0o700});
 		const locked = await withClaudeStateLock(stateFile, async (stillOwned) => {
 			const loaded = await readStateObjectFile(stateFile);
 			if (loaded === null) return;
-			const merged = mergeClaudeStateData(loaded.data, realWorkspace, trustWorkspace);
+			const merged = mergeClaudeStateData(loaded.data, trusted);
 			if (merged === 'unchanged' || merged === 'invalid') return;
 			const published = await writeModePreservingAtomically(
 				loaded.target,

@@ -112,7 +112,7 @@ msgstr "安裝 git"
 #. Shown on the Folder tab after Install git opened Apple’s installer for the Command Line Tools.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "Apple’s installer opened in a window of its own. It takes a few minutes; check again once it’s done."
-msgstr "Apple 的安裝程式已在它自己的視窗開啟，需要幾分鐘；完成後請再次檢查。"
+msgstr "Apple 的安裝程式已在另一個視窗開啟，需要幾分鐘；完成後請再次檢查。"
 
 #. Shown on the Folder tab when Install git couldn’t open Apple’s installer. {reason} is what macOS said, in English.
 #: src/features/solocrew/SoloCrewMessages.ts
@@ -928,7 +928,7 @@ msgstr "{device} 上沒有安裝 tmux 要用的 Homebrew。這台 Mac 可以在�
 #. Shown when checking another Mac finds no git there. {device} is that Mac’s name; git is a program’s name, keep it as it is.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "git isn’t installed on {device}, so its SoloCrew folder isn’t a git repository yet. Agents and its Steward start there without it."
-msgstr "{device} 沒有安裝 git，所以它的 SoloCrew 資料夾還不是 git 儲存庫。agent 和它的小精靈不需要它也能在那裡啟動。"
+msgstr "{device} 沒有安裝 git，所以它的 SoloCrew 資料夾還不是 git 儲存庫。Agent 和它的小精靈沒有 git 也能在那裡啟動。"
 
 #. Shown under the line saying git is missing on another Mac that has no Homebrew either. {device} is that Mac’s name; Command Line Tools is the name of Apple’s developer tools, keep it as Apple does in your language.
 #: src/features/solocrew/SoloCrewMessages.ts

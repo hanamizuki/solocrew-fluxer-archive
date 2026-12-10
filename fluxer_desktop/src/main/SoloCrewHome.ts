@@ -393,17 +393,20 @@ export async function readSoloCrewConfig(
 	};
 }
 
-// The top-level keys this build reads; any other is a later build's.
-const CONFIG_KEYS = new Set([
-	'workspace',
-	'claudeConfigs',
-	'steward',
-	'sprite',
-	'agents',
-	'devices',
-	'stewards',
-	'resident',
-]);
+// The top-level keys this build reads, each of SoloCrewConfig's (the compiler holds them to it) and the
+// Steward's name on disk; any other is a later build's.
+const CONFIG_KEYS = new Set(
+	Object.keys({
+		workspace: true,
+		claudeConfigs: true,
+		sprite: true,
+		steward: true,
+		agents: true,
+		devices: true,
+		stewards: true,
+		resident: true,
+	} satisfies Record<keyof SoloCrewConfig | 'steward', true>),
+);
 
 /**
  * `record` with the fields its copy on disk has and it lacks: a later build's, put back unchanged. Every
@@ -427,8 +430,8 @@ function recordsKept(records: ReadonlyArray<{readonly id: string}>, onDisk: unkn
 /**
  * Writes config.json. What a later build wrote there, top-level keys and fields of the Steward, agent,
  * device and device Steward records this build doesn't know, is put back unchanged, so going back to an
- * older build and saving loses none of it. A record this build removed, or a key it no longer writes
- * (`resident`, say), stays gone.
+ * older build and saving loses none of it; a whole record this build can't read is dropped, as reading
+ * dropped it. A record this build removed, or a key it no longer writes (`resident`, say), stays gone.
  */
 export async function writeSoloCrewConfig(paths: SoloCrewPaths, config: SoloCrewConfig): Promise<void> {
 	await fs.mkdir(paths.home, {recursive: true, mode: 0o700});
