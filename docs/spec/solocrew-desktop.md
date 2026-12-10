@@ -1282,9 +1282,11 @@ status is asked for every five seconds, never while a request is pending.
 
 - Resident: every Steward that is set up (its bot token, crew and channel saved, and not one on a device
   whose new bot is yet to join its crew), this Mac's included, has Make resident, except the resident
-  one, which says Resident instead; a line under the list says
-  that the resident Steward runs the work only one Steward should do, such as keeping project forums in
-  step with the task files, so it should be on a Mac that stays on. Make resident moves the mark with
+  one, which says Resident instead; a line under the list says what the mark is for: the resident
+  Steward does the jobs only one Steward should do, so they aren't done twice (keeping project forums in
+  step with the task files, posting tasks that need the owner to their inbox, passing a decision card's
+  pick on to its agent); it belongs on a Mac that stays on, as those jobs stop while its Mac sleeps; one
+  Steward is resident at a time; and nothing uses the mark until those jobs arrive. Make resident moves the mark with
   one call (`setResident`), and the tab then shows the state the Mac app answers with; while it runs,
   every Make resident waits, and a refusal is said under the list, also after a visit to another tab
   meanwhile. Nothing is resident until the owner picks one. A Steward no longer set up, or whose device
