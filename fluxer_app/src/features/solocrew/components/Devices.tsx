@@ -42,6 +42,7 @@ import {
 	type SoloCrewDeviceProblem,
 	type SoloCrewDeviceReach,
 	type SoloCrewDeviceRecord,
+	type SoloCrewGit,
 	type SoloCrewKeyLeft,
 	THIS_MAC,
 } from '@fluxer/desktop_ipc/src/SoloCrewContract';
@@ -395,7 +396,8 @@ export function AddDeviceForm({desktop, onBack, onDone}: AddDeviceProps) {
 /**
  * A paired device, its host key fingerprint and whether this Mac can reach it now, asked when it shows
  * (without holding up the list) and again on request; what needs the user is said on a line of its own.
- * And Remove.
+ * Once it is reachable, whether its SoloCrew folder is a git repository, which asking makes it unless git
+ * is missing there. And Remove.
  */
 function DeviceRow({
 	desktop,
@@ -426,6 +428,19 @@ function DeviceRow({
 			shown = false;
 		};
 	}, [desktop, device.id, checks]);
+	const [git, setGit] = useState<SoloCrewGit | null>(null);
+	useEffect(() => {
+		setGit(null);
+		if (reach !== 'reachable') return;
+		let shown = true;
+		desktop.deviceGit(device.id).then(
+			(result) => shown && setGit(result),
+			(error: unknown) => shown && setGit({state: 'failed', reason: errorReason(error)}),
+		);
+		return () => {
+			shown = false;
+		};
+	}, [desktop, device.id, reach]);
 	const quiet = reach === null || reach === 'reachable' || reach === 'offline';
 	const label = i18n._(reach === null ? M.DEVICE_CHECKING_DESCRIPTOR : REACH_LABELS[reach]);
 	return (
@@ -445,12 +460,19 @@ function DeviceRow({
 					{label}
 				</p>
 			)}
+			{git !== null && git.state !== 'repository' && (
+				<p className={styles.problem} data-flx="solocrew.devices.device-row.git">
+					{git.state === 'missing'
+						? i18n._(M.DEVICE_GIT_MISSING_DESCRIPTOR, {name: device.name})
+						: i18n._(M.DEVICE_GIT_FAILED_DESCRIPTOR, {name: device.name, reason: git.reason ?? ''})}
+				</p>
+			)}
 			<p className={styles.description} data-flx="solocrew.devices.device-row.host-key-label">
 				{i18n._(M.DEVICE_HOST_KEY_DESCRIPTOR)}
 			</p>
 			<Command value={device.hostKey} data-flx="solocrew.devices.device-row.command" />
 			<div className={styles.actions} data-flx="solocrew.devices.device-row.actions">
-				{reach !== null && reach !== 'reachable' && (
+				{((reach !== null && reach !== 'reachable') || (git !== null && git.state !== 'repository')) && (
 					<Button
 						variant="secondary"
 						small

@@ -7,11 +7,18 @@
 // the Mac app and is never kept here.
 
 import {errorReason} from '@app/features/solocrew/SpriteSetup';
-import type {SoloCrewDesktopAPI, SoloCrewHomebrewInstall, SoloCrewTool} from '@fluxer/desktop_ipc/src/SoloCrewContract';
+import type {
+	SoloCrewDesktopAPI,
+	SoloCrewDeviceTool,
+	SoloCrewHomebrewInstall,
+} from '@fluxer/desktop_ipc/src/SoloCrewContract';
 import {makeAutoObservable, runInAction} from 'mobx';
 
-/** What a device's install button installs: a tool, or Homebrew and then tmux, on a Mac without Homebrew. */
-export type DeviceInstall = SoloCrewTool | 'homebrew';
+/**
+ * What a device's install button installs: a tool, or Homebrew and then tmux, on a Mac without Homebrew,
+ * which brings Apple's Command Line Tools, and git with them.
+ */
+export type DeviceInstall = SoloCrewDeviceTool | 'homebrew';
 
 /** How an install ended: as installing Homebrew can, or `error` when the Mac app gave an error instead. */
 type InstallOutcome = SoloCrewHomebrewInstall['outcome'] | 'error';
@@ -37,8 +44,11 @@ class DeviceInstallState {
 		makeAutoObservable(this, {installHomebrew: false}, {autoBind: true, deep: false});
 	}
 
-	/** Claude Code or tmux; nothing while another install runs here. How it ended, or null then. */
-	install(desktop: Pick<SoloCrewDesktopAPI, 'installOnDevice'>, tool: SoloCrewTool): Promise<InstallOutcome | null> {
+	/** Claude Code, tmux or git; nothing while another install runs here. How it ended, or null then. */
+	install(
+		desktop: Pick<SoloCrewDesktopAPI, 'installOnDevice'>,
+		tool: SoloCrewDeviceTool,
+	): Promise<InstallOutcome | null> {
 		if (this.running !== null) return Promise.resolve(null);
 		return this.track(
 			tool,

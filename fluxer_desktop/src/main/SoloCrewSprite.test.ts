@@ -1765,6 +1765,44 @@ describe('checking and starting the Steward, with every command answered by the 
 			expect([patched(inRepo), patched(own)]).toEqual([false, true]);
 		});
 
+		// The SoloCrew folder as SoloCrew makes it, a repository: every folder in it is in its checkout.
+		const soloCrewRepository = () => mkdirSync(path.join(root, 'SoloCrew', '.git'), {recursive: true});
+
+		it('takes the Steward’s copy for an agent in workspace/ once the SoloCrew folder is a repository', async () => {
+			const {paths} = fakeMac({tools: ['tmux', 'claude', 'bun']});
+			soloCrewRepository();
+			mkdirSync(alpha(), {recursive: true});
+			// Installed for the SoloCrew folder, where the Steward runs.
+			const steward = copyFor(path.join(root, 'SoloCrew'), true);
+			listing([steward]);
+			await expect(startAlpha(paths)).resolves.toMatchObject({problem: null});
+			expect(patched(steward)).toBe(true);
+			expect(installsOrEnables()).toEqual([]);
+		});
+
+		it('takes an agent’s copy for the Steward once the SoloCrew folder is a repository', async () => {
+			const {paths} = fakeMac({tools: ['tmux', 'claude', 'bun']});
+			soloCrewRepository();
+			const agent = copyFor(alpha(), true);
+			listing([agent]);
+			await expect(start(paths)).resolves.toMatchObject({problem: null});
+			expect(patched(agent)).toBe(true);
+			expect(installsOrEnables()).toEqual([]);
+		});
+
+		it('refuses an agent in workspace/ when the SoloCrew folder’s settings add plugin folders, once it is a repository', async () => {
+			const {paths} = fakeMac({tools: ['tmux', 'claude', 'bun']});
+			listing([copyFor(alpha(), true)]);
+			// Where claude keeps the local scope of every folder in the repository.
+			const local = path.join(root, 'SoloCrew', '.claude', 'settings.local.json');
+			mkdirSync(path.dirname(local), {recursive: true});
+			writeFileSync(local, JSON.stringify({env: {CLAUDE_CODE_PLUGIN_DIRS: '/Users/someone/plugins'}}));
+			// Not a repository yet: claude reads that file only in the SoloCrew folder itself.
+			await expect(startAlpha(paths)).resolves.toMatchObject({problem: null});
+			soloCrewRepository();
+			await expect(startAlpha(paths)).rejects.toThrow(`${local} sets other folders Claude Code loads plugins from`);
+		});
+
 		it('passes over a listed copy that is gone, as claude does', async () => {
 			const {paths} = fakeMac({tools: ['tmux', 'claude', 'bun']});
 			const gone = {id: DISCORD_PLUGIN, installPath: path.join(root, 'plugin-gone'), enabled: true};

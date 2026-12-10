@@ -89,6 +89,36 @@ msgstr "Agent"
 msgid "Change…"
 msgstr "變更…"
 
+#. Said under the SoloCrew folder on the Folder tab of SoloCrew settings when the folder is a git repository.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "It’s a git repository."
+msgstr "已經是 git 儲存庫。"
+
+#. Said under the SoloCrew folder on the Folder tab when git is missing on this Mac; buttons to install the Command Line Tools and to check again follow. Command Line Tools is the name of Apple’s developer tools, keep it as Apple does in your language.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "It isn’t a git repository yet: git isn’t installed on this Mac. Install Apple’s Command Line Tools, which include git, then check again. The Steward and agents run without it meanwhile."
+msgstr "還不是 git 儲存庫：這台 Mac 沒有安裝 git。請安裝內含 git 的 Apple Command Line Tools，然後再次檢查。在那之前，小精靈和 agent 照常執行。"
+
+#. Said under the SoloCrew folder on the Folder tab when it couldn’t be made a git repository; a button to check again follows. {reason} is why, in English.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "It isn’t a git repository: {reason}"
+msgstr "不是 git 儲存庫：{reason}"
+
+#. Button on the Folder tab that opens Apple’s installer for the Command Line Tools, which include git.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Install git"
+msgstr "安裝 git"
+
+#. Shown on the Folder tab after Install git opened Apple’s installer for the Command Line Tools.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Apple’s installer opened in a window of its own. It takes a few minutes; check again once it’s done."
+msgstr "Apple 的安裝程式已在它自己的視窗開啟，需要幾分鐘；完成後請再次檢查。"
+
+#. Shown on the Folder tab when Install git couldn’t open Apple’s installer. {reason} is what macOS said, in English.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Couldn’t open Apple’s installer: {reason}"
+msgstr "無法開啟 Apple 的安裝程式：{reason}"
+
 #. Under the community field of Create an Agent, when the user lost the permissions to add the bot or make its channel in the community a failed try used. {permissions} lists the permissions’ names as the permission settings show them.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "You can no longer create an agent in this community, which takes these permissions: {permissions}."
@@ -527,6 +557,16 @@ msgstr "無法新增 {name}。"
 msgid "Couldn’t check"
 msgstr "無法檢查"
 
+#. Shown for a device on the Devices tab when git is missing there. {name} is the Mac’s name; git is a program’s name, keep it as it is.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "git isn’t installed on {name}, so its SoloCrew folder isn’t a git repository yet. Creating an agent or a Steward there offers to install it."
+msgstr "{name} 沒有安裝 git，所以它的 SoloCrew 資料夾還不是 git 儲存庫。在那裡建立 agent 或小精靈時，可以順便安裝。"
+
+#. Shown for a device on the Devices tab when its SoloCrew folder couldn’t be made a git repository. {name} is the Mac’s name; {reason} is why, in English.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "The SoloCrew folder on {name} isn’t a git repository: {reason}"
+msgstr "{name} 上的 SoloCrew 資料夾不是 git 儲存庫：{reason}"
+
 #. Shown in Add a Device when the Mac app couldn’t ask Tailscale for the Macs. {reason} is the error, in English.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "Couldn’t look for Macs: {reason}"
@@ -835,7 +875,12 @@ msgstr "在 {device} 安裝 Claude Code"
 msgid "Install tmux on {device}"
 msgstr "在 {device} 安裝 tmux"
 
-#. Title of the confirmation before installing a tool on another Mac. {tool} is Claude Code or tmux; {device} is that Mac’s name.
+#. Button that installs git with Homebrew on another Mac over SSH, after a confirmation. {device} is that Mac’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Install git on {device}"
+msgstr "在 {device} 安裝 git"
+
+#. Title of the confirmation before installing a tool on another Mac. {tool} is Claude Code, tmux or git; {device} is that Mac’s name.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "Install {tool} on {device}?"
 msgstr "要在 {device} 安裝 {tool} 嗎？"
@@ -850,17 +895,22 @@ msgstr "這台 Mac 會透過 SSH，以 {device} 上的帳號在那裡下載並�
 msgid "This Mac runs brew install tmux on {device} over SSH. It can take a few minutes."
 msgstr "這台 Mac 會透過 SSH 在 {device} 執行 brew install tmux。可能需要幾分鐘。"
 
-#. Confirms installing Claude Code or tmux, or Homebrew and tmux, on another Mac.
+#. Body of the confirmation before installing git with Homebrew on another Mac. {device} is that Mac’s name. Keep the command as it is.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "This Mac runs brew install git on {device} over SSH. It can take a few minutes."
+msgstr "這台 Mac 會透過 SSH 在 {device} 執行 brew install git。可能需要幾分鐘。"
+
+#. Confirms installing Claude Code, tmux or git, or Homebrew and tmux, on another Mac.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "Install"
 msgstr "安裝"
 
-#. Shown while a tool is being installed on another Mac. {tool} is Claude Code or tmux; {device} is that Mac’s name.
+#. Shown while a tool is being installed on another Mac. {tool} is Claude Code, tmux or git; {device} is that Mac’s name.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "Installing {tool} on {device}…"
 msgstr "正在 {device} 安裝 {tool}…"
 
-#. Shown when installing a tool on another Mac failed. {tool} is Claude Code or tmux; {device} is that Mac’s name; {reason} is the installer’s last line, in English.
+#. Shown when installing a tool on another Mac failed. {tool} is Claude Code, tmux or git; {device} is that Mac’s name; {reason} is the installer’s last line, in English.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "Couldn’t install {tool} on {device}: {reason}"
 msgstr "無法在 {device} 安裝 {tool}：{reason}"
@@ -874,6 +924,16 @@ msgstr "在 {device} 安裝 Homebrew 和 tmux"
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "Homebrew, which tmux is installed with, isn’t on {device}. This Mac can install Homebrew there, with Apple’s Command Line Tools if they’re missing, then tmux: it asks once for the password of the account it uses on {device}, for the steps that need an administrator, and can take several minutes."
 msgstr "{device} 上沒有安裝 tmux 要用的 Homebrew。這台 Mac 可以在那裡安裝 Homebrew（缺少 Apple 的 Command Line Tools 時會一併安裝），再裝 tmux：開始前會詢問一次它在 {device} 上所用帳號的密碼，用在需要管理者權限的步驟，可能要花好幾分鐘。"
+
+#. Shown when checking another Mac finds no git there. {device} is that Mac’s name; git is a program’s name, keep it as it is.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "git isn’t installed on {device}, so its SoloCrew folder isn’t a git repository yet. Agents and its Steward start there without it."
+msgstr "{device} 沒有安裝 git，所以它的 SoloCrew 資料夾還不是 git 儲存庫。agent 和它的小精靈不需要它也能在那裡啟動。"
+
+#. Shown under the line saying git is missing on another Mac that has no Homebrew either. {device} is that Mac’s name; Command Line Tools is the name of Apple’s developer tools, keep it as Apple does in your language.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Installing Homebrew on {device} also installs Apple’s Command Line Tools, which include git."
+msgstr "在 {device} 安裝 Homebrew 時，也會一併安裝內含 git 的 Apple Command Line Tools。"
 
 #. Title of the dialog that asks for the password before installing Homebrew and tmux on another Mac. {device} is that Mac’s name.
 #: src/features/solocrew/SoloCrewMessages.ts

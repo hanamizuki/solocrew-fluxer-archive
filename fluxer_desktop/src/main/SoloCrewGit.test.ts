@@ -1,0 +1,322 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// fork: the SoloCrew folder made a git repository on this Mac, with this Mac's own git in folders the
+// test makes under the system's temporary folder: never the real SoloCrew folder or home folder. Where
+// git comes from is played by fakes, so the /usr/bin/git stub is never run here.
+
+import {execFileSync, spawnSync} from 'node:child_process';
+import {
+	chmodSync,
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	realpathSync,
+	rmSync,
+	writeFileSync,
+} from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {
+	ensureRepository,
+	findGit,
+	GIT_RULES,
+	type GitSetting,
+	gitEnvironment,
+	installGit,
+} from '@electron/main/SoloCrewGit';
+import {afterAll, describe, expect, it, vi} from 'vitest';
+
+vi.mock('@electron/common/Logger', () => ({createChildLogger: () => ({info() {}, warn() {}})}));
+
+const tmp = realpathSync(os.tmpdir());
+const root = realpathSync(mkdtempSync(path.join(tmp, 'solocrew-git-')));
+
+afterAll(() => {
+	// Only the folder this test made, right under the system's temporary folder.
+	if (path.dirname(root) === tmp && path.basename(root).startsWith('solocrew-git-')) {
+		rmSync(root, {recursive: true, force: true});
+	}
+});
+
+/** A new folder for one case, inside the test's own. */
+function folderFor(name: string): string {
+	const folder = path.join(root, name);
+	const inside = path.relative(root, folder);
+	if (inside === '' || inside.startsWith('..') || path.isAbsolute(inside)) throw new Error(`Not inside: ${folder}`);
+	rmSync(folder, {recursive: true, force: true});
+	mkdirSync(folder, {recursive: true});
+	return folder;
+}
+
+function executable(file: string, contents: string): void {
+	mkdirSync(path.dirname(file), {recursive: true});
+	writeFileSync(file, contents);
+	chmodSync(file, 0o755);
+}
+
+/** A git that runs: its Command Line Tools' while there are some, else Homebrew's; never the stub without them. */
+function realGit(): string | undefined {
+	if (process.platform !== 'darwin') return ['/usr/bin/git', '/usr/local/bin/git'].find((file) => existsSync(file));
+	if (spawnSync('/usr/bin/xcode-select', ['-p']).status === 0) return '/usr/bin/git';
+	return ['/opt/homebrew/bin/git', '/usr/local/bin/git'].find((file) => existsSync(file));
+}
+
+const GIT = realGit();
+
+/** git for the test's own checks: as SoloCrew's, without the user's settings or the fsmonitor daemon. */
+function git(folder: string, ...args: Array<string>): string {
+	const options = {encoding: 'utf8' as const, env: gitEnvironment()};
+	return execFileSync(GIT as string, ['-c', 'core.fsmonitor=false', '-C', folder, ...args], options).trim();
+}
+
+describe('finding git', () => {
+	/**
+	 * Where git comes from on a Mac, played by fakes: the stub, which notes when it runs, the folder of the
+	 * Command Line Tools with their git, xcode-select with and without them, and Homebrew's git.
+	 */
+	function fakes(name: string) {
+		const folder = folderFor(name);
+		const ran = path.join(folder, 'stub-ran');
+		const stub = path.join(folder, 'usr-bin', 'git');
+		executable(stub, `#!/bin/sh\ntouch '${ran}'\n`);
+		const tools = path.join(folder, 'CommandLineTools');
+		executable(path.join(tools, 'usr', 'bin', 'git'), '#!/bin/sh\n');
+		const present = path.join(folder, 'xcode-select-present');
+		executable(present, `#!/bin/sh\necho '${tools}'\n`);
+		const missing = path.join(folder, 'xcode-select-missing');
+		executable(
+			missing,
+			'#!/bin/sh\necho "xcode-select: error: unable to get active developer directory" >&2\nexit 2\n',
+		);
+		const empty = path.join(folder, 'Empty');
+		mkdirSync(empty);
+		const deleted = path.join(folder, 'xcode-select-deleted');
+		executable(deleted, `#!/bin/sh\necho '${empty}'\n`);
+		const brew = path.join(folder, 'homebrew', 'bin');
+		executable(path.join(brew, 'git'), '#!/bin/sh\n');
+		const setting = (xcodeSelect: string): GitSetting => ({xcodeSelect, stub});
+		return {stub, ran, present, missing, deleted, brew, setting};
+	}
+
+	it('runs the stub while the Command Line Tools are there, without reading the login shell’s PATH', async () => {
+		const {stub, present, setting} = fakes('clt');
+		const searchPath = vi.fn(async () => '/nowhere');
+		await expect(findGit(searchPath, setting(present))).resolves.toBe(stub);
+		expect(searchPath).not.toHaveBeenCalled();
+	});
+
+	it('takes another git on the PATH without them, Homebrew’s say, and never the stub, even first on the PATH', async () => {
+		const {stub, ran, missing, deleted, brew, setting} = fakes('homebrew');
+		const stubFolder = path.dirname(stub);
+		await expect(findGit(async () => `${stubFolder}:${brew}`, setting(missing))).resolves.toBe(path.join(brew, 'git'));
+		// xcode-select can still name their folder once its git is gone.
+		await expect(findGit(async () => `${stubFolder}/:${brew}`, setting(deleted))).resolves.toBe(path.join(brew, 'git'));
+		await expect(findGit(async () => stubFolder, setting(missing))).resolves.toBeNull();
+		expect(existsSync(ran)).toBe(false);
+	});
+
+	it('opens Apple’s installer, and says why when it can’t', async () => {
+		const folder = folderFor('install');
+		const asked = path.join(folder, 'asked');
+		const opens = path.join(folder, 'xcode-select');
+		executable(
+			opens,
+			`#!/bin/sh\necho "$@" > '${asked}'\necho 'xcode-select: note: install requested for command line developer tools'\n`,
+		);
+		await expect(installGit({xcodeSelect: opens, stub: '/nowhere/git'})).resolves.toBeUndefined();
+		expect(readFileSync(asked, 'utf8')).toBe('--install\n');
+		const refuses = path.join(folder, 'xcode-select-refuses');
+		executable(
+			refuses,
+			`#!/bin/sh\necho 'xcode-select: note: Command line tools are already installed.' >&2\nexit 1\n`,
+		);
+		await expect(installGit({xcodeSelect: refuses, stub: '/nowhere/git'})).rejects.toThrow(
+			'xcode-select: note: Command line tools are already installed.',
+		);
+	});
+});
+
+describe.skipIf(GIT === undefined)('making the SoloCrew folder a repository', () => {
+	const gitPath = GIT as string;
+
+	it('makes a folder one: the rules as its .gitignore and only commit, by SoloCrew, on main', async () => {
+		const folder = path.join(folderFor('new'), 'SoloCrew');
+		mkdirSync(folder);
+		writeFileSync(path.join(folder, 'notes.md'), 'hello\n');
+		// The app's own git variables, another author and another repository, don't reach it.
+		vi.stubEnv('GIT_AUTHOR_NAME', 'Someone Else');
+		vi.stubEnv('GIT_DIR', path.join(root, 'elsewhere'));
+		try {
+			await expect(ensureRepository(folder, gitPath)).resolves.toEqual({state: 'repository', reason: null});
+		} finally {
+			vi.unstubAllEnvs();
+		}
+		expect(readFileSync(path.join(folder, '.gitignore'), 'utf8')).toBe(GIT_RULES);
+		expect(git(folder, 'log', '--format=%an <%ae>|%cn <%ce>|%s')).toBe(
+			'SoloCrew <noreply@solocrew.invalid>|SoloCrew <noreply@solocrew.invalid>|What the SoloCrew folder’s repository leaves out',
+		);
+		expect(git(folder, 'ls-tree', '-r', '--name-only', 'HEAD')).toBe('.gitignore');
+		expect(git(folder, 'symbolic-ref', '--short', 'HEAD')).toBe('main');
+		expect(git(folder, 'rev-parse', '--show-toplevel')).toBe(folder);
+		expect(git(folder, 'config', '--local', '--get', 'core.untrackedCache')).toBe('true');
+		expect(git(folder, 'config', '--local', '--get', 'core.fsmonitor')).toBe('true');
+		expect(git(folder, 'status', '--porcelain')).toBe('?? notes.md');
+		// Nothing left of where it was made.
+		expect(readdirSync(folder).sort()).toEqual(['.git', '.gitignore', 'notes.md']);
+		expect(existsSync(path.join(root, 'elsewhere'))).toBe(false);
+		// Asked again, it is one: left as it is.
+		const head = git(folder, 'rev-parse', 'HEAD');
+		await expect(ensureRepository(folder, gitPath)).resolves.toEqual({state: 'repository', reason: null});
+		expect(git(folder, 'rev-parse', 'HEAD')).toBe(head);
+	});
+
+	it('leaves a folder that is its own repository exactly as it is', async () => {
+		const folder = folderFor('own');
+		git(folder, 'init', '-q');
+		writeFileSync(path.join(folder, 'notes.md'), 'mine\n');
+		git(folder, 'add', 'notes.md');
+		git(folder, 'commit', '-q', '-m', 'mine');
+		const head = git(folder, 'rev-parse', 'HEAD');
+		const config = readFileSync(path.join(folder, '.git', 'config'), 'utf8');
+		await expect(ensureRepository(folder, gitPath)).resolves.toEqual({state: 'repository', reason: null});
+		expect(git(folder, 'rev-parse', 'HEAD')).toBe(head);
+		expect(readFileSync(path.join(folder, '.git', 'config'), 'utf8')).toBe(config);
+		expect(existsSync(path.join(folder, '.gitignore'))).toBe(false);
+	});
+
+	it('gives a folder inside another repository one of its own', async () => {
+		const parent = folderFor('parent');
+		git(parent, 'init', '-q');
+		writeFileSync(path.join(parent, 'README.md'), 'parent\n');
+		git(parent, 'add', 'README.md');
+		git(parent, 'commit', '-q', '-m', 'parent');
+		const head = git(parent, 'rev-parse', 'HEAD');
+		const folder = path.join(parent, 'SoloCrew');
+		mkdirSync(folder);
+		await expect(ensureRepository(folder, gitPath)).resolves.toEqual({state: 'repository', reason: null});
+		expect(git(folder, 'rev-parse', '--show-toplevel')).toBe(folder);
+		expect(git(folder, 'ls-tree', '-r', '--name-only', 'HEAD')).toBe('.gitignore');
+		expect(git(parent, 'rev-parse', 'HEAD')).toBe(head);
+	});
+
+	it('keeps the lines of a .gitignore that was there, before the rules, which win where they differ', async () => {
+		const folder = folderFor('kept');
+		writeFileSync(path.join(folder, '.gitignore'), 'build/');
+		await expect(ensureRepository(folder, gitPath)).resolves.toMatchObject({state: 'repository'});
+		expect(readFileSync(path.join(folder, '.gitignore'), 'utf8')).toBe(`build/\n\n${GIT_RULES}`);
+	});
+
+	it('leaves a .git git doesn’t read alone, and says so', async () => {
+		const folder = folderFor('broken');
+		writeFileSync(path.join(folder, '.git'), 'not a repository\n');
+		const made = await ensureRepository(folder, gitPath);
+		expect(made).toMatchObject({state: 'failed'});
+		expect(made.reason).toContain('has a .git that git doesn’t read as its repository');
+		expect(readFileSync(path.join(folder, '.git'), 'utf8')).toBe('not a repository\n');
+		expect(readdirSync(folder)).toEqual(['.git']);
+	});
+
+	it('never makes the home folder one', async () => {
+		const home = folderFor('home');
+		await expect(ensureRepository(home, gitPath, home)).resolves.toEqual({
+			state: 'failed',
+			reason: 'The SoloCrew folder is your home folder, which SoloCrew doesn’t make a git repository',
+		});
+		expect(readdirSync(home)).toEqual([]);
+	});
+
+	it('leaves nothing behind when a step fails, and an earlier try’s leftovers go', async () => {
+		const folder = folderFor('fails');
+		writeFileSync(path.join(folder, 'notes.md'), 'hello\n');
+		const failing = path.join(root, 'git-without-commits');
+		executable(
+			failing,
+			`#!/bin/sh\nfor a; do [ "$a" = commit ] && { echo 'fatal: no commit today' >&2; exit 1; }; done\nexec '${gitPath}' "$@"\n`,
+		);
+		await expect(ensureRepository(folder, failing)).resolves.toEqual({
+			state: 'failed',
+			reason: 'fatal: no commit today',
+		});
+		expect(readdirSync(folder)).toEqual(['notes.md']);
+		// A try cut short before it moved the repository in left its folder there.
+		mkdirSync(path.join(folder, '.solocrew-git-new', '.git'), {recursive: true});
+		await expect(ensureRepository(folder, gitPath)).resolves.toMatchObject({state: 'repository'});
+		expect(readdirSync(folder).sort()).toEqual(['.git', '.gitignore', 'notes.md']);
+	});
+
+	it('tracks only what the rules allow, against the names a Steward’s Claude config holds', async () => {
+		const folder = folderFor('rules');
+		await expect(ensureRepository(folder, gitPath)).resolves.toMatchObject({state: 'repository'});
+		const files = [
+			// The names at the top of a Steward's Claude config folder on a Mac in use (names, not contents),
+			// with a file in each of its folders.
+			'harness/claude/steward/.claude.json',
+			'harness/claude/steward/.last-cleanup',
+			'harness/claude/steward/.last-update-result.json',
+			'harness/claude/steward/backups/.claude.json.backup',
+			'harness/claude/steward/cache/changelog.md',
+			'harness/claude/steward/history.jsonl',
+			'harness/claude/steward/plugins/installed_plugins.json',
+			'harness/claude/steward/projects/-Users-someone-SoloCrew/session.jsonl',
+			'harness/claude/steward/session-env/session/env',
+			'harness/claude/steward/sessions/session.json',
+			'harness/claude/steward/settings.json',
+			// What else a config can hold: a sign-in, local settings, instructions, skills (one with a key),
+			// agents, commands, hooks and output styles.
+			'harness/claude/steward/.credentials.json',
+			'harness/claude/steward/settings.local.json',
+			'harness/claude/steward/CLAUDE.md',
+			'harness/claude/steward/skills/tasks/SKILL.md',
+			'harness/claude/steward/skills/tasks/.env',
+			'harness/claude/steward/agents/reviewer.md',
+			'harness/claude/steward/commands/standup.md',
+			'harness/claude/steward/hooks/notify.sh',
+			'harness/claude/steward/output-styles/brief.md',
+			'harness/claude/writer/settings.json',
+			'harness/claude/writer/projects/session.jsonl',
+			// Another harness's folder isn't tracked yet.
+			'harness/codex/auth.json',
+			'harness/codex/config.toml',
+			// An agent's main folder: its work, but no local settings, keys or caches.
+			'workspace/scout/notes.md',
+			'workspace/scout/.claude/settings.json',
+			'workspace/scout/.claude/settings.local.json',
+			'workspace/scout/.env',
+			'workspace/scout/.env.local',
+			'workspace/scout/deploy.pem',
+			'workspace/scout/id_ed25519.pub',
+			'workspace/scout/node_modules/left-pad/index.js',
+			'workspace/scout/.venv/bin/python',
+			'workspace/scout/__pycache__/notes.pyc',
+			'workspace/scout/.cache/data',
+			'.DS_Store',
+			'tasks/inbox.md',
+		];
+		for (const file of files) {
+			mkdirSync(path.dirname(path.join(folder, file)), {recursive: true});
+			writeFileSync(path.join(folder, file), '');
+		}
+		expect(git(folder, 'ls-files', '--others', '--exclude-standard').split('\n').sort()).toEqual(
+			[
+				'harness/claude/steward/CLAUDE.md',
+				'harness/claude/steward/agents/reviewer.md',
+				'harness/claude/steward/commands/standup.md',
+				'harness/claude/steward/hooks/notify.sh',
+				'harness/claude/steward/output-styles/brief.md',
+				'harness/claude/steward/settings.json',
+				'harness/claude/steward/skills/tasks/SKILL.md',
+				'harness/claude/writer/settings.json',
+				'tasks/inbox.md',
+				'workspace/scout/.claude/settings.json',
+				'workspace/scout/notes.md',
+			].sort(),
+		);
+		// The rule that leaves a folder's local settings out, as git check-ignore -v names it.
+		const line = GIT_RULES.split('\n').indexOf('**/.claude/settings.local.json') + 1;
+		expect(git(folder, 'check-ignore', '-v', 'workspace/scout/.claude/settings.local.json')).toBe(
+			`.gitignore:${line}:**/.claude/settings.local.json\tworkspace/scout/.claude/settings.local.json`,
+		);
+	});
+});

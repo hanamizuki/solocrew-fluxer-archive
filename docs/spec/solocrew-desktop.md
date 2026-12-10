@@ -38,7 +38,11 @@ local half.
   application and user IDs, crew, channel, owner, the server's API address and whether it
   asks before each action, the paired devices (under `devices`; see Devices), the Stewards on
   them (under `stewards`) and which Steward is resident (under `resident`; see Stewards on
-  devices). It never holds a bot token or a password.
+  devices). It never holds a bot token or a password. A save keeps what a later build wrote
+  there and this one doesn't read: other top-level keys, and other fields of the Steward, an
+  agent, a device or a Steward on a device (matched by ID), so going back to an older build loses
+  none of it. A record or key this build removes stays removed, and a file that called the
+  Steward `sprite` is written with it under `steward`.
 - `data/steward/`, the state folder of Claude's Discord channel plugin: `.env` with
   `DISCORD_BOT_TOKEN` and `DISCORD_API_URL`, `access.json`, which lets only the owner
   through: by direct message on an allowlist, and in the Steward's channel without having
@@ -65,7 +69,9 @@ The Folder tab shows the SoloCrew folder, by default `~/SoloCrew`, and changes i
 folder picker. Like Dropbox, the folder is there as soon as the app knows it: the macOS app
 creates it when it starts, again whenever settings open, and a newly picked one right away.
 When it can't (a drive that isn't mounted, say), it logs that and settings still open, so
-the user can pick another folder. The Steward runs in this folder.
+the user can pick another folder. The Steward runs in this folder. Each time, it also makes the
+folder a git repository once git is there, and the tab says under the folder whether it is one
+(see The SoloCrew folder as a git repository).
 
 When the folder changes and a recorded Steward's Claude config sits inside the old one (as
 its own `harness/claude/steward` does; `~/.claude` never moves), the config follows to the same place in the new
@@ -76,6 +82,110 @@ inside the old folder's `workspace/`, `workspace/` itself included; extra folder
 else stay where they are. A main folder found at its new place follows only when it is a
 folder inside the new `workspace/` once symbolic links are resolved, as saving requires, and
 is saved as that folder; a link there that leads out leaves it at its old path.
+
+### The SoloCrew folder as a git repository
+
+The SoloCrew folder is a git repository, on this Mac and on every paired device, so its files can
+be committed there and the folder can later be synced between the Macs through git. Nothing waits
+for git: the Steward and agents run, here and on devices, whether it is there or not.
+
+- What is tracked: everything in the folder except what the rules below leave out, which is the
+  same on every Mac: sign-ins, conversation histories, caches and keys (`.env` and the like), and
+  every folder's local Claude Code settings (`.claude/settings.local.json`), which hold one Mac's
+  choices. A Claude config in `harness/claude/<name>/` is one config on every Mac with that name:
+  its instructions, settings and skills are shared, its sign-ins, conversations and caches never
+  are, so it is tracked by allowlist (`CLAUDE.md`, `settings.json`, `skills/`, `agents/`,
+  `commands/`, `hooks/`, `output-styles/`), and a file a later Claude Code adds to a config stays on
+  its Mac unless the rules name it. Other harnesses' folders aren't tracked yet. A repository inside
+  the folder (a project an agent works on, say) stays its own: git doesn't track its files. Which
+  folders each Mac keeps isn't chosen in these rules. A `.gitignore` further down can track a file
+  the rules leave out, as git allows.
+- The rules, after a comment that says what they are:
+
+  ```
+  /harness/*
+  !/harness/claude/
+  /harness/claude/*/*
+  !/harness/claude/*/CLAUDE.md
+  !/harness/claude/*/settings.json
+  !/harness/claude/*/skills/
+  !/harness/claude/*/agents/
+  !/harness/claude/*/commands/
+  !/harness/claude/*/hooks/
+  !/harness/claude/*/output-styles/
+  .env
+  .env.*
+  *.pem
+  *.key
+  *.p8
+  *.p12
+  id_rsa*
+  id_ed25519*
+  .credentials.json
+  **/.claude/settings.local.json
+  .DS_Store
+  node_modules/
+  __pycache__/
+  .cache/
+  .venv/
+  ```
+
+- git on this Mac: `/usr/bin/git` while `xcode-select -p` names Apple's Command Line Tools, or
+  Xcode, with a git in them; else the first other git on the login shell's PATH (Homebrew's, say).
+  `/usr/bin/git` is never run without them: it would open Apple's installer instead.
+- Whenever the macOS app makes sure the folder is there (when it starts, whenever settings read
+  its state, right after a folder is picked), once git is there it makes a folder that isn't the
+  top of its own work tree a repository: `git init` on `main`, the rules as its `.gitignore` (after
+  the lines of a `.gitignore` already there, so the rules win where they differ), one commit with
+  that file alone by `SoloCrew <noreply@solocrew.invalid>`, then `core.untrackedCache` and
+  `core.fsmonitor` turned on, as the folder can hold many thousands of files. It is made in a folder
+  of its own inside the SoloCrew folder (`.solocrew-git-new`) and then moved in, `.gitignore` first
+  and `.git` last, so a repository that appears there always has the rules as its first commit; what
+  a try cut short leaves there goes with the next. git runs without the account's own git settings
+  (global and system), hooks or signing, with SHA-1 objects and plain refs, and these steps don't
+  start the fsmonitor daemon. A folder that is the top of its own repository already is left
+  exactly as it is; a folder inside another repository gets one of its own; a `.git` git doesn't read
+  as the folder's repository is left alone; the home folder is never made one. What went wrong is
+  logged (the step, not the path) and said.
+- The Folder tab says under the folder that it is a git repository, or why not: git isn't installed
+  on this Mac, with Install git, which runs `xcode-select --install` (Apple's installer opens in a
+  window of its own and takes a few minutes; what `xcode-select` said shows when it can't), and
+  Check again, which reads the state again and so makes the folder a repository once git is there;
+  or what went wrong, with Check again.
+- On a device, git is looked for the same way (`/usr/bin/git` while `xcode-select -p` there names
+  the Command Line Tools with a git in them, else the first other git in the folders its tools are
+  looked for in, `/usr/bin` skipped). Its SoloCrew folder (`~/SoloCrew`, made 0700 when missing)
+  becomes a repository unless it is the top of one, by a fixed script: one `git init` from a
+  template whose config turns `core.untrackedCache` and `core.fsmonitor` on and whose
+  `info/exclude` holds the rules, then `main` as its branch, without the account's own git settings.
+  There is no `.gitignore` and no commit: the device's history starts when it joins the shared
+  repository, which brings the tracked `.gitignore`. Run again, it changes nothing, so rules a
+  later build changes don't rewrite a device's exclude made earlier. It runs right after pairing
+  (in the background; how it went is logged), at the start of every start of an agent or a Steward
+  there, before the plugin is looked at (a start that can't make it one logs that and goes on), and
+  when the Devices tab shows the device.
+- A device's check (Create an Agent, the form of a Steward on a device) says whether git is there,
+  apart from the tools a start waits for. The form then says git is missing and offers to install
+  it: with Homebrew there, `brew install git` over SSH after a confirmation, as tmux is installed;
+  without it, installing Homebrew brings the Command Line Tools, and git with them, so the form
+  says that and offers Homebrew's install (the line about tmux offers it when tmux is missing
+  too). The Devices tab says, once a device is reachable, when git is missing there or why its
+  folder isn't a repository, with Check again.
+- The Discord plugin in a repository: Claude Code keeps a folder's local scope in the
+  `.claude/settings.local.json` of its checkout (the nearest folder at or above it with a `.git`),
+  which every folder of the checkout reads. In the SoloCrew folder that is the SoloCrew folder's
+  own, so the plugin a start turns on there, for the Steward or for an agent in `workspace/`, is on
+  in every folder of it, and a manual Claude Code session there with a config that has the plugin
+  installed starts it too. Without a token it stops right away (it reads
+  `~/.claude/channels/discord/.env` and exits asking for `DISCORD_BOT_TOKEN`), and the session goes
+  on without it. A start counts a copy installed for another folder of the same checkout, the
+  Steward's for an agent in `workspace/` say, as one Claude Code loads there, so it installs no
+  other; a folder in a repository of its own inside the SoloCrew folder isn't in the same checkout.
+  On a device, the device says which checkout the main folder and each listed copy's folder are
+  in (the nearest `.git`, a linked worktree counting as a checkout of its own there, so such a
+  folder gets a copy of its own rather than share its main checkout's). The checks of the settings
+  that add plugin folders read the checkout's `.claude/settings.json` and
+  `.claude/settings.local.json` too (see Security).
 
 ### Setting up the Steward
 
@@ -188,7 +298,8 @@ through Claude's official Discord channel plugin.
   or `bin/` can't be created, it fails with that error. The app then creates the SoloCrew folder, installs the
   plugin into the config and turns it on for the SoloCrew folder only (Claude Code's local
   scope, kept in the `.claude/settings.local.json` of the folder, or of its git checkout when
-  it is in one), so the config's other sessions don't start it, patches the copy Claude Code
+  it is in one; once the SoloCrew folder is a repository, its own, which every folder in it
+  reads, see The SoloCrew folder as a git repository), so the config's other sessions don't start it, patches the copy Claude Code
   runs (under the config's `plugins/cache/`), and writes `.env` and `access.json`. Claude Code
   lists every folder's copy of the plugin, each under the real path of the folder it was
   installed for, NFC-normalized, and in a folder loads the first one listed that applies
@@ -832,7 +943,8 @@ the user can't see.
   `curl --disable`, so the account's `~/.curlrc` there, which could turn TLS checks off, isn't read.
 - A start, here or on a device, refuses a Claude config whose settings (`settings.json` in it,
   the Mac's managed settings, or the main folder's own `.claude/settings.json` and
-  `.claude/settings.local.json`) set `CLAUDE_CODE_PLUGIN_DIRS` or `CLAUDE_CODE_PLUGIN_SEED_DIR` in
+  `.claude/settings.local.json`, and those of its checkout when it is in one, as every folder of the
+  SoloCrew folder is once it is a repository) set `CLAUDE_CODE_PLUGIN_DIRS` or `CLAUDE_CODE_PLUGIN_SEED_DIR` in
   their `env` (a file that isn't JSON counts when it names either): claude would load plugins from folders it doesn't list as installed copies, where a Discord
   plugin isn't patched and would send the bot token to Discord. The window also unsets those
   variables, and `CLAUDE_CODE_PLUGIN_CACHE_DIR`, from the login shell's startup files.
@@ -876,7 +988,9 @@ tab).
   ssh's own refusal for that account and the host it was given, not the same words from
   the account's shell files), `offline` (the Mac isn't reachable, or Tailscale isn't up on this Mac),
   `key-refused`, `host-key-changed` or `failed`, with ssh's or the script's last error line
-  as its reason. A paired outcome carries the device's record. While Tailscale isn't connected on this Mac, a request fails
+  as its reason. A paired outcome carries the device's record; once the record is written, the
+  app makes the device's SoloCrew folder a git repository with its key, in the background (see
+  The SoloCrew folder as a git repository). While Tailscale isn't connected on this Mac, a request fails
   as `offline` before anything is made or sent. When the address now belongs to another
   node than the one named (another Mac took that name since discovery), it fails as
   `failed`, also before anything is made or sent; looking for Macs again shows the Mac that
@@ -1005,7 +1119,10 @@ and whether this Mac reaches it now: the tab asks the Mac app's status check onc
 Checking… until that answers (a check that fails counts as failed), and keeps a device it can't
 reach listed. Reachable and offline are said beside the address; anything else (Remote Login off,
 this Mac's key refused, another host key) on a line of its own with what to do, and a device that
-isn't reachable has Check again. Add a Device is there, also while there are none, and in the Add a
+isn't reachable has Check again. Once a device is reachable, the tab asks the Mac app to make its
+SoloCrew folder a git repository unless it is one, and says on a line of its own when git isn't
+installed there (creating an agent or a Steward there offers to install it) or why the folder isn't
+a repository, with Check again. Add a Device is there, also while there are none, and in the Add a
 crew dialog next to Create an Agent (an instance in single-community mode hides that dialog, so
 there only the tab offers it); both open the same form.
 
@@ -1076,7 +1193,7 @@ here, with the same window, values and plugin patch.
 - Claude configs: a device offers its SoloCrew folder's own (`~/SoloCrew/harness/claude/steward`,
   listed before it exists), `~/.claude` when it exists, the other folders in
   `~/SoloCrew/harness/claude/`, and those its agents and its Steward use. The check runs there as here and also
-  says whether Homebrew is there. Over SSH the device's keychain is locked, so `claude auth login`
+  says whether Homebrew and git are there (see The SoloCrew folder as a git repository). Over SSH the device's keychain is locked, so `claude auth login`
   there keeps the sign-in in the config's `.credentials.json` (Anthropic's authentication docs); the
   check gives a command for this Mac's Terminal that opens an SSH session to the device with this
   Mac's key for it and runs `claude auth login` with that config (for `~/.claude`, with
@@ -1097,7 +1214,8 @@ here, with the same window, values and plugin patch.
   field says so while it is chosen. A device that can't be reached, and a folder that can't be made
   (with mkdir's error), are said under the field.
 - Installing: Claude Code with Anthropic's native installer (`https://claude.ai/install.sh`,
-  downloaded first, then run with bash), and tmux with Homebrew (`brew install tmux`), each only after
+  downloaded first, then run with bash), and tmux and git with Homebrew (`brew install tmux`,
+  `brew install git`), each only after
   the user confirms, run there as its account with umask 022; when one fails, the form says why, with
   the installer's last line. Without Homebrew, the form offers to install Homebrew there, then tmux
   (Apple's Command Line Tools too, which Homebrew's installer installs when they're missing), and
@@ -1118,7 +1236,7 @@ here, with the same window, values and plugin patch.
   the last lines of their error output, kept in memory there, never in a file), or without an answer
   in 30 minutes, when it may still be running there. An account `dseditgroup` can't look up is a
   failure, with its message, not an account that isn't an administrator. Homebrew's installer and
-  every `brew install tmux` there run under `~/.solocrew/.homebrew-lock` (`lockf -k -t 0`, each step
+  every `brew install tmux` or `brew install git` there run under `~/.solocrew/.homebrew-lock` (`lockf -k -t 0`, each step
   on its own: older macOS versions' `lockf` can't lock a descriptor for the whole script), so while
   one is still running (from a try this Mac stopped waiting for, or another Mac's), a new one stops
   and says so. One install runs on a device at a time from this Mac; another asked for meanwhile is
@@ -1147,9 +1265,11 @@ here, with the same window, values and plugin patch.
   SSH: macOS keeps Desktop, Documents, Downloads and iCloud from SSH sessions unless Remote
   Login's "Allow full disk access for remote users" is on, and from the login script unless the
   user allows it.
-- Starting: a start checks the window, tools and sign-in there, downloads bun into
+- Starting: a start first makes the device's SoloCrew folder a git repository unless it is one
+  (going on when it can't), then checks the window, tools and sign-in there, downloads bun into
   `~/.solocrew/bin` as this Mac does, installs or turns on the plugin for the main folder (installing
-  it again when the copy claude lists for that folder lost its files, as here), then reads
+  it again when the copy claude lists for that folder lost its files, as here; a copy installed for
+  another folder of its checkout counts, see The SoloCrew folder as a git repository), then reads
   every copy of the plugin in the config's cache, and any other copy claude lists, over SSH, patches
   each here with the same code and writes it back, each only while it is what was read; before the
   window opens, every copy has to carry the patch. It then prepares Claude's state file (onboarding
@@ -1172,7 +1292,7 @@ here, with the same window, values and plugin patch.
   `~/Library/LaunchAgents/tw.hanamizuki.solocrew.agents.plist`, the last only when it changed;
   launchd loads it at the next login, with SessionCreate, so it sees the keychain locked as SSH does.
   For each entry it checks the plugin as the start left it: no settings file (the config's
-  `settings.json`, the Mac's managed settings, the main folder's own) names `CLAUDE_CODE_PLUGIN_DIRS`,
+  `settings.json`, the Mac's managed settings, the main folder's own and its checkout's) names `CLAUDE_CODE_PLUGIN_DIRS`,
   `CLAUDE_CODE_PLUGIN_SEED_DIR` or `CLAUDE_CODE_PLUGIN_CACHE_DIR`, and every copy claude lists for the
   main folder now, and every one in the config's cache, where an update puts a new version, has the
   patch, with at least one there. An agent that fails it (an update, or a change of its config,

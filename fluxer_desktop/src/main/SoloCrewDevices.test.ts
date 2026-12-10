@@ -43,6 +43,7 @@ import {
 	soloCrewPaths,
 	writeSoloCrewConfig,
 } from '@electron/main/SoloCrewHome';
+import {repositoryOnDevice} from '@electron/main/SoloCrewRemote';
 import {
 	SOLOCREW_CHANNELS,
 	type SoloCrewDeviceRecord,
@@ -80,6 +81,16 @@ vi.mock('@electron/main/SoloCrewDevices', async (importOriginal) => ({
 	...(await importOriginal<typeof import('@electron/main/SoloCrewDevices')>()),
 	SYSTEM_OPENSSH: fake.tools,
 	tailscaleClis: async () => fake.tailscale,
+}));
+// Making a device's SoloCrew folder a repository, and this Mac's, which their own tests run for real:
+// here only the calls.
+vi.mock('@electron/main/SoloCrewRemote', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@electron/main/SoloCrewRemote')>()),
+	repositoryOnDevice: vi.fn(async () => ({state: 'repository', reason: null})),
+}));
+vi.mock('@electron/main/SoloCrewGit', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@electron/main/SoloCrewGit')>()),
+	makeRepository: async () => ({state: 'repository', reason: null}),
 }));
 
 // The device scripts run here as on a device, so they need macOS's /usr/bin/lockf. Read at import,
@@ -486,6 +497,14 @@ describe.skipIf(process.platform === 'win32')('discovery', () => {
 
 describe.skipIf(!DEVICE_SCRIPTS)('pairing', () => {
 	it('adds a new key with one password login, then uses only that key and the host key it recorded', async () => {
+		// What config.json holds when the device's SoloCrew folder is made a repository.
+		const recorded: Array<ReadonlyArray<SoloCrewDeviceRecord>> = [];
+		vi.mocked(repositoryOnDevice)
+			.mockClear()
+			.mockImplementationOnce(async () => {
+				recorded.push(await devices());
+				return {state: 'repository', reason: null};
+			});
 		const pairing = await pair(STUDIO);
 		expect(pairing).toMatchObject({
 			outcome: 'paired',
@@ -495,6 +514,9 @@ describe.skipIf(!DEVICE_SCRIPTS)('pairing', () => {
 		const {device} = pairing;
 		expect(Date.parse(device.pairedAt)).not.toBeNaN();
 		expect(await devices()).toEqual([device]);
+		// Right after pairing, with its key, once its record is written.
+		await vi.waitFor(() => expect(recorded).toEqual([[device]]));
+		expect(vi.mocked(repositoryOnDevice).mock.calls).toEqual([[fake.tools, paths, device]]);
 		// The key pair: the folder for the owner only, the private key 0600.
 		const key = deviceKey(paths, device.id);
 		expect(statSync(path.dirname(key)).mode & 0o777).toBe(0o700);
@@ -619,6 +641,7 @@ describe.skipIf(!DEVICE_SCRIPTS)('pairing', () => {
 	});
 
 	it('says why it failed and leaves no key or record behind', async () => {
+		vi.mocked(repositoryOnDevice).mockClear();
 		await expect(pair(MINI)).resolves.toMatchObject({outcome: 'failed', problem: 'remote-login-off'});
 		await expect(pair(LAPTOP)).resolves.toMatchObject({outcome: 'failed', problem: 'offline'});
 		await expect(pair(STUDIO, 'wrong')).resolves.toMatchObject({outcome: 'failed', problem: 'denied'});
@@ -634,9 +657,12 @@ describe.skipIf(!DEVICE_SCRIPTS)('pairing', () => {
 		expect(readdirSync(path.join(paths.home, 'ssh')).sort()).toEqual(['askpass', 'known_hosts']);
 		expect(await devices()).toEqual([]);
 		expect(fake.logs.join('\n')).toContain('"problem":"remote-login-off"');
+		// Nothing is made on a device that isn't paired.
+		expect(repositoryOnDevice).not.toHaveBeenCalled();
 		// Remote Login turned on: trying again works.
 		setDevice(MINI, {remoteLoginOff: false});
 		await expect(pair(MINI)).resolves.toMatchObject({outcome: 'paired'});
+		expect(repositoryOnDevice).toHaveBeenCalledTimes(1);
 	});
 
 	it('sends nothing unless Tailscale is connected and one interface here has this Mac’s address', async () => {
