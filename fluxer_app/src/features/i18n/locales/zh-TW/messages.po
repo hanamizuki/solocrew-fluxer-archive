@@ -174,10 +174,10 @@ msgstr "重新啟動之前，它仍然不會先問你就動手。"
 msgid "Its bot, its channel and its window on this Mac are named after it."
 msgstr "它的機器人、頻道和這台 Mac 上的視窗都以它命名。"
 
-#. Under the agent name field in Create an Agent, when the name is the Steward’s window name or another agent’s, ignoring case.
+#. Under the agent name field in Create an Agent, when the name is the Steward’s window name, another agent’s or a Steward on another Mac’s, ignoring case.
 #: src/features/solocrew/SoloCrewMessages.ts
-msgid "Another agent, or the Steward, already has this name."
-msgstr "已經有其他 Agent 或 Steward 使用這個名稱。"
+msgid "Another agent, or a Steward, already has this name."
+msgstr "已經有其他 Agent 或小精靈使用這個名稱。"
 
 #. Under the agent name field in Create an Agent, when the name has a control character, such as a pasted tab, or the server wouldn’t accept it for the agent’s channel, for example because it is too long once lowercased.
 #: src/features/solocrew/SoloCrewMessages.ts
@@ -1015,10 +1015,95 @@ msgstr "裝置連不上"
 msgid "This Mac can’t reach the Mac {name} runs on, so it can’t start, stop or check it: {reason}"
 msgstr "這台 Mac 連不上 {name} 執行的那台 Mac，所以沒辦法啟動、停止或檢查它：{reason}"
 
-#. Body of the confirmation before removing a device that agents run on. {name} is the Mac’s name; {agents} is a list of agent names.
+#. Body of the confirmation before removing a device with agents or a Steward on it. {name} is the Mac’s name; {agents} is a list of the names of the agents and the Steward on it.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "This Mac takes its key off {name} when it can reach it, then forgets it; adding it again takes its password. {agents} keep running on {name}, and their data stays, but this Mac can’t reach them any more."
 msgstr "這台 Mac 連得上 {name} 時會把自己的金鑰從那裡拿掉，然後忘記它；之後要再新增，需要再輸入一次它的密碼。{agents} 會繼續在 {name} 上執行，資料也會留著，但這台 Mac 就連不到它們了。"
+
+#. Button on the Steward tab of SoloCrew settings, under the list of Stewards, that opens the form adding a Steward on another Mac paired with this one.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Add a Steward on another device"
+msgstr "在其他裝置新增小精靈"
+
+#. At the top of the form that adds a Steward on another Mac paired with this one.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "A Steward on another Mac runs Claude Code there, in that Mac’s SoloCrew folder, with a bot and a channel of its own. It keeps running while this Mac is closed and looks after that Mac’s agents."
+msgstr "其他 Mac 上的小精靈會在那台 Mac 的 SoloCrew 資料夾裡執行 Claude Code，有自己的機器人和頻道。這台 Mac 闔上時它也會繼續執行，照顧那台 Mac 上的 Agent。"
+
+#. Under the Device field of the form that adds a Steward on another Mac.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "The Mac it runs on: a paired device this Mac reaches now. Each has one Steward at most, and it stays there."
+msgstr "它執行的 Mac：這台 Mac 現在連得到的已配對裝置。每台最多一隻小精靈，加上之後就固定在那台。"
+
+#. Under the Device field of the form that adds a Steward on another Mac, when every paired Mac has a Steward, or none is paired. Devices is the name of a tab in SoloCrew settings.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "No paired device is left without a Steward. Add a Mac on the Devices tab first."
+msgstr "沒有可以新增小精靈的已配對裝置。請先在「裝置」分頁新增一台 Mac。"
+
+#. Explains the community field of the form that adds a Steward on another Mac.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Choose the community its bot joins, where its channel is made. Only communities where you can create an agent are listed."
+msgstr "選擇它的機器人要加入的社群，它的頻道會建在那裡。只會列出你能建立 Agent 的社群。"
+
+#. Shown in the form that adds a Steward on another Mac when no community the user is in lets them add its bot and make its channel. {permissions} lists the permissions’ names as the permission settings show them.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "None of your communities lets you add a Steward, which takes these permissions: {permissions}. Create a community of your own, or ask a community’s owner for them."
+msgstr "你的社群都不能新增小精靈，這需要這些權限：{permissions}。請建立自己的社群，或向社群的擁有者要這些權限。"
+
+#. Under the community field of the form that adds a Steward on another Mac, when the user lost the permissions to add its bot or make its channel in the community a failed try used. {permissions} lists the permissions’ names as the permission settings show them.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "You can no longer add a Steward in this community, which takes these permissions: {permissions}."
+msgstr "你已經無法在這個社群新增小精靈，這需要以下權限：{permissions}。"
+
+#. Under the community field of the form that adds a Steward on another Mac, when the Steward being finished has its channel in a community where the user lost the permissions to add its bot or make channels. {name} is the Steward’s name; {permissions} lists the permissions’ names as the permission settings show them.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "{name} already has its channel in this community, where you can no longer add a Steward, so it can’t be finished. That takes these permissions: {permissions}."
+msgstr "{name} 的頻道已經在這個社群裡，但你已經無法在這裡新增小精靈，所以無法完成設定。這需要以下權限：{permissions}。"
+
+#. Under the name field of the form that adds a Steward on another Mac.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Its bot, its channel and its window on that Mac are named after it."
+msgstr "它的機器人、頻道和那台 Mac 上的視窗都以它命名。"
+
+#. Under the name field of the form that adds a Steward on another Mac, when the name is the Steward’s window name, an agent’s or another Steward’s, ignoring case.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "An agent, or another Steward, already has this name."
+msgstr "已經有 Agent 或其他小精靈使用這個名稱。"
+
+#. Why a Steward on another Mac didn’t start: its setup stopped part way. {name} is the Steward’s name; Add a Steward on another device is the button under the list.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "{name} isn’t fully set up. Add a Steward on its device again to finish it."
+msgstr "{name} 還沒設定完成。在它的裝置上再新增一次小精靈就能接著完成。"
+
+#. Why a Steward on another Mac didn’t start. {name} is the Steward’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "tmux or Claude Code is missing on the Mac {name} runs on."
+msgstr "{name} 所在的 Mac 缺少 tmux 或 Claude Code。"
+
+#. Why a Steward on another Mac didn’t start: another tmux window there has its name. {name} is its name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "A tmux window called {name} is already open in its session and isn’t this Steward’s, so it’s left alone. Close or rename it, then start the Steward."
+msgstr "tmux 裡已經有一個叫 {name} 的視窗，但不是這隻小精靈的，所以不會動它。請關掉或改名後再啟動小精靈。"
+
+#. Shown on the Steward tab of SoloCrew settings next to the one Steward marked resident: the one that runs the work only one Steward should do.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Resident"
+msgstr "常駐"
+
+#. Button on the Steward tab of SoloCrew settings that marks this Steward resident instead of another.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Make resident"
+msgstr "設為常駐"
+
+#. Under the list of Stewards on the Steward tab of SoloCrew settings, explaining the Resident mark.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "The resident Steward does the jobs only one Steward should do, so they aren’t done twice: keeping project forums in step with the task files; posting reminders to your inbox about tasks that are overdue, waiting for your OK or assigned to you; and passing what you pick on a decision card on to the agent. Put it on a Mac that stays on: on a laptop, these jobs stop while it sleeps or is off. One Steward is resident at a time; Make resident on another moves the mark. Nothing uses the mark yet: these jobs come with the task system."
+msgstr "常駐的小精靈負責只要一隻小精靈做的工作，免得每台都做一遍：讓專案論壇跟任務檔保持一致；把已到期、等你確認和指派給你的任務發成提醒，放進你的收件匣；把你在決策卡上點的選項轉給 agent。請放在一直開著的 Mac 上；放在筆電的話，電腦睡眠或關機時這些工作就會停。同一時間只有一隻常駐，在別隻按「設為常駐」就會換過去。目前還沒有功能用到常駐，這些工作會隨任務系統推出。"
+
+#. Under the list of Stewards when the Mac app refused to mark one resident. {name} is the Steward’s name; {reason} says why, in English.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Couldn’t make {name} resident: {reason}"
+msgstr "無法把 {name} 設為常駐：{reason}"
 
 #. Channel settings tab for the SoloCrew agent that lives in this channel.
 #: src/features/user/components/settings_utils/ChannelSettingsConstants.ts

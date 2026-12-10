@@ -50,6 +50,14 @@
 	gap: 0.5rem;
 }
 
+/* The resident Steward's mark, among its buttons. */
+.mark {
+	align-self: center;
+	color: var(--text-primary);
+	font-size: 0.875rem;
+	font-weight: 600;
+}
+
 .path {
 	flex: 1;
 	min-width: 0;

@@ -339,6 +339,16 @@ export function canMakeFolder(name: string): boolean {
 export const foldName = (value: string) => value.normalize('NFC').toLowerCase();
 
 /**
+ * Whether the Mac app refuses `name` for an agent or a Steward on a device: the Steward window's name,
+ * `steward`, compared exactly as tmux compares it, or, ignoring case and Unicode form, the name of one of
+ * `others`. The caller says whose those are: a Steward's are every agent, every other device Steward and
+ * this Mac's Steward; an agent's are the other agents and the device Stewards.
+ */
+export function isNameTaken(name: string, others: ReadonlyArray<{readonly name: string}>): boolean {
+	return name === 'steward' || others.some((other) => foldName(other.name) === foldName(name));
+}
+
+/**
  * The text of Search or make a folder as a path under workspace/: trimmed and in NFC, with the first of `roots`
  * it starts with, else a leading workspace/, and a trailing / dropped, so a path typed either way finds the
  * folder it names. `roots` are workspace/'s own path once a list gave it, and on a device also
@@ -650,8 +660,14 @@ function isBotAlreadyInGuild(error: unknown): boolean {
 	);
 }
 
-/** Whether saving `update` gives `agent` a bot in place of its own, as the Mac app judges it. */
-function givesAnotherBot(agent: SoloCrewAgent | undefined, update: SoloCrewAgentUpdate): boolean {
+/**
+ * Whether saving `update` gives `agent`, or a Steward on a device, a bot in place of its own, as the
+ * Mac app judges it.
+ */
+export function givesAnotherBot(
+	agent: Pick<SoloCrewAgent, 'applicationId' | 'botId'> | undefined,
+	update: SoloCrewAgentUpdate,
+): boolean {
 	const replaced = (own: string | null | undefined, next: string | undefined) =>
 		own != null && next !== undefined && next !== own;
 	return replaced(agent?.applicationId, update.applicationId) || replaced(agent?.botId, update.botId);
@@ -662,8 +678,12 @@ function givesAnotherBot(agent: SoloCrewAgent | undefined, update: SoloCrewAgent
  * `agent` looking set up with that bot outside the crew, where nothing adds it, as an agent that
  * looks set up isn't continued by its name: a new bot for an agent that already has its channel.
  * A bot for an agent the caller doesn't know counts too; anything else only completes the agent.
+ * A Steward on a device is judged the same way.
  */
-export function strandsBot(agent: SoloCrewAgent | undefined, update: SoloCrewAgentUpdate): boolean {
+export function strandsBot(
+	agent: Pick<SoloCrewAgent, 'applicationId' | 'botId' | 'channelId'> | undefined,
+	update: SoloCrewAgentUpdate,
+): boolean {
 	if (update.token === undefined) return false;
 	return agent === undefined || (agent.channelId !== null && givesAnotherBot(agent, update));
 }
@@ -689,20 +709,24 @@ interface BotPlan {
 	readonly channelName: string;
 	/**
 	 * An agent's chat mode, which makes its channel with agentChannelBody: a forum or a text channel,
-	 * with the bot's member overwrite. null for the Steward, whose channel is a plain text channel.
+	 * with the bot's member overwrite; `direct` for a Steward on a device, whose text channel gets that
+	 * overwrite too. null for this Mac's Steward, whose channel is a plain text channel.
 	 */
 	readonly chatMode: SoloCrewChatMode | null;
 	/**
 	 * Adds the bot to the community again whenever its channel already exists, a bot already there
 	 * counting as added: a bot made because the token was lost is saved before it is added, so a
-	 * retry after that add failed would otherwise leave it outside. The Steward's page runs no setup
-	 * once the Steward is set up, so only agents retry there.
+	 * retry after that add failed would otherwise leave it outside. This Mac's Steward's page runs no
+	 * setup once that Steward is set up, so only agents and Stewards on devices retry there.
 	 */
 	readonly addAgain: boolean;
 }
 
-/** The server calls the Steward and agents share: their bot, its community and its channel. */
-async function setUpBot<R extends BotRecord>(
+/**
+ * The server calls the Steward, agents and Stewards on devices share: their bot, its community and
+ * its channel.
+ */
+export async function setUpBot<R extends BotRecord>(
 	post: SpritePost,
 	recorded: R,
 	save: (result: BotResult) => Promise<R>,
