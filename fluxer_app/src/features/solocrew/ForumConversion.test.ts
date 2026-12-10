@@ -90,6 +90,7 @@ function fakeMac(
 			agents: [...agents.values()],
 			stewards: [],
 			resident: null,
+			claimed: [],
 			git: {state: 'repository'},
 		}),
 		saveAgent: async (update: SoloCrewAgentUpdate): Promise<SoloCrewAgent> => {

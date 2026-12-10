@@ -105,6 +105,7 @@ function fakeDesktop(
 			agents: [],
 			stewards: [...stewards.values()],
 			resident: null,
+			claimed: [],
 			git: {state: 'repository'},
 		}),
 		saveDeviceSteward: async (update: SoloCrewDeviceStewardUpdate): Promise<SoloCrewDeviceSteward> => {

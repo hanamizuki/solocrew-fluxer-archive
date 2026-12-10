@@ -43,6 +43,9 @@ export const SOLOCREW_CHANNELS = {
 	stopDeviceSteward: 'solocrew:stop-device-steward',
 	restartDeviceSteward: 'solocrew:restart-device-steward',
 	setResident: 'solocrew:set-resident',
+	scanAgents: 'solocrew:scan-agents',
+	claimAgents: 'solocrew:claim-agents',
+	unclaimAgent: 'solocrew:unclaim-agent',
 	installGit: 'solocrew:install-git',
 	deviceGit: 'solocrew:device-git',
 	configs: 'solocrew:configs',
@@ -155,6 +158,95 @@ export interface SoloCrewState {
 	readonly resident: string | null;
 	/** Whether the SoloCrew folder is a git repository, which reading the state makes it when git is there. */
 	readonly git: SoloCrewGit;
+	/** The agents of OpenClaw and Hermes gateways the owner claimed, on this Mac or on devices. */
+	readonly claimed: ReadonlyArray<SoloCrewClaimedAgent>;
+}
+
+/** What runs a gateway a scan finds: OpenClaw's or Hermes's, each started at login by launchd. */
+export type SoloCrewGatewayHarness = 'openclaw' | 'hermes';
+export const SOLOCREW_GATEWAY_HARNESSES: ReadonlyArray<SoloCrewGatewayHarness> = ['openclaw', 'hermes'];
+
+/** A chat platform an agent of a gateway answers on; fields that don't apply to its harness are null. */
+export interface SoloCrewGatewayPlatform {
+	/** OpenClaw's channel (`discord`, `telegram`, `slack`, …) or Hermes's platform. */
+	readonly platform: string;
+	/** OpenClaw's account ID on that channel; null for Hermes. */
+	readonly account: string | null;
+	/** OpenClaw: neither the channel nor the account is turned off, and the account is there. */
+	readonly on: boolean | null;
+	/** Hermes: the platform's state in its gateway's status file (`connected`, `retrying`, …). */
+	readonly state: string | null;
+	/** Hermes: the code of the platform's last error (`token_in_use_elsewhere`, …), never its message, which can quote a token. */
+	readonly error: string | null;
+	/** A Discord account of an OpenClaw gateway whose server is the one the window asked about. */
+	readonly onThisServer: boolean;
+	/** OpenClaw's Discord application ID for the account, which is also its bot user's ID. */
+	readonly applicationId: string | null;
+}
+
+/** An agent a gateway serves: one of an OpenClaw gateway's agents, or a Hermes gateway's profile. */
+export interface SoloCrewGatewayAgent {
+	/** OpenClaw's agent ID, or Hermes's profile. */
+	readonly key: string;
+	readonly name: string;
+	/** The folder it works in, null when the gateway's files don't say. */
+	readonly mainFolder: string | null;
+	/** null when unknown: a Hermes gateway without its status file. */
+	readonly platforms: ReadonlyArray<SoloCrewGatewayPlatform> | null;
+	/** The ID of this Mac's record for it, or null while it isn't claimed. */
+	readonly claimed: string | null;
+}
+
+/** A gateway a user LaunchAgent starts, as a scan found it. */
+export interface SoloCrewGateway {
+	readonly harness: SoloCrewGatewayHarness;
+	/** Its launchd label. */
+	readonly label: string;
+	/** `not-loaded`: launchd doesn't know the job. */
+	readonly state: 'running' | 'stopped' | 'not-loaded';
+	readonly pid: number | null;
+	/** OpenClaw's state folder, or Hermes's home. */
+	readonly home: string;
+	/** `config-unreadable`: OpenClaw's config couldn't be read, and its agents aren't listed; `reason` says why. */
+	readonly problem: 'config-unreadable' | null;
+	readonly reason: string | null;
+	/** The server OpenClaw's Discord accounts talk to, null for Discord itself; always null for Hermes. */
+	readonly discordApiUrl: string | null;
+	readonly agents: ReadonlyArray<SoloCrewGatewayAgent>;
+}
+
+/** What scanning a Mac came to: its gateways, or why it couldn't be scanned (as other device calls say). */
+export type SoloCrewScan =
+	| {readonly outcome: 'scanned'; readonly gateways: ReadonlyArray<SoloCrewGateway>}
+	| {readonly outcome: 'unreachable' | 'failed'; readonly reason: string};
+
+/** An agent to claim: its gateway's label and its key there. */
+export interface SoloCrewClaimPick {
+	readonly gateway: string;
+	readonly agent: string;
+}
+
+/**
+ * A claimed agent as config.json records it under `claimed`: SoloCrew takes it in where it runs, and
+ * nothing on its Mac changes. No token and no platforms: status reads those live.
+ */
+export interface SoloCrewClaimedAgent {
+	/** Made by the macOS app when it is claimed. */
+	readonly id: string;
+	/** `local` or a paired device's ID; the record stays when that device is removed. */
+	readonly device: SoloCrewDevice;
+	readonly harness: SoloCrewGatewayHarness;
+	/** The gateway's launchd label. */
+	readonly gateway: string;
+	/** The agent's key in that gateway. */
+	readonly agent: string;
+	readonly name: string;
+	/** Wherever its gateway keeps it, which needn't be in the SoloCrew folder; null when unknown. */
+	readonly mainFolder: string | null;
+	/** The gateway's state folder or home. */
+	readonly home: string;
+	/** ISO 8601. */
+	readonly claimedAt: string;
 }
 
 /** What the setup step sends after each server call, so a failed setup resumes where it stopped. */
@@ -615,6 +707,19 @@ export interface SoloCrewDesktopAPI {
 	restartDeviceSteward(id: string): Promise<SoloCrewStatus>;
 	/** Marks this Mac's Steward (`local`) or a device Steward (its ID) resident, or none (null). */
 	setResident(resident: string | null): Promise<SoloCrewState>;
+	/**
+	 * Lists the OpenClaw and Hermes gateways that user LaunchAgents start on this Mac (`local`) or a paired
+	 * device, and their agents, reading their files there without changing anything. `apiUrl` is the server
+	 * the window is signed in to, for each Discord account's `onThisServer` (null: none is).
+	 */
+	scanAgents(device: SoloCrewDevice, apiUrl: string | null): Promise<SoloCrewScan>;
+	/**
+	 * Records the picked agents (1 to 50) as claimed, from a scan of that Mac the macOS app makes again: a
+	 * pick that scan doesn't list, or a Mac it can't scan, refuses the whole call. One already claimed stays.
+	 */
+	claimAgents(device: SoloCrewDevice, picks: ReadonlyArray<SoloCrewClaimPick>): Promise<SoloCrewState>;
+	/** Forgets a claimed agent's record; nothing on its Mac changes. */
+	unclaimAgent(id: string): Promise<SoloCrewState>;
 	/**
 	 * Opens Apple's installer for the Command Line Tools, which include git, and returns at once: it runs
 	 * in a window of its own. Fails with what `xcode-select --install` said.

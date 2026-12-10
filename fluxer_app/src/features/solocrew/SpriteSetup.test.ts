@@ -115,6 +115,7 @@ function fakeDesktop(failOn?: (update: SoloCrewSpriteUpdate) => boolean) {
 				agents: [],
 				stewards: [],
 				resident: null,
+				claimed: [],
 				git: {state: 'repository'},
 			};
 		},

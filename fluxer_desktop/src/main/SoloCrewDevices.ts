@@ -64,7 +64,7 @@ const ASKPASS_SCRIPT = [
 ].join('\n');
 // ssh reads what askpass prints into 1,024 bytes, so a longer password would be cut.
 const MAX_PASSWORD_BYTES = 1023;
-const MAX_REASON_LENGTH = 300;
+export const MAX_REASON_LENGTH = 300;
 // Pairing waits longer: macOS checks a password through PAM, which can take a few seconds.
 const LOGINS = {
 	password: {connectSeconds: 10, timeoutMs: 60_000},
