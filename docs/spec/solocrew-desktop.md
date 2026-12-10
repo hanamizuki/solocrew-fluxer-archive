@@ -2041,9 +2041,11 @@ and writes the instructions and skills into each config the app manages.
   the instructions that imports another file (`@path`) names it from the config folder, where the file is
   written.
 - Skills: each skill whose source is on that Mac gets `<skills folder>/<skill>`, a relative link back to
-  `configs/<name>/skills/<skill>` in the SoloCrew folder, right on every Mac and in git:
+  `configs/<name>/skills/<skill>` in the SoloCrew folder, right on every Mac:
   `../../../../configs/<name>/skills/<skill>` from `skills/`, `../../../../../../configs/<name>/skills/<skill>`
-  from Antigravity's `.gemini/config/skills/`. It is made when nothing is at that name (a name in another
+  from Antigravity's `.gemini/config/skills/`. The sources sync with the SoloCrew folder, and so do a Claude
+  config's links, which the folder's history tracks; Codex's, Grok's and Antigravity's config folders aren't
+  in it, so each Mac's apply makes their links again. A link is made when nothing is at that name (a name in another
   case counting, as the volume compares them), and left as it is when it is that link. Anything else there
   (a folder, a file, another link) is left and listed as `conflict`. The app removes only its own links,
   with exactly that target, whose source is gone on that Mac, never one at a name Claude Code keeps for
@@ -2113,8 +2115,9 @@ and writes the instructions and skills into each config the app manages.
     file and nothing to write), `skills`, each `linked`, `missing`, `not-here` or `conflict`, and `usedBy`:
     this Mac's Steward, the agents and the Stewards on devices recorded with that device and config, each
     with its kind, ID and name (none for the other platforms' configs yet). Or `unreachable` or `failed`,
-    with ssh's or the script's last line. Sign-in isn't in it: the window asks `check` per Claude config
-    and `checkConfig` per other one, as the forms do.
+    with ssh's or the script's last line. Sign-in isn't in it: the window asks `check` per Claude config,
+    as the forms do. `checkConfig` is there for Codex's, Grok's and Antigravity's configs, but the Configs
+    tab doesn't call it yet.
   - `configNames()`: every name the app knows (the managed configs on this Mac, every platform's, so not
     a link in `harness/<platform>/` that leads elsewhere, the folders in `configs/` and the names recorded
     for the Steward, agents and Stewards on devices), once

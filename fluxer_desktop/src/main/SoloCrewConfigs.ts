@@ -447,7 +447,9 @@ function entryOf(
 		exists,
 		instructions: plan?.instructions ?? null,
 		skills: plan?.skills ?? null,
-		usedBy: usersOf(config, device, folder),
+		// Agents and Stewards use Claude configs alone: a Claude config that is a folder another platform lists
+		// too (harness/codex/<name>, say) has its users on the Claude entry, none on that platform's.
+		usedBy: platform === 'claude' ? usersOf(config, device, folder) : [],
 	};
 }
 
@@ -1211,12 +1213,13 @@ const NEW_ENOUGH = String.raw`new_enough() {
 }`;
 
 /**
- * A Codex, Grok or Antigravity config's check on a device, for a config it offers (list_platform's): an
- * existing folder of ~/SoloCrew/harness/<platform>/, or the platform's own folder in the home. Where the CLI is, then, only while
- * the folder is there (the CLI would make it, or fail), what it says run with the folder's environment (the
- * values after the third, each KEY=value) and nothing on standard input: `--version`, then the status
- * command, for agy only when that `--version` exited 0 and said its least version or a later one, as
- * versionOf and asksStatus decide here. Each answer is in base64, its exit code a value.
+ * A Codex, Grok or Antigravity config's check on a device, for a config it offers, spelled as list_platform
+ * says it: an existing folder of ~/SoloCrew/harness/<platform>/, or the platform's own folder in the home.
+ * Where the CLI is, then, only while the folder is there (the CLI would make it, or fail), what it says run
+ * with the folder's environment (the values after the third, each KEY=value) and nothing on standard input:
+ * `--version`, then the status command, for agy only when that `--version` exited 0 and said its least
+ * version or a later one, as versionOf and asksStatus decide here. Each answer is in base64, its exit code
+ * a value.
  */
 function checkScript(platform: OtherPlatform): string {
 	const row = PLATFORMS[platform];
@@ -1224,8 +1227,13 @@ function checkScript(platform: OtherPlatform): string {
 	return `config=$1 probe=$2 brew_dirs=$3; shift 3
 h="$HOME/SoloCrew/harness/${platform}"
 known=0
-case $config in "$h"/*/* | "$h"/.* | *[[:cntrl:]]*) ;; "$h"/?*) [ -d "$config" ] && known=1 ;; esac
 [ "$config" = "$HOME/${row.defaultHome}" ] && [ -d "$config" ] && known=1
+# Only a folder list_platform says, spelled as it says it: on a volume that ignores case, $h/writer isn't Writer.
+for d in "$h"/*/; do
+	d=${'$'}{d%/}
+	case $d in *[[:cntrl:]]*) continue ;; esac
+	[ "$d" = "$config" ] && [ -d "$d" ] && known=1
+done
 section values
 [ $known = 1 ] || { say unknown 1; finish; }
 ${FIND_CLI}

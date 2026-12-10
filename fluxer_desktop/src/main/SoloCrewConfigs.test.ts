@@ -91,7 +91,9 @@ beforeEach(() => {
 	mkdirSync(process.env.HOME);
 });
 afterEach(() => {
-	process.env.HOME = realHome;
+	// Set to undefined, it would be the text "undefined".
+	if (realHome === undefined) delete process.env.HOME;
+	else process.env.HOME = realHome;
 	rmSync(root, {recursive: true, force: true});
 });
 
@@ -855,6 +857,25 @@ describe('configs of other platforms', () => {
 		await expect(configNames(config, [harness('steward')])).resolves.toEqual([
 			{name: 'builder', shared: false},
 			{name: 'steward', shared: false},
+		]);
+	});
+
+	it('names an agent whose Claude config is a Codex config’s folder a user of the Claude entry alone', async () => {
+		const folder = configOf('codex', 'builder');
+		mkdirSync(folder, {recursive: true});
+		const agent = mergeAgent(null, '1b5e7c2a-4d1f-4c3e-9a8b-1f2e3d4c5b6a', {
+			name: 'Scout',
+			claudeConfig: folder,
+			mainFolder: path.join(soloCrew, 'workspace', 'Scout'),
+			device: 'local',
+		});
+		if (agent === null) throw new Error('The agent wasn’t recorded');
+		// Offered as a Claude config, as claudeConfigCandidates offers one recorded with an agent here.
+		const listed = await configsHere({...config, agents: [agent]}, [folder]);
+		if (listed.outcome !== 'listed') throw new Error(listed.reason);
+		expect(listed.configs.map(({path: at, platform, usedBy}) => [at, platform, usedBy])).toEqual([
+			[folder, 'claude', [{kind: 'agent', id: agent.id, name: 'Scout'}]],
+			[folder, 'codex', []],
 		]);
 	});
 
