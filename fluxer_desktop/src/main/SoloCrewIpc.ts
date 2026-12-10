@@ -88,6 +88,7 @@ import {
 	SOLOCREW_CHANNELS,
 	type SoloCrewAgent,
 	type SoloCrewAgentRecord,
+	type SoloCrewClaimedAgent,
 	type SoloCrewDeviceRecord,
 	type SoloCrewDeviceSteward,
 	type SoloCrewDeviceStewardRecord,
@@ -1337,6 +1338,12 @@ export function registerSoloCrewHandlers(): void {
  * turn there, and writes in it.
  */
 function registerClaimHandlers(): void {
+	// Each claimed agent forgotten since the app started, in order. A claim notes how many there were when it
+	// came, and in its turn drops a pick forgotten since: a scan seconds old never brings back an agent
+	// forgotten while it ran, even one another call claimed after this call read config.json.
+	// ponytail: one entry per forget for as long as the app runs; dropping those older than every claim
+	// under way would bound it, if forgets ever ran into the thousands.
+	const forgotten: Array<SoloCrewClaimedAgent> = [];
 	handle(
 		SOLOCREW_CHANNELS.scanAgents,
 		async (_event, value, apiUrl) => {
@@ -1354,18 +1361,17 @@ function registerClaimHandlers(): void {
 		async (_event, value, asked) => {
 			const picks = readPicks(asked);
 			if (picks === null) throw new Error('Invalid agents to claim');
+			const forgetsBefore = forgotten.length;
 			const paths = soloCrewPaths();
-			const before = await readSoloCrewConfig(paths);
-			const device = deviceNamed(before, value);
+			const device = deviceNamed(await readSoloCrewConfig(paths), value);
 			const scanned = await claimsFromScan(SYSTEM_OPENSSH, paths, device, picks);
-			// One claimed when the call came stays as it is: forgotten while the scan ran, it isn't claimed again.
-			const drafts = scanned.filter(
-				(draft) => !(before.claimed ?? []).some((record) => isSameGatewayAgent(record, draft)),
-			);
 			return serialized(async () => {
 				const config = await readSoloCrewConfig(paths);
 				// Named again: a device removed meanwhile is refused.
 				deviceNamed(config, value);
+				// One still claimed stays as it is (withClaims); one forgotten since the call came isn't claimed again.
+				const since = forgotten.slice(forgetsBefore);
+				const drafts = scanned.filter((draft) => !since.some((record) => isSameGatewayAgent(record, draft)));
 				await writeSoloCrewConfig(paths, {...config, claimed: withClaims(config.claimed ?? [], drafts)});
 				return currentState(paths);
 			});
@@ -1377,8 +1383,10 @@ function registerClaimHandlers(): void {
 		const paths = soloCrewPaths();
 		const config = await readSoloCrewConfig(paths);
 		const claimed = config.claimed ?? [];
-		if (!claimed.some((record) => record.id === value)) throw new Error('Unknown claimed agent');
-		await writeSoloCrewConfig(paths, {...config, claimed: claimed.filter((record) => record.id !== value)});
+		const record = claimed.find((each) => each.id === value);
+		if (record === undefined) throw new Error('Unknown claimed agent');
+		await writeSoloCrewConfig(paths, {...config, claimed: claimed.filter((each) => each !== record)});
+		forgotten.push(record);
 		return currentState(paths);
 	});
 }

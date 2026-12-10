@@ -110,11 +110,11 @@ printf '\\t"ProgramArguments" = (\\n\\t\\t"/bin/sh";\\n\\t\\t"\\\\"PID\\\\" = 99
 `;
 
 // The device's ssh login: the last two arguments are the host and the command, run with /bin/sh in the
-// host's own home there; a host without one doesn't answer. While world/hold is there, a login waits
-// before it runs anything, saying so with world/held.
+// host's own home there; a host without one doesn't answer. While world/hold is there, the first login
+// waits before it runs anything, saying so with world/held; any other runs meanwhile, as another call's would.
 const FAKE_SSH = `#!/bin/sh
 while [ $# -gt 2 ]; do shift; done
-[ -f '${world}/hold' ] && { : > '${world}/held'; while [ -f '${world}/hold' ]; do sleep 0.05; done; }
+[ -f '${world}/hold' ] && [ ! -f '${world}/held' ] && { : > '${world}/held'; while [ -f '${world}/hold' ]; do sleep 0.05; done; }
 home='${world}/devices/'"$1"
 [ -d "$home" ] || { echo "ssh: connect to host $1 port 22: Operation timed out" >&2; exit 255; }
 cd "$home" && HOME="$home" SHELL=/bin/sh USER=someone LOGNAME=someone exec /bin/sh -c "$2"
@@ -1227,6 +1227,18 @@ describe.skipIf(!MAC)('claiming agents', () => {
 			put(path.join(world, 'hold'), '');
 			const claiming = claim(STUDIO.id, [writer, scout]);
 			await meanwhile(() => unclaim(first?.id));
+			expect((await claiming).claimed).toEqual([expect.objectContaining({device: STUDIO.id, agent: 'scout'})]);
+		});
+
+		it('never claims again an agent another call claimed after it came, once forgotten meanwhile', async () => {
+			twoAgentsOnDevice();
+			put(path.join(world, 'hold'), '');
+			// Writer isn't claimed when this call comes, so nothing it read then says it was.
+			const claiming = claim(STUDIO.id, [writer, scout]);
+			await meanwhile(async () => {
+				const [other] = (await claim(STUDIO.id, [writer])).claimed;
+				await unclaim(other?.id);
+			});
 			expect((await claiming).claimed).toEqual([expect.objectContaining({device: STUDIO.id, agent: 'scout'})]);
 		});
 	});
