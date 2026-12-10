@@ -455,6 +455,16 @@ async function startAgent(paths: SoloCrewPaths, agent: SoloCrewAgentRecord): Pro
 			if (isOpenAbHarness(harness) && agent.device !== THIS_MAC) {
 				throw new Error('An agent that runs through OpenAB runs on this Mac only, for now');
 			}
+			// fork: only a config the app manages, as saving takes: a move of the SoloCrew folder can leave it
+			// behind, or put a link in its place that leads to another account's (~/.codex, say).
+			if (isOpenAbHarness(harness)) {
+				const {workspace} = await readSoloCrewConfig(paths);
+				if (!(await managedFolders(workspace, harness)).includes(agent.claudeConfig)) {
+					throw new Error(
+						'The agent’s config isn’t one the app manages in the SoloCrew folder any more; its edit can choose one',
+					);
+				}
+			}
 			// Not checked against workspace/ again: a move of the SoloCrew folder can leave it at its old
 			// path on purpose, and whatever could swap it for a link out could rewrite config.json and
 			// Claude's own state file just as well, so a check here would guard nothing.

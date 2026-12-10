@@ -1605,6 +1605,22 @@ describe('agents', () => {
 			});
 			expect(startOpenAb).not.toHaveBeenCalledWith(TARGET, expect.anything(), openAbOwner(agent));
 		});
+
+		it('refuses to start one whose config is no longer one the app manages', async () => {
+			const agent = await save({...own, applicationId: '1', botId: '2', token: TOKEN, guildId: '3', channelId: '4'});
+			// A move of the SoloCrew folder can follow it to a link there that leads to the platform's own
+			// folder; afterEach removes both.
+			const elsewhere = path.join(home, '.codex');
+			mkdirSync(elsewhere, {recursive: true});
+			rmSync(CODEX, {recursive: true, force: true});
+			symlinkSync(elsewhere, CODEX);
+			await expect(call(SOLOCREW_CHANNELS.startAgent, agent.id)).resolves.toMatchObject({
+				state: 'failed',
+				problem: 'start-error',
+				reason: expect.stringContaining('isn’t one the app manages'),
+			});
+			expect(startOpenAb).not.toHaveBeenCalledWith(TARGET, expect.anything(), openAbOwner(agent));
+		});
 	});
 });
 

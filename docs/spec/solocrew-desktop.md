@@ -765,11 +765,13 @@ runs on this Mac only.
 - Starting: the same window machinery as a Claude agent's: a window in the `solocrew` session named
   after the agent and marked `@solocrew_agent=<id>`, the same queue and order, Start, Stop and
   Restart, `window-taken`, `start-error`, last lines and the command that opens the window. Before
-  the window opens: the config's check (see Configs): not signed in fails the start with
-  `not-logged-in` and the command that signs it in, one SoloCrew can't tell about goes on, and an
-  `agy` too old to say fails it with a message to update it; then the tools, the config's
-  instructions and skills (logged when they fail, never failing the start) and the main folder,
-  which must be there. Its state folder, `data/agents/<id>/` (0700), gets `.env` as a Claude
+  the window opens: the config must still be one the app manages in the SoloCrew folder (a move of
+  the folder can leave it behind, or put a link in its place), else the start fails with
+  `start-error` and the agent's edit asks for one; then the config's check (see Configs): not signed
+  in fails the start with `not-logged-in` and the command that signs it in, one SoloCrew can't tell
+  about goes on, and an `agy` too old to say fails it with a message to update it; then the tools,
+  the config's instructions and skills (logged when they fail, never failing the start) and the main
+  folder, which must be there. Its state folder, `data/agents/<id>/` (0700), gets `.env` as a Claude
   agent's (the bot token only there) and `openab.toml` (0600), written on every start from the
   record: `[discord]` with `bot_token = "${DISCORD_BOT_TOKEN}"`, `base_url`, its owner alone in
   `allowed_users`, its channel in `home_channels`, `home_reply` from its chat mode (`channel` for
@@ -2476,8 +2478,7 @@ New config, which the settings API has (see Configs) and an agent's form uses. A
 through OpenAB run on this Mac only (paired devices come next), with their CLI's own model (no model or
 effort choice), and with no instructions of their own beyond their config's: a Claude agent's chat-mode
 instructions have no OpenAB counterpart, where its home channel settings stand in for them. The app
-doesn't install their CLIs, and an agent through OpenAB whose config stayed behind when the SoloCrew
-folder moved keeps starting with it, while its edit asks for one in the new folder. Agents on this Mac
+doesn't install their CLIs. Agents on this Mac
 don't start at login, and agents can't be removed from these settings, where only their permission choice
 can be changed. An agent stays on its device once its channel is
 made: one whose device was removed then can't be moved or given another bot. Stewards on devices
