@@ -1326,8 +1326,9 @@ status is asked for every five seconds, never while a request is pending.
   status, with Start, as for an agent. When a Steward being finished lost its bot token, the setup
   makes it a new bot and stops its window on the old one right before saving it, as for an agent.
   Saved before it joins the crew, that bot makes the Steward look set up, so the window keeps which
-  Stewards have such a bot in the app's storage, and each counts as unfinished, on its status and in
-  the Device field, until a try has added its bot, after a try on another device or a restart too. A
+  Stewards have such a bot in the app's storage, outside any account's, and each counts as unfinished
+  (on its status, which then has no permission choice, and in the Device field) until a try has added
+  its bot, also after a try on another device, a restart or signing out. A
   server result the Mac app couldn't save stays in the window's memory and is saved first by the next
   try for that Steward; one kept for another Steward is tried once and let go, as starting Create an
   Agent over does, unless saving it would make that Steward look set up with a bot outside its crew. The

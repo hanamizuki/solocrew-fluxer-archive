@@ -19,6 +19,7 @@ import {
 import {isIMEComposing} from '@app/features/messaging/utils/IMECompositionUtils';
 import * as RouterUtils from '@app/features/navigation/utils/RouterUtils';
 import {AccountScopedWork, type AccountScopedWorkTicket} from '@app/features/platform/state/AccountScopedWork';
+import {AppStorageKey} from '@app/features/platform/state/AppStorageKeys';
 import {http} from '@app/features/platform/transport/RestTransport';
 import {makePersistent} from '@app/features/platform/utils/MobXPersistence';
 import {Command} from '@app/features/solocrew/components/Command';
@@ -86,10 +87,10 @@ type SettingsTab = 'folder' | 'sprite' | 'agents' | 'devices';
 const NEW_COMMUNITY = 'new';
 const STATUS_POLL_MS = 5000;
 
-// The Stewards on devices whose new bot no try has added to their crew yet, kept in the app's storage so
-// a restart still finishes them; here, as the app's storage doesn't load outside the app, where the
-// setup's own module is tested.
-void makePersistent(deviceStewardSetup, 'SoloCrewDeviceStewardSetup', ['botsToAdd']);
+// The Stewards on devices whose new bot no try has added to their crew yet, kept in the app's storage
+// outside any account's, so a restart or signing out still finishes them; here, as the app's storage
+// doesn't load outside the app, where the setup's own module is tested.
+void makePersistent(deviceStewardSetup, AppStorageKey.SOLOCREW_DEVICE_STEWARD_SETUP, ['botsToAdd']);
 
 // Copied by the user, never run by the app.
 const INSTALL_COMMANDS: Readonly<Record<SoloCrewTool, string>> = {
@@ -1671,8 +1672,9 @@ const StewardsPage = observer((props: StewardsPageProps) => {
 					key={steward.id}
 					desktop={desktop}
 					steward={steward}
-					// Once set up, as an agent's: an unfinished one's choice is made when its form finishes it.
-					onSaved={isSetUp(steward) ? onSteward : undefined}
+					// Once set up, as an agent's: an unfinished one's choice, one whose new bot isn't in its crew yet
+					// included, is made when its form finishes it, which would save the form's over this one's.
+					onSaved={isSetUp(steward) && !deviceStewardSetup.botsToAdd.includes(steward.id) ? onSteward : undefined}
 					extraActions={residentControl(steward, steward.id)}
 					data-flx="solocrew.solo-crew-settings-modal.stewards-page.device-steward-status-view"
 				/>

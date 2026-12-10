@@ -498,23 +498,14 @@ describe('DeviceStewardSetupState', () => {
 
 	it('still finishes a Steward whose new bot never joined its crew, after a try on another device and a restart', async () => {
 		const desktop = fakeDesktop();
-		const server = fakeServer();
-		assert.strictEqual(await new DeviceStewardSetupState().create(server.post, desktop, request), true);
-		const [made] = desktop.stewards.values();
-		desktop.stewards.set(made.id, {...made, hasToken: false}); // Its .env went missing.
-		let failing = true;
-		const post: SpritePost = async <T>(path: string, body: Record<string, unknown>): Promise<T> => {
-			if (failing && path === '/oauth2/authorize/consent' && body.client_id === '201') {
-				failing = false;
-				throw new HttpError({method: 'POST', path, status: 500});
-			}
-			return server.post<T>(path, body);
-		};
+		// Set up on bot 199, until its .env went missing.
+		desktop.stewards.set('mini', steward({id: 'mini', applicationId: '199', botId: '199', hasToken: false}));
+		const server = fakeServer({failOnce: '/oauth2/authorize/consent'});
 		const creation = new DeviceStewardSetupState();
-		assert.strictEqual(await creation.create(post, desktop, request), false);
+		assert.strictEqual(await creation.create(server.post, desktop, request), false);
 		// Saved with its new bot, it looks set up; then a try on another device is the one the last try saved.
 		const studio = {...request, device: STUDIO, name: 'studio-steward'};
-		assert.strictEqual(await creation.create(post, desktop, studio), true);
+		assert.strictEqual(await creation.create(server.post, desktop, studio), true);
 		// A restart forgets the window's memory, but not what the app's storage kept.
 		const restarted = new DeviceStewardSetupState();
 		restarted.botsToAdd = creation.botsToAdd;
@@ -525,10 +516,11 @@ describe('DeviceStewardSetupState', () => {
 			[MINI],
 		);
 		const requests = server.requests.length;
-		assert.strictEqual(await restarted.create(post, desktop, request), true);
+		assert.strictEqual(await restarted.create(server.post, desktop, request), true);
+		// Only the invite again, for the bot made the first time.
 		assert.deepStrictEqual(
 			server.requests.slice(requests).map(({path, body}) => `${path} ${body.client_id}`),
-			['/oauth2/authorize/consent 201'],
+			['/oauth2/authorize/consent 200'],
 		);
 		assert.deepStrictEqual(restarted.botsToAdd, []);
 		assert.deepStrictEqual(restarted.offered(devices, (await desktop.state()).stewards, request), []);

@@ -156,7 +156,7 @@ export class DeviceStewardSetupState {
 	 * The Stewards whose token was lost after their channel was made, until a try has added their new bot
 	 * to their crew. That bot is saved before it joins the crew, and from then the Steward looks set up, so
 	 * this is all that keeps a try on its device continuing it after a try on another device; the settings
-	 * window keeps it in the app's storage, so a restart does too.
+	 * window keeps it in the app's storage, outside any account's, so a restart or signing out does too.
 	 */
 	botsToAdd: ReadonlyArray<string> = [];
 	/** The Steward once it is set up and started, until the form that shows it is left. */
@@ -188,9 +188,7 @@ export class DeviceStewardSetupState {
 					throw new Error(`The Steward’s bot was already made as ${continued.name}, so the Steward keeps that name.`);
 				}
 				// Its channel made and its token lost, it gets a new bot that is saved before it joins the crew.
-				if (continued !== undefined && continued.channelId !== null && !continued.hasToken) {
-					this.markBotToAdd(continued.id, true);
-				}
+				if (continued?.channelId != null && !continued.hasToken) this.markBotToAdd(continued.id, true);
 				const made = await setUpDeviceSteward(post, desktop, request, {
 					id: continued?.id,
 					unsaved: kept,
@@ -228,10 +226,8 @@ export class DeviceStewardSetupState {
 		request: Pick<DeviceStewardSetupRequest, 'device' | 'ownerId' | 'apiUrl'>,
 	): SoloCrewDeviceSteward | undefined {
 		const there = stewards.find((steward) => steward.device === request.device);
-		const finished = there !== undefined && isSetUp(there) && !this.botsToAdd.includes(there.id);
-		if (there === undefined || !isOf(there, request) || (finished && there.id !== this.stewardId)) {
-			return undefined;
-		}
+		if (there === undefined || !isOf(there, request)) return undefined;
+		if (isSetUp(there) && !this.botsToAdd.includes(there.id) && there.id !== this.stewardId) return undefined;
 		return withUnsaved(there, this.setup.unsaved);
 	}
 
