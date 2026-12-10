@@ -938,6 +938,8 @@ describe('the keys a start gets', () => {
 			SENTRY,
 			{name: 'files', transport: 'stdio', command: 'npx', args: ['some-mcp', `--key=${key('FILES_KEY')}`]},
 			{name: 'home', transport: 'stdio', command: 'some-mcp', args: [`--root=${key('HOME')}`]},
+			// The model provider's code sets those: given here too, one variable could get two keys.
+			{name: 'proxy', transport: 'stdio', command: 'some-mcp', args: [`--token=${key('ANTHROPIC_AUTH_TOKEN')}`]},
 		]);
 		await expect(connectorStartKeys(soloCrew, 'builder')).resolves.toEqual([
 			{env: 'FILES_KEY', key: 'FILES_KEY'},

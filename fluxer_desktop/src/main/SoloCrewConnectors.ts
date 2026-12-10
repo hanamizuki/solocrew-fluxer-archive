@@ -353,8 +353,9 @@ export function managedNameThere(folder: string): string | null {
 /**
  * The keys a start's connectors need, for the key store (SoloCrewKeys' addStartKeys): each `${NAME}` of its
  * config name's list, in the variable of that name, which is where Claude Code reads it, and only one a start
- * may hand a key in (isKeyEnv): a connector's `${HOME}` is the start's own. None without a name, or for a list
- * that can't be read: a start never fails for it.
+ * may hand a key in (isKeyEnv): a connector's `${HOME}` is the start's own. Never an ANTHROPIC_ one, which
+ * the key store keeps for the code that sets a start's model provider: one variable given two keys would
+ * fail the start. None without a name, or for a list that can't be read: a start never fails for it.
  */
 export async function connectorStartKeys(soloCrewFolder: string, name: string | null): Promise<Array<KeyPair>> {
 	if (name === null) return [];
@@ -362,7 +363,7 @@ export async function connectorStartKeys(soloCrewFolder: string, name: string | 
 		const {list} = await readListFile(soloCrewFolder, name);
 		const keys = new Set((list?.connectors ?? []).flatMap((connector) => keysOf(connector)));
 		return [...keys]
-			.filter((key) => isKeyEnv(key))
+			.filter((key) => isKeyEnv(key) && !key.startsWith('ANTHROPIC_'))
 			.sort()
 			.map((key) => ({env: key, key}));
 	} catch (error) {
