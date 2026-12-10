@@ -1079,8 +1079,9 @@ there); and it answers its owner's direct messages too. For now it runs on this 
   forum is its home channel, whose posts are its threads.
 - Saving refuses an agent through OpenAB on a paired device (a later version adds them), on a Mac
   without Apple silicon (the fork publishes Apple-silicon builds only), on a server whose API
-  address isn't an origin OpenAB takes (https, or http to this Mac) followed by `/api/v<n>`
-  (OpenAB's `base_url` is that origin, and it builds `/api/v10/...` on it), with extra folders, or
+  address isn't an origin OpenAB takes (https, or http to this Mac, and not on Discord's own hosts)
+  followed by `/api/v<n>` (OpenAB's `base_url` is that origin, and it builds `/api/v10/...` on it),
+  with extra folders, or
   with conversations at once outside its harness's range; and a Claude agent with any number of
   them. An agent keeps its harness once its channel is made, as it keeps its device; before that, a
   save that changes it takes a config of the new harness with it. An agent moved back to Claude Code
@@ -1113,7 +1114,10 @@ there); and it answers its owner's direct messages too. For now it runs on this 
   Restart, `window-taken`, `start-error`, last lines and the command that opens the window. Before
   the window opens: the config must still be one the app manages in the SoloCrew folder (a move of
   the folder can leave it behind, or put a link in its place), else the start fails with
-  `start-error` and the agent's edit asks for one; then the config's check (see Configs): not signed
+  `start-error` and the agent's edit asks for one; for Antigravity, the config's `.gemini` must be
+  a folder of its own or not there yet, as a link (to the account's `~/.gemini`, say) or a file
+  there would run the agent and its check on another profile, else the start fails with
+  `start-error`; then the config's check (see Configs): not signed
   in fails the start with `not-logged-in` and the command that signs it in, one SoloCrew can't tell
   about goes on, and an `agy` too old to say fails it with a message to update it; then the tools,
   the config's instructions and skills (logged when they fail, never failing the start) and the main

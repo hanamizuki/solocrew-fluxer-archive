@@ -4,7 +4,7 @@
 // window opens, so a config not signed in, a CLI missing or an agy too old leaves the Mac as it was. The login
 // shell's probe, tmux, the window's status and the check are stand-ins; SOLOCREW_HOME is a scratch folder.
 
-import {existsSync, mkdtempSync, rmSync} from 'node:fs';
+import {existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {checkConfig} from '@electron/main/SoloCrewConfigs';
@@ -126,6 +126,18 @@ describe('starting an agent through OpenAB', () => {
 		await expect(startOpenAb(TARGET, start, owner)).rejects.toThrow(
 			/agy 1\.5\.0 is too old to run an agent: update it to 1\.5\.28 or later/,
 		);
+		expectUntouched(paths);
+	});
+
+	it('refuses an Antigravity config whose .gemini leads elsewhere, before agy runs with it', async () => {
+		const {paths, start} = agentIn('antigravity');
+		mkdirSync(start.claudeConfig, {recursive: true});
+		mkdirSync(path.join(root, 'home', '.gemini'), {recursive: true});
+		symlinkSync(path.join(root, 'home', '.gemini'), path.join(start.claudeConfig, '.gemini'));
+		vi.mocked(checkConfig).mockClear();
+		const owner = {...agentWindow(AGENT), openab: openAbProgram(paths)};
+		await expect(startOpenAb(TARGET, start, owner)).rejects.toThrow(/\.gemini isn’t a folder of its own/);
+		expect(checkConfig).not.toHaveBeenCalled();
 		expectUntouched(paths);
 	});
 });

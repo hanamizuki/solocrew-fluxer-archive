@@ -209,6 +209,10 @@ describe('openab.toml', () => {
 		expect(openAbBaseUrl('http://[::1]:8088/api/v10')).toBe('http://[::1]:8088');
 		// As OpenAB holds it: the token goes with every request.
 		expect(openAbBaseUrl('http://192.0.2.5/api/v10')).toBeNull();
+		// Discord's own hosts, which OpenAB refuses as a base_url, under any name and with a final dot.
+		expect(openAbBaseUrl('https://discord.com/api/v10')).toBeNull();
+		expect(openAbBaseUrl('https://canary.discord.com./api/v10')).toBeNull();
+		expect(openAbBaseUrl('https://notdiscord.com/api/v10')).toBe('https://notdiscord.com');
 		expect(openAbBaseUrl('https://someone:secret@chat.example.com/api/v10')).toBeNull();
 		expect(openAbBaseUrl('https://chat.example.com/api/v10?x=1')).toBeNull();
 		expect(openAbBaseUrl('https://api.example.com/v10')).toBeNull();

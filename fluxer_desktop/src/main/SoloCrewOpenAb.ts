@@ -127,7 +127,8 @@ export function openAbProgram(paths: SoloCrewPaths): string {
 /**
  * OpenAB's base_url for the server at `apiUrl`: its origin, when the address is that origin followed by
  * /api/v<n>, as OpenAB builds /api/v10/... on it, and one OpenAB takes, since the bot token goes with every
- * request: https, or http to this Mac, with no credentials, query or fragment. Else null.
+ * request: https, or http to this Mac, with no credentials, query or fragment, and not on Discord's own hosts,
+ * which OpenAB refuses as a base_url. Else null.
  */
 export function openAbBaseUrl(apiUrl: string): string | null {
 	if (!URL.canParse(apiUrl)) return null;
@@ -135,8 +136,13 @@ export function openAbBaseUrl(apiUrl: string): string | null {
 	const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
 	const secure = url.protocol === 'https:' || (url.protocol === 'http:' && loopback);
 	const plain = url.username === '' && url.password === '' && url.search === '' && url.hash === '';
-	return secure && plain && /^\/api\/v[0-9]+$/.test(url.pathname) ? url.origin : null;
+	const host = url.hostname.replace(/\.+$/, '');
+	const discord = DISCORD_HOSTS.some((domain) => host === domain || host.endsWith(`.${domain}`));
+	return secure && plain && !discord && /^\/api\/v[0-9]+$/.test(url.pathname) ? url.origin : null;
 }
+
+/** The hosts OpenAB's base_url can't be on, and those under them (its is_discord_host). */
+const DISCORD_HOSTS = ['discord.gg', 'discord.com', 'discordapp.com', 'discordapp.net', 'discord.media'];
 
 const UNREACHABLE_SERVER =
 	'OpenAB reaches a server only over https, or http on this Mac, at an API address that is its origin followed by /api/v<n>';
@@ -527,6 +533,14 @@ export async function startOpenAb(target: TmuxTarget, start: OpenAbStart, owner:
 	if (current.state === 'running') return current;
 	const {harness, paths} = start;
 	const row = PLATFORMS[harness];
+	// agy uses the .gemini in its config folder: one that is a link (to the account's ~/.gemini, say) or a file
+	// would run the agent, and its check, on that profile's sign-in, as the platform's own folder would.
+	if (harness === 'antigravity') {
+		const gemini = await fs.lstat(path.join(start.claudeConfig, '.gemini')).catch(() => null);
+		if (gemini !== null && !gemini.isDirectory()) {
+			throw new Error('The config’s .gemini isn’t a folder of its own: an agent with it would use another profile');
+		}
+	}
 	const check = await checkConfig(SYSTEM_OPENSSH, paths, null, harness, start.claudeConfig);
 	if (check.cli === null) return {...status(target, owner, 'failed', 'missing-tools'), reason: row.cli};
 	if (check.problem === 'too-old') {
