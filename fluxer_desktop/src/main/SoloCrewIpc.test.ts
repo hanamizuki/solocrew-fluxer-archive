@@ -17,6 +17,7 @@ import {
 import os from 'node:os';
 import path from 'node:path';
 import {chatModeInstructions, stewardInstructions} from '@electron/main/SoloCrewChatModes';
+import {checkConfig} from '@electron/main/SoloCrewConfigs';
 import {installGit, makeRepository} from '@electron/main/SoloCrewGit';
 import {
 	mergeAgent,
@@ -27,10 +28,14 @@ import {
 	writeSoloCrewConfig,
 	writeSpriteEnv,
 } from '@electron/main/SoloCrewHome';
+import {addStartKeys, type KeyPair, type KeyStart} from '@electron/main/SoloCrewKeys';
+import {GROK_CONFIG} from '@electron/main/SoloCrewPlatforms';
 import {
+	copyKeysTo,
 	deviceAgentStatus,
 	deviceClaudeConfigs,
 	holdOnDevice,
+	removeKeyOnDevice,
 	repositoryOnDevice,
 	restoreOnDevice,
 	startOnDevice,
@@ -48,6 +53,7 @@ import {
 	SOLOCREW_CHANNELS,
 	type SoloCrewAgent,
 	type SoloCrewAgentRecord,
+	type SoloCrewConfigCheck,
 	type SoloCrewDeviceRecord,
 	type SoloCrewDeviceSteward,
 	type SoloCrewState,
@@ -113,13 +119,21 @@ vi.mock('@electron/main/SoloCrewSprite', async (importOriginal) => ({
 // What a device answers over SSH, which SoloCrewRemote's own tests run for real: here only the calls.
 vi.mock('@electron/main/SoloCrewRemote', async (importOriginal) => ({
 	...(await importOriginal<typeof import('@electron/main/SoloCrewRemote')>()),
+	copyKeysTo: vi.fn(),
 	deviceAgentStatus: vi.fn(),
 	deviceClaudeConfigs: vi.fn(),
 	holdOnDevice: vi.fn(),
+	removeKeyOnDevice: vi.fn(),
 	repositoryOnDevice: vi.fn(),
 	restoreOnDevice: vi.fn(),
 	startOnDevice: vi.fn(),
 	stopOnDevice: vi.fn(),
+}));
+// A Codex, Grok or Antigravity config's check, which runs its CLI and SoloCrewPlatforms' own tests run with
+// fake ones: here only the calls.
+vi.mock('@electron/main/SoloCrewConfigs', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@electron/main/SoloCrewConfigs')>()),
+	checkConfig: vi.fn(),
 }));
 // The SoloCrew folder's history and git's installer, which SoloCrewGit's own tests run: here only the
 // calls.
@@ -128,6 +142,15 @@ vi.mock('@electron/main/SoloCrewGit', async (importOriginal) => ({
 	installGit: vi.fn(),
 	makeRepository: vi.fn(async () => ({state: 'repository'})),
 }));
+
+// The pairs the code that hands keys to starts would give, and the starts it was told of: no pair but in the
+// tests that set some.
+let startPairs: ReadonlyArray<KeyPair> = [];
+const keyStarts: Array<KeyStart> = [];
+addStartKeys((start) => {
+	keyStarts.push(start);
+	return startPairs;
+});
 
 const platform = Object.getOwnPropertyDescriptor(process, 'platform');
 afterAll(() => {
@@ -468,6 +491,24 @@ describe('registerSoloCrewHandlers', () => {
 			}),
 			STEWARD_WINDOW,
 		);
+	});
+
+	it('hands the Steward’s start the keys its sources give, telling them it is this Mac’s', async () => {
+		await recordSprite();
+		const running: SoloCrewStatus = {...failedStatus, state: 'running'};
+		vi.mocked(startSprite).mockResolvedValueOnce(running);
+		await handlers.get(SOLOCREW_CHANNELS.start)?.({trusted: true});
+		// None until a source gives some: the start goes as it always has.
+		expect(vi.mocked(startSprite).mock.lastCall?.[1]).not.toHaveProperty('keys');
+		expect(keyStarts.at(-1)).toEqual({id: 'local', device: 'local', claudeConfig: CONFIG});
+		startPairs = [{env: 'ANTHROPIC_AUTH_TOKEN', key: 'KIMI_API_KEY'}];
+		try {
+			vi.mocked(startSprite).mockResolvedValueOnce(running);
+			await handlers.get(SOLOCREW_CHANNELS.start)?.({trusted: true});
+			expect(vi.mocked(startSprite).mock.lastCall?.[1]).toMatchObject({keys: startPairs});
+		} finally {
+			startPairs = [];
+		}
 	});
 });
 
@@ -810,6 +851,32 @@ describe('agents', () => {
 		const {id} = await save({name, claudeConfig: OWN, mainFolder, ownerId: '5', apiUrl: SERVER});
 		return save({id, applicationId: bot, botId: `${bot}2`, token: TOKEN, guildId: '3', channelId: '4'});
 	}
+
+	it('hands an agent’s start the keys its sources give, and fails one whose pair the rules refuse', async () => {
+		const agent = await readyAgent('Scout', MAIN);
+		startPairs = [{env: 'SENTRY_TOKEN', key: 'SENTRY_TOKEN'}];
+		try {
+			vi.mocked(startSprite).mockResolvedValueOnce(running);
+			await expect(call(SOLOCREW_CHANNELS.startAgent, agent.id)).resolves.toEqual(running);
+			expect(startSprite).toHaveBeenLastCalledWith(
+				TARGET,
+				expect.objectContaining({keys: startPairs}),
+				windowOf(agent),
+			);
+			expect(keyStarts.at(-1)).toEqual({id: agent.id, device: 'local', claudeConfig: OWN});
+			// The source's mistake, said without the pair; nothing is started.
+			startPairs = [{env: 'GIT_DIR', key: 'SENTRY_TOKEN'}];
+			const starts = vi.mocked(startSprite).mock.calls.length;
+			await expect(call(SOLOCREW_CHANNELS.startAgent, agent.id)).resolves.toMatchObject({
+				state: 'failed',
+				problem: 'start-error',
+				reason: 'A start’s keys name an environment variable, or a key, SoloCrew doesn’t hand on',
+			});
+			expect(vi.mocked(startSprite).mock.calls.length).toBe(starts);
+		} finally {
+			startPairs = [];
+		}
+	});
 
 	it('forgets why an agent couldn’t start, and its sign-in command, once it gets another config', async () => {
 		const other = path.join(home, 'other-claude');
@@ -1449,6 +1516,74 @@ describe('Stewards on devices', () => {
 		vi.mocked(spriteStatus).mockResolvedValue(failedStatus);
 	});
 
+	it('tells the code that adds a start’s keys which device the Steward runs on, and with none copies nothing', async () => {
+		const steward = await readySteward();
+		await expect(call(SOLOCREW_CHANNELS.startDeviceSteward, steward.id)).resolves.toEqual(running);
+		expect(keyStarts.at(-1)).toEqual({id: steward.id, device: STUDIO.id, claudeConfig: THERE});
+		expect(vi.mocked(startOnDevice).mock.lastCall?.[4]).not.toHaveProperty('keys');
+	});
+
+	it('copies a start’s keys to its device in turn with a key being removed, so the removal comes after', async () => {
+		const steward = await readySteward();
+		startPairs = [{env: 'EXAMPLE_TOKEN', key: 'EXAMPLE_KEY'}];
+		try {
+			await expect(call(SOLOCREW_CHANNELS.startDeviceSteward, steward.id)).resolves.toEqual(running);
+		} finally {
+			startPairs = [];
+		}
+		// The copy the start makes there once its checks pass, still going when the key is removed.
+		const copyKeys = vi.mocked(startOnDevice).mock.lastCall?.[4].copyKeys;
+		let copied: () => void = () => {};
+		vi.mocked(copyKeysTo)
+			.mockReset()
+			.mockImplementationOnce(
+				() =>
+					new Promise<void>((resolve) => {
+						copied = resolve;
+					}),
+			);
+		vi.mocked(removeKeyOnDevice)
+			.mockReset()
+			.mockImplementation(async (_tools, _paths, on) => ({device: on.id, outcome: 'removed', reason: null}));
+		try {
+			const copying = copyKeys?.();
+			await vi.waitFor(() =>
+				expect(copyKeysTo).toHaveBeenCalledWith(expect.anything(), expect.anything(), STUDIO, ['EXAMPLE_KEY']),
+			);
+			const removing = call(SOLOCREW_CHANNELS.removeKey, 'EXAMPLE_KEY');
+			await new Promise((resolve) => setTimeout(resolve, 20));
+			expect(removeKeyOnDevice).not.toHaveBeenCalled();
+			copied();
+			await copying;
+			await expect(removing).resolves.toEqual([
+				{device: 'local', outcome: 'removed', reason: null},
+				{device: STUDIO.id, outcome: 'removed', reason: null},
+				{device: MINI.id, outcome: 'removed', reason: null},
+			]);
+		} finally {
+			// A copy still held must not keep the keys' turn from the tests after it.
+			copied();
+		}
+	});
+
+	it('removes a key from the paired Macs even when this Mac can’t, and answers failed for this Mac', async () => {
+		// A folder by the key's name, which removing a key refuses on any platform, as macOS's immutable flag does.
+		const folder = path.join(soloCrewPaths().keysDir, 'EXAMPLE_KEY');
+		mkdirSync(folder, {recursive: true});
+		vi.mocked(removeKeyOnDevice)
+			.mockReset()
+			.mockImplementation(async (_tools, _paths, on) => ({device: on.id, outcome: 'removed', reason: null}));
+		try {
+			await expect(call(SOLOCREW_CHANNELS.removeKey, 'EXAMPLE_KEY')).resolves.toEqual([
+				{device: 'local', outcome: 'failed', reason: expect.stringContaining('EISDIR')},
+				{device: STUDIO.id, outcome: 'removed', reason: null},
+				{device: MINI.id, outcome: 'removed', reason: null},
+			]);
+		} finally {
+			rmSync(folder, {recursive: true, force: true});
+		}
+	});
+
 	it('makes a paired device’s SoloCrew folder’s history when asked, and says whether it is there', async () => {
 		vi.mocked(repositoryOnDevice).mockReset().mockResolvedValueOnce({state: 'missing'});
 		await expect(call(SOLOCREW_CHANNELS.deviceGit, STUDIO.id)).resolves.toEqual({state: 'missing'});
@@ -1809,11 +1944,12 @@ describe('Stewards on devices', () => {
 describe('configs', () => {
 	const HARNESS = path.join(WORKSPACE, 'harness', 'claude');
 	const SHARED = path.join(WORKSPACE, 'configs', 'INSTRUCTIONS.md');
-	const call = (channel: string, value?: unknown, other?: unknown) =>
-		(handlers.get(channel) as (event: unknown, value?: unknown, other?: unknown) => Promise<unknown>)(
+	const call = (channel: string, value?: unknown, other?: unknown, third?: unknown) =>
+		(handlers.get(channel) as (event: unknown, value?: unknown, other?: unknown, third?: unknown) => Promise<unknown>)(
 			{trusted: true},
 			value,
 			other,
+			third,
 		);
 
 	function shared(text: string): void {
@@ -1891,7 +2027,12 @@ describe('configs', () => {
 			{name: 'builder', shared: false},
 			{name: 'steward', shared: false},
 		]);
-		const save = {name: 'builder', text: 'Own.\n', revision: null};
+		const save = {name: 'builder', text: 'Own.\n', revision: null, workspace: WORKSPACE};
+		// Edited for another SoloCrew folder (the window's state not yet following a change): refused, nothing written.
+		await expect(
+			call(SOLOCREW_CHANNELS.saveConfigInstructions, {...save, workspace: path.join(home, 'Elsewhere')}),
+		).rejects.toThrow('The SoloCrew folder changed');
+		expect(existsSync(path.join(WORKSPACE, 'configs'))).toBe(false);
 		const saved = (await call(SOLOCREW_CHANNELS.saveConfigInstructions, save)) as {revision: string};
 		expect(saved).toMatchObject({
 			outcome: 'saved',
@@ -1924,13 +2065,95 @@ describe('configs', () => {
 		await expect(call(SOLOCREW_CHANNELS.applyConfig, 'builder', {replaceEdited: 1})).rejects.toThrow(
 			'Invalid apply options',
 		);
+		for (const platform of ['gemini', null]) {
+			await expect(call(SOLOCREW_CHANNELS.applyConfig, 'builder', {replaceEdited: true, platform})).rejects.toThrow(
+				'Invalid apply options',
+			);
+		}
 		await expect(call(SOLOCREW_CHANNELS.applyConfig, 'builder', {device: randomUUID()})).rejects.toThrow(
 			'Unknown device',
 		);
 		await expect(call(SOLOCREW_CHANNELS.configs, randomUUID())).rejects.toThrow('Unknown device');
 		await expect(
-			call(SOLOCREW_CHANNELS.saveConfigInstructions, {name: '../x', text: 'x', revision: null}),
+			call(SOLOCREW_CHANNELS.saveConfigInstructions, {name: '../x', text: 'x', revision: null, workspace: WORKSPACE}),
 		).rejects.toThrow('Invalid config name');
 		expect(existsSync(path.join(WORKSPACE, 'configs'))).toBe(false);
+	});
+
+	it('makes a Codex, Grok or Antigravity config on this Mac, writes into it alone, and offers that platform’s', async () => {
+		const folder = (platform: string) => path.join(WORKSPACE, 'harness', platform, 'writer');
+		shared('Shared.\n');
+		// Another config of the name, made by hand, is left for the next save or apply.
+		mkdirSync(path.join(HARNESS, 'writer'), {recursive: true});
+		await expect(call(SOLOCREW_CHANNELS.newDeviceConfig, 'local', 'writer', 'antigravity')).resolves.toEqual({
+			outcome: 'created',
+			config: folder('antigravity'),
+			configs: [folder('antigravity')],
+		});
+		expect(readFileSync(path.join(folder('antigravity'), '.gemini', 'AGENTS.md'), 'utf8')).toMatch(/\nShared\.\n$/);
+		expect(readdirSync(path.join(HARNESS, 'writer'))).toEqual([]);
+		mkdirSync(path.join(home, '.grok'));
+		try {
+			await expect(call(SOLOCREW_CHANNELS.newDeviceConfig, 'local', 'writer', 'grok')).resolves.toEqual({
+				outcome: 'created',
+				config: folder('grok'),
+				configs: [path.join(home, '.grok'), folder('grok')],
+			});
+			expect(readFileSync(path.join(folder('grok'), 'config.toml'), 'utf8')).toBe(GROK_CONFIG);
+			expect(readFileSync(path.join(folder('grok'), 'AGENTS.md'), 'utf8')).toMatch(/\nShared\.\n$/);
+			const listed = (await call(SOLOCREW_CHANNELS.configs, 'local')) as {
+				configs: Array<{path: string; platform: string; name: string | null}>;
+			};
+			expect(listed.configs.map(({platform, name}) => [platform, name])).toEqual([
+				['claude', 'steward'],
+				['claude', 'writer'],
+				['grok', null],
+				['grok', 'writer'],
+				['antigravity', 'writer'],
+			]);
+		} finally {
+			rmSync(path.join(home, '.grok'), {recursive: true, force: true});
+		}
+		for (const platform of ['gemini', null, 1]) {
+			await expect(call(SOLOCREW_CHANNELS.newDeviceConfig, 'local', 'other', platform)).rejects.toThrow(
+				'Invalid platform',
+			);
+		}
+		await expect(call(SOLOCREW_CHANNELS.newDeviceConfig, 'local', 'Steward', 'codex')).rejects.toThrow(
+			'Invalid config name',
+		);
+		expect(existsSync(path.join(WORKSPACE, 'harness', 'codex'))).toBe(false);
+	});
+
+	it('checks only a Codex, Grok or Antigravity config this Mac offers, and refuses anything else first', async () => {
+		const folder = path.join(WORKSPACE, 'harness', 'codex', 'writer');
+		mkdirSync(path.join(folder, 'inner'), {recursive: true});
+		mkdirSync(path.join(WORKSPACE, 'harness', 'grok', 'writer'), {recursive: true});
+		const checked: SoloCrewConfigCheck = {
+			cli: '/usr/local/bin/codex',
+			version: '0.174.0',
+			signedIn: false,
+			loginCommand: 'codex login',
+			problem: null,
+		};
+		vi.mocked(checkConfig).mockReset().mockResolvedValueOnce(checked);
+		await expect(call(SOLOCREW_CHANNELS.checkConfig, 'codex', folder)).resolves.toBe(checked);
+		expect(vi.mocked(checkConfig).mock.lastCall?.slice(2)).toEqual([null, 'codex', folder]);
+		vi.mocked(checkConfig).mockClear();
+		const refused: Array<[unknown, unknown, string]> = [
+			['claude', path.join(HARNESS, 'steward'), 'Invalid platform'],
+			['gemini', folder, 'Invalid platform'],
+			[undefined, folder, 'Invalid platform'],
+			['codex', 'harness/codex/writer', 'Unknown config'],
+			['codex', path.join(folder, 'inner'), 'Unknown config'],
+			['codex', path.join(WORKSPACE, 'harness', 'grok', 'writer'), 'Unknown config'],
+			['codex', path.join(home, '.codex'), 'Unknown config'],
+			['grok', '/etc', 'Unknown config'],
+		];
+		for (const [platform, value, error] of refused) {
+			await expect(call(SOLOCREW_CHANNELS.checkConfig, platform, value)).rejects.toThrow(error);
+		}
+		await expect(call(SOLOCREW_CHANNELS.checkConfig, 'codex', folder, randomUUID())).rejects.toThrow('Unknown device');
+		expect(vi.mocked(checkConfig)).not.toHaveBeenCalled();
 	});
 });

@@ -12,7 +12,6 @@
 // with the keychain open it would move the sign-in into the keychain at its first renewal, where SSH,
 // and this Mac's checks, no longer find it.
 
-import os from 'node:os';
 import {createChildLogger} from '@electron/common/Logger';
 import {
 	type DeviceTools,
@@ -32,9 +31,12 @@ import {
 	spriteAccessText,
 	spriteEnvText,
 } from '@electron/main/SoloCrewHome';
+import {readKeyHere} from '@electron/main/SoloCrewKeys';
+import {GROK_CONFIG, PLATFORMS} from '@electron/main/SoloCrewPlatforms';
 import {BOT_TOKEN_MARKER, FLUXER_ENDPOINT_MARKER, patchDiscordPluginSource} from '@electron/main/SoloCrewPluginPatch';
 import {
 	AGENT_OPTION,
+	accountEnvironment,
 	applyConfigFirst,
 	BUN_DOWNLOADS,
 	CLAUDE_SETTINGS_TEXT,
@@ -42,9 +44,9 @@ import {
 	DISCORD_PLUGIN,
 	discordPluginEntries,
 	findSpriteWindow,
+	HOMEBREW_FOLDERS,
 	isDefaultClaudeConfig,
 	lastLines,
-	loginShell,
 	MANAGED_SETTINGS,
 	mergeClaudeStateData,
 	PANE_FORMAT,
@@ -71,7 +73,10 @@ import type {
 	SoloCrewFolders,
 	SoloCrewGit,
 	SoloCrewHomebrewInstall,
+	SoloCrewKeyChange,
+	SoloCrewKeysOn,
 	SoloCrewNewConfig,
+	SoloCrewPlatform,
 	SoloCrewProblem,
 	SoloCrewStatus,
 } from '@fluxer/desktop_ipc/src/SoloCrewContract';
@@ -333,9 +338,13 @@ status_sections() {
 change_windows() {
 	mkdir -p "$HOME/.solocrew/autostart" && ${CHANGE_WINDOWS} "$@"
 }
+# Writes $3 as $1, mode $2: into a temporary file beside it, then moved over it. mv moves a file into a
+# folder at its target, so a folder at $1 fails the write rather than put saying it wrote $1, and -h has a
+# link there to a folder replaced.
 put() {
+	[ -L "$1" ] || [ ! -d "$1" ] || return 1
 	t=$(mktemp "$1.XXXXXX") || return 1
-	printf '%s' "$3" > "$t" && chmod "$2" "$t" && mv -f "$t" "$1" && return 0
+	printf '%s' "$3" > "$t" && chmod "$2" "$t" && mv -fh "$t" "$1" && return 0
 	rm -f "$t"; return 1
 }
 copy_lines() {
@@ -371,26 +380,68 @@ state_values() {
 	elif [ -f "$s" ] && [ ! -L "$s" ]; then say state_kind file; say state_mode "$(stat -f %Lp "$s")"; say state_sum "$(cksum < "$s")"
 	else say state_kind other; fi
 }
-state_body() { if [ -f "$s" ] && [ ! -L "$s" ]; then section state; /usr/bin/base64 < "$s"; fi; }`;
+state_body() { if [ -f "$s" ] && [ ! -L "$s" ]; then section state; /usr/bin/base64 < "$s"; fi; }
+# The configs a device offers for platform $1 besides Claude Code: its own folder in the home ($2) when it
+# is there, then each folder in ~/SoloCrew/harness/$1/ (hidden ones left out, and one whose name has a
+# control character, which would add a line to the values), each said as $3 and as exists.
+list_platform() {
+	[ -d "$HOME/$2" ] && { say "$3" "$HOME/$2"; say exists "$HOME/$2"; }
+	for lp in "$HOME/SoloCrew/harness/$1"/*/; do
+		lp=${'$'}{lp%/}
+		case $lp in *[[:cntrl:]]*) continue ;; esac
+		[ -d "$lp" ] && { say "$3" "$lp"; say exists "$lp"; }
+	done
+}`;
 
 // The Claude configs a device offers: its SoloCrew folder's own, listed before it exists as this Mac
-// lists its own (signing in makes it), ~/.claude, and the other folders in harness/claude/.
+// lists its own (signing in makes it), ~/.claude, and the other folders in harness/claude/, but one whose
+// name has a control character, which would add a line to the values.
 export const LIST_CONFIGS = `h="$HOME/SoloCrew/harness/claude"
 say config "$h/steward"
 [ -d "$HOME/.claude" ] && say config "$HOME/.claude"
-for d in "$h"/*/; do d=${'$'}{d%/}; [ -d "$d" ] && [ "$d" != "$h/steward" ] && say config "$d"; done`;
+for d in "$h"/*/; do
+	d=${'$'}{d%/}
+	case $d in *[[:cntrl:]]*) continue ;; esac
+	[ -d "$d" ] && [ "$d" != "$h/steward" ] && say config "$d"
+done`;
 const CONFIGS = `section values
 ${LIST_CONFIGS}
 finish`;
 
-// A new config's folder, harness/claude/<name>, made with its parents (0700, under the scripts' umask)
-// unless a folder of that name is there; then the configs the device offers, read again. When mkdir
-// fails, its error is the script's last line; two made at once both find the folder there.
-const NEW_CONFIG = `name=$1; h="$HOME/SoloCrew/harness/claude"
+// A new config's folder, harness/<platform>/<name>, made with its parents (0700, under the scripts' umask)
+// unless a folder of that name is there, and never through a link or a file at harness/ or
+// harness/<platform>/ (the SoloCrew folder itself may be a link); then the configs the device offers for
+// that platform, read again
+// (for Claude, LIST_CONFIGS; else list_platform with the platform's own folder in the home, $3). With a
+// text ($4), a Grok config gets it as its config.toml, and only while the app manages it: that very folder
+// of the SoloCrew folder, links resolved (PRELUDE's inside), its name in any case, and not a link itself,
+// which would lead to another folder there. The text is written
+// beside it and linked in place (ln -h), which never goes over anything there, nor through a link there.
+// When mkdir or that write fails, its error is the script's last line; two made at once both find the
+// folder there.
+const NEW_CONFIG = `name=$1 platform=$2 default_home=$3 toml=$4; h="$HOME/SoloCrew/harness/$platform" root="$HOME/SoloCrew"
 section values
-[ -d "$h/$name" ] || { mkdir -p "$h/$name" || exit 3; say made 1; }
+if [ ! -d "$h/$name" ]; then
+	for o in "$root/harness" "$h"; do
+		[ ! -L "$o" ] && { [ ! -e "$o" ] || [ -d "$o" ]; } || { echo "$h isn’t a folder of the SoloCrew folder’s own" >&2; exit 3; }
+	done
+	mkdir -p "$h/$name" || exit 3
+	say made 1
+fi
+if [ -n "$toml" ] && [ ! -L "$h/$name" ] && inside "$h/$name" && [ "${'$'}{kept%/*}" = "$h" ]; then
+	c="$kept/config.toml"
+	if [ ! -e "$c" ] && [ ! -L "$c" ]; then
+		t=$(mktemp "$kept/.config.toml.XXXXXX") || exit 3
+		printf '%s' "$toml" > "$t" && chmod 644 "$t" && { ln -h "$t" "$c" || [ -e "$c" ] || [ -L "$c" ]; }; r=$?
+		rm -f "$t"; [ $r = 0 ] || exit 3
+	fi
+fi
 say new "$h/$name"
+if [ "$platform" = claude ]; then
 ${LIST_CONFIGS}
+else
+	list_platform "$platform" "$default_home" config
+fi
 finish`;
 
 // A config's check, for one the device offers or one of its agents uses (the values after the fourth).
@@ -957,8 +1008,7 @@ export async function askHere(
 	values: ReadonlyArray<string>,
 	timeoutMs: number = TIMEOUTS.quick,
 ): Promise<DeviceAnswer> {
-	const user = os.userInfo().username;
-	const env = {HOME: os.homedir(), SHELL: loginShell(), USER: user, LOGNAME: user};
+	const env = accountEnvironment();
 	const result = await run('/bin/sh', ['-s'], env, timeoutMs, undefined, deviceScript(body, values), MAX_OUTPUT);
 	const answer = result.code === 0 ? readAnswer(result.stdout) : null;
 	if (answer !== null) return {ok: true, ...answer};
@@ -988,9 +1038,15 @@ export function deviceTerminalCommand(
 	words: ReadonlyArray<string>,
 ): string {
 	const remote = words.map(shellWord).join(' ');
-	const args = ['-t', ...sshArgs(paths, device, {key: deviceKey(paths, device.id)}, remote)];
-	// Quoted where zsh would read something into a word; `=` only after its first character.
-	return [tools.ssh, ...args]
+	return terminalLine([tools.ssh, '-t', ...sshArgs(paths, device, {key: deviceKey(paths, device.id)}, remote)]);
+}
+
+/**
+ * `words` for the user to copy into this Mac's Terminal, each read back as it is: quoted where zsh would
+ * read something into it, `=` only after its first character.
+ */
+export function terminalLine(words: ReadonlyArray<string>): string {
+	return words
 		.map((word) => (/^[A-Za-z0-9_./:@%+,-][A-Za-z0-9_./:@%+,=-]*$/.test(word) ? word : shellWord(word)))
 		.join(' ');
 }
@@ -1043,7 +1099,7 @@ export interface DeviceSetting {
 
 export const DEVICE_SETTING: DeviceSetting = {
 	// Where Homebrew puts tools on Apple silicon and on Intel Macs; a fresh account's PATH may lack them.
-	brewDirs: '/opt/homebrew/bin:/usr/local/bin',
+	brewDirs: HOMEBREW_FOLDERS,
 	bunDownloads: BUN_DOWNLOADS,
 	// Anthropic's native installer for Claude Code (code.claude.com/docs/en/setup), run with bash as the device's account.
 	claudeInstallerUrl: 'https://claude.ai/install.sh',
@@ -1420,6 +1476,8 @@ export async function startOnDevice(
 		if (patch.status === 'patched') patched.push(copy.path, copy.mode, copy.sum, patch.source);
 	}
 	await applyConfigFirst(start);
+	// The keys the window exports, there before it opens: copied from this Mac where missing.
+	await start.copyKeys?.();
 	await prepareStateOnDevice(tools, paths, device, claudeConfig, realMain, inspected);
 	const stateDir = `${home}/.solocrew/data/agents/${owner.value}`;
 	const window = tmuxArgument(owner.name.replaceAll('#', '##'));
@@ -1438,6 +1496,10 @@ export async function startOnDevice(
 			model: start.model,
 			effort: start.effort,
 			instructions: start.instructions,
+			// The device's own keys, copied there above where they were missing; their names go into the entry
+			// below with the window's other values, so a start at login exports them too.
+			keyDir: `${home}/.solocrew/data/keys`,
+			keys: start.keys ?? [],
 		},
 		home,
 	).map(tmuxArgument);
@@ -1493,9 +1555,11 @@ export async function deviceClaudeConfigs(
 }
 
 /**
- * Makes harness/claude/<name> in the device's SoloCrew folder for a Claude config of its own, unless a
- * folder of that name is there, which is then the one to choose; with the configs the device offers,
- * read again. `name` is one isNewConfigName takes, and goes there only as one of the script's values.
+ * Makes harness/<platform>/<name> in the device's SoloCrew folder for a config of its own, unless a folder
+ * of that name is there, which is then the one to choose; with the configs the device offers for that
+ * platform, read again (for Claude, those its agents use there too). A Grok config the app manages gets
+ * GROK_CONFIG as its config.toml unless something is there by that name. `name` is one isNewConfigName
+ * takes, and goes there only as one of the script's values.
  */
 export async function newDeviceConfig(
 	tools: DeviceTools,
@@ -1503,17 +1567,20 @@ export async function newDeviceConfig(
 	device: SoloCrewDeviceRecord,
 	name: string,
 	recorded: ReadonlyArray<string>,
+	platform: SoloCrewPlatform = 'claude',
 ): Promise<SoloCrewNewConfig> {
-	const answer = await askDevice(tools, paths, device, NEW_CONFIG, [name]);
+	const values = [name, platform, PLATFORMS[platform].defaultHome, platform === 'grok' ? GROK_CONFIG : ''];
+	const answer = await askDevice(tools, paths, device, NEW_CONFIG, values);
 	if (!answer.ok) return {outcome: answer.unreachable ? 'unreachable' : 'failed', reason: answer.reason};
 	const listed = answer.values.get('config') ?? [];
 	const folder = first(answer, 'new');
 	// On a volume that ignores case (macOS's default), Writer there is the folder asked for as writer.
 	const config =
 		listed.find((each) => each === folder) ?? listed.find((each) => each.toLowerCase() === folder.toLowerCase());
-	if (config === undefined) return {outcome: 'failed', reason: `${folder} isn’t among the Claude configs there`};
+	if (config === undefined) return {outcome: 'failed', reason: `${folder} isn’t among the configs there`};
 	const outcome = answer.values.has('made') ? 'created' : 'exists';
-	return {outcome, config, configs: offeredConfigs(answer, recorded)};
+	// Only Claude configs are recorded with the device's agents and Steward.
+	return {outcome, config, configs: offeredConfigs(answer, platform === 'claude' ? recorded : [])};
 }
 
 /** A Claude config's check on the device, as checkSprite checks one here, with Homebrew and git besides. */
@@ -1735,4 +1802,120 @@ export async function devicePaths(
 		folders: new Set(answer.values.get('folder') ?? []),
 		unreadable: new Set(answer.values.get('unreadable') ?? []),
 	};
+}
+
+// fork: the device's keys (SoloCrewKeys), in its SoloCrew state folder, one file each, named after the key.
+const KEY_DIR = 'd="$HOME/.solocrew/data/keys"';
+
+// Which of the keys named (each one isKeyName takes, so a plain file name) are there: a file, links followed,
+// as the window script tells one. No keys folder holds none; one the account can't search fails, since there
+// a key it holds would look missing and setKey would skip that Mac, which then keeps the old value. So does
+// one inside a ~/.solocrew or data folder the account can't search, where -e can't see the keys folder at
+// all: each is checked from the top down, so the first that can't be searched fails before a -e below it can
+// mislead.
+const KEYS_ON = `${KEY_DIR}
+for a in "$HOME/.solocrew" "$HOME/.solocrew/data" "$d"; do
+	[ ! -e "$a" ] || { [ -d "$a" ] && [ -x "$a" ]; } || { echo "Couldn’t read the keys folder" >&2; exit 3; }
+done
+section values
+for k in "$@"; do [ -f "$d/$k" ] && say set "$k"; done
+finish`;
+
+// Keys written there with put, a name and its value in base64 for each, as setKey writes one and a start
+// copies one. A value is never printed, nor in a program's arguments: printf is the shell's own, base64 reads
+// it on its standard input and put is a shell function. A value has no newline or NUL, so $(…) keeps it whole.
+// A key that can't be written (a folder by its name, say) is said by name and the others are still written;
+// then the script fails.
+// ponytail: the app keeps stderr's last line, so of two keys that fail it names the last; one line naming
+// them all if that matters.
+const PUT_KEYS = `${KEY_DIR}
+mkdir -p "$d" && chmod 700 "$d" || exit 3
+bad=
+while [ $# -gt 1 ]; do
+	v=$(printf '%s' "$2" | /usr/bin/base64 -D) && put "$d/$1" 600 "$v" || { echo "Couldn’t write the key $1" >&2; bad=1; }
+	shift 2
+done
+[ -z "$bad" ] || exit 3
+finish`;
+
+const REMOVE_KEY = `${KEY_DIR}
+rm -f "$d/$1" || { echo "Couldn’t remove the key $1" >&2; exit 3; }
+finish`;
+
+/** What a key's write or removal on the device came to, as setKey and removeKey answer for each Mac. */
+function keyChange(device: SoloCrewDeviceRecord, answer: DeviceAnswer, done: 'set' | 'removed'): SoloCrewKeyChange {
+	if (answer.ok) return {device: device.id, outcome: done, reason: null};
+	return {device: device.id, outcome: answer.unreachable ? 'unreachable' : 'failed', reason: answer.reason};
+}
+
+/** Which of `keys` (isKeyName's) the device holds, or why it couldn't say. */
+export async function keysOnDevice(
+	tools: DeviceTools,
+	paths: SoloCrewPaths,
+	device: SoloCrewDeviceRecord,
+	keys: ReadonlyArray<string>,
+): Promise<SoloCrewKeysOn> {
+	const answer = await askDevice(tools, paths, device, KEYS_ON, keys);
+	if (!answer.ok) return {outcome: answer.unreachable ? 'unreachable' : 'failed', reason: answer.reason};
+	const set = new Set(answer.values.get('set') ?? []);
+	return {outcome: 'listed', keys: keys.map((key) => ({key, state: set.has(key) ? 'set' : 'missing'}))};
+}
+
+/**
+ * A new value for key `key`, sent to the device only while it holds that key, so a replaced key reaches the
+ * Macs that use it and no other: one that doesn't hold it is `missing`, and gets it with a start that needs
+ * it (copyKeysTo).
+ */
+export async function setKeyOnDevice(
+	tools: DeviceTools,
+	paths: SoloCrewPaths,
+	device: SoloCrewDeviceRecord,
+	key: string,
+	value: string,
+): Promise<SoloCrewKeyChange> {
+	const on = await keysOnDevice(tools, paths, device, [key]);
+	if (on.outcome !== 'listed') return {device: device.id, outcome: on.outcome, reason: on.reason};
+	if (on.keys[0]?.state !== 'set') return {device: device.id, outcome: 'missing', reason: null};
+	const values = [key, Buffer.from(value).toString('base64')];
+	return keyChange(device, await askDevice(tools, paths, device, PUT_KEYS, values), 'set');
+}
+
+/** Takes key `key` off the device. */
+export async function removeKeyOnDevice(
+	tools: DeviceTools,
+	paths: SoloCrewPaths,
+	device: SoloCrewDeviceRecord,
+	key: string,
+): Promise<SoloCrewKeyChange> {
+	return keyChange(device, await askDevice(tools, paths, device, REMOVE_KEY, [key]), 'removed');
+}
+
+/**
+ * Before a start there: each of `keys` the device lacks, copied from this Mac, with the script setKey writes
+ * one with. One that neither Mac holds, or that this Mac can't read, is logged by name, and the agent starts
+ * without it. Nothing here fails the start, which says itself when it can't reach the device.
+ */
+export async function copyKeysTo(
+	tools: DeviceTools,
+	paths: SoloCrewPaths,
+	device: SoloCrewDeviceRecord,
+	keys: ReadonlyArray<string>,
+): Promise<void> {
+	const on = await keysOnDevice(tools, paths, device, [...new Set(keys)]);
+	if (on.outcome !== 'listed') {
+		logger.warn('Could not ask a device which of a start’s keys it holds', {outcome: on.outcome, reason: on.reason});
+		return;
+	}
+	const missing = on.keys.flatMap((each) => (each.state === 'missing' ? [each.key] : []));
+	// A key this Mac can't read (an unreadable file, a folder by its name) counts as one it doesn't hold: the
+	// start goes on without it.
+	const read = await Promise.all(
+		missing.map(async (key) => ({key, value: await readKeyHere(paths, key).catch(() => null)})),
+	);
+	const lacking = read.flatMap(({key, value}) => (value === null ? [key] : []));
+	if (lacking.length > 0) logger.warn('Starting without keys neither this Mac nor the device holds', {keys: lacking});
+	const copies = read.flatMap(({key, value}) => (value === null ? [] : [key, value.toString('base64')]));
+	if (copies.length === 0) return;
+	const put = await askDevice(tools, paths, device, PUT_KEYS, copies);
+	if (!put.ok) logger.warn('Could not copy a start’s keys to its device', {reason: put.reason});
 }

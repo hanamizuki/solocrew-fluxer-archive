@@ -4,10 +4,10 @@
 // with the workspace folder, the Claude configs the user added, the Steward, the agents, the paired
 // devices, the Stewards on them, which Steward is resident and the claimed agents of OpenClaw and Hermes
 // gateways, data/steward/, the Discord channel plugin's state folder (.env with the bot token,
-// access.json), data/agents/<id>/, each agent's own and each device Steward's, bin/, where SoloCrew
-// keeps the bun it downloads when the Mac has none, and ssh/, with a key pair for each device. Agents
-// work in folders under the SoloCrew folder's workspace/; a claimed agent's stays where its gateway
-// keeps it.
+// access.json), data/agents/<id>/, each agent's own and each device Steward's, data/keys/, the API keys
+// the user typed (SoloCrewKeys), bin/, where SoloCrew keeps the bun it downloads when the Mac has none,
+// and ssh/, with a key pair for each device. Agents work in folders under the SoloCrew folder's
+// workspace/; a claimed agent's stays where its gateway keeps it.
 
 import fs from 'node:fs/promises';
 import net from 'node:net';
@@ -39,6 +39,8 @@ export interface SoloCrewPaths {
 	readonly configFile: string;
 	readonly spriteStateDir: string;
 	readonly binDir: string;
+	/** fork: the API keys the user typed, one file each (SoloCrewKeys). */
+	readonly keysDir: string;
 }
 
 export interface SoloCrewConfig {
@@ -309,6 +311,7 @@ export function soloCrewPaths(env: NodeJS.ProcessEnv = process.env, homedir: str
 		configFile: path.join(home, 'config.json'),
 		spriteStateDir: path.join(home, 'data', 'steward'),
 		binDir: path.join(home, 'bin'),
+		keysDir: path.join(home, 'data', 'keys'),
 	};
 }
 

@@ -81,7 +81,7 @@ describe('createSoloCrewPreloadAPI', () => {
 			[SOLOCREW_CHANNELS.installOnDevice, id, 'tmux'],
 			[SOLOCREW_CHANNELS.installOnDevice, id, 'git'],
 			[SOLOCREW_CHANNELS.installHomebrewOnDevice, id, 'secret'],
-			[SOLOCREW_CHANNELS.newDeviceConfig, id, 'writer'],
+			[SOLOCREW_CHANNELS.newDeviceConfig, id, 'writer', undefined],
 			[SOLOCREW_CHANNELS.deviceGit, id],
 			[SOLOCREW_CHANNELS.installGit],
 		]);
@@ -131,7 +131,7 @@ describe('createSoloCrewPreloadAPI', () => {
 		};
 		const api = createSoloCrewPreloadAPI({invoke}, 'darwin').soloCrew;
 		const id = '0b5e7c2a-4d1f-4c3e-9a8b-1f2e3d4c5b6a';
-		const save = {name: 'builder', text: 'Build things.\n', revision: null};
+		const save = {name: 'builder', text: 'Build things.\n', revision: null, workspace: '/Users/someone/SoloCrew'};
 		await api?.configs('local');
 		await api?.configs(id);
 		await api?.configNames();
@@ -141,6 +141,9 @@ describe('createSoloCrewPreloadAPI', () => {
 		await api?.applyConfig('builder');
 		await api?.applyConfig('builder', {device: id, replaceEdited: true});
 		await api?.newDeviceConfig('local', 'writer');
+		await api?.newDeviceConfig(id, 'writer', 'grok');
+		await api?.checkConfig('codex', '/Users/someone/SoloCrew/harness/codex/writer');
+		await api?.checkConfig('antigravity', '/Users/someone/.gemini', id);
 		expect(calls).toEqual([
 			[SOLOCREW_CHANNELS.configs, 'local'],
 			[SOLOCREW_CHANNELS.configs, id],
@@ -150,7 +153,32 @@ describe('createSoloCrewPreloadAPI', () => {
 			[SOLOCREW_CHANNELS.saveConfigInstructions, save],
 			[SOLOCREW_CHANNELS.applyConfig, 'builder', undefined],
 			[SOLOCREW_CHANNELS.applyConfig, 'builder', {device: id, replaceEdited: true}],
-			[SOLOCREW_CHANNELS.newDeviceConfig, 'local', 'writer'],
+			[SOLOCREW_CHANNELS.newDeviceConfig, 'local', 'writer', undefined],
+			[SOLOCREW_CHANNELS.newDeviceConfig, id, 'writer', 'grok'],
+			[SOLOCREW_CHANNELS.checkConfig, 'codex', '/Users/someone/SoloCrew/harness/codex/writer', undefined],
+			[SOLOCREW_CHANNELS.checkConfig, 'antigravity', '/Users/someone/.gemini', id],
+		]);
+	});
+
+	it('sends each call for keys through its own channel, the value only with setKey', async () => {
+		const calls: Array<Array<unknown>> = [];
+		const invoke = async (...args: Array<unknown>) => {
+			calls.push(args);
+			return null;
+		};
+		const api = createSoloCrewPreloadAPI({invoke}, 'darwin').soloCrew;
+		const id = '0b5e7c2a-4d1f-4c3e-9a8b-1f2e3d4c5b6a';
+		await api?.keys();
+		await api?.setKey('KIMI_API_KEY', 'sk-typed-once');
+		await api?.removeKey('KIMI_API_KEY');
+		await api?.keysOn('local', ['KIMI_API_KEY']);
+		await api?.keysOn(id, ['KIMI_API_KEY', 'SENTRY_TOKEN']);
+		expect(calls).toEqual([
+			[SOLOCREW_CHANNELS.keys],
+			[SOLOCREW_CHANNELS.setKey, 'KIMI_API_KEY', 'sk-typed-once'],
+			[SOLOCREW_CHANNELS.removeKey, 'KIMI_API_KEY'],
+			[SOLOCREW_CHANNELS.keysOn, 'local', ['KIMI_API_KEY']],
+			[SOLOCREW_CHANNELS.keysOn, id, ['KIMI_API_KEY', 'SENTRY_TOKEN']],
 		]);
 	});
 });

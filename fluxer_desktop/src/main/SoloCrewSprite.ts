@@ -16,12 +16,15 @@ import {errorMessage} from '@electron/common/ErrorMessage';
 import {createChildLogger} from '@electron/common/Logger';
 import {fsyncDirectory, renameWithRetry, writeFileAtomically} from '@electron/main/AtomicFile';
 import {isDirectory, type SoloCrewPaths, writeSpriteAccess, writeSpriteEnv} from '@electron/main/SoloCrewHome';
+import {type KeyPair, keysOnHere, keysVariable} from '@electron/main/SoloCrewKeys';
+import {PLATFORMS} from '@electron/main/SoloCrewPlatforms';
 import {patchDiscordPluginSource} from '@electron/main/SoloCrewPluginPatch';
 import type {
 	SoloCrewAgentRecord,
 	SoloCrewCheck,
 	SoloCrewEffort,
 	SoloCrewModel,
+	SoloCrewPlatform,
 	SoloCrewProblem,
 	SoloCrewSpriteState,
 	SoloCrewStatus,
@@ -72,6 +75,19 @@ const LAUNCH_SCRIPT = [
 	'[ -n "$SOLOCREW_EFFORT" ] && export CLAUDE_CODE_EFFORT_LEVEL="$SOLOCREW_EFFORT"',
 	'[ -n "$SOLOCREW_MODEL" ] && set -- "$@" --model "$SOLOCREW_MODEL"',
 	'[ -n "$SOLOCREW_INSTRUCTIONS" ] && set -- "$@" --append-system-prompt "$SOLOCREW_INSTRUCTIONS"',
+	// fork: the start's keys (SoloCrewKeys), as names only, `env=key` pairs separated by spaces: each env is
+	// unset, whatever the tmux server or a startup file set, then exported with the content of the keys
+	// folder's file named key once that file is read, so one that can't be read leaves env unset: an empty one
+	// could stand in for a fallback of the program that reads it. Each value goes through solocrew_value,
+	// lowercase as no pair's env is, which is never exported: xtrace and allexport go off first (bash as
+	// /bin/sh turns on the options SHELLOPTS in its environment names, and xtrace would also print the value
+	// in the window's last lines), and it is unset before the loop, since one the environment gave keeps its
+	// export, and after it. `command` keeps a name the shell holds read-only (bash's UID, zsh's LINENO) from
+	// ending the script, whichever shell /bin/sh is, and cat is /bin/cat, never a cat on PATH. An export that
+	// fails says nothing: a name the shell reads as a number (dash's OPTIND, zsh's SECONDS) would print the
+	// value, or part of it, in the window's last lines. tmux expands no format in a window's command.
+	// biome-ignore lint/suspicious/noTemplateCurlyInString: a shell script, not a template
+	'set +ax; unset solocrew_value; set -f; for pair in $SOLOCREW_KEYS; do command unset "${pair%%=*}"; [ -f "$SOLOCREW_KEY_DIR/${pair#*=}" ] && solocrew_value=$(/bin/cat "$SOLOCREW_KEY_DIR/${pair#*=}") && command export "${pair%%=*}=$solocrew_value" 2>/dev/null; done; unset solocrew_value; set +f',
 	// tmux opens the window in the home folder when its folder is gone, and a startup file may cd
 	// elsewhere: claude runs in its own folder or not at all.
 	'cd "$SOLOCREW_WORKSPACE" || exit 1',
@@ -188,6 +204,10 @@ export interface SpriteLaunch {
 	readonly effort: SoloCrewEffort | null;
 	/** Passed with --append-system-prompt; '': none. */
 	readonly instructions: string;
+	/** fork: where the window script finds the keys: this Mac's data/keys/, or the device's. */
+	readonly keyDir: string;
+	/** fork: the start's keys, exported in the window from their files; their names alone reach tmux. */
+	readonly keys: ReadonlyArray<KeyPair>;
 }
 
 /**
@@ -226,6 +246,9 @@ export function windowArgs(launch: SpriteLaunch, homedir: string = os.homedir())
 		SOLOCREW_MODEL: launch.model ?? '',
 		SOLOCREW_EFFORT: launch.effort ?? '',
 		SOLOCREW_INSTRUCTIONS: launch.instructions,
+		// fork: likewise even when empty, the keys folder and the start's pairs: names, never a value.
+		SOLOCREW_KEY_DIR: launch.keyDir,
+		SOLOCREW_KEYS: keysVariable(launch.keys),
 	};
 	return [
 		'-P',
@@ -273,9 +296,18 @@ export function run(
 	});
 }
 
-export function loginShell(): string {
+function loginShell(): string {
 	const candidates = [os.userInfo().shell, process.env.SHELL, '/bin/zsh'];
 	return candidates.find((shell): shell is string => typeof shell === 'string' && path.isAbsolute(shell)) ?? '/bin/zsh';
+}
+
+/**
+ * fork: what names the account to a program run with nothing of the app's own environment (an API key,
+ * NODE_OPTIONS): its home, its login shell and its name.
+ */
+export function accountEnvironment(): Record<string, string> {
+	const user = os.userInfo().username;
+	return {HOME: os.homedir(), SHELL: loginShell(), USER: user, LOGNAME: user};
 }
 
 export function parseProbedPath(stdout: string): string | null {
@@ -343,6 +375,33 @@ export async function recentToolchain(): Promise<Toolchain> {
  */
 export async function recentPath(): Promise<string> {
 	return (freshToolchain() ?? (await resolveToolchain())).path;
+}
+
+/** Where Homebrew puts tools on Apple silicon and on Intel Macs; a fresh account's PATH may lack them. */
+export const HOMEBREW_FOLDERS = '/opt/homebrew/bin:/usr/local/bin';
+
+/** A platform's CLI as found: its absolute path, or null, and the PATH it runs with. */
+export interface PlatformCli {
+	readonly cli: string | null;
+	readonly searchPath: string;
+}
+
+/**
+ * Where `platform`'s CLI is on this Mac, as a device script's find_cli finds it there (SoloCrewPlatforms):
+ * on the login shell's PATH (`loginPath`, recentPath's by default), then in Homebrew's folders (`brewDirs`)
+ * and ~/.local/bin, which make the PATH it runs with, then in its own folders (~/.grok/bin, say).
+ */
+export async function findPlatformCli(
+	platform: SoloCrewPlatform,
+	loginPath: () => Promise<string> = recentPath,
+	brewDirs: string = HOMEBREW_FOLDERS,
+	homedir: string = os.homedir(),
+): Promise<PlatformCli> {
+	const {cli, cliFolders} = PLATFORMS[platform];
+	const folders = [...(await loginPath()).split(':'), ...brewDirs.split(':'), path.join(homedir, '.local', 'bin')];
+	const searchPath = [...new Set(folders.filter((folder) => path.isAbsolute(folder)))].join(':');
+	const own = cliFolders.map((folder) => path.join(homedir, folder));
+	return {cli: await findOnPath(cli, [searchPath, ...own].join(':')), searchPath};
 }
 
 /** claude runs with the login shell's PATH, then SoloCrew's bin folder, where its own bun may be. */
@@ -1212,6 +1271,13 @@ export interface SpriteStart {
 	 * right before Claude's state file is prepared, here or on the device.
 	 */
 	readonly applyConfig?: () => Promise<void>;
+	/** fork: the keys the start hands claude as environment variables (SoloCrewKeys); none when absent. */
+	readonly keys?: ReadonlyArray<KeyPair>;
+	/**
+	 * fork: on a device, once the start's checks there pass and before its window opens: copies there the keys
+	 * it lacks from this Mac (SoloCrewRemote's copyKeysTo).
+	 */
+	readonly copyKeys?: () => Promise<void>;
 }
 
 /** Runs a start's applyConfig; one that fails is only logged, as the agent starts with what its config has. */
@@ -1253,6 +1319,14 @@ export async function startSprite(target: TmuxTarget, start: SpriteStart, owner:
 	await writeSpriteEnv(start.stateDir, start.token, start.apiUrl);
 	await writeSpriteAccess(start.stateDir, start.ownerId, start.channelId);
 	await syncSpriteClaudeSettings(start.stateDir, start.skipPermissions);
+	const keys = start.keys ?? [];
+	// fork: a key this Mac doesn't hold: the agent starts without it, and the log says which, by name.
+	const held = await keysOnHere(
+		start.paths,
+		keys.map((pair) => pair.key),
+	);
+	const missing = held.flatMap(({key, state}) => (state === 'missing' ? [key] : []));
+	if (missing.length > 0) logger.warn('Starting without keys this Mac doesn’t hold', {keys: missing});
 	if (window.kind === 'ours') await tmux(toolchain, target, 'kill-window', '-t', window.id);
 	const launch: SpriteLaunch = {
 		shell: toolchain.shell,
@@ -1266,6 +1340,8 @@ export async function startSprite(target: TmuxTarget, start: SpriteStart, owner:
 		model: start.model,
 		effort: start.effort,
 		instructions: start.instructions,
+		keyDir: start.paths.keysDir,
+		keys,
 	};
 	const opened = await changingWindows(async () => {
 		const session = await tmux(toolchain, target, 'has-session', '-t', `=${target.session}`);

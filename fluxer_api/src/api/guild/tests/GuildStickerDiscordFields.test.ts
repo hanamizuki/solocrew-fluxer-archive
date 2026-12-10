@@ -7,24 +7,33 @@ import type {GuildStickerRow} from '@app/api/database/types/GuildTypes';
 import {getPngDataUrl, VALID_PNG_BASE64} from '@app/api/emoji/tests/EmojiTestUtils';
 import {discordStickerFormatType} from '@app/api/guild/GuildModel';
 import {GuildRepository} from '@app/api/guild/repositories/GuildRepository';
-import {createGuild, updateGuild} from '@app/api/guild/tests/GuildTestUtils';
+import {createChannelInvite, createGuild, updateGuild} from '@app/api/guild/tests/GuildTestUtils';
+import type {IGatewayService} from '@app/api/infrastructure/IGatewayService';
+import {DiscordV10ResponseShapeMiddleware} from '@app/api/middleware/DiscordV10ResponseShapeMiddleware';
+import {getGatewayService} from '@app/api/middleware/ServiceRegistry';
+import {getInstanceConfigRepository} from '@app/api/middleware/ServiceSingletons';
 import {GuildSticker} from '@app/api/models/GuildSticker';
 import {type ApiTestHarness, createApiTestHarness} from '@app/api/test/ApiTestHarness';
 import {createBuilder} from '@app/api/test/TestRequestBuilder';
+import type {HonoEnv} from '@app/api/types/HonoEnv';
 import {GuildFeatures} from '@fluxer/constants/src/GuildConstants';
 import type {
 	GuildStickerBulkCreateResponse,
 	GuildStickerResponse,
 	GuildStickerWithUserResponse,
 } from '@fluxer/schema/src/domains/guild/GuildEmojiSchemas';
-import {afterEach, beforeEach, describe, expect, test} from 'vitest';
+import {Hono} from 'hono';
+import {afterEach, beforeEach, describe, expect, type MockInstance, test, vi} from 'vitest';
 
 describe('Guild sticker fields for Discord client libraries', () => {
 	let harness: ApiTestHarness;
+	let dispatchGuild: MockInstance<IGatewayService['dispatchGuild']>;
 	beforeEach(async () => {
 		harness = await createApiTestHarness();
+		dispatchGuild = vi.spyOn(getGatewayService(), 'dispatchGuild');
 	});
 	afterEach(async () => {
+		dispatchGuild.mockRestore();
 		await harness?.shutdown();
 	});
 
@@ -44,6 +53,108 @@ describe('Guild sticker fields for Discord client libraries', () => {
 			.get(`/guilds/${guild.id}/stickers`)
 			.execute();
 		expect(listed.find((sticker) => sticker.id === still.id)).toMatchObject({type: 2, format_type: 1});
+	});
+
+	test("a sticker's tags are one comma-separated string under /v10 only", async () => {
+		await getInstanceConfigRepository().updateGuildVisitsConfig({enabled: true, user_basis_points: 10000});
+		const account = await createTestAccount(harness);
+		const guild = await createGuild(harness, account.token, 'Tags');
+		await updateGuild(harness, account.token, guild.id, {
+			features: [...guild.features, GuildFeatures.CLONE_STICKER_ENABLED],
+		});
+		const target = await createGuild(harness, account.token, 'Tags Target');
+		type Sticker = {id: string; tags: unknown};
+		const tags = ['wave', 'hi'];
+		// Requests keep Fluxer's shape: JSON with a list of tags.
+		const created = await createBuilder<Sticker>(harness, account.token)
+			.post(`/v10/guilds/${guild.id}/stickers`)
+			.body({name: 'wave', description: 'wave', tags, image: getPngDataUrl()})
+			.execute();
+		const edited = await createBuilder<Sticker>(harness, account.token)
+			.patch(`/v10/guilds/${guild.id}/stickers/${created.id}`)
+			.body({name: 'waving', description: 'wave', tags})
+			.execute();
+		const bulk = await createBuilder<{success: Array<Sticker>}>(harness, account.token)
+			.post(`/v10/guilds/${guild.id}/stickers/bulk`)
+			.body({stickers: [{name: 'bulk', description: 'bulk', tags, image: getPngDataUrl()}]})
+			.execute();
+		const cloned = await createBuilder<Sticker>(harness, account.token)
+			.post(`/v10/guilds/${target.id}/stickers/clone`)
+			.body({source_sticker_id: created.id})
+			.execute();
+		expect([created, edited, ...bulk.success, cloned].map((sticker) => sticker.tags)).toEqual([
+			'wave, hi',
+			'wave, hi',
+			'wave, hi',
+			'wave, hi',
+		]);
+		// Only the response changes: the Guild Stickers Update sent while answering keeps the list.
+		const update = dispatchGuild.mock.calls.find(([params]) => params.event === 'GUILD_STICKERS_UPDATE');
+		expect(update?.[0].data).toMatchObject({stickers: [{id: created.id, tags}]});
+
+		const visitor = await createTestAccount(harness);
+		const invite = await createChannelInvite(harness, account.token, guild.system_channel_id!);
+		await createBuilder(harness, visitor.token).post(`/invites/${invite.code}/visit`).body(null).execute();
+		// The tags of the guild's stickers as listed, and in the guild a member and a visitor read.
+		const read = async (prefix: string) => {
+			const listed = await createBuilder<Array<Sticker>>(harness, account.token)
+				.get(`${prefix}/guilds/${guild.id}/stickers`)
+				.execute();
+			const guilds = await Promise.all(
+				[account, visitor].map((reader) =>
+					createBuilder<{stickers?: Array<Sticker>; visiting?: boolean}>(harness, reader.token)
+						.get(`${prefix}/guilds/${guild.id}`)
+						.execute(),
+				),
+			);
+			expect(guilds.map((entry) => entry.visiting ?? false)).toEqual([false, true]);
+			return [listed, ...guilds.map((entry) => entry.stickers ?? [])].map((stickers) =>
+				stickers.map((sticker) => sticker.tags),
+			);
+		};
+		for (const stickerTags of await read('/v10')) {
+			expect(stickerTags).toEqual(['wave, hi', 'wave, hi']);
+		}
+		for (const prefix of ['/v1', '']) {
+			for (const stickerTags of await read(prefix)) {
+				expect(stickerTags).toEqual([tags, tags]);
+			}
+		}
+	});
+});
+
+describe('Discord /v10 response shape', () => {
+	const body = {
+		reactions: [{emoji: {id: null, name: '👍'}, count: 1}],
+		stickers: [{id: '1', tags: ['wave', 'hi'], format_type: 1}],
+		meme: {id: '2', tags: ['wave', 'hi']},
+	};
+	const app = new Hono<HonoEnv>();
+	app.use('/v10/*', DiscordV10ResponseShapeMiddleware);
+	app.get('/v10/shaped', (ctx) => ctx.json(body));
+	app.post('/v10/internal/rpc', (ctx) => ctx.json(body));
+
+	test('a body with reactions and stickers gets both changes, and other tags stay a list', async () => {
+		const response = await app.request('/v10/shaped');
+		expect(await response.json()).toStrictEqual({
+			reactions: [
+				{
+					emoji: {id: null, name: '👍'},
+					count: 1,
+					count_details: {burst: 0, normal: 1},
+					me: false,
+					me_burst: false,
+					burst_colors: [],
+				},
+			],
+			stickers: [{id: '1', tags: 'wave, hi', format_type: 1}],
+			meme: {id: '2', tags: ['wave', 'hi']},
+		});
+	});
+
+	test('internal routes under /v10 keep the body as it is', async () => {
+		const response = await app.request('/v10/internal/rpc', {method: 'POST'});
+		expect(await response.json()).toStrictEqual(body);
 	});
 });
 

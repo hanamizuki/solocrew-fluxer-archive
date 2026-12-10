@@ -11,6 +11,7 @@ import {createHash, randomUUID} from 'node:crypto';
 import {
 	chmodSync,
 	existsSync,
+	linkSync,
 	mkdirSync,
 	mkdtempSync,
 	readdirSync,
@@ -31,6 +32,7 @@ import {
 	applyBeforeStart,
 	applyOnDevice,
 	changeOnDevice,
+	checkConfig,
 	composeInstructions,
 	configsOnDevice,
 	everyConfig,
@@ -39,9 +41,12 @@ import {
 import {deviceKey, makeDeviceKey} from '@electron/main/SoloCrewDevices';
 import {fsmonitorDaemon, GIT_RULES, gitEnvironment} from '@electron/main/SoloCrewGit';
 import {readSoloCrewConfig, type SoloCrewConfig, soloCrewPaths, writeSoloCrewConfig} from '@electron/main/SoloCrewHome';
+import {addStartKeys, type KeyPair} from '@electron/main/SoloCrewKeys';
+import {GROK_CONFIG} from '@electron/main/SoloCrewPlatforms';
 import {BOT_TOKEN_MARKER, FLUXER_ENDPOINT_MARKER} from '@electron/main/SoloCrewPluginPatch';
 import {
 	checkOnDevice,
+	copyKeysTo,
 	createDeviceFolder,
 	DEVICE_REMOVED,
 	DEVICE_SHELL,
@@ -73,7 +78,7 @@ import {afterAll, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest'
 
 const fake = vi.hoisted(() => ({
 	tools: {ssh: '', sshKeygen: '/usr/bin/false'},
-	handlers: new Map<string, (event: unknown, value?: unknown, other?: unknown) => Promise<unknown>>(),
+	handlers: new Map<string, (event: unknown, value?: unknown, other?: unknown, third?: unknown) => Promise<unknown>>(),
 	logs: [] as Array<string>,
 }));
 
@@ -81,8 +86,10 @@ vi.mock('electron', () => ({
 	BrowserWindow: {fromWebContents: () => null},
 	dialog: {showOpenDialog: vi.fn()},
 	ipcMain: {
-		handle: (channel: string, handler: (event: unknown, value?: unknown, other?: unknown) => Promise<unknown>) =>
-			fake.handlers.set(channel, handler),
+		handle: (
+			channel: string,
+			handler: (event: unknown, value?: unknown, other?: unknown, third?: unknown) => Promise<unknown>,
+		) => fake.handlers.set(channel, handler),
 	},
 }));
 vi.mock('@electron/main/PrivilegedRendererDocuments', () => ({requirePrivilegedRendererDocumentSender: () => {}}));
@@ -239,6 +246,8 @@ if (args.includes('--channels')) {
 			CLAUDE_CODE_EFFORT_LEVEL: process.env.CLAUDE_CODE_EFFORT_LEVEL ?? null,
 			GIT_DIR: process.env.GIT_DIR ?? null,
 			GIT_WORK_TREE: process.env.GIT_WORK_TREE ?? null,
+			EXAMPLE_TOKEN: process.env.EXAMPLE_TOKEN ?? null,
+			GONE_TOKEN: process.env.GONE_TOKEN ?? null,
 			PATH: process.env.PATH,
 		},
 	}) + '\n');
@@ -547,10 +556,10 @@ function terminalWords(command: string): Array<string> {
 const after = (args: ReadonlyArray<string>, flag: string) =>
 	args.flatMap((arg, index) => (args[index - 1] === flag ? [arg] : []));
 
-const call = (channel: string, value?: unknown, other?: unknown) => {
+const call = (channel: string, value?: unknown, other?: unknown, third?: unknown) => {
 	const handler = fake.handlers.get(channel);
 	if (handler === undefined) throw new Error(`No handler for ${channel}`);
-	return handler({}, value, other);
+	return handler({}, value, other, third);
 };
 
 const platform = Object.getOwnPropertyDescriptor(process, 'platform');
@@ -840,11 +849,19 @@ describe.skipIf(!MAC)('making a Claude config on a device', () => {
 			reason: expect.stringContaining('Operation timed out'),
 		});
 		const device = setDevice();
-		mkdirSync(path.dirname(harness()), {recursive: true});
+		// A file by that name: harness/claude itself is a folder, so mkdir runs, and its error is the reason.
+		mkdirSync(harness(), {recursive: true});
+		writeFileSync(path.join(harness(), 'writer'), '');
+		await expect(newDeviceConfig(fake.tools, paths, device, 'writer', [])).resolves.toEqual({
+			outcome: 'failed',
+			reason: `mkdir: ${path.join(harness(), 'writer')}: File exists`,
+		});
+		// A file at harness/claude is no folder of the SoloCrew folder's own: nothing is made through it.
+		rmSync(harness(), {recursive: true});
 		writeFileSync(harness(), '');
 		await expect(newDeviceConfig(fake.tools, paths, device, 'writer', [])).resolves.toEqual({
 			outcome: 'failed',
-			reason: `mkdir: ${harness()}: Not a directory`,
+			reason: `${harness()} isn’t a folder of the SoloCrew folder’s own`,
 		});
 	});
 
@@ -2429,6 +2446,354 @@ describe.skipIf(!MAC)('configs on a device', () => {
 	});
 });
 
+/**
+ * Codex, Grok and Antigravity on the device as far as SoloCrew asks them, where their installers put them
+ * (Codex on the login PATH, Grok in ~/.grok/bin, agy in ~/.local/bin): each prints what the real one
+ * printed, signed in while its folder holds what a sign-in leaves there (Codex's and Grok's auth.json, a
+ * test file for agy), and notes each run in the world's cli-runs.log, with agy's variables. agy refuses to
+ * run without both of them; it says it is .test-agy-version in the device's home when that is there.
+ */
+function platformClis(address = STUDIO): string {
+	const log = path.join(world, 'cli-runs.log');
+	rmSync(log, {force: true});
+	const home = deviceHome(address);
+	const program = (file: string, lines: ReadonlyArray<string>) => executable(file, `${lines.join('\n')}\n`);
+	program(path.join(deviceBin(address), 'codex'), [
+		'#!/bin/sh',
+		`printf 'codex\\t%s\\t%s\\n' "$*" "$CODEX_HOME" >> '${log}'`,
+		'case "$*" in',
+		"\t--version) echo 'codex-cli 0.174.0' ;;",
+		"\t'login status')",
+		'\t\tif [ -f "$CODEX_HOME/auth.json" ]; then echo \'Logged in using ChatGPT\' >&2; exit 0; fi',
+		"\t\techo 'Not logged in' >&2; exit 1 ;;",
+		'\t*) exit 2 ;;',
+		'esac',
+	]);
+	program(path.join(home, '.grok', 'bin', 'grok'), [
+		'#!/bin/sh',
+		`printf 'grok\\t%s\\t%s\\n' "$*" "$GROK_HOME" >> '${log}'`,
+		'case "$*" in',
+		"\t--version) echo 'grok 1.0.46 (2765805b9442)' ;;",
+		'\tmodels)',
+		"\t\tif [ -f \"$GROK_HOME/auth.json\" ]; then echo 'You are logged in with a Grok account.'; else echo 'You are not authenticated.'; fi",
+		"\t\tprintf '\\nDefault model: grok-4.6\\n\\nAvailable models:\\n  * grok-4.6 (default)\\n' ;;",
+		'\t*) exit 2 ;;',
+		'esac',
+	]);
+	program(path.join(home, '.local', 'bin', 'agy'), [
+		'#!/bin/sh',
+		`printf 'agy\\t%s\\t%s\\t%s\\t%s\\n' "$*" "$HOME" "\${AGY_CLI_FORCE_FILE_TOKEN_STORAGE-unset}" "\${AGY_CLI_DISABLE_AUTO_UPDATE-unset}" >> '${log}'`,
+		'[ "$AGY_CLI_FORCE_FILE_TOKEN_STORAGE" = true ] && [ "$AGY_CLI_DISABLE_AUTO_UPDATE" = true ] || exit 99',
+		'case "$*" in',
+		`\t--version) cat '${home}/.test-agy-version' 2>/dev/null || echo 1.5.28 ;;`,
+		"\t'login --status')",
+		'\t\t[ -f "$HOME/.gemini/test-signed-in" ] && exit 0',
+		'\t\techo "Error: not signed in; run \'agy login\' to sign in" >&2; exit 1 ;;',
+		'\t*) exit 2 ;;',
+		'esac',
+	]);
+	return log;
+}
+
+const cliRuns = (log: string) =>
+	existsSync(log)
+		? readFileSync(log, 'utf8')
+				.trim()
+				.split('\n')
+				.map((line) => line.split('\t'))
+		: [];
+
+describe.skipIf(!MAC)('Codex, Grok and Antigravity configs on a device', () => {
+	const harness = (platform: string, name: string) => path.join(deviceHome(), 'SoloCrew', 'harness', platform, name);
+	const here = () => path.join(root, 'user', 'SoloCrew');
+
+	it('checks a config there: where its CLI is, its version, whether it is signed in, and how to sign it in', async () => {
+		const device = setDevice();
+		const log = platformClis();
+		const codex = harness('codex', 'builder');
+		mkdirSync(codex, {recursive: true});
+		const checked = await checkConfig(fake.tools, paths, device, 'codex', codex, SETTING);
+		expect(checked).toMatchObject({
+			cli: path.join(deviceBin(), 'codex'),
+			version: '0.174.0',
+			signedIn: false,
+			problem: null,
+		});
+		// ssh with a terminal, then the sign-in there with the folder's environment, on the PATH it was found
+		// with: the session's shell doesn't read the account's login files.
+		const words = terminalWords(terminalWords(checked.loginCommand).at(-1) ?? '');
+		expect(words[0]).toBe('/usr/bin/env');
+		expect(words[1]).toMatch(new RegExp(`^PATH=${deviceBin()}:`));
+		expect(words.slice(2)).toEqual([`CODEX_HOME=${codex}`, path.join(deviceBin(), 'codex'), 'login', '--device-auth']);
+		writeFileSync(path.join(codex, 'auth.json'), '{}');
+		await expect(checkConfig(fake.tools, paths, device, 'codex', codex, SETTING)).resolves.toMatchObject({
+			signedIn: true,
+		});
+		const grok = harness('grok', 'builder');
+		mkdirSync(grok, {recursive: true});
+		await expect(checkConfig(fake.tools, paths, device, 'grok', grok, SETTING)).resolves.toMatchObject({
+			cli: path.join(deviceHome(), '.grok', 'bin', 'grok'),
+			version: '1.0.46',
+			signedIn: false,
+		});
+		writeFileSync(path.join(grok, 'auth.json'), '{}');
+		await expect(checkConfig(fake.tools, paths, device, 'grok', grok, SETTING)).resolves.toMatchObject({
+			signedIn: true,
+		});
+		const agy = harness('antigravity', 'builder');
+		mkdirSync(agy, {recursive: true});
+		await expect(checkConfig(fake.tools, paths, device, 'antigravity', agy, SETTING)).resolves.toMatchObject({
+			cli: path.join(deviceHome(), '.local', 'bin', 'agy'),
+			version: '1.5.28',
+			signedIn: false,
+		});
+		mkdirSync(path.join(agy, '.gemini'));
+		writeFileSync(path.join(agy, '.gemini', 'test-signed-in'), '');
+		await expect(checkConfig(fake.tools, paths, device, 'antigravity', agy, SETTING)).resolves.toMatchObject({
+			signedIn: true,
+		});
+		// Its own ~/.gemini, with the account's home; one too old is never asked whether it is signed in.
+		mkdirSync(path.join(deviceHome(), '.gemini'));
+		await expect(
+			checkConfig(fake.tools, paths, device, 'antigravity', path.join(deviceHome(), '.gemini'), SETTING),
+		).resolves.toMatchObject({signedIn: false});
+		writeFileSync(path.join(deviceHome(), '.test-agy-version'), '1.5.25\n');
+		await expect(checkConfig(fake.tools, paths, device, 'antigravity', agy, SETTING)).resolves.toMatchObject({
+			version: '1.5.25',
+			signedIn: null,
+			problem: 'too-old',
+		});
+		const runs = cliRuns(log);
+		const agyRuns = runs.filter(([cli]) => cli === 'agy');
+		expect(agyRuns.map(([, args, agyHome]) => [args, agyHome])).toEqual([
+			['--version', agy],
+			['login --status', agy],
+			['--version', agy],
+			['login --status', agy],
+			['--version', deviceHome()],
+			['login --status', deviceHome()],
+			['--version', agy],
+		]);
+		// Every agy there ran with its sign-in kept in the folder and without updating itself.
+		expect(agyRuns.every(([, , , file, update]) => file === 'true' && update === 'true')).toBe(true);
+		expect(runs.filter(([cli]) => cli === 'codex').every(([, , folder]) => folder === codex)).toBe(true);
+		// The folder and its environment went there only in the script on ssh's standard input.
+		expect(sshCalls().every((ssh) => ssh.command === DEVICE_SHELL)).toBe(true);
+	});
+
+	it('reads no version there from an agy whose `--version` fails, and then never asks its status', async () => {
+		const device = setDevice();
+		const log = platformClis();
+		// In place of platformClis' agy: its `--version` prints a version new enough, then fails; anything else
+		// would say it is signed in.
+		executable(
+			path.join(deviceHome(), '.local', 'bin', 'agy'),
+			`#!/bin/sh\nprintf 'agy\\t%s\\n' "$*" >> '${log}'\n[ "$*" = --version ] && { echo 1.5.28; exit 1; }\nexit 0\n`,
+		);
+		const agy = harness('antigravity', 'builder');
+		mkdirSync(agy, {recursive: true});
+		await expect(checkConfig(fake.tools, paths, device, 'antigravity', agy, SETTING)).resolves.toMatchObject({
+			version: null,
+			signedIn: null,
+			problem: 'unknown',
+		});
+		expect(cliRuns(log).map(([, args]) => args)).toEqual(['--version']);
+	});
+
+	it('refuses a folder the device doesn’t offer for that platform, and says when the CLI isn’t there', async () => {
+		const device = setDevice();
+		platformClis();
+		const inner = path.join(harness('codex', 'builder'), 'inner');
+		mkdirSync(inner, {recursive: true});
+		mkdirSync(harness('grok', 'builder'), {recursive: true});
+		const elsewhere = path.join(deviceHome(), 'elsewhere');
+		mkdirSync(elsewhere);
+		// The folder the device offers is Writer: writer isn't it, also on a volume that ignores case.
+		mkdirSync(harness('codex', 'Writer'));
+		for (const folder of [
+			inner,
+			elsewhere,
+			harness('codex', 'later'),
+			harness('grok', 'builder'),
+			harness('codex', 'writer'),
+		]) {
+			await expect(checkConfig(fake.tools, paths, device, 'codex', folder, SETTING)).rejects.toThrow('Unknown config');
+		}
+		expect(cliRuns(path.join(world, 'cli-runs.log'))).toEqual([]);
+		const bare = setDevice();
+		mkdirSync(harness('codex', 'builder'), {recursive: true});
+		await expect(
+			checkConfig(fake.tools, paths, bare, 'codex', harness('codex', 'builder'), SETTING),
+		).resolves.toMatchObject({
+			cli: null,
+			signedIn: null,
+			problem: 'missing-cli',
+		});
+		await expect(
+			checkConfig(fake.tools, paths, setDevice({offline: true}), 'codex', harness('codex', 'builder'), SETTING),
+		).rejects.toThrow(/^Couldn’t reach studio: /);
+	});
+
+	it('makes no config there through a harness/<platform> that is a link', async () => {
+		const device = setDevice();
+		const outside = path.join(deviceHome(), 'outside');
+		mkdirSync(outside);
+		mkdirSync(path.join(deviceHome(), 'SoloCrew', 'harness'), {recursive: true});
+		symlinkSync(outside, path.join(deviceHome(), 'SoloCrew', 'harness', 'codex'));
+		await expect(newDeviceConfig(fake.tools, paths, device, 'writer', [], 'codex')).resolves.toEqual({
+			outcome: 'failed',
+			reason: `${path.join(deviceHome(), 'SoloCrew', 'harness', 'codex')} isn’t a folder of the SoloCrew folder’s own`,
+		});
+		expect(readdirSync(outside)).toEqual([]);
+	});
+
+	it('makes harness/<platform>/<name> there, and a Grok config’s config.toml only when none is there', async () => {
+		const device = setDevice();
+		await expect(newDeviceConfig(fake.tools, paths, device, 'writer', [], 'codex')).resolves.toEqual({
+			outcome: 'created',
+			config: harness('codex', 'writer'),
+			configs: [harness('codex', 'writer')],
+		});
+		expect(statSync(harness('codex', 'writer')).mode & 0o777).toBe(0o700);
+		expect(readdirSync(harness('codex', 'writer'))).toEqual([]);
+		await expect(newDeviceConfig(fake.tools, paths, device, 'writer', [], 'grok')).resolves.toMatchObject({
+			outcome: 'created',
+			config: harness('grok', 'writer'),
+		});
+		const toml = path.join(harness('grok', 'writer'), 'config.toml');
+		expect(readFileSync(toml, 'utf8')).toBe(GROK_CONFIG);
+		expect(statSync(toml).mode & 0o777).toBe(0o644);
+		expect(readdirSync(harness('grok', 'writer'))).toEqual(['config.toml']);
+		writeFileSync(toml, '[marketplace]\nmine = true\n');
+		await expect(newDeviceConfig(fake.tools, paths, device, 'writer', [], 'grok')).resolves.toMatchObject({
+			outcome: 'exists',
+		});
+		expect(readFileSync(toml, 'utf8')).toBe('[marketplace]\nmine = true\n');
+		// One made by hand, in another case where the volume ignores it, gets it too.
+		mkdirSync(harness('grok', 'Byhand'));
+		await expect(newDeviceConfig(fake.tools, paths, device, 'byhand', [], 'grok')).resolves.toMatchObject({
+			outcome: CASE_INSENSITIVE ? 'exists' : 'created',
+		});
+		expect(existsSync(path.join(harness('grok', CASE_INSENSITIVE ? 'Byhand' : 'byhand'), 'config.toml'))).toBe(true);
+		// One that leads to the account's own ~/.grok gets none, and that one is offered first.
+		mkdirSync(path.join(deviceHome(), '.grok'));
+		symlinkSync(path.join(deviceHome(), '.grok'), harness('grok', 'linked'));
+		const linked = await newDeviceConfig(fake.tools, paths, device, 'linked', [], 'grok');
+		expect(linked).toMatchObject({outcome: 'exists', config: harness('grok', 'linked')});
+		expect(linked.outcome === 'exists' ? linked.configs[0] : null).toBe(path.join(deviceHome(), '.grok'));
+		expect(readdirSync(path.join(deviceHome(), '.grok'))).toEqual([]);
+		// Nor does one that is a link to another folder there, nor that folder.
+		mkdirSync(harness('grok', 'other'));
+		symlinkSync(harness('grok', 'other'), harness('grok', 'alias'));
+		await expect(newDeviceConfig(fake.tools, paths, device, 'alias', [], 'grok')).resolves.toMatchObject({
+			outcome: 'exists',
+			config: harness('grok', 'alias'),
+		});
+		expect(readdirSync(harness('grok', 'other'))).toEqual([]);
+	});
+
+	it('lists every platform’s configs there and writes AGENTS.md and .gemini/AGENTS.md, skills linked at each depth', async () => {
+		const device = setDevice();
+		rmSync(here(), {recursive: true, force: true});
+		const config: SoloCrewConfig = {workspace: here(), claudeConfigs: [], sprite: null, agents: [], devices: [device]};
+		await writeSoloCrewConfig(paths, config);
+		mkdirSync(path.join(deviceHome(), '.codex'));
+		for (const platform of ['codex', 'antigravity']) mkdirSync(harness(platform, 'builder'), {recursive: true});
+		mkdirSync(path.join(here(), 'configs'), {recursive: true});
+		writeFileSync(path.join(here(), 'configs', 'INSTRUCTIONS.md'), 'Shared.\n');
+		for (const there of [path.join(here(), 'configs'), path.join(deviceHome(), 'SoloCrew', 'configs')]) {
+			mkdirSync(path.join(there, 'builder', 'skills', 'review'), {recursive: true});
+			writeFileSync(path.join(there, 'builder', 'skills', 'review', 'SKILL.md'), '---\nname: review\n---\n');
+		}
+		const listed = await configsOnDevice(fake.tools, paths, device, config, []);
+		if (listed.outcome !== 'listed') throw new Error(listed.reason);
+		const others = listed.configs.filter(({platform}) => platform !== 'claude');
+		expect(
+			others.map(({path: folder, platform, name, exists, instructions}) => [
+				platform,
+				folder,
+				name,
+				exists,
+				instructions,
+			]),
+		).toEqual([
+			['codex', path.join(deviceHome(), '.codex'), null, true, null],
+			['codex', harness('codex', 'builder'), 'builder', true, 'stale'],
+			['antigravity', harness('antigravity', 'builder'), 'builder', true, 'stale'],
+		]);
+		const applied = await applyOnDevice(fake.tools, paths, device, config, named('builder'));
+		expect(applied).toMatchObject({outcome: 'applied', reason: null});
+		expect(applied.configs.map(({platform, instructions, skills}) => [platform, instructions, skills])).toEqual([
+			['codex', 'current', [{skill: 'review', state: 'linked'}]],
+			['antigravity', 'current', [{skill: 'review', state: 'linked'}]],
+		]);
+		const text = composeInstructions('builder', 'Shared.\n', '');
+		expect(readFileSync(path.join(harness('codex', 'builder'), 'AGENTS.md'), 'utf8')).toBe(text);
+		expect(readFileSync(path.join(harness('antigravity', 'builder'), '.gemini', 'AGENTS.md'), 'utf8')).toBe(text);
+		const deep = path.join(harness('antigravity', 'builder'), '.gemini', 'config', 'skills', 'review');
+		expect(readlinkSync(deep)).toBe('../../../../../../configs/builder/skills/review');
+		expect(readFileSync(path.join(deep, 'SKILL.md'), 'utf8')).toContain('review');
+		expect(readlinkSync(path.join(harness('codex', 'builder'), 'skills', 'review'))).toBe(
+			'../../../../configs/builder/skills/review',
+		);
+		// Applied again, nothing is left to change: one read, no write.
+		rmSync(path.join(world, 'ssh.jsonl'));
+		await applyOnDevice(fake.tools, paths, device, config, named('builder'));
+		expect(sshCalls()).toHaveLength(1);
+	});
+
+	it('never writes through a .gemini there that is a link, nor makes a folder through it', async () => {
+		const device = setDevice();
+		rmSync(here(), {recursive: true, force: true});
+		const config: SoloCrewConfig = {workspace: here(), claudeConfigs: [], sprite: null, agents: [], devices: [device]};
+		await writeSoloCrewConfig(paths, config);
+		mkdirSync(path.join(here(), 'configs'), {recursive: true});
+		writeFileSync(path.join(here(), 'configs', 'INSTRUCTIONS.md'), 'Shared.\n');
+		const theirs = path.join(deviceHome(), '.gemini');
+		mkdirSync(theirs);
+		writeFileSync(path.join(theirs, 'AGENTS.md'), 'Global, by hand.\n');
+		mkdirSync(harness('antigravity', 'builder'), {recursive: true});
+		symlinkSync(theirs, path.join(harness('antigravity', 'builder'), '.gemini'));
+		for (const replaceEdited of [false, true]) {
+			await expect(
+				applyOnDevice(fake.tools, paths, device, config, everyConfig, replaceEdited, 'antigravity'),
+			).resolves.toMatchObject({
+				outcome: 'applied',
+				configs: [{platform: 'antigravity', instructions: 'edited'}],
+			});
+		}
+		expect(readdirSync(theirs)).toEqual(['AGENTS.md']);
+		// A folder change the app planned before the link came stops the script there.
+		const answer = await changeOnDevice(fake.tools, paths, device, [
+			{kind: 'folder', file: path.join(harness('antigravity', 'builder'), '.gemini')},
+			{kind: 'put', file: path.join(theirs, 'AGENTS.md'), sum: 'missing', mode: 0o644, text: 'SoloCrew’s.\n'},
+		]);
+		expect(answer).toMatchObject({ok: false, reason: expect.stringContaining('Couldn’t change')});
+		expect(readFileSync(path.join(theirs, 'AGENTS.md'), 'utf8')).toBe('Global, by hand.\n');
+	});
+
+	it('stops at a config folder there made a link after it was read, before anything is written where it leads', async () => {
+		const device = setDevice();
+		// Another folder of the SoloCrew folder there takes builder's place: inside it, but not that very folder.
+		const other = harness('codex', 'other');
+		mkdirSync(other, {recursive: true});
+		symlinkSync(other, harness('codex', 'builder'));
+		const answer = await changeOnDevice(fake.tools, paths, device, [
+			{kind: 'config', file: harness('codex', 'builder')},
+			{kind: 'folder', file: path.join(harness('codex', 'builder'), 'skills')},
+			{
+				kind: 'put',
+				file: path.join(harness('codex', 'builder'), 'AGENTS.md'),
+				sum: 'missing',
+				mode: 0o644,
+				text: 'SoloCrew’s.\n',
+			},
+		]);
+		expect(answer).toMatchObject({ok: false, reason: expect.stringContaining('Couldn’t change')});
+		expect(readdirSync(other)).toEqual([]);
+	});
+});
+
 describe.skipIf(!MAC)('the settings API for devices', () => {
 	it('checks a device agent’s config and folders on its device when saving, and keeps it on that device', async () => {
 		const device = setDevice();
@@ -2640,6 +3005,234 @@ describe.skipIf(!MAC)('the settings API for devices', () => {
 		await expect(call(SOLOCREW_CHANNELS.listFolders, '', 'local')).resolves.toMatchObject({truncated: false});
 		expect(sshCalls().every((ssh) => ssh.command === DEVICE_SHELL)).toBe(true);
 	});
+});
+
+// The pairs the code that hands keys to starts would give every start: none but in the test that sets them.
+let startPairs: ReadonlyArray<KeyPair> = [];
+addStartKeys(() => startPairs);
+
+describe.skipIf(!MAC)('keys on devices', () => {
+	// A value as the user may type one: what a shell would read, a character of three bytes, a space at the end.
+	const VALUE = `sk-"live" it's $HOME \`x\` \\ ; * 金 `;
+	const ENCODED = Buffer.from(VALUE).toString('base64');
+	const LOFT = 'loft.tailnet.example';
+	const AWAY = 'away.tailnet.example';
+	const keysThere = (address: string) => path.join(deviceHome(address), '.solocrew', 'data', 'keys');
+	const mode = (file: string) => statSync(file).mode & 0o777;
+	/** What a value may never be in: ssh's arguments, what the app logged and the files the test's world holds. */
+	const leaked = () =>
+		[JSON.stringify(sshCalls()), fake.logs.join('\n')].some((text) => text.includes(VALUE) || text.includes(ENCODED));
+
+	async function pair(...addresses: Array<string>): Promise<Array<SoloCrewDeviceRecord>> {
+		const devices = addresses.map((address) => setDevice({offline: address === AWAY}, address));
+		await writeSoloCrewConfig(paths, {workspace: root, claudeConfigs: [], sprite: null, agents: [], devices});
+		return devices;
+	}
+
+	it('keeps a replaced key on this Mac and on the Macs that hold it, 0600, written beside it and moved over it', async () => {
+		const [studio, loft, away] = await pair(STUDIO, LOFT, AWAY);
+		// The studio holds the key already; a second name for its file shows whether the file is replaced or
+		// written over in place.
+		mkdirSync(keysThere(STUDIO), {recursive: true});
+		writeFileSync(path.join(keysThere(STUDIO), 'EXAMPLE_KEY'), 'old value');
+		const old = path.join(deviceHome(STUDIO), 'old-link');
+		linkSync(path.join(keysThere(STUDIO), 'EXAMPLE_KEY'), old);
+		fake.logs.length = 0;
+		await expect(call(SOLOCREW_CHANNELS.setKey, 'EXAMPLE_KEY', VALUE)).resolves.toEqual([
+			{device: 'local', outcome: 'set', reason: null},
+			{device: studio.id, outcome: 'set', reason: null},
+			// It doesn't hold the key, so the value isn't sent there.
+			{device: loft.id, outcome: 'missing', reason: null},
+			{device: away.id, outcome: 'unreachable', reason: expect.stringContaining('Operation timed out')},
+		]);
+		expect(readFileSync(path.join(paths.keysDir, 'EXAMPLE_KEY'), 'utf8')).toBe(VALUE);
+		const there = path.join(keysThere(STUDIO), 'EXAMPLE_KEY');
+		expect(readFileSync(there, 'utf8')).toBe(VALUE);
+		expect(readFileSync(old, 'utf8')).toBe('old value');
+		expect([mode(there), mode(keysThere(STUDIO))]).toEqual([0o600, 0o700]);
+		expect(readdirSync(keysThere(STUDIO))).toEqual(['EXAMPLE_KEY']);
+		expect(existsSync(keysThere(LOFT))).toBe(false);
+		await expect(call(SOLOCREW_CHANNELS.keys)).resolves.toEqual(['EXAMPLE_KEY']);
+		const asked = ['EXAMPLE_KEY', 'ABSENT_KEY'];
+		await expect(call(SOLOCREW_CHANNELS.keysOn, studio.id, asked)).resolves.toEqual({
+			outcome: 'listed',
+			keys: [
+				{key: 'EXAMPLE_KEY', state: 'set'},
+				{key: 'ABSENT_KEY', state: 'missing'},
+			],
+		});
+		await expect(call(SOLOCREW_CHANNELS.keysOn, 'local', asked)).resolves.toMatchObject({
+			keys: [{state: 'set'}, {state: 'missing'}],
+		});
+		await expect(call(SOLOCREW_CHANNELS.keysOn, away.id, asked)).resolves.toMatchObject({outcome: 'unreachable'});
+		// Every login ran the fixed line, and the value went only in the script on ssh's standard input.
+		expect(sshCalls().every((ssh) => ssh.command === DEVICE_SHELL)).toBe(true);
+		expect(leaked()).toBe(false);
+		await expect(call(SOLOCREW_CHANNELS.removeKey, 'EXAMPLE_KEY')).resolves.toEqual([
+			{device: 'local', outcome: 'removed', reason: null},
+			{device: studio.id, outcome: 'removed', reason: null},
+			{device: loft.id, outcome: 'removed', reason: null},
+			{device: away.id, outcome: 'unreachable', reason: expect.stringContaining('Operation timed out')},
+		]);
+		expect(existsSync(path.join(paths.keysDir, 'EXAMPLE_KEY'))).toBe(false);
+		expect(existsSync(there)).toBe(false);
+	});
+
+	it('answers failed for a Mac where the key can’t be written, without the value, leaving nothing beside it', async () => {
+		const [studio] = await pair(STUDIO);
+		// The studio holds the key, so a new value goes there, but its file can't be replaced: macOS's
+		// immutable flag (uchg) refuses the move over it, after the value is in a temporary file beside it.
+		mkdirSync(keysThere(STUDIO), {recursive: true});
+		const there = path.join(keysThere(STUDIO), 'EXAMPLE_KEY');
+		writeFileSync(there, 'old value');
+		execFileSync('/usr/bin/chflags', ['uchg', there]);
+		try {
+			await expect(call(SOLOCREW_CHANNELS.setKey, 'EXAMPLE_KEY', VALUE)).resolves.toEqual([
+				{device: 'local', outcome: 'set', reason: null},
+				{device: studio.id, outcome: 'failed', reason: 'Couldn’t write the key EXAMPLE_KEY'},
+			]);
+			expect(readFileSync(there, 'utf8')).toBe('old value');
+			expect(readdirSync(keysThere(STUDIO))).toEqual(['EXAMPLE_KEY']);
+			expect(leaked()).toBe(false);
+		} finally {
+			execFileSync('/usr/bin/chflags', ['nouchg', there]);
+		}
+	});
+
+	// Root searches any folder, whatever its mode.
+	it.skipIf(AS_ROOT)('answers failed for a Mac whose keys folder its account can’t search, not missing', async () => {
+		const [studio] = await pair(STUDIO);
+		// The studio holds the key, where the new value must go: a folder it can't look in isn't one without it,
+		// nor is one in a ~/.solocrew/data it can't look in, where the keys folder itself looks missing.
+		mkdirSync(keysThere(STUDIO), {recursive: true});
+		writeFileSync(path.join(keysThere(STUDIO), 'EXAMPLE_KEY'), 'old value');
+		for (const folder of [keysThere(STUDIO), path.dirname(keysThere(STUDIO))]) {
+			const before = mode(folder);
+			chmodSync(folder, 0o000);
+			try {
+				const failed = {outcome: 'failed', reason: 'Couldn’t read the keys folder'};
+				await expect(call(SOLOCREW_CHANNELS.setKey, 'EXAMPLE_KEY', VALUE)).resolves.toEqual([
+					{device: 'local', outcome: 'set', reason: null},
+					{device: studio.id, ...failed},
+				]);
+				await expect(call(SOLOCREW_CHANNELS.keysOn, studio.id, ['EXAMPLE_KEY'])).resolves.toEqual(failed);
+				expect(leaked()).toBe(false);
+			} finally {
+				chmodSync(folder, before);
+			}
+		}
+	});
+
+	it('copies no key into a folder by its name on a device, still copies the others, and logs that without the value', async () => {
+		const [studio] = await pair(STUDIO);
+		mkdirSync(paths.keysDir, {recursive: true});
+		writeFileSync(path.join(paths.keysDir, 'EXAMPLE_KEY'), VALUE);
+		writeFileSync(path.join(paths.keysDir, 'OTHER_KEY'), 'other value');
+		// The device holds neither key, so a start copies both there; mv would move the first into the folder.
+		const folder = path.join(keysThere(STUDIO), 'EXAMPLE_KEY');
+		mkdirSync(folder, {recursive: true});
+		fake.logs.length = 0;
+		await copyKeysTo(fake.tools, paths, studio, ['EXAMPLE_KEY', 'OTHER_KEY']);
+		expect(readdirSync(folder)).toEqual([]);
+		const other = path.join(keysThere(STUDIO), 'OTHER_KEY');
+		expect([readFileSync(other, 'utf8'), mode(other)]).toEqual(['other value', 0o600]);
+		expect(readdirSync(keysThere(STUDIO)).sort()).toEqual(['EXAMPLE_KEY', 'OTHER_KEY']);
+		expect(fake.logs).toContain(
+			'Could not copy a start’s keys to its device {"reason":"Couldn’t write the key EXAMPLE_KEY"}',
+		);
+		expect(leaked()).toBe(false);
+	});
+
+	it('refuses a name or value it doesn’t take before anything is written, without repeating the value', async () => {
+		await pair(STUDIO);
+		for (const [key, value] of [
+			['example', VALUE],
+			['EXAMPLE/KEY', VALUE],
+			['EXAMPLE_KEY', `${VALUE}\nsecond line`],
+			['EXAMPLE_KEY', ''],
+			['EXAMPLE_KEY', 'x'.repeat(8193)],
+		]) {
+			const refusal = await call(SOLOCREW_CHANNELS.setKey, key, value).catch((error: Error) => error.message);
+			expect(refusal).toMatch(/^A key’s (name|value) is /);
+			expect(refusal).not.toContain(VALUE);
+		}
+		await expect(call(SOLOCREW_CHANNELS.removeKey, '../config.json')).rejects.toThrow('A key’s name is');
+		await expect(call(SOLOCREW_CHANNELS.keysOn, 'local', ['lower'])).rejects.toThrow('Invalid keys');
+		await expect(call(SOLOCREW_CHANNELS.keysOn, randomUUID(), [])).rejects.toThrow('Unknown device');
+		expect(sshCalls()).toEqual([]);
+		expect(existsSync(paths.keysDir)).toBe(false);
+	});
+
+	it.skipIf(TMUX === undefined)(
+		'copies the keys a start names there when missing, and its window exports them, at start and at login',
+		async () => {
+			const [device] = await pair(STUDIO);
+			const home = deviceHome();
+			executable(path.join(deviceBin(), 'bun'), '#!/bin/sh\necho 1.4.5\n');
+			// A value the account's startup files give a variable a key goes in, where the key isn't there: the
+			// window unsets it rather than hand claude a stale one.
+			writeFileSync(
+				path.join(home, '.profile'),
+				`${readFileSync(path.join(home, '.profile'), 'utf8')}GONE_TOKEN=stale; export GONE_TOKEN\n`,
+			);
+			const config = signedIn(path.join(home, 'SoloCrew', 'harness', 'claude', 'steward'));
+			const first = {device: device.id, name: 'studio-steward', claudeConfig: config, ownerId: '5', apiUrl: API_URL};
+			const saved = (await call(SOLOCREW_CHANNELS.saveDeviceSteward, first)) as SoloCrewDeviceSteward;
+			const bot = {id: saved.id, applicationId: '7', botId: '7', token: TOKEN, guildId: '3', channelId: '4'};
+			await call(SOLOCREW_CHANNELS.saveDeviceSteward, bot);
+			// This Mac holds the key; the device doesn't yet, and neither holds ABSENT_KEY.
+			await expect(call(SOLOCREW_CHANNELS.setKey, 'EXAMPLE_KEY', VALUE)).resolves.toMatchObject([
+				{outcome: 'set'},
+				{outcome: 'missing'},
+			]);
+			// HELD_KEY the device holds already, with another value than this Mac's: only missing keys are copied.
+			writeFileSync(path.join(paths.keysDir, 'HELD_KEY'), 'this Mac’s value');
+			mkdirSync(keysThere(STUDIO), {recursive: true});
+			writeFileSync(path.join(keysThere(STUDIO), 'HELD_KEY'), 'the device’s value');
+			fake.logs.length = 0;
+			startPairs = [
+				{env: 'EXAMPLE_TOKEN', key: 'EXAMPLE_KEY'},
+				{env: 'GONE_TOKEN', key: 'ABSENT_KEY'},
+				{env: 'HELD_TOKEN', key: 'HELD_KEY'},
+			];
+			try {
+				await expect(call(SOLOCREW_CHANNELS.startDeviceSteward, saved.id)).resolves.toMatchObject({
+					state: 'waiting',
+					problem: null,
+				});
+			} finally {
+				startPairs = [];
+			}
+			const there = path.join(keysThere(STUDIO), 'EXAMPLE_KEY');
+			expect(readFileSync(there, 'utf8')).toBe(VALUE);
+			expect(mode(there)).toBe(0o600);
+			expect(readFileSync(path.join(keysThere(STUDIO), 'HELD_KEY'), 'utf8')).toBe('the device’s value');
+			const [run] = await claudeRuns();
+			expect(run.env).toMatchObject({EXAMPLE_TOKEN: VALUE, GONE_TOKEN: null});
+			// The key neither Mac holds is logged by name; the value is in no log, no ssh argument and no entry.
+			expect(fake.logs.some((line) => line.includes('ABSENT_KEY'))).toBe(true);
+			expect(leaked()).toBe(false);
+			const entry = readFileSync(path.join(home, '.solocrew', 'autostart', saved.id), 'utf8');
+			expect(entry).toContain('SOLOCREW_KEYS=EXAMPLE_TOKEN=EXAMPLE_KEY GONE_TOKEN=ABSENT_KEY HELD_TOKEN=HELD_KEY');
+			expect(entry).toContain(`SOLOCREW_KEY_DIR=${keysThere(STUDIO)}`);
+			expect(entry).not.toContain(VALUE);
+			expect(entry).not.toContain(ENCODED);
+			// At the next login, the window opens from the entry and exports the key from the device's file.
+			tmux('kill-server');
+			await new Promise<void>((resolve, reject) =>
+				execFile(
+					'/bin/sh',
+					[path.join(home, '.solocrew', 'start-agents.sh')],
+					{env: {HOME: home, SHELL: path.join(world, 'login-shell'), PATH: '/usr/bin:/bin'}},
+					(error) => (error === null ? resolve() : reject(error)),
+				),
+			);
+			const runs = await claudeRuns(2);
+			expect(runs[1]?.env).toMatchObject({EXAMPLE_TOKEN: VALUE, GONE_TOKEN: null});
+			await call(SOLOCREW_CHANNELS.stopDeviceSteward, saved.id);
+		},
+		15_000,
+	);
 });
 
 const SSHD = '/usr/sbin/sshd';
