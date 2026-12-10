@@ -35,7 +35,9 @@ import {
 import {afterAll, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
 
 const fake = vi.hoisted(() => ({
-	tools: {ssh: '', sshKeygen: '/usr/bin/false'},
+	// A scan's outcome doesn't say why a device didn't answer: a failed one asks Tailscale all the same, which
+	// does no harm, and with no CLI here hears that Tailscale isn't on this Mac (tailscale-off).
+	tools: {ssh: '', sshKeygen: '/usr/bin/false', tailscale: async (): Promise<ReadonlyArray<string>> => []},
 	setting: {launchctl: ''},
 	handlers: new Map<string, (event: unknown, value?: unknown, other?: unknown) => Promise<unknown>>(),
 	// Everything every script printed, on this Mac or through the fake ssh.

@@ -52,6 +52,8 @@ export const SOLOCREW_CHANNELS = {
 	unclaimAgent: 'solocrew:unclaim-agent',
 	installGit: 'solocrew:install-git',
 	deviceGit: 'solocrew:device-git',
+	deviceSleep: 'solocrew:device-sleep',
+	keepDeviceAwake: 'solocrew:keep-device-awake',
 	configs: 'solocrew:configs',
 	configNames: 'solocrew:config-names',
 	configInstructions: 'solocrew:config-instructions',
@@ -443,6 +445,8 @@ export interface SoloCrewStatus {
 	readonly runningWithoutAsking: boolean | null;
 	/** With `not-logged-in`: what to run in Terminal to sign the Steward's or agent's config in. */
 	readonly loginCommand: string | null;
+	/** With `device-unreachable`, when its device didn't answer at all: why (SoloCrewOutOfReach). */
+	readonly outOfReach?: SoloCrewOutOfReach;
 }
 
 /**
@@ -493,8 +497,10 @@ export interface SoloCrewPairRequest {
 }
 
 export type SoloCrewDeviceProblem =
-	/** Not reachable now: asleep, off Tailscale or out of the network. */
+	/** Not reachable now: asleep, shut down, off Tailscale or out of the network. */
 	| 'offline'
+	/** Tailscale isn't running or connected on this Mac, so no device can be reached. */
+	| 'tailscale-off'
 	/** The connection was refused: Remote Login is off on the device. */
 	| 'remote-login-off'
 	/** Pairing: wrong account or password. Afterwards: the device no longer takes this Mac's key. */
@@ -527,6 +533,86 @@ export type SoloCrewPairing =
 
 /** Whether this Mac can reach the device with its key right now. */
 export type SoloCrewDeviceReach = 'reachable' | Exclude<SoloCrewDeviceProblem, 'key-refused'>;
+
+/**
+ * Why a device didn't answer: `offline` (asleep, shut down, off Tailscale or out of the network), with when
+ * Tailscale on this Mac last saw it, or `tailscale-off`. The macOS app asks Tailscale only once ssh has
+ * failed: its online flag can lag, so it never skips or shortens a connection.
+ */
+export type SoloCrewOutOfReach =
+	/** `lastSeen`, ISO 8601: while Tailscale lists the device offline and says when it last saw it; else null. */
+	| {readonly reach: 'offline'; readonly lastSeen: string | null}
+	| {readonly reach: 'tailscale-off'; readonly lastSeen: null};
+
+/** What a device's check found: its reach, and why when it didn't answer (SoloCrewOutOfReach). */
+export type SoloCrewDeviceCheck =
+	| SoloCrewOutOfReach
+	| {readonly reach: Exclude<SoloCrewDeviceReach, SoloCrewOutOfReach['reach']>; readonly lastSeen: null};
+
+// What the error of a device call that found its device out of reach starts with, then that
+// SoloCrewOutOfReach as JSON: the window says why from it in its own words, never with ssh's.
+const OUT_OF_REACH = 'solocrew:out-of-reach ';
+// What Electron's IPC puts before the message of an error a handler threw, as the window gets it.
+const IPC_PREFIX = /^Error invoking remote method '[^']+': (Error: )?/;
+
+/** An error's message as the main process's handler threw it, without what Electron's IPC puts before it. */
+export function ipcErrorMessage(error: unknown): string {
+	return (error instanceof Error ? error.message : String(error)).replace(IPC_PREFIX, '');
+}
+
+/** The error a device call rejects with when its device didn't answer, which `outOfReachOf` reads back. */
+export function outOfReachError(why: SoloCrewOutOfReach): Error {
+	return new Error(`${OUT_OF_REACH}${JSON.stringify({reach: why.reach, lastSeen: why.lastSeen})}`);
+}
+
+/**
+ * Why a device didn't answer, from an error that is outOfReachError's, also as the IPC hands it on; null for
+ * any other, such as one whose message only quotes such a line (from what a device printed, say).
+ */
+export function outOfReachOf(error: unknown): SoloCrewOutOfReach | null {
+	const message = ipcErrorMessage(error);
+	if (!message.startsWith(OUT_OF_REACH)) return null;
+	let parsed: {readonly reach?: unknown; readonly lastSeen?: unknown};
+	try {
+		// Taken apart below, where JSON's null would throw; any other value but an object has neither field.
+		parsed = JSON.parse(message.slice(OUT_OF_REACH.length)) ?? {};
+	} catch {
+		return null;
+	}
+	const {reach, lastSeen} = parsed;
+	if (reach === 'tailscale-off' && lastSeen === null) return {reach, lastSeen};
+	if (reach !== 'offline') return null;
+	if (lastSeen === null) return {reach, lastSeen};
+	return typeof lastSeen === 'string' && !Number.isNaN(Date.parse(lastSeen)) ? {reach, lastSeen} : null;
+}
+
+/**
+ * What keeps a device from answering by itself, as it says without an administrator; each part null when it
+ * can't tell (a tool missing there, or an answer it can't read).
+ */
+export interface SoloCrewDeviceSleep {
+	/** The minutes without use after which it goes to sleep by itself on power (its AC Power setting); 0: never. */
+	readonly sleepMinutes: number | null;
+	/** Whether the account this Mac uses there logs in by itself after a restart (automatic login). */
+	readonly autoLogin: boolean | null;
+	/** Whether FileVault is on there, which keeps any account from logging in by itself. */
+	readonly fileVault: boolean | null;
+}
+
+/** What keeping a device awake on power came to. */
+export interface SoloCrewKeepAwake {
+	/**
+	 * `done`: it no longer goes to sleep by itself on power (a laptop on battery still does). `wrong-password`:
+	 * sudo didn't take the password there, and nothing changed. `not-admin`: the account isn't an administrator
+	 * there, and nothing was asked. `unreachable`: ssh turned the login away before the script ran (no
+	 * connection, Remote Login off, the key refused, another host key), so nothing changed. `unconfirmed`: it may
+	 * have run there, but its answer didn't come back (this Mac's own time limit ended the login, or the
+	 * connection dropped while it ran). `failed`: sudo or pmset failed.
+	 */
+	readonly outcome: 'done' | 'wrong-password' | 'not-admin' | 'unreachable' | 'unconfirmed' | 'failed';
+	/** With `unreachable` or `unconfirmed`, ssh's last error line; with `failed`, the last lines of the error output. */
+	readonly reason: string | null;
+}
 
 /** What installing Homebrew, then tmux, on a device came to. */
 export interface SoloCrewHomebrewInstall {
@@ -815,8 +901,8 @@ export interface SoloCrewDesktopAPI {
 	discoverDevices(): Promise<SoloCrewDiscovery>;
 	/** Pairs a Mac from discovery with one password login; a paired address gives its device back. */
 	pairDevice(request: SoloCrewPairRequest): Promise<SoloCrewPairing>;
-	/** A key-only SSH check with a short timeout. */
-	checkDevice(id: string): Promise<SoloCrewDeviceReach>;
+	/** A key-only SSH check with a short timeout; when the device doesn't answer, why, as Tailscale on this Mac sees it. */
+	checkDevice(id: string): Promise<SoloCrewDeviceCheck>;
 	/**
 	 * Takes this Mac's key off the device when it answers, then forgets the device either way; says
 	 * why when the key line stayed on it.
@@ -881,6 +967,13 @@ export interface SoloCrewDesktopAPI {
 	installGit(): Promise<void>;
 	/** Makes a device's SoloCrew folder's history unless it is there, and says whether it is. */
 	deviceGit(device: string): Promise<SoloCrewGit>;
+	/** When a device goes to sleep by itself, and whether its account logs in by itself after a restart. */
+	deviceSleep(device: string): Promise<SoloCrewDeviceSleep>;
+	/**
+	 * Keeps a device from going to sleep by itself while it's on power (`pmset -c sleep 0` as root there).
+	 * `password` is the device account's, for sudo there: used for this one change, never kept.
+	 */
+	keepDeviceAwake(device: string, password: string): Promise<SoloCrewKeepAwake>;
 	/**
 	 * The configs a Mac offers (`local`, or a paired device's ID), Claude's first, then Codex's, Grok's and
 	 * Antigravity's (the platform's own folder in the home when it is there, then those in the SoloCrew
