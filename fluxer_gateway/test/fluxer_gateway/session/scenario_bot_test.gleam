@@ -6,6 +6,7 @@ import fluxer_gateway/session/control
 import gleam/dynamic.{type Dynamic}
 import gleam/dynamic/decode
 import gleam/int
+import gleam/json
 import gleam/list
 import gleam/string
 import gleeunit/should
@@ -178,8 +179,11 @@ pub fn bot_guild_creates_carry_discord_guild_fields_test() {
   fake_guild.crash(b)
 }
 
-// The Guild Stickers Update a session gets when its guild sends one, as the guild's dispatch does.
-fn delivered_stickers_update(bot: Bool, api_version: Int) -> Dynamic {
+// A Guild Stickers Update as the guild sends it to a session, and as the session delivers it.
+fn delivered_stickers_update(
+  bot: Bool,
+  api_version: Int,
+) -> #(Dynamic, Dynamic) {
   let guild = h.unique_user()
   let a = fake_guild.start(guild, fake_guild.Accept)
   use <- h.with_api(
@@ -209,25 +213,19 @@ fn delivered_stickers_update(bot: Bool, api_version: Int) -> Dynamic {
     h.await_event(socket, "GUILD_STICKERS_UPDATE", 2000)
   h.terminate(ref)
   fake_guild.crash(a)
-  updated
+  let assert Ok(sent) = json.parse(update, decode.dynamic)
+  #(sent, updated)
 }
 
 pub fn only_discord_bots_get_sticker_tags_as_a_string_in_stickers_update_test() {
-  // A Fluxer bot (v=1) and a user session, even one that asked for v=10, keep the list; a Discord
-  // client library (v=10) gets one string, as in its Guild Create.
-  decode.run(
-    delivered_stickers_update(True, 1),
-    sticker_tags(decode.list(decode.string)),
-  )
-  |> should.equal(Ok([["wave", "hi"]]))
-  decode.run(
-    delivered_stickers_update(False, session.discord_api_version),
-    sticker_tags(decode.list(decode.string)),
-  )
-  |> should.equal(Ok([["wave", "hi"]]))
-  decode.run(
-    delivered_stickers_update(True, session.discord_api_version),
-    sticker_tags(decode.string),
-  )
+  // A Fluxer bot (v=1) and a user session, even one that asked for v=10, get the event as the guild
+  // sent it, tags as a list; a Discord client library (v=10) gets one string, as in Guild Create.
+  let #(sent, got) = delivered_stickers_update(True, 1)
+  got |> should.equal(sent)
+  let #(sent, got) =
+    delivered_stickers_update(False, session.discord_api_version)
+  got |> should.equal(sent)
+  let #(_, got) = delivered_stickers_update(True, session.discord_api_version)
+  decode.run(got, sticker_tags(decode.string))
   |> should.equal(Ok(["wave, hi"]))
 }
