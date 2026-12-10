@@ -177,3 +177,57 @@ pub fn bot_guild_creates_carry_discord_guild_fields_test() {
   fake_guild.crash(a)
   fake_guild.crash(b)
 }
+
+// The Guild Stickers Update a session gets when its guild sends one, as the guild's dispatch does.
+fn delivered_stickers_update(bot: Bool, api_version: Int) -> Dynamic {
+  let guild = h.unique_user()
+  let a = fake_guild.start(guild, fake_guild.Accept)
+  use <- h.with_api(
+    h.session_api(h.session_data(h.unique_user(), bot, [guild])),
+  )
+  let socket = h.fake_socket()
+  let assert Ok(ref) =
+    h.start_session_asking(
+      h.identify("tok-stickers-update"),
+      socket,
+      api_version,
+    )
+  let assert Ok(Frame(_, "READY", _)) = h.await_event(socket, "READY", 8000)
+  let update =
+    "{\"guild_id\":\""
+    <> int.to_string(guild)
+    <> "\",\"stickers\":[{\"id\":\"5\",\"name\":\"wave\",\"tags\":[\"wave\",\"hi\"]}]}"
+  session.send(
+    ref,
+    session.guild_dispatch(
+      h.guild_id(guild),
+      "GUILD_STICKERS_UPDATE",
+      raw_json.wrap(<<update:utf8>>),
+    ),
+  )
+  let assert Ok(Frame(_, "GUILD_STICKERS_UPDATE", updated)) =
+    h.await_event(socket, "GUILD_STICKERS_UPDATE", 2000)
+  h.terminate(ref)
+  fake_guild.crash(a)
+  updated
+}
+
+pub fn only_discord_bots_get_sticker_tags_as_a_string_in_stickers_update_test() {
+  // A Fluxer bot (v=1) and a user session, even one that asked for v=10, keep the list; a Discord
+  // client library (v=10) gets one string, as in its Guild Create.
+  decode.run(
+    delivered_stickers_update(True, 1),
+    sticker_tags(decode.list(decode.string)),
+  )
+  |> should.equal(Ok([["wave", "hi"]]))
+  decode.run(
+    delivered_stickers_update(False, session.discord_api_version),
+    sticker_tags(decode.list(decode.string)),
+  )
+  |> should.equal(Ok([["wave", "hi"]]))
+  decode.run(
+    delivered_stickers_update(True, session.discord_api_version),
+    sticker_tags(decode.string),
+  )
+  |> should.equal(Ok(["wave, hi"]))
+}
