@@ -9,6 +9,7 @@ import {HttpError} from '@app/features/platform/types/EndpointError';
 import {
 	type DeviceStewardSetupRequest,
 	DeviceStewardSetupState,
+	deviceStewardSetup,
 	residentMark,
 	setUpDeviceSteward,
 	stewardName,
@@ -261,6 +262,16 @@ describe('residentMark', () => {
 			assert.strictEqual(residentMark(steward(unfinished), 'steward-1', 'steward-1'), 'resident');
 		}
 		assert.strictEqual(residentMark(null, 'local', null), null);
+	});
+
+	it('offers nothing for a Steward whose new bot is yet to join its crew, but keeps saying Resident', () => {
+		deviceStewardSetup.botsToAdd = ['steward-1'];
+		try {
+			assert.strictEqual(residentMark(steward(), 'steward-1', null), null);
+			assert.strictEqual(residentMark(steward(), 'steward-1', 'steward-1'), 'resident');
+		} finally {
+			deviceStewardSetup.botsToAdd = [];
+		}
 	});
 });
 

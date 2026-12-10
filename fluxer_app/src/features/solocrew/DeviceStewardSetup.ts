@@ -32,8 +32,8 @@ export function stewardName(deviceName: string): string {
 
 /**
  * What a Steward's status offers for the resident mark: `resident` for the one marked, `offer` (Make
- * resident) for one that is set up, else nothing. `key` names it as setResident does: `local` for this
- * Mac's Steward, else its ID.
+ * resident) for one that is set up, not one whose new bot is yet to join its crew, else nothing. `key`
+ * names it as setResident does: `local` for this Mac's Steward, else its ID.
  */
 export function residentMark(
 	record: SoloCrewSprite | SoloCrewDeviceSteward | null,
@@ -41,7 +41,7 @@ export function residentMark(
 	resident: string | null,
 ): 'resident' | 'offer' | null {
 	if (key === resident) return 'resident';
-	return isSetUp(record) ? 'offer' : null;
+	return isSetUp(record) && !deviceStewardSetup.botsToAdd.includes(key) ? 'offer' : null;
 }
 
 /** What adding a Steward on a device asks for. */

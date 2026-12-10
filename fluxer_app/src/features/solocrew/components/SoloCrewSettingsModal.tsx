@@ -89,8 +89,11 @@ const STATUS_POLL_MS = 5000;
 
 // The Stewards on devices whose new bot no try has added to their crew yet, kept in the app's storage
 // outside any account's, so a restart or signing out still finishes them; here, as the app's storage
-// doesn't load outside the app, where the setup's own module is tested.
-void makePersistent(deviceStewardSetup, AppStorageKey.SOLOCREW_DEVICE_STEWARD_SETUP, ['botsToAdd']);
+// doesn't load outside the app, where the setup's own module is tested. Written at once, not after the
+// usual delay: a try marks a Steward before the Mac app saves its new bot's token.
+void makePersistent(deviceStewardSetup, AppStorageKey.SOLOCREW_DEVICE_STEWARD_SETUP, ['botsToAdd'], {
+	writeDelayMs: 0,
+});
 
 // Copied by the user, never run by the app.
 const INSTALL_COMMANDS: Readonly<Record<SoloCrewTool, string>> = {
