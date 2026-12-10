@@ -1123,6 +1123,126 @@ export const NEW_CONFIG_EXISTS_DESCRIPTOR = msg({
 	comment:
 		'Shown under the Claude config choice of an agent on another Mac when the config the user asked to make was there already, and is now the one chosen. {name} is the config’s name, {device} that Mac’s.',
 });
+// fork: agents that run Antigravity, Grok or Codex through OpenAB.
+export const RUNS_WITH_DESCRIPTOR = msg({
+	message: 'Runs with',
+	comment:
+		'Heading of the Create an Agent field that chooses what runs the agent: Claude Code, or Antigravity, Grok or Codex through OpenAB. Those are product names, which stay as they are.',
+});
+export const RUNS_WITH_DEVICE_DESCRIPTOR = msg({
+	message: 'Antigravity, Grok and Codex agents run on This Mac only, for now; on other Macs they come later.',
+	comment:
+		'Under the Runs with field of Create an Agent while another Mac is chosen as the device. Antigravity, Grok and Codex are product names; This Mac is the device option’s name.',
+});
+export const RUNS_WITH_CHIP_DESCRIPTOR = msg({
+	message:
+		'Antigravity, Grok and Codex agents need a Mac with Apple silicon: OpenAB, which runs them, has no build for this Mac’s chip.',
+	comment:
+		'Under the Runs with field of Create an Agent on an Intel Mac, which offers only Claude Code. Antigravity, Grok, Codex and OpenAB are product names; Apple silicon is Apple’s name for its chips, keep it as Apple does in your language.',
+});
+export const OPENAB_NOTE_DESCRIPTOR = msg({
+	message:
+		'It runs {harness} through OpenAB, which allows every tool the agent asks for without asking you: it never asks before acting.',
+	comment:
+		'Under the Runs with field of Create an Agent, and on the status of an agent that runs through OpenAB. {harness} is Antigravity, Grok or Codex; those and OpenAB are product names.',
+});
+export const ANTIGRAVITY_SESSIONS_NOTE_DESCRIPTOR = msg({
+	message:
+		'Running several conversations at once can get the Google account suspended, so keep the agents on one account to two conversations at once in total. This Mac may be able to keep only one Antigravity account signed in.',
+	comment:
+		'A warning under the Runs with field of Create an Agent, and on an Antigravity agent’s status. Antigravity is a product name.',
+});
+export const OPENAB_CONFIG_DESCRIPTOR = msg({
+	message: '{harness} config',
+	comment:
+		'Heading of the config field of an agent that runs Antigravity, Grok or Codex, in Create an Agent and its edit. {harness} is that product’s name.',
+});
+export const OPENAB_CONFIG_DESCRIPTION_DESCRIPTOR = msg({
+	message: 'One of the configs in harness/{folder} in the SoloCrew folder on This Mac, each signed in on its own.',
+	comment:
+		'Under the heading of the config field of an agent that runs Antigravity, Grok or Codex. Keep harness/{folder} as it is: it is a folder’s path, {folder} the platform’s ID (antigravity, grok or codex).',
+});
+export const NO_OPENAB_CONFIG_DESCRIPTOR = msg({
+	message: 'No {harness} config on This Mac yet: make one with New config….',
+	comment:
+		'In the config field of an agent that runs Antigravity, Grok or Codex when this Mac has none of that platform’s configs. {harness} is the product’s name; New config… is the button’s label.',
+});
+export const OPENAB_CONFIGS_FAILED_DESCRIPTOR = msg({
+	message: 'Couldn’t read This Mac’s configs: {reason}',
+	comment:
+		'In the config field of an agent that runs Antigravity, Grok or Codex when the Mac app couldn’t list its configs; Try again follows. {reason} is the error, in English.',
+});
+export const NEW_OPENAB_CONFIG_DESCRIPTOR = msg({
+	message: 'New config…',
+	comment:
+		'Button under the config field of an agent that runs Antigravity, Grok or Codex: it asks for a name, then makes a config of that name on this Mac.',
+});
+export const NEW_OPENAB_CONFIG_TITLE_DESCRIPTOR = msg({
+	message: 'New {harness} config on This Mac',
+	comment:
+		'Title of the dialog that makes an Antigravity, Grok or Codex config on this Mac. {harness} is the product’s name.',
+});
+export const NEW_OPENAB_CONFIG_DESCRIPTION_DESCRIPTOR = msg({
+	message:
+		'SoloCrew makes a folder of this name in harness/{folder} in the SoloCrew folder, a {harness} config of its own, and chooses it. Then sign it in with the command shown.',
+	comment:
+		'In the dialog that makes an Antigravity, Grok or Codex config on this Mac, above the name field. Keep harness/{folder} as it is: it is a folder’s path. {harness} is the product’s name.',
+});
+export const OPENAB_CLI_MISSING_DESCRIPTOR = msg({
+	message: '{cli} isn’t on This Mac. Install it, then check again.',
+	comment:
+		'Under the config field of an agent that runs Antigravity, Grok or Codex when that CLI is missing. {cli} is the program’s name (agy, grok or codex), which stays as it is.',
+});
+export const OPENAB_CLI_TOO_OLD_DESCRIPTOR = msg({
+	message: '{cli} {version} is too old to say whether it’s signed in. Update it, then check again.',
+	comment:
+		'Under the config field of an agent that runs Antigravity when its CLI is older than 1.5.28. {cli} is the program’s name (agy), {version} its version.',
+});
+export const OPENAB_SIGNED_IN_DESCRIPTOR = msg({
+	message: 'This config is signed in.',
+	comment: 'Under the config field of an agent that runs Antigravity, Grok or Codex once its check found it signed in.',
+});
+export const OPENAB_NOT_SIGNED_IN_DESCRIPTOR = msg({
+	message: 'This config isn’t signed in. Sign it in from Terminal, then check again:',
+	comment:
+		'Under the config field of an agent that runs Antigravity, Grok or Codex when its check found it not signed in; the command that signs it in follows, with a copy button.',
+});
+export const OPENAB_SIGN_IN_UNKNOWN_DESCRIPTOR = msg({
+	message:
+		'SoloCrew can’t tell whether this config is signed in, so the agent can start. If it doesn’t answer, sign it in from Terminal:',
+	comment:
+		'Under the config field of an agent that runs Antigravity, Grok or Codex when the CLI’s answer didn’t say; the command that signs it in follows.',
+});
+export const OPENAB_CHECK_FAILED_DESCRIPTOR = msg({
+	message: 'Couldn’t check this config: {reason}',
+	comment:
+		'Under the config field of an agent that runs Antigravity, Grok or Codex when the Mac app couldn’t check it; Check again is above. {reason} is the error, in English.',
+});
+export const SESSIONS_DESCRIPTOR = msg({
+	message: 'Conversations at once',
+	comment:
+		'Label of the field of an agent that runs Antigravity, Grok or Codex: how many conversations OpenAB keeps going at the same time.',
+});
+export const SESSIONS_DESCRIPTION_DESCRIPTOR = msg({
+	message:
+		'How many conversations it keeps going at the same time. Past that, it puts the oldest idle one aside to pick up later, and while all are busy a new one is turned away.',
+	comment: 'Under the Conversations at once field of an agent that runs Antigravity, Grok or Codex.',
+});
+export const OPENAB_PROBLEM_MISSING_TOOL_DESCRIPTOR = msg({
+	message: '{name} needs {reason}, which isn’t on this Mac.',
+	comment:
+		'Why an agent that runs through OpenAB didn’t start. {name} is the agent’s name, {reason} the missing program’s name (tmux, agy, grok or codex), which stays as it is.',
+});
+export const OPENAB_PROBLEM_NOT_SIGNED_IN_DESCRIPTOR = msg({
+	message: '{name}’s config isn’t signed in. Sign it in from Terminal, then start it again:',
+	comment:
+		'Why an agent that runs Antigravity, Grok or Codex didn’t start; the command that signs its config in follows. {name} is the agent’s name.',
+});
+export const OPENAB_PROBLEM_BUN_DESCRIPTOR = msg({
+	message: 'Couldn’t install bun, which codex-acp runs on. Check your internet connection, then try again.',
+	comment:
+		'Why a Codex agent didn’t start: no bun on this Mac, and downloading it failed. bun and codex-acp are programs’ names, which stay as they are.',
+});
 export const CONFIGS_TAB_DESCRIPTOR = msg({
 	message: 'Configs',
 	comment:

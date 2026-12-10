@@ -34,6 +34,7 @@ import {
 	configsHere,
 	everyConfig,
 	MAX_INSTRUCTIONS_BYTES,
+	managedConfigName,
 	named,
 	newConfigHere,
 	planConfig,
@@ -560,6 +561,14 @@ describe('who uses a config', () => {
 			{kind: 'steward', id: '3b5e7c2a-4d1f-4c3e-9a8b-1f2e3d4c5b6a', name: 'studio-steward'},
 		]);
 		expect(usersOf(all, 'local', harness('builder'))).toEqual([]);
+		// fork: an agent through OpenAB uses its platform's config, never the Claude one at the same path.
+		const codex = {...agents[0], id: '4b5e7c2a-4d1f-4c3e-9a8b-1f2e3d4c5b6a', name: 'Coder', harness: 'codex' as const};
+		const withCodex: SoloCrewConfig = {...all, agents: [...agents, codex]};
+		expect(usersOf(withCodex, 'local', own, 'codex')).toEqual([
+			{kind: 'agent', id: '4b5e7c2a-4d1f-4c3e-9a8b-1f2e3d4c5b6a', name: 'Coder'},
+		]);
+		expect(usersOf(withCodex, 'local', own)).toEqual(usersOf(all, 'local', own));
+		expect(usersOf(withCodex, device, own, 'codex')).toEqual([]);
 	});
 });
 
@@ -584,6 +593,27 @@ describe('config names', () => {
 			{name: 'steward', shared: false},
 			{name: 'Writer', shared: true},
 		]);
+	});
+
+	it('names a managed config by its very folder, never by a link to one', async () => {
+		madeConfig('writer');
+		await expect(managedConfigName(config, harness('writer'))).resolves.toBe('writer');
+		await expect(managedConfigName(config, harness('later'))).resolves.toBe('later');
+		symlinkSync(harness('writer'), harness('alias'));
+		await expect(managedConfigName(config, harness('alias'))).resolves.toBeNull();
+		// Writer: on a volume that ignores case, writer's folder spelled otherwise, which is it; on one that minds
+		// case, a link there to writer, which isn't.
+		if (!CASE_INSENSITIVE) symlinkSync(harness('writer'), harness('Writer'));
+		await expect(managedConfigName(config, harness('Writer'))).resolves.toBe(CASE_INSENSITIVE ? 'Writer' : null);
+		await expect(managedConfigName(config, path.join(root, 'elsewhere', 'writer'))).resolves.toBeNull();
+	});
+
+	it('names no config reached through a harness/claude/ that is a link, there or not there yet', async () => {
+		// On a volume that minds case, one to a sibling spelled otherwise would fold to the managed path.
+		mkdirSync(path.join(soloCrew, 'harness', 'claude-real', 'writer'), {recursive: true});
+		symlinkSync(path.join(soloCrew, 'harness', 'claude-real'), path.join(soloCrew, 'harness', 'claude'));
+		await expect(managedConfigName(config, harness('writer'))).resolves.toBeNull();
+		await expect(managedConfigName(config, harness('later'))).resolves.toBeNull();
 	});
 
 	it.skipIf(!CASE_INSENSITIVE)('serves a config from configs/<name>/ in another case, as the volume does', async () => {
@@ -870,12 +900,14 @@ describe('configs of other platforms', () => {
 			device: 'local',
 		});
 		if (agent === null) throw new Error('The agent wasn’t recorded');
+		// fork: and an agent through OpenAB with that Codex config, a user of the Codex entry alone.
+		const coder = {...agent, id: '2b5e7c2a-4d1f-4c3e-9a8b-1f2e3d4c5b6a', name: 'Coder', harness: 'codex' as const};
 		// Offered as a Claude config, as claudeConfigCandidates offers one recorded with an agent here.
-		const listed = await configsHere({...config, agents: [agent]}, [folder]);
+		const listed = await configsHere({...config, agents: [agent, coder]}, [folder]);
 		if (listed.outcome !== 'listed') throw new Error(listed.reason);
 		expect(listed.configs.map(({path: at, platform, usedBy}) => [at, platform, usedBy])).toEqual([
 			[folder, 'claude', [{kind: 'agent', id: agent.id, name: 'Scout'}]],
-			[folder, 'codex', []],
+			[folder, 'codex', [{kind: 'agent', id: coder.id, name: 'Coder'}]],
 		]);
 	});
 

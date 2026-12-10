@@ -26,6 +26,7 @@ const writer: SoloCrewAgent = {
 	id: 'agent-1',
 	name: 'Writer',
 	harness: 'claude',
+	maxSessions: null,
 	claudeConfig: '/Users/someone/.claude',
 	mainFolder: '/Users/someone/SoloCrew/workspace/Writer',
 	extraFolders: [],
@@ -93,6 +94,7 @@ function fakeMac(
 			resident: null,
 			claimed: [],
 			git: {state: 'repository'},
+			openAbHere: true,
 		}),
 		saveAgent: async (update: SoloCrewAgentUpdate): Promise<SoloCrewAgent> => {
 			// The Mac app gets a copy, as IPC makes one; a MobX proxy can't be copied.

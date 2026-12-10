@@ -334,6 +334,7 @@ describe('agents', () => {
 			id: AGENT,
 			name: 'Scout',
 			harness: 'claude',
+			maxSessions: null,
 			claudeConfig: CONFIG,
 			mainFolder: MAIN,
 			extraFolders: [],
@@ -365,6 +366,7 @@ describe('agents', () => {
 			id: AGENT,
 			name: 'Scout',
 			harness: 'claude',
+			maxSessions: null,
 			claudeConfig: CONFIG,
 			mainFolder: MAIN,
 			extraFolders: [],
@@ -469,6 +471,22 @@ describe('agents', () => {
 		expect((await readSoloCrewConfig(paths)).agents).toEqual([{...agent, ownerId: null}]);
 	});
 
+	it('still reads an agent through OpenAB as one after a build before them saves its harness as claude', async () => {
+		const paths = soloCrewPaths({SOLOCREW_HOME: root});
+		const config = {workspace: '/Users/someone/Work', claudeConfigs: [], sprite: null};
+		const codex: SoloCrewAgentRecord = {...made, harness: 'codex', maxSessions: 3, skipPermissions: true};
+		await writeSoloCrewConfig(paths, {...config, agents: [codex]});
+		const raw = JSON.parse(await readFile(paths.configFile, 'utf8'));
+		expect(raw.agents).toEqual([{...codex, openAbHarness: 'codex'}]);
+		// As a build before them saves it: its harness as claude, the fields it doesn't know kept.
+		await writeFile(paths.configFile, JSON.stringify({...raw, agents: [{...raw.agents[0], harness: 'claude'}]}));
+		expect((await readSoloCrewConfig(paths)).agents).toEqual([codex]);
+		// A Claude agent saved over it drops the key, so it reads back as Claude Code's.
+		await writeSoloCrewConfig(paths, {...config, agents: [made]});
+		expect(JSON.parse(await readFile(paths.configFile, 'utf8')).agents[0]).not.toHaveProperty('openAbHarness');
+		expect((await readSoloCrewConfig(paths)).agents).toEqual([made]);
+	});
+
 	it('keeps each agent’s .env and access.json in a state folder of its own, readable by the owner only', async () => {
 		const paths = soloCrewPaths({SOLOCREW_HOME: root});
 		const dir = agentStateDir(paths, AGENT);
@@ -555,6 +573,12 @@ describe('readAgentUpdate', () => {
 		expect(readAgentUpdate({device: 'local'}, offered)).toEqual({device: 'local'});
 		expect(readAgentUpdate({device: OTHER}, offered)).toEqual({device: OTHER});
 		expect(readAgentUpdate({device: OTHER.toUpperCase()}, offered)).toBeNull();
+		// fork: what runs it and how many conversations at once, which the IPC handler holds to its harness.
+		expect(readAgentUpdate({harness: 'grok', maxSessions: 4}, offered)).toEqual({harness: 'grok', maxSessions: 4});
+		expect(readAgentUpdate({harness: 'claude', maxSessions: null}, offered)).toEqual({
+			harness: 'claude',
+			maxSessions: null,
+		});
 		const paths = soloCrewPaths({SOLOCREW_HOME: root});
 		const agent = (id: string, device: unknown) => ({
 			id,
@@ -578,7 +602,9 @@ describe('readAgentUpdate', () => {
 			'more extra folders than one tmux command holds',
 			{extraFolders: [1, 2, 3, 4, 5].map((n) => `/${'x'.repeat(900)}${n}`)},
 		],
-		['a harness, which the app sets itself', {harness: 'claude'}],
+		['a harness that isn’t a config platform', {harness: 'openab'}],
+		['conversations at once that aren’t a whole number', {maxSessions: 1.5}],
+		['conversations at once as text', {maxSessions: '2'}],
 		['a device that is neither this Mac nor a device’s ID', {device: 'studio'}],
 		['a created-crew flag, which only the Steward has', {guildCreated: true}],
 		['a name with a control character', {name: 'Scout\u0007'}],

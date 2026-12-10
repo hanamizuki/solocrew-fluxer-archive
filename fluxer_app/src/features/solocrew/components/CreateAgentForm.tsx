@@ -36,6 +36,12 @@ import {
 	useDevices,
 } from '@app/features/solocrew/components/Devices';
 import {
+	HarnessField,
+	OpenAbConfigChoice,
+	SessionsField,
+	useOpenAbConfig,
+} from '@app/features/solocrew/components/OpenAbFields';
+import {
 	type AgentDevice,
 	AgentStatusView,
 	ClaudeConfigChoice,
@@ -50,6 +56,7 @@ import styles from '@app/features/solocrew/components/SoloCrewSettingsModal.modu
 import {deviceInstalls} from '@app/features/solocrew/DeviceInstalls';
 import {type DeviceFailure, deviceFailure} from '@app/features/solocrew/DeviceReach';
 import {forumConversion, hasOwnAudience, oldChannelName} from '@app/features/solocrew/ForumConversion';
+import {forHarness, harnessAllowed, withHarness} from '@app/features/solocrew/OpenAbSetup';
 import * as M from '@app/features/solocrew/SoloCrewMessages';
 import {
 	AGENT_PERMISSIONS,
@@ -115,6 +122,7 @@ import {
 	type SoloCrewState,
 	THIS_MAC,
 } from '@fluxer/desktop_ipc/src/SoloCrewContract';
+import {isOpenAbHarness, SESSION_LIMITS} from '@fluxer/desktop_ipc/src/SoloCrewHarnesses';
 import type {GuildMemberData} from '@fluxer/schema/src/domains/guild/GuildMemberSchemas';
 import {UsernameType} from '@fluxer/schema/src/primitives/UserValidators';
 import type {I18n, MessageDescriptor} from '@lingui/core';
@@ -698,9 +706,15 @@ const NewAgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktop
 	const agents = state?.agents ?? [];
 	const crews = addableCrews(ownerId);
 	const claudeConfigs = useClaudeConfigs(desktop, state, settings.device);
-	const claudeConfig = claudeConfigOn(settings.device, settings.claudeConfig, state, claudeConfigs.configs);
+	// fork: an agent through OpenAB has its platform's config, which OpenAbConfigChoice lists and checks.
+	const claude = !isOpenAbHarness(settings.harness);
+	const openAb = useOpenAbConfig(desktop, settings.harness, settings.claudeConfig);
+	const claudeConfig = claude
+		? claudeConfigOn(settings.device, settings.claudeConfig, state, claudeConfigs.configs)
+		: null;
 	// An install's end on the device, whichever form started it, checks it again.
 	const check = useClaudeConfigCheck(desktop, claudeConfig, settings.device, deviceInstalls(settings.device).ended);
+	const config = claude ? claudeConfig : openAb.config;
 	const subscription = check.checked?.subscription ?? null;
 	// What a try made stays, so this shows what Create will do: once the bot is made, which is named
 	// after the agent, the name stays, and once its channel is, the crew it is in and its kind.
@@ -740,8 +754,10 @@ const NewAgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktop
 		name: trimmed !== '' && usableName && !nameTaken,
 		username: username.valid,
 		chatMode: offeredModes.includes(settings.chatMode),
-		config: claudeConfig !== null && check.passed,
-		model: modelProblem(settings.model, subscription) === null,
+		harness: harnessAllowed(settings.harness, settings.device, state?.openAbHere === true),
+		config: config !== null && (claude ? check.passed : openAb.passed),
+		// fork: an agent through OpenAB has no model, so a Fable chosen under Claude Code doesn't hold it back.
+		model: !claude || modelProblem(settings.model, subscription) === null,
 		folder: settings.mainFolder !== null || canMakeFolder(trimmed),
 		// Create also waits for the folder list, whose root gives the new folder's path, and for an extra
 		// folder being checked on the device, which would be left out.
@@ -766,17 +782,18 @@ const NewAgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktop
 	}, [target]);
 
 	const create = async () => {
-		if (!ready || claudeConfig === null || ownerId === null || crewId === null) return;
+		if (!ready || config === null || ownerId === null || crewId === null) return;
 		// Field by field: the settings may be a kept request or an agent, whose other fields the Mac
 		// app would refuse in an update.
-		const {device, chatMode, model, effort, mainFolder, extraFolders, skipPermissions} = settings;
+		const {device, chatMode, model, effort, mainFolder, extraFolders, skipPermissions, harness, maxSessions} =
+			forHarness(settings);
 		await withSignedInPost(ownerId, (post, apiUrl, patch) =>
 			agentSetup.create(post, keepingBotNames(patch), desktop, {
 				name: trimmed,
 				username: username.username,
 				usernameTyped: username.typed,
 				device,
-				claudeConfig,
+				claudeConfig: config,
 				chatMode,
 				model,
 				effort,
@@ -787,6 +804,8 @@ const NewAgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktop
 				ownerName: Users.getCurrentUser()?.tag ?? ownerId,
 				apiUrl,
 				skipPermissions,
+				harness,
+				maxSessions,
 			}),
 		);
 	};
@@ -883,12 +902,29 @@ const NewAgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktop
 				devices={devices}
 				value={settings.device}
 				onChange={(device) =>
-					setSettings((current) => ({...current, device, claudeConfig: null, mainFolder: null, extraFolders: []}))
+					setSettings((current) =>
+						// fork: another device runs Claude Code agents only, for now.
+						withHarness(
+							{...current, device, claudeConfig: null, mainFolder: null, extraFolders: []},
+							device === THIS_MAC ? current.harness : 'claude',
+						),
+					)
 				}
 				fixedFor={continued?.channelId == null ? null : trimmed}
 				disabled={creating}
 				data-flx="solocrew.create-agent-form.new-agent-form.device-field"
 			/>
+			{/* fork: what runs it, kept once its channel is made, as its device is. */}
+			{state !== null && (
+				<HarnessField
+					value={settings.harness}
+					device={settings.device}
+					openAbHere={state.openAbHere}
+					onChange={(harness) => setSettings((current) => withHarness(current, harness))}
+					disabled={creating || continued?.channelId != null}
+					data-flx="solocrew.create-agent-form.new-agent-form.harness-field"
+				/>
+			)}
 
 			<CrewChoice
 				crews={crews}
@@ -952,7 +988,7 @@ const NewAgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktop
 
 			{/* Afresh for another device or unfinished agent: what was typed is that Mac's path, for that agent. */}
 			<AgentSettingsFields
-				key={`${settings.device}\n${target ?? ''}`}
+				key={`${settings.device}\n${settings.harness}\n${target ?? ''}`}
 				desktop={desktop}
 				name={trimmed}
 				settings={settings}
@@ -966,6 +1002,7 @@ const NewAgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktop
 				claudeConfigs={claudeConfigs}
 				claudeConfig={claudeConfig}
 				check={check}
+				openAb={openAb}
 				folderList={folderList}
 				valid={valid}
 				folderProblem={trimmed !== '' && !valid.folder ? i18n._(M.NEW_FOLDER_UNUSABLE_DESCRIPTOR) : null}
@@ -997,6 +1034,8 @@ interface AgentSettingsFieldsProps {
 	readonly claudeConfigs: ReturnType<typeof useClaudeConfigs>;
 	readonly claudeConfig: string | null;
 	readonly check: ReturnType<typeof useClaudeConfigCheck>;
+	/** fork: an agent through OpenAB's config, its platform's on this Mac. */
+	readonly openAb: ReturnType<typeof useOpenAbConfig>;
 	readonly folderList: ReturnType<typeof useFolderList>;
 	/** Which of these fields pass, as the form judges them. */
 	readonly valid: {readonly chatMode: boolean; readonly model: boolean; readonly folder: boolean};
@@ -1030,6 +1069,7 @@ function AgentSettingsFields({
 	claudeConfigs,
 	claudeConfig,
 	check,
+	openAb,
 	folderList,
 	valid,
 	folderProblem,
@@ -1114,6 +1154,10 @@ function AgentSettingsFields({
 	// The folder named after the agent is offered once: as the typed folder when one on offer is it (chosen
 	// before the name changed to it, or typed for a name that can't have one, whose option is disabled).
 	const named = !typedPaths.some((path) => foldName(path) === foldName(name));
+	// fork: an agent through OpenAB has its platform's config and conversations at once, and no model,
+	// effort, extra folders or permission choice: OpenAB allows every tool it asks for.
+	const {harness} = settings;
+	const claude = !isOpenAbHarness(harness);
 	return (
 		<>
 			<h3 className={styles.heading} data-flx="solocrew.create-agent-form.heading--2">
@@ -1156,10 +1200,10 @@ function AgentSettingsFields({
 					</Button>
 				</div>
 			)}
-			{state !== null && claudeConfigs.configs === null && claudeConfigs.error === null && (
+			{claude && state !== null && claudeConfigs.configs === null && claudeConfigs.error === null && (
 				<Spinner data-flx="solocrew.create-agent-form.agent-settings-fields.configs-spinner" />
 			)}
-			{state !== null && device !== null && claudeConfigs.error !== null && (
+			{claude && state !== null && device !== null && claudeConfigs.error !== null && (
 				<div className={styles.row} data-flx="solocrew.create-agent-form.agent-settings-fields.configs-failed">
 					<p className={styles.problem} data-flx="solocrew.create-agent-form.agent-settings-fields.configs-problem">
 						{deviceFailureText(i18n, device.name, claudeConfigs.error, M.DEVICE_CONFIGS_FAILED_DESCRIPTOR)}
@@ -1175,7 +1219,7 @@ function AgentSettingsFields({
 				</div>
 			)}
 			{/* An install on the device is said even while its configs can't be read, as the config's check isn't shown. */}
-			{device !== null && (state === null || claudeConfigs.configs === null) && (
+			{claude && device !== null && (state === null || claudeConfigs.configs === null) && (
 				<DeviceInstallStatus
 					device={device}
 					checked={null}
@@ -1184,7 +1228,7 @@ function AgentSettingsFields({
 					data-flx="solocrew.create-agent-form.agent-settings-fields.device-install-status"
 				/>
 			)}
-			{state !== null && claudeConfigs.configs !== null && (
+			{claude && state !== null && claudeConfigs.configs !== null && (
 				<ClaudeConfigChoice
 					desktop={desktop}
 					state={state}
@@ -1202,43 +1246,67 @@ function AgentSettingsFields({
 				/>
 			)}
 
-			{/* After the config, since whether Fable is on offer depends on the config's plan. */}
-			<Combobox<SoloCrewAgentModel | null>
-				label={i18n._(M.MODEL_DESCRIPTOR)}
-				value={settings.model}
-				options={[
-					{value: null, label: i18n._(M.MODEL_DEFAULT_DESCRIPTOR)},
-					...SOLOCREW_MODELS.map((model) => ({
-						value: model,
-						label: MODEL_NAMES[model],
-						isDisabled: modelProblem(model, subscription) !== null,
-					})),
-				]}
-				onChange={(model) => change({model})}
-				isSearchable={false}
-				disabled={disabled}
-				description={i18n._(M.MODEL_DESCRIPTION_DESCRIPTOR)}
-				data-flx="solocrew.create-agent-form.combobox.change"
-			/>
-			{/* The field's problem when a Fable kept from an earlier choice isn't included in the plan. */}
-			{note !== null && (
-				<p
-					className={valid.model ? styles.description : styles.problem}
-					data-flx="solocrew.create-agent-form.problem--4"
-				>
-					{i18n._(note)}
-				</p>
+			{state !== null && isOpenAbHarness(harness) && (
+				<OpenAbConfigChoice
+					desktop={desktop}
+					harness={harness}
+					choice={openAb}
+					onPick={(picked) => change({claudeConfig: picked})}
+					onMaking={hold}
+					disabled={disabled}
+					data-flx="solocrew.create-agent-form.open-ab-config-choice"
+				/>
 			)}
-			<Combobox<SoloCrewEffort>
-				label={i18n._(M.EFFORT_DESCRIPTOR)}
-				value={settings.effort}
-				options={SOLOCREW_EFFORTS.map((effort) => ({value: effort, label: effort}))}
-				onChange={(effort) => change({effort})}
-				isSearchable={false}
-				disabled={disabled}
-				description={i18n._(M.EFFORT_DESCRIPTION_DESCRIPTOR)}
-				data-flx="solocrew.create-agent-form.combobox.change--2"
-			/>
+
+			{isOpenAbHarness(harness) ? (
+				<SessionsField
+					harness={harness}
+					value={settings.maxSessions ?? SESSION_LIMITS[harness].byDefault}
+					onChange={(maxSessions) => change({maxSessions})}
+					disabled={disabled}
+					data-flx="solocrew.create-agent-form.sessions-field"
+				/>
+			) : (
+				<>
+					{/* After the config, since whether Fable is on offer depends on the config's plan. */}
+					<Combobox<SoloCrewAgentModel | null>
+						label={i18n._(M.MODEL_DESCRIPTOR)}
+						value={settings.model}
+						options={[
+							{value: null, label: i18n._(M.MODEL_DEFAULT_DESCRIPTOR)},
+							...SOLOCREW_MODELS.map((model) => ({
+								value: model,
+								label: MODEL_NAMES[model],
+								isDisabled: modelProblem(model, subscription) !== null,
+							})),
+						]}
+						onChange={(model) => change({model})}
+						isSearchable={false}
+						disabled={disabled}
+						description={i18n._(M.MODEL_DESCRIPTION_DESCRIPTOR)}
+						data-flx="solocrew.create-agent-form.combobox.change"
+					/>
+					{/* The field's problem when a Fable kept from an earlier choice isn't included in the plan. */}
+					{note !== null && (
+						<p
+							className={valid.model ? styles.description : styles.problem}
+							data-flx="solocrew.create-agent-form.problem--4"
+						>
+							{i18n._(note)}
+						</p>
+					)}
+					<Combobox<SoloCrewEffort>
+						label={i18n._(M.EFFORT_DESCRIPTOR)}
+						value={settings.effort}
+						options={SOLOCREW_EFFORTS.map((effort) => ({value: effort, label: effort}))}
+						onChange={(effort) => change({effort})}
+						isSearchable={false}
+						disabled={disabled}
+						description={i18n._(M.EFFORT_DESCRIPTION_DESCRIPTOR)}
+						data-flx="solocrew.create-agent-form.combobox.change--2"
+					/>
+				</>
+			)}
 
 			<h3 className={styles.heading} data-flx="solocrew.create-agent-form.heading--3">
 				{i18n._(M.MAIN_FOLDER_DESCRIPTOR)}
@@ -1334,85 +1402,89 @@ function AgentSettingsFields({
 				</div>
 			)}
 
-			<h3 className={styles.heading} data-flx="solocrew.create-agent-form.heading--4">
-				{i18n._(M.EXTRA_FOLDERS_DESCRIPTOR)}
-			</h3>
-			<p className={styles.description} data-flx="solocrew.create-agent-form.description--8">
-				{device === null
-					? i18n._(M.EXTRA_FOLDERS_DESCRIPTION_DESCRIPTOR)
-					: i18n._(M.DEVICE_EXTRA_FOLDERS_DESCRIPTION_DESCRIPTOR, {device: device.name})}
-			</p>
-			{settings.extraFolders.map((folder) => (
-				<div key={folder} className={styles.row} data-flx="solocrew.create-agent-form.row">
-					<code className={styles.path} data-flx="solocrew.create-agent-form.path--2">
-						{folder}
-					</code>
-					<Button
-						variant="secondary"
-						small
-						disabled={disabled}
-						aria-label={i18n._(M.REMOVE_FOLDER_LABEL_DESCRIPTOR, {folder})}
-						onClick={() =>
-							setSettings((current) => ({
-								...current,
-								extraFolders: current.extraFolders.filter((other) => other !== folder),
-							}))
-						}
-						data-flx="solocrew.create-agent-form.button.change"
-					>
-						{i18n._(M.REMOVE_FOLDER_DESCRIPTOR)}
-					</Button>
-				</div>
-			))}
-			{device === null ? (
-				<div className={styles.actions} data-flx="solocrew.create-agent-form.actions--2">
-					<Button
-						variant="secondary"
-						small
-						disabled={disabled}
-						onClick={addExtraFolder}
-						data-flx="solocrew.create-agent-form.button.add-extra-folder"
-					>
-						{i18n._(M.ADD_FOLDER_DESCRIPTOR)}
-					</Button>
-				</div>
-			) : (
+			{claude && (
 				<>
-					<Input
-						label={i18n._(M.DEVICE_FOLDER_LABEL_DESCRIPTOR, {device: device.name})}
-						value={typed}
-						maxLength={1024}
-						disabled={disabled || checkingTyped}
-						onChange={(event: React.ChangeEvent<HTMLInputElement>) => setTyped(event.target.value)}
-						data-flx="solocrew.create-agent-form.input.device-folder"
-					/>
-					{typedProblem !== null && (
-						<p className={styles.problem} data-flx="solocrew.create-agent-form.device-folder-problem">
-							{typedProblem}
-						</p>
+					<h3 className={styles.heading} data-flx="solocrew.create-agent-form.heading--4">
+						{i18n._(M.EXTRA_FOLDERS_DESCRIPTOR)}
+					</h3>
+					<p className={styles.description} data-flx="solocrew.create-agent-form.description--8">
+						{device === null
+							? i18n._(M.EXTRA_FOLDERS_DESCRIPTION_DESCRIPTOR)
+							: i18n._(M.DEVICE_EXTRA_FOLDERS_DESCRIPTION_DESCRIPTOR, {device: device.name})}
+					</p>
+					{settings.extraFolders.map((folder) => (
+						<div key={folder} className={styles.row} data-flx="solocrew.create-agent-form.row">
+							<code className={styles.path} data-flx="solocrew.create-agent-form.path--2">
+								{folder}
+							</code>
+							<Button
+								variant="secondary"
+								small
+								disabled={disabled}
+								aria-label={i18n._(M.REMOVE_FOLDER_LABEL_DESCRIPTOR, {folder})}
+								onClick={() =>
+									setSettings((current) => ({
+										...current,
+										extraFolders: current.extraFolders.filter((other) => other !== folder),
+									}))
+								}
+								data-flx="solocrew.create-agent-form.button.change"
+							>
+								{i18n._(M.REMOVE_FOLDER_DESCRIPTOR)}
+							</Button>
+						</div>
+					))}
+					{device === null ? (
+						<div className={styles.actions} data-flx="solocrew.create-agent-form.actions--2">
+							<Button
+								variant="secondary"
+								small
+								disabled={disabled}
+								onClick={addExtraFolder}
+								data-flx="solocrew.create-agent-form.button.add-extra-folder"
+							>
+								{i18n._(M.ADD_FOLDER_DESCRIPTOR)}
+							</Button>
+						</div>
+					) : (
+						<>
+							<Input
+								label={i18n._(M.DEVICE_FOLDER_LABEL_DESCRIPTOR, {device: device.name})}
+								value={typed}
+								maxLength={1024}
+								disabled={disabled || checkingTyped}
+								onChange={(event: React.ChangeEvent<HTMLInputElement>) => setTyped(event.target.value)}
+								data-flx="solocrew.create-agent-form.input.device-folder"
+							/>
+							{typedProblem !== null && (
+								<p className={styles.problem} data-flx="solocrew.create-agent-form.device-folder-problem">
+									{typedProblem}
+								</p>
+							)}
+							<div className={styles.actions} data-flx="solocrew.create-agent-form.actions--3">
+								<Button
+									variant="secondary"
+									small
+									submitting={checkingTyped}
+									disabled={disabled || typed.trim() === ''}
+									onClick={() => void addDeviceFolder(device)}
+									data-flx="solocrew.create-agent-form.button.add-device-folder"
+								>
+									{i18n._(M.ADD_FOLDER_DESCRIPTOR)}
+								</Button>
+							</div>
+						</>
 					)}
-					<div className={styles.actions} data-flx="solocrew.create-agent-form.actions--3">
-						<Button
-							variant="secondary"
-							small
-							submitting={checkingTyped}
-							disabled={disabled || typed.trim() === ''}
-							onClick={() => void addDeviceFolder(device)}
-							data-flx="solocrew.create-agent-form.button.add-device-folder"
-						>
-							{i18n._(M.ADD_FOLDER_DESCRIPTOR)}
-						</Button>
-					</div>
-				</>
-			)}
 
-			{!hidePermissionChoice && (
-				<SkipPermissionsChoice
-					checked={settings.skipPermissions}
-					disabled={disabled}
-					onChange={(skipPermissions) => change({skipPermissions})}
-					data-flx="solocrew.create-agent-form.skip-permissions-choice.change"
-				/>
+					{!hidePermissionChoice && (
+						<SkipPermissionsChoice
+							checked={settings.skipPermissions}
+							disabled={disabled}
+							onChange={(skipPermissions) => change({skipPermissions})}
+							data-flx="solocrew.create-agent-form.skip-permissions-choice.change"
+						/>
+					)}
+				</>
 			)}
 		</>
 	);
@@ -1446,8 +1518,14 @@ const EditAgentForm = observer((props: EditAgentFormProps) => {
 	const devices = useDevices(desktop);
 	const folderList = useFolderList(desktop, opened.device);
 	const claudeConfigs = useClaudeConfigs(desktop, state, opened.device);
-	const claudeConfig = claudeConfigOn(opened.device, settings.claudeConfig, state, claudeConfigs.configs);
+	// fork: an agent through OpenAB keeps what it runs with, with a config of that platform's.
+	const claude = !isOpenAbHarness(opened.harness);
+	const openAb = useOpenAbConfig(desktop, opened.harness, settings.claudeConfig);
+	const claudeConfig = claude
+		? claudeConfigOn(opened.device, settings.claudeConfig, state, claudeConfigs.configs)
+		: null;
 	const check = useClaudeConfigCheck(desktop, claudeConfig, opened.device, deviceInstalls(opened.device).ended);
+	const config = claude ? claudeConfig : openAb.config;
 	// Whether saving still takes the agent's own main folder, which may have been removed since: null
 	// until the Mac app says, or when it couldn't, and the save then says why it refuses.
 	const [folderThere, setFolderThere] = useState<boolean | null>(null);
@@ -1485,8 +1563,9 @@ const EditAgentForm = observer((props: EditAgentFormProps) => {
 	const busy = saving || converting;
 	const valid = {
 		chatMode: offeredModes.includes(settings.chatMode),
-		config: claudeConfig !== null && check.passed,
-		model: modelProblem(settings.model, check.checked?.subscription ?? null) === null,
+		config: config !== null && (claude ? check.passed : openAb.passed),
+		// fork: an agent through OpenAB has no model.
+		model: !claude || modelProblem(settings.model, check.checked?.subscription ?? null) === null,
 		folder: settings.mainFolder === null ? canMakeFolder(opened.name) : !folderGone,
 		// Save doesn't wait for the bot's names: without them it changes neither.
 		username: bot === null || UsernameType.safeParse(username).success,
@@ -1552,17 +1631,17 @@ const EditAgentForm = observer((props: EditAgentFormProps) => {
 	const save = async () => {
 		// The same as Save's button, which a page's unsaved-changes banner bypasses: one move at a time,
 		// whichever agent's, so another's would have this one refused after its new folder was made.
-		if (!ready || busy || claudeConfig === null || (moving && forumConversion.running)) return;
+		if (!ready || busy || config === null || (moving && forumConversion.running)) return;
 		setSaving(true);
 		setRefused(null);
 		try {
 			const problems = await saveBotNames();
 			onNames?.(problems);
 			if (moving) {
-				await move(claudeConfig, problems);
+				await move(config, problems);
 				return;
 			}
-			const saved = await saveAgentEdit(desktop, opened, {...settings, claudeConfig});
+			const saved = await saveAgentEdit(desktop, opened, {...settings, claudeConfig: config});
 			// A window that started before the save keeps what it started with until it starts again.
 			if (needsRestart(opened, saved)) agentRestarts.need(saved.id);
 			// The page opens the form anew on what was saved, with what the save couldn't change on the server.
@@ -1728,6 +1807,7 @@ const EditAgentForm = observer((props: EditAgentFormProps) => {
 				claudeConfigs={claudeConfigs}
 				claudeConfig={claudeConfig}
 				check={check}
+				openAb={openAb}
 				folderList={folderList}
 				valid={valid}
 				folderProblem={folderProblem}

@@ -248,6 +248,11 @@ export interface WindowOwner {
 	 * index 3 and `=@1` the window with ID @1.
 	 */
 	readonly target: string;
+	/**
+	 * fork: for an agent that runs through OpenAB, the openab its window runs (SoloCrewOpenAb), which alone
+	 * makes the window running (classifyOpenAb).
+	 */
+	readonly openab?: string;
 }
 
 export const STEWARD_WINDOW: WindowOwner = {
@@ -486,7 +491,7 @@ interface Toolchain {
 	readonly tools: Readonly<Record<SoloCrewTool, string | null>>;
 }
 
-async function resolveToolchain(): Promise<Toolchain> {
+export async function resolveToolchain(): Promise<Toolchain> {
 	const shell = loginShell();
 	// Interactive too, because that's where installers such as bun's put their PATH line.
 	const probe = await run(
@@ -557,7 +562,7 @@ export async function findPlatformCli(
 }
 
 /** claude runs with the login shell's PATH, then SoloCrew's bin folder, where its own bun may be. */
-function toolEnvironment(
+export function toolEnvironment(
 	toolchain: Toolchain,
 	claudeConfig: string,
 	binDir: string,
@@ -780,7 +785,7 @@ export function lastLines(text: string): string {
 	return lines.slice(-LAST_LINES).join('\n');
 }
 
-async function tmux(toolchain: Toolchain, target: TmuxTarget, ...args: Array<string>): Promise<RunResult> {
+export async function tmux(toolchain: Toolchain, target: TmuxTarget, ...args: Array<string>): Promise<RunResult> {
 	const binary = toolchain.tools.tmux;
 	if (binary === null) return {code: null, stdout: '', stderr: 'tmux is missing'};
 	return run(binary, tmuxArgs(target, ...args), {...process.env, PATH: toolchain.path}, 10_000);
@@ -811,7 +816,11 @@ export function findSpriteWindow(listing: string, owner: WindowOwner = STEWARD_W
 // Steward's window, the agent mark set to an agent's ID (never 1) makes it that agent's.
 export const PANE_FORMAT = `#{window_id}\t#{window_name}\t#{${OWNER_OPTION}},#{${OLD_OWNER_OPTION}},#{${AGENT_OPTION}}\t#{pane_dead}\t#{pane_pid}`;
 
-async function spriteWindow(toolchain: Toolchain, target: TmuxTarget, owner: WindowOwner): Promise<SpriteWindow> {
+export async function spriteWindow(
+	toolchain: Toolchain,
+	target: TmuxTarget,
+	owner: WindowOwner,
+): Promise<SpriteWindow> {
 	// The trailing colon keeps the session exact: list-panes reads `=solocrew` alone as a window, and
 	// with no session of that name lists another's whose name starts with it.
 	const panes = await tmux(toolchain, target, 'list-panes', '-s', '-t', `=${target.session}:`, '-F', PANE_FORMAT);
@@ -891,7 +900,39 @@ export function classifySprite(
 	return serving ? 'running' : 'waiting';
 }
 
-function status(
+/** fork: what an OpenAB agent's window script passes on (SoloCrewOpenAb's OPENAB_WINDOW_SCRIPT), and nothing else's. */
+export const OPENAB_MARK = 'SOLOCREW_OPENAB="$SOLOCREW_OPENAB"';
+
+/** fork: `openab`, SoloCrew's (WindowOwner.openab), running as the window shell's child, if it is. */
+export function openAbProcess(
+	panePid: number,
+	processes: ReadonlyArray<ProcessEntry>,
+	openab: string,
+): ProcessEntry | undefined {
+	return processes.find(
+		(entry) => entry.ppid === panePid && (entry.args === openab || entry.args.startsWith(`${openab} `)),
+	);
+}
+
+/**
+ * fork: an OpenAB agent's window. Running while `openab`, SoloCrew's (WindowOwner.openab), runs as the window
+ * shell's child, or while that shell is still on its way to it, running the OpenAB window script, which then
+ * execs it. Failed once OpenAB has exited and the plain login shell took over, or the shell has exited too.
+ * No waiting: OpenAB asks nothing in its window.
+ */
+export function classifyOpenAb(
+	paneDead: boolean,
+	panePid: number,
+	processes: ReadonlyArray<ProcessEntry>,
+	openab: string,
+): SoloCrewSpriteState {
+	if (paneDead) return 'failed';
+	if (openAbProcess(panePid, processes, openab) !== undefined) return 'running';
+	const shell = processes.find((entry) => entry.pid === panePid);
+	return shell?.args.includes(OPENAB_MARK) === true ? 'running' : 'failed';
+}
+
+export function status(
 	target: TmuxTarget,
 	owner: WindowOwner,
 	state: SoloCrewSpriteState,
@@ -910,7 +951,7 @@ function status(
 	};
 }
 
-async function readStatus(
+export async function readStatus(
 	toolchain: Toolchain,
 	target: TmuxTarget,
 	owner: WindowOwner,
@@ -921,8 +962,13 @@ async function readStatus(
 	if (found.kind === 'none') return status(target, owner, 'stopped');
 	const ps = await run('/bin/ps', ['-A', '-o', 'pid=,ppid=,args='], process.env, 10_000);
 	const processes = parseProcessTable(ps.stdout);
-	const state = classifySprite(found.paneDead, found.panePid, processes);
-	const withoutAsking = found.paneDead ? null : runsWithoutAsking(found.panePid, processes);
+	// fork: an OpenAB agent's window runs openab, never claude, and nothing there asks.
+	const {openab} = owner;
+	const state =
+		openab === undefined
+			? classifySprite(found.paneDead, found.panePid, processes)
+			: classifyOpenAb(found.paneDead, found.panePid, processes, openab);
+	const withoutAsking = found.paneDead || openab !== undefined ? null : runsWithoutAsking(found.panePid, processes);
 	const attach = {attachCommand: attachCommand(target, found.id)};
 	if (state === 'running') return {...status(target, owner, state, null, null, withoutAsking), ...attach};
 	const capture = await tmux(toolchain, target, 'capture-pane', '-p', '-J', '-t', found.id, '-S', '-60');
@@ -940,18 +986,25 @@ let windowChanges: Promise<unknown> = Promise.resolve();
  * session's last window between that start's has-session and new-window would end the session
  * under it. ponytail: one lock for every owner, held for a few tmux calls; never around anything slow.
  */
-function changingWindows<T>(task: () => Promise<T>): Promise<T> {
+export function changingWindows<T>(task: () => Promise<T>): Promise<T> {
 	const next = windowChanges.then(task, task);
 	windowChanges = next.catch(() => undefined);
 	return next;
 }
 
-/** Closes the owner's own window only; a foreign one with the same name stays. */
-export async function stopSprite(target: TmuxTarget, owner: WindowOwner): Promise<SoloCrewStatus> {
-	const toolchain = await resolveToolchain();
-	const window = await spriteWindow(toolchain, target, owner);
-	if (window.kind === 'ours') await changingWindows(() => tmux(toolchain, target, 'kill-window', '-t', window.id));
-	return readStatus(toolchain, target, owner);
+/**
+ * Closes the owner's own window only; a foreign one with the same name stays. fork: with the `toolchain` of a
+ * stop that probed the login shell already (stopOpenAb's), so it is probed once.
+ */
+export async function stopSprite(
+	target: TmuxTarget,
+	owner: WindowOwner,
+	toolchain?: Toolchain,
+): Promise<SoloCrewStatus> {
+	const tools = toolchain ?? (await resolveToolchain());
+	const window = await spriteWindow(tools, target, owner);
+	if (window.kind === 'ours') await changingWindows(() => tmux(tools, target, 'kill-window', '-t', window.id));
+	return readStatus(tools, target, owner);
 }
 
 /** Claude Code's settings for every session on the Mac, whatever the config (code.claude.com/docs/en/settings). */
@@ -1240,7 +1293,7 @@ const BUN_BUILDS: Readonly<Partial<Record<NodeJS.Architecture, string>>> = {
  * shell's PATH, else SoloCrew's in its bin folder, downloaded from Bun's latest release when it is
  * missing or doesn't run (one copied from a Mac with another chip, say). Null when there is none.
  */
-async function ensureBun(toolchain: Toolchain, paths: SoloCrewPaths): Promise<string | null> {
+export async function ensureBun(toolchain: Toolchain, paths: SoloCrewPaths): Promise<string | null> {
 	const system = await findOnPath('bun', toolchain.path);
 	if (system !== null) return system;
 	const own = path.join(paths.binDir, 'bun');
@@ -1399,7 +1452,7 @@ async function resolveRealPath(target: string): Promise<string> {
  * when both exist, a non-empty exact-case .config.json wins over a non-empty .claude.json, and an
  * empty .claude.json still yields to a non-empty .config.json. Otherwise .claude.json wins.
  */
-async function resolveClaudeStateFile(claudeConfig: string, homedir: string): Promise<string> {
+export async function resolveClaudeStateFile(claudeConfig: string, homedir: string): Promise<string> {
 	const primary = isDefaultClaudeConfig(claudeConfig, homedir)
 		? path.join(homedir, '.claude.json')
 		: path.join(claudeConfig, '.claude.json');

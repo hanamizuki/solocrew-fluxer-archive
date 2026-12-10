@@ -198,4 +198,38 @@ describe('createSoloCrewPreloadAPI', () => {
 			[SOLOCREW_CHANNELS.keysOn, id, ['KIMI_API_KEY', 'SENTRY_TOKEN']],
 		]);
 	});
+
+	it('sends each call for connectors and their sign-ins through its own channel', async () => {
+		const calls: Array<Array<unknown>> = [];
+		const invoke = async (...args: Array<unknown>) => {
+			calls.push(args);
+			return null;
+		};
+		const api = createSoloCrewPreloadAPI({invoke}, 'darwin').soloCrew;
+		const id = '0b5e7c2a-4d1f-4c3e-9a8b-1f2e3d4c5b6a';
+		const config = '/Users/someone/SoloCrew/harness/claude/builder';
+		await api?.connectors(id, config);
+		await api?.addConnector('builder', {catalog: 'datadog', variable: 'datadoghq.eu'});
+		await api?.addConnector('builder', {text: 'https://mcp.example.com/mcp', name: 'example'});
+		await api?.removeConnector('builder', 'figma');
+		await api?.adoptConnector('local', config, 'linear');
+		await api?.startConnectorLogin(id, config, 'figma');
+		await api?.openConnectorLogin('login-1');
+		await api?.pasteConnectorLogin('login-1', 'http://localhost:45555/callback?code=c&state=s');
+		await api?.connectorLoginStatus('login-1');
+		await api?.cancelConnectorLogin('login-1');
+		expect(calls).toEqual([
+			[SOLOCREW_CHANNELS.connectors, id, config],
+			[SOLOCREW_CHANNELS.addConnector, 'builder', {catalog: 'datadog', variable: 'datadoghq.eu'}],
+			[SOLOCREW_CHANNELS.addConnector, 'builder', {text: 'https://mcp.example.com/mcp', name: 'example'}],
+			[SOLOCREW_CHANNELS.removeConnector, 'builder', 'figma'],
+			// Three values go as one record.
+			[SOLOCREW_CHANNELS.adoptConnector, {device: 'local', config, server: 'linear'}],
+			[SOLOCREW_CHANNELS.startConnectorLogin, {device: id, config, server: 'figma'}],
+			[SOLOCREW_CHANNELS.openConnectorLogin, 'login-1'],
+			[SOLOCREW_CHANNELS.pasteConnectorLogin, 'login-1', 'http://localhost:45555/callback?code=c&state=s'],
+			[SOLOCREW_CHANNELS.connectorLoginStatus, 'login-1'],
+			[SOLOCREW_CHANNELS.cancelConnectorLogin, 'login-1'],
+		]);
+	});
 });

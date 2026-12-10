@@ -12,6 +12,7 @@
 // reads and writes the files itself; on a device a fixed script reads them, this Mac decides with the same
 // code, and a second fixed script makes the changes, each only while what it changes is as it was read. A
 // Codex, Grok or Antigravity config is also checked here (checkConfig): Claude's keep their own check.
+// Applying a Claude config also writes its name's connectors into it (SoloCrewConnectors).
 
 import {createHash, randomBytes} from 'node:crypto';
 import fs, {type FileHandle} from 'node:fs/promises';
@@ -20,6 +21,7 @@ import path from 'node:path';
 import {errorMessage} from '@electron/common/ErrorMessage';
 import {createChildLogger} from '@electron/common/Logger';
 import {readExactPlainRecord} from '@electron/common/PlainRecord';
+import {applyConnectorsHere, applyConnectorsOnDevice, CONNECTOR_RECORD} from '@electron/main/SoloCrewConnectors';
 import type {DeviceTools} from '@electron/main/SoloCrewDevices';
 import {
 	folderInside,
@@ -183,6 +185,21 @@ export async function harnessFolders(
 export async function platformFolders(soloCrewFolder: string, platform: OtherPlatform): Promise<Array<string>> {
 	const own = path.join(os.homedir(), PLATFORMS[platform].defaultHome);
 	return [...((await isDirectory(own)) ? [own] : []), ...(await harnessFolders(soloCrewFolder, platform))];
+}
+
+/**
+ * fork: the configs of `platform` the app manages in this Mac's SoloCrew folder, the folders of its
+ * harness/<platform>/ that are, links resolved, that very folder: the configs an agent through OpenAB may have.
+ */
+export async function managedFolders(soloCrewFolder: string, platform: SoloCrewPlatform): Promise<Array<string>> {
+	const folders = await harnessFolders(soloCrewFolder, platform);
+	const managed = await Promise.all(
+		folders.map(async (folder) => {
+			const name = managedName(soloCrewFolder, folder, platform);
+			return name !== null && (await managedHere(soloCrewFolder, folder, name, platform)) ? [folder] : [];
+		}),
+	);
+	return managed.flat();
 }
 
 /**
@@ -414,17 +431,28 @@ export function planConfig(
 	return {instructions, skills, adopt, changes};
 }
 
-/** Who uses a config on a Mac: this Mac's Steward (`local`), and the agents and the Steward recorded there with it. */
-export function usersOf(config: SoloCrewConfig, device: string, folder: string): Array<SoloCrewConfigUser> {
+/**
+ * Who uses a config on a Mac: this Mac's Steward (`local`), and the agents and the Steward recorded there with it.
+ * fork: of `platform`'s: a Claude config's run Claude Code; another platform's are the agents through OpenAB of
+ * that harness. So a folder two platforms list (harness/codex/<name> chosen as a Claude config, say) has each of
+ * its users under its own platform's entry only.
+ */
+export function usersOf(
+	config: SoloCrewConfig,
+	device: string,
+	folder: string,
+	platform: SoloCrewPlatform = 'claude',
+): Array<SoloCrewConfigUser> {
 	const users: Array<SoloCrewConfigUser> = [];
-	if (device === THIS_MAC && config.sprite?.claudeConfig === folder) {
+	const claude = platform === 'claude';
+	if (claude && device === THIS_MAC && config.sprite?.claudeConfig === folder) {
 		users.push({kind: 'steward', id: THIS_MAC, name: config.sprite.name});
 	}
 	for (const agent of config.agents) {
-		if (agent.device === device && agent.claudeConfig === folder)
+		if (agent.device === device && agent.harness === platform && agent.claudeConfig === folder)
 			users.push({kind: 'agent', id: agent.id, name: agent.name});
 	}
-	for (const steward of config.stewards ?? []) {
+	for (const steward of claude ? (config.stewards ?? []) : []) {
 		if (steward.device === device && steward.claudeConfig === folder) {
 			users.push({kind: 'steward', id: steward.id, name: steward.name});
 		}
@@ -448,9 +476,8 @@ function entryOf(
 		exists,
 		instructions: plan?.instructions ?? null,
 		skills: plan?.skills ?? null,
-		// Agents and Stewards use Claude configs alone: a Claude config that is a folder another platform lists
-		// too (harness/codex/<name>, say) has its users on the Claude entry, none on that platform's.
-		usedBy: platform === 'claude' ? usersOf(config, device, folder) : [],
+		// Each user under its own platform's entry (usersOf).
+		usedBy: usersOf(config, device, folder, platform),
 	};
 }
 
@@ -593,6 +620,28 @@ export async function changeHere(changes: ReadonlyArray<ConfigChange>): Promise<
 	}
 }
 
+/**
+ * The name of the Claude config this Mac manages in `folder`, or null for one it doesn't: that very folder of
+ * the SoloCrew folder's harness/claude/, never a link (to another config, to that one spelled otherwise on a
+ * volume that minds case, or out of the SoloCrew folder), nor reached through one (harness/ or harness/claude/
+ * a link), its name compared ignoring case, as a volume that ignores case may spell the folder otherwise than
+ * the path a config records; one not there yet is, as managedHere says. Writes keep managedHere's exact check.
+ */
+export async function managedConfigName(config: SoloCrewConfig, folder: string): Promise<string | null> {
+	const shaped = managedName(config.workspace, folder);
+	if (shaped === null) return null;
+	// On a volume that minds case, harness/claude/ a link to a sibling spelled otherwise would fold to the path.
+	for (const above of [path.join(config.workspace, 'harness'), harnessFolder(config.workspace, 'claude')]) {
+		if ((await fs.lstat(above).catch(() => null))?.isSymbolicLink()) return null;
+	}
+	const stats = await fs.lstat(folder).catch(() => null);
+	if (stats === null) return shaped;
+	if (stats.isSymbolicLink()) return null;
+	const inside = await folderInside(config.workspace, folder);
+	const own = path.join(harnessFolder(config.workspace, 'claude'), shaped);
+	return inside !== null && fold(inside) === fold(own) ? shaped : null;
+}
+
 async function entryHere(
 	config: SoloCrewConfig,
 	platform: SoloCrewPlatform,
@@ -664,6 +713,8 @@ export function applyHere(
 						adoptedOne ||= plan.adopt !== null && adopted;
 						await changeHere(adopted ? plan.changes : plan.changes.filter(isSkillChange));
 						configs.push(await entryHere(config, platform, folder));
+						// fork: a Claude config's connectors too, one more step of applying it (SoloCrewConnectors).
+						if (platform === 'claude') await applyConnectorsHere(soloCrew, folder, name);
 					} catch (error) {
 						reason ??= `${label(platform, name)}: ${errorMessage(error)}`;
 					}
@@ -730,6 +781,9 @@ for p in ${SOLOCREW_PLATFORMS.join(' ')}; do
 		[ -n "$c" ] || c=$(now "$f")
 		case $c in missing | other | elsewhere) say "$p:$n" "$c" ;; *) say "$p:$n" "$c$tab$(stat -f %Lp "$f")" ;; esac
 		own "$d" "$s" && say linkable "$p:$n"
+		# fork: whether anything is at the connectors' record of a Claude config there (one the app wrote, or a
+		# link or folder the connectors' read says it can't read), so a name without a list costs no other read.
+		[ "$p" = claude ] && { [ -e "$d/${CONNECTOR_RECORD}" ] || [ -L "$d/${CONNECTOR_RECORD}" ]; } && say connectors "$n"
 	done
 done
 seen=
@@ -954,7 +1008,15 @@ export async function applyOnDevice(
 				.filter(({key}) => after.values.has(key))
 				.map(({platform, folder}) => entryThere(config, device, after, platform, folder)),
 		);
-		return {device: device.id, outcome: 'applied', reason: null, configs};
+		// fork: the Claude configs' connectors too, one more step of applying a Claude config (SoloCrewConnectors).
+		const claude = managed.filter(({platform, key}) => platform === 'claude' && after.values.has(key));
+		const recorded = new Set(after.values.get('connectors') ?? []);
+		const harness = harnessFolder(there, 'claude');
+		const names = claude.map(({name}) => name);
+		const unwritten = await applyConnectorsOnDevice(tools, paths, device, config.workspace, harness, names, recorded);
+		if (unwritten === null) return {device: device.id, outcome: 'applied', reason: null, configs};
+		const outcome = unwritten.unreachable ? 'unreachable' : 'failed';
+		return {device: device.id, outcome, reason: unwritten.reason, configs};
 	} catch (error) {
 		return failed(errorMessage(error));
 	}
@@ -1005,14 +1067,19 @@ export async function applyBeforeStart(
 	paths: SoloCrewPaths,
 	device: SoloCrewDeviceRecord | null,
 	claudeConfig: string,
+	// fork: the config's platform, Codex's, Grok's or Antigravity's for an agent through OpenAB (on this Mac only).
+	platform: SoloCrewPlatform = 'claude',
 ): Promise<void> {
 	const config = await readSoloCrewConfig(paths);
-	const name = device === null ? managedName(config.workspace, claudeConfig) : shapedName(claudeConfig);
+	const name = device === null ? managedName(config.workspace, claudeConfig, platform) : shapedName(claudeConfig);
 	// Picked by its whole path, ignoring case: a folder of that shape elsewhere is not the one starting. The
 	// folders picked from are made from the same SoloCrew folder as the start's path (config.workspace here,
 	// $HOME/SoloCrew there), so only the case of the last part can differ: the start may have the path as it
 	// is offered, harness/claude/steward, for a folder spelled Steward there.
-	if (name !== null) logApplied(await applyOn(tools, paths, device, config, atFolder(claudeConfig)));
+	// fork: an agent through OpenAB's start already checked its config by its path as the disk spells it
+	// (managedFolders), so by that path exactly: on a volume where case counts, Writer's alone, not writer's too.
+	const pick = platform === 'claude' ? atFolder(claudeConfig) : atFolderAsSpelled(claudeConfig);
+	if (name !== null) logApplied(await applyOn(tools, paths, device, config, pick));
 }
 
 /**
