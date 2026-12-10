@@ -4,6 +4,7 @@ import {createGuildID, createUserID} from '@app/api/BrandedTypes';
 import {GuildRepository} from '@app/api/guild/repositories/GuildRepository';
 import {withGuildMemberRoleWriteLock} from '@app/api/guild/services/member/GuildMemberRoleWriteLock';
 import {setupTestGuildWithMembers} from '@app/api/guild/tests/GuildTestUtils';
+import {getGatewayService} from '@app/api/middleware/ServiceRegistry';
 import {getCacheService} from '@app/api/middleware/ServiceSingletons';
 import {type ApiTestHarness, createApiTestHarness} from '@app/api/test/ApiTestHarness';
 import {HTTP_STATUS, wait} from '@app/api/test/TestConstants';
@@ -33,6 +34,8 @@ describe('Kicking a temporary member', () => {
 
 		const cache = getCacheService();
 		const acquireLock = vi.spyOn(cache, 'acquireLock');
+		const dispatchGuild = vi.spyOn(getGatewayService(), 'dispatchGuild');
+		const leaveGuild = vi.spyOn(getGatewayService(), 'leaveGuild');
 		const {kick, memberWhileLocked} = await withGuildMemberRoleWriteLock(cache, guildId, userId, async () => {
 			const kick = createBuilder<{type: string; data: {success: boolean}}>(harness, '')
 				.post('/test/rpc-session-init')
@@ -54,5 +57,7 @@ describe('Kicking a temporary member', () => {
 		expect(response.data.success).toBe(true);
 		const kept = await guildRepository.getMember(guildId, userId);
 		expect(kept?.isTemporary).toBe(false);
+		expect(dispatchGuild).not.toHaveBeenCalledWith(expect.objectContaining({event: 'GUILD_MEMBER_REMOVE'}));
+		expect(leaveGuild).not.toHaveBeenCalled();
 	});
 });
