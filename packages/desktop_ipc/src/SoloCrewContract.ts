@@ -452,7 +452,7 @@ export interface SoloCrewConfigUser {
 /** A Claude config a Mac offers. */
 export interface SoloCrewConfigEntry {
 	readonly path: string;
-	readonly platform: 'claude';
+	readonly platform: SoloCrewHarness;
 	/** Its name while the app manages it (a folder of the SoloCrew folder's harness/claude/), else null. */
 	readonly name: string | null;
 	/** Whether the folder is there. */

@@ -1570,15 +1570,18 @@ lists every Mac's Claude configs and writes the instructions and skills into eac
   SHA-256 of everything after it. The app never writes over what someone else wrote. A missing or blank
   file, or one with the header whose hash is that of the rest, is written (or, with nothing to write, a
   file the app wrote is removed and a blank one left). One without the header, while the name has no own
-  part on this Mac yet, is adopted: its whole text becomes the own part, written on this Mac, and the file
-  is written from it. Any other (no header while there is an own part, a text changed since the app wrote
-  it, or a link or folder named `CLAUDE.md`) is left as it is and listed as `edited`, until the user asks
-  for SoloCrew's (`replaceEdited`): it is then renamed `CLAUDE.md.edited-<YYYYMMDD-HHMMSS>` (this Mac's
-  time) beside it, and the file is written. Each write goes to a temporary file beside the file and is
-  moved over it, keeps the file's mode (0644 for a new one), never goes through a link at `CLAUDE.md`, and
-  happens only while the file is what was read. Claude Code reads the file when a session starts, so a
-  running agent gets a change at its next start, and a line in the instructions that imports another file
-  (`@path`) names it from the config folder, where the file is written.
+  part on this Mac yet, is adopted when its text is one the settings window could save as a part (UTF-8,
+  without NUL, 256 KB at most): that text becomes the own part, saved on this Mac as the window saves one,
+  only while the name still has none, and the file is written from it. Any other (no header while there
+  is an own part, or with a text no part could hold; a text changed since the app wrote it; a link or
+  folder named `CLAUDE.md`; a file the app can't read) is left as it is and listed as `edited`, until the
+  user asks for SoloCrew's (`replaceEdited`): it is then renamed `CLAUDE.md.edited-<YYYYMMDD-HHMMSS>`
+  (this Mac's time) beside it, a link as the link itself, and the file is written. Each write goes to a
+  temporary file beside the file and is moved over it, keeps the file's mode (0644 for a new one), never
+  goes through a link at `CLAUDE.md`, and happens only while the file is what was read. Claude Code reads
+  the file when a session starts, so a running agent gets a change at its next start, and a line in the
+  instructions that imports another file (`@path`) names it from the config folder, where the file is
+  written.
 - Skills: each skill whose source is on that Mac gets `skills/<skill>`, a relative link to
   `../../../../configs/<name>/skills/<skill>`, right on every Mac and in git: made when nothing is at that
   name (a name in another case counting, as the volume compares them), and left as it is when it is that
@@ -1596,13 +1599,15 @@ lists every Mac's Claude configs and writes the instructions and skills into eac
   Steward on a device whose config is managed, right before Claude's state file is prepared, where what it
   leaves undone (`edited`, a skill in the way, a write that failed) is only logged and the start goes on
   with what the config has; and when the window asks (`applyConfig`). On this Mac the app reads and writes
-  the files itself, one apply or save at a time. On a device the same code decides here: one fixed script
-  reads what is there (each `CLAUDE.md` with its `cksum`, taken before its text, each entry in `skills/`
-  with its link target, and the skills in `~/SoloCrew/configs/`), and a second fixed script makes the
-  changes, each only while what it changes is what was read (a file by its `cksum`, a link by its target),
-  with paths and texts only as its values (texts in base64), then reads them again for the answer; a change
-  skipped because something else wrote first is decided again from that answer, three times at most. Each
-  device answers on its own; one that doesn't is `unreachable` and the others still apply.
+  the files itself, one apply or save at a time; a config whose read or write fails doesn't stop the
+  others, and that Mac's outcome is then `failed`, with the first reason, naming its config, and the
+  configs that were applied. On a device the same code decides here: one fixed script reads what is there
+  (each `CLAUDE.md` with its `cksum`, taken before its text, each entry in `skills/` with its link target,
+  and the skills in `~/SoloCrew/configs/`), and a second fixed script makes the changes, each only while
+  what it changes is what was read (a file by its `cksum`, a link by its target), with paths and texts
+  only as its values (texts in base64), then reads them again for the answer; a change skipped because
+  something else wrote first is decided again from that answer, three times at most. Each device answers
+  on its own; one that doesn't is `unreachable` and the others still apply.
 - Settings API:
   - `configs(device)`, for `local` or a paired device's ID: `listed`, with each Claude config that Mac
     offers (`path`, `platform` `claude`, `name` while the app manages it, `exists`, `instructions`:

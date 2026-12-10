@@ -14,6 +14,7 @@ import {chatModeInstructions, stewardInstructions} from '@electron/main/SoloCrew
 import {
 	applyBeforeStart,
 	applyHere,
+	applyOn,
 	applyOnDevice,
 	type ConfigPick,
 	configNames,
@@ -289,10 +290,6 @@ async function windowsOf(
 	if (agent.device === THIS_MAC) return {owner, remote: null, device: null};
 	// A device removed since is gone from the records; the agent can't be reached there any more.
 	const device = (await readSoloCrewConfig(paths)).devices?.find((candidate) => candidate.id === agent.device) ?? null;
-	// Its config's instructions and skills, written there right before the start prepares Claude's state file.
-	const applyConfig = (claudeConfig: string) => async () => {
-		if (device !== null) await applyBeforeStart(SYSTEM_OPENSSH, paths, device, claudeConfig);
-	};
 	return {
 		owner,
 		device,
@@ -302,7 +299,11 @@ async function windowsOf(
 			launch: (spriteStart) =>
 				startOnDevice(SYSTEM_OPENSSH, paths, device, owner, {
 					...spriteStart,
-					applyConfig: applyConfig(spriteStart.claudeConfig),
+					// Its config's instructions and skills, written there right before the start prepares Claude's
+					// state file.
+					applyConfig: async () => {
+						if (device !== null) await applyBeforeStart(SYSTEM_OPENSSH, paths, device, spriteStart.claudeConfig);
+					},
 				}),
 			hold: () => holdOnDevice(SYSTEM_OPENSSH, paths, device, owner),
 			restore: () => restoreOnDevice(SYSTEM_OPENSSH, paths, device, owner),
@@ -1392,12 +1393,11 @@ async function applyEverywhere(
 	pick: ConfigPick,
 	replaceEdited: boolean,
 ): Promise<Array<SoloCrewConfigApplied>> {
-	return Promise.all([
-		applyHere(config, pick, replaceEdited),
-		...(config.devices ?? []).map((device) =>
-			applyOnDevice(SYSTEM_OPENSSH, paths, device, config, pick, replaceEdited),
+	return Promise.all(
+		[null, ...(config.devices ?? [])].map((device) =>
+			applyOn(SYSTEM_OPENSSH, paths, device, config, pick, replaceEdited),
 		),
-	]);
+	);
 }
 
 /**
@@ -1457,9 +1457,7 @@ function registerConfigHandlers(): void {
 			const paths = soloCrewPaths();
 			const config = await readSoloCrewConfig(paths);
 			if (device === undefined) return applyEverywhere(paths, config, named(value), replaceEdited);
-			const one = deviceNamed(config, device);
-			if (one === null) return [await applyHere(config, named(value), replaceEdited)];
-			return [await applyOnDevice(SYSTEM_OPENSSH, paths, one, config, named(value), replaceEdited)];
+			return [await applyOn(SYSTEM_OPENSSH, paths, deviceNamed(config, device), config, named(value), replaceEdited)];
 		},
 		false,
 	);

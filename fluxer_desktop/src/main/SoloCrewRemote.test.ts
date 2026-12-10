@@ -106,6 +106,8 @@ vi.mock('@electron/main/SoloCrewGit', async (importOriginal) => ({
 
 // The scripts run here as on a device, so they need macOS's own tools (stat -f, base64 -D).
 const MAC = process.platform === 'darwin';
+// Root reads any file, whatever its mode: a file the account can't read can't be made then.
+const AS_ROOT = process.getuid?.() === 0;
 const TMUX = ['/opt/homebrew/bin/tmux', '/usr/local/bin/tmux', '/usr/bin/tmux'].find((file) => existsSync(file));
 // Whether Apple's Command Line Tools, or Xcode, are here, whose git /usr/bin/git runs; and a git that runs
 // here, which a device's PATH gets as Homebrew's.
@@ -2116,6 +2118,62 @@ describe.skipIf(!MAC)('configs on a device', () => {
 		await changeOnDevice(fake.tools, paths, device, [{kind: 'put', file, sum: now, mode: 0o600, text}]);
 		expect(readFileSync(file, 'utf8')).toBe(text);
 		expect(statSync(file).mode & 0o777).toBe(0o600);
+	});
+
+	it('leaves a CLAUDE.md there that is a link or that it can’t read, until SoloCrew’s is asked for', async () => {
+		const device = setDevice();
+		const config = await paired(device);
+		source('INSTRUCTIONS.md', 'Shared.\n');
+		source('b/INSTRUCTIONS.md', 'B’s own.\n');
+		// a's CLAUDE.md is a link to someone's own file.
+		mkdirSync(harness('a'), {recursive: true});
+		const elsewhere = path.join(deviceHome(), 'elsewhere.md');
+		writeFileSync(elsewhere, 'Theirs.\n');
+		symlinkSync(elsewhere, path.join(harness('a'), 'CLAUDE.md'));
+		// b's is one the account can't read, and its skills/ a link to a folder others share.
+		mkdirSync(harness('b'), {recursive: true});
+		const unreadable = path.join(harness('b'), 'CLAUDE.md');
+		writeFileSync(unreadable, 'Unreadable.\n');
+		const shared = path.join(deviceHome(), 'shared-skills');
+		mkdirSync(shared);
+		symlinkSync(shared, path.join(harness('b'), 'skills'));
+		skill('b', 'review');
+		// As root, b's file is read: one someone else wrote all the same, as b has its own part.
+		if (!AS_ROOT) chmodSync(unreadable, 0o000);
+		const ino = statSync(unreadable).ino;
+		const asideIn = (name: string) =>
+			readdirSync(harness(name)).filter((entry) => entry.startsWith('CLAUDE.md.edited-'));
+		try {
+			const applied = await applyOnDevice(fake.tools, paths, device, config, everyConfig);
+			expect(applied).toMatchObject({outcome: 'applied', reason: null});
+			expect(applied.configs).toEqual([
+				expect.objectContaining({name: 'a', instructions: 'edited', skills: []}),
+				expect.objectContaining({name: 'b', instructions: 'edited', skills: [{skill: 'review', state: 'conflict'}]}),
+			]);
+			expect(readlinkSync(path.join(harness('a'), 'CLAUDE.md'))).toBe(elsewhere);
+			expect(readFileSync(elsewhere, 'utf8')).toBe('Theirs.\n');
+			expect(statSync(unreadable).ino).toBe(ino);
+			expect(readdirSync(shared)).toEqual([]);
+			// SoloCrew's, asked for: each is put aside as it is, a link as a link, and SoloCrew's written.
+			const replaced = await applyOnDevice(fake.tools, paths, device, config, everyConfig, true);
+			expect(replaced.configs).toEqual([
+				expect.objectContaining({name: 'a', instructions: 'current'}),
+				expect.objectContaining({name: 'b', instructions: 'current', skills: [{skill: 'review', state: 'conflict'}]}),
+			]);
+			const [asideA = ''] = asideIn('a');
+			expect(readlinkSync(path.join(harness('a'), asideA))).toBe(elsewhere);
+			expect(readFileSync(elsewhere, 'utf8')).toBe('Theirs.\n');
+			const [asideB = ''] = asideIn('b');
+			expect(statSync(path.join(harness('b'), asideB)).ino).toBe(ino);
+			expect(readFileSync(path.join(harness('a'), 'CLAUDE.md'), 'utf8')).toBe(
+				composeInstructions('a', 'Shared.\n', ''),
+			);
+			expect(readFileSync(unreadable, 'utf8')).toBe(composeInstructions('b', 'Shared.\n', 'B’s own.\n'));
+		} finally {
+			for (const entry of readdirSync(harness('b')).filter((each) => each.startsWith('CLAUDE.md'))) {
+				chmodSync(path.join(harness('b'), entry), 0o644);
+			}
+		}
 	});
 });
 

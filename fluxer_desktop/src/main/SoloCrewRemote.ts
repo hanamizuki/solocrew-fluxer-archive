@@ -1404,7 +1404,7 @@ export async function startOnDevice(
 }
 
 /** The Claude configs a device listed, then those its agents use there. */
-function offeredConfigs(answer: Answer, recorded: ReadonlyArray<string>): Array<string> {
+export function offeredConfigs(answer: Answer, recorded: ReadonlyArray<string>): Array<string> {
 	return [...new Set([...(answer.values.get('config') ?? []), ...recorded])].filter(isAbsolutePathValue);
 }
 

@@ -12,6 +12,7 @@ import {randomBytes} from 'node:crypto';
 import fs, {type FileHandle} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import {errorMessage} from '@electron/common/ErrorMessage';
 import {createChildLogger} from '@electron/common/Logger';
 import {fsyncDirectory, renameWithRetry, writeFileAtomically} from '@electron/main/AtomicFile';
 import {isDirectory, type SoloCrewPaths, writeSpriteAccess, writeSpriteEnv} from '@electron/main/SoloCrewHome';
@@ -1212,7 +1213,7 @@ export interface SpriteStart {
 export async function applyConfigFirst(start: Pick<SpriteStart, 'applyConfig'>): Promise<void> {
 	await start.applyConfig?.().catch((error: unknown) =>
 		logger.warn('Could not write the config’s instructions and skills before a start', {
-			error: error instanceof Error ? error.message : String(error),
+			error: errorMessage(error),
 		}),
 	);
 }

@@ -12,18 +12,21 @@
 // changes, each only while what it changes is as it was read.
 
 import {createHash} from 'node:crypto';
-import fs from 'node:fs/promises';
+import fs, {type FileHandle} from 'node:fs/promises';
 import path from 'node:path';
+import {errorMessage} from '@electron/common/ErrorMessage';
 import {createChildLogger} from '@electron/common/Logger';
+import {readExactPlainRecord} from '@electron/common/PlainRecord';
 import type {DeviceTools} from '@electron/main/SoloCrewDevices';
 import {
+	folderInside,
 	isAbsolutePathValue,
 	isDirectory,
 	readSoloCrewConfig,
 	type SoloCrewConfig,
 	type SoloCrewPaths,
 } from '@electron/main/SoloCrewHome';
-import {askDevice, type DeviceAnswer, LIST_CONFIGS} from '@electron/main/SoloCrewRemote';
+import {askDevice, type DeviceAnswer, LIST_CONFIGS, offeredConfigs} from '@electron/main/SoloCrewRemote';
 import {writeModePreservingAtomically} from '@electron/main/SoloCrewSprite';
 import {
 	isConfigName,
@@ -39,7 +42,6 @@ import {
 	type SoloCrewSkill,
 	THIS_MAC,
 } from '@fluxer/desktop_ipc/src/SoloCrewContract';
-import {isRecord} from '@fluxer/record_utils/src/RecordGuards';
 
 const logger = createChildLogger('SoloCrewConfigs');
 
@@ -61,7 +63,10 @@ const sha256 = (data: string | Uint8Array) => createHash('sha256').update(data).
 const fold = (name: string) => name.normalize('NFC').toLowerCase();
 const isSkillName = (name: string) => !name.startsWith('.') && !RESERVED_SKILL.test(name);
 const gone = (error: unknown) => ['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException).code ?? '');
-const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
+// A text read from a CLAUDE.md that the settings window could save as a part, so adopting it loses nothing:
+// UTF-8 (a byte that isn't reads as U+FFFD), without NUL, 256 KB at most.
+const savable = (text: string) =>
+	!text.includes('\0') && !text.includes('\uFFFD') && Buffer.byteLength(text, 'utf8') <= MAX_INSTRUCTIONS_BYTES;
 
 /** Takes the configs to apply, by name and folder. */
 export type ConfigPick = (name: string, folder: string) => boolean;
@@ -141,7 +146,10 @@ function writtenByApp(text: string): 'yes' | 'edited' | 'no' {
  * `other`): a change goes ahead only while it is still that.
  */
 export interface InstructionsFile {
-	/** `other`: a link, a folder, anything but a file, which the app never follows or writes through. */
+	/**
+	 * `other`: a link, a folder, anything but a file, which the app never follows or writes through, or a file
+	 * it can't read, which it never writes over.
+	 */
 	readonly kind: 'missing' | 'file' | 'other';
 	readonly text: string;
 	readonly sum: string;
@@ -202,9 +210,9 @@ function stamp(now: Date): string {
  * What config `name` in `folder` is next to its sources, and the changes that make it what the app writes.
  * A CLAUDE.md that is missing, blank or the app's own is written, or the app's removed when there is
  * nothing to write; one without the app's header, while the name has no own part yet, becomes that part
- * (`adopt`); anything else is `edited` and left, unless `replaceEdited` puts it aside first. Each skill
- * whose source is on that Mac is linked when nothing is at its name; the app's own links whose source is
- * gone there are removed.
+ * (`adopt`) when the window could save its text as one; anything else is `edited` and left, unless
+ * `replaceEdited` puts it aside first. Each skill whose source is on that Mac is linked when nothing is at
+ * its name; the app's own links whose source is gone there are removed.
  */
 export function planConfig(
 	folder: string,
@@ -212,14 +220,13 @@ export function planConfig(
 	facts: ConfigFacts,
 	sources: ConfigSources,
 	replaceEdited = false,
-	now = new Date(),
 ): ConfigPlan {
 	const {file} = facts;
 	const written = file.kind === 'file' ? writtenByApp(file.text) : 'no';
 	// A blank file says nothing anyone would lose.
 	const blank = file.kind === 'file' && written === 'no' && file.text.trim() === '';
 	const theirs = file.kind === 'file' && written === 'no' && !blank;
-	const adopt = theirs && sources.own === null ? file.text : null;
+	const adopt = theirs && sources.own === null && savable(file.text) ? file.text : null;
 	const next = composeInstructions(name, sources.shared, adopt ?? sources.own ?? '');
 	const edited = file.kind === 'other' || written === 'edited' || (theirs && adopt === null);
 	const there = file.kind === 'file' && !blank ? file.text : null;
@@ -235,7 +242,7 @@ export function planConfig(
 				: {kind: 'put', file: target, sum: file.sum, mode: file.mode, text: next},
 		);
 	} else if (edited && replaceEdited) {
-		changes.push({kind: 'aside', file: target, sum: file.sum, to: `${target}.edited-${stamp(now)}`});
+		changes.push({kind: 'aside', file: target, sum: file.sum, to: `${target}.edited-${stamp(new Date())}`});
 		if (next !== null) changes.push({kind: 'put', file: target, sum: 'missing', mode: file.mode, text: next});
 	}
 	const link = (skill: string) => skillLink(name, skill);
@@ -299,15 +306,6 @@ function entryOf(
 	};
 }
 
-async function readText(file: string): Promise<string | null> {
-	try {
-		return await fs.readFile(file, 'utf8');
-	} catch (error) {
-		if (gone(error)) return null;
-		throw error;
-	}
-}
-
 /** The folders in `folder` that hold a SKILL.md: the skills there. */
 async function skillsIn(folder: string): Promise<Set<string>> {
 	const names = (await fs.readdir(folder).catch(() => [])).filter(isSkillName);
@@ -322,27 +320,36 @@ async function skillsIn(folder: string): Promise<Set<string>> {
 
 /** A config name's sources in this Mac's SoloCrew folder; configs/<name>/ in another case serves it, as the volume does. */
 export async function readSources(soloCrewFolder: string, name: string): Promise<ConfigSources> {
-	const root = configsFolder(soloCrewFolder);
 	const [shared, own, skills] = await Promise.all([
-		readText(path.join(root, INSTRUCTIONS)),
-		readText(path.join(root, name, INSTRUCTIONS)),
-		skillsIn(path.join(root, name, 'skills')),
+		readInstructions(soloCrewFolder, null),
+		readInstructions(soloCrewFolder, name),
+		skillsIn(path.join(configsFolder(soloCrewFolder), name, 'skills')),
 	]);
-	return {shared: shared ?? '', own, skills};
+	return {shared: shared.text, own: own.revision === null ? null : own.text, skills};
 }
 
-/** CLAUDE.md here, never through a link at its name. */
+// Never through a link at its name (ELOOP), nor waiting on a pipe there.
+const READ_ONLY = fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK;
+
+/** CLAUDE.md here: what it is, its text and its mode, all from the one file opened, never through a link there. */
 async function readInstructionsFile(file: string): Promise<InstructionsFile> {
-	let stats: Awaited<ReturnType<typeof fs.lstat>>;
+	let handle: FileHandle;
 	try {
-		stats = await fs.lstat(file);
+		handle = await fs.open(file, READ_ONLY);
 	} catch (error) {
 		if (gone(error)) return MISSING;
+		// A link there, or a file the app can't read, is someone else's: never written over.
+		if (['ELOOP', 'EACCES', 'EPERM'].includes((error as NodeJS.ErrnoException).code ?? '')) return OTHER;
 		throw error;
 	}
-	if (!stats.isFile()) return OTHER;
-	const bytes = await fs.readFile(file);
-	return {kind: 'file', text: bytes.toString('utf8'), sum: sha256(bytes), mode: stats.mode & 0o777};
+	try {
+		const stats = await handle.stat();
+		if (!stats.isFile()) return OTHER;
+		const bytes = await handle.readFile();
+		return {kind: 'file', text: bytes.toString('utf8'), sum: sha256(bytes), mode: stats.mode & 0o777};
+	} finally {
+		await handle.close();
+	}
 }
 
 async function readEntries(folder: string): Promise<Map<string, string | null>> {
@@ -359,23 +366,28 @@ async function readEntries(folder: string): Promise<Map<string, string | null>> 
 }
 
 async function linkableHere(soloCrewFolder: string, folder: string, name: string): Promise<boolean> {
-	const real = await fs.realpath(folder).catch(() => null);
 	// Not made yet: nothing is in the way.
-	if (real === null) return true;
-	const root = await fs.realpath(soloCrewFolder).catch(() => null);
-	if (root === null || real !== path.join(harnessFolder(root), name)) return false;
-	const skills = await fs.lstat(path.join(folder, 'skills')).catch(() => null);
-	return skills === null || skills.isDirectory();
+	if (!(await isDirectory(folder))) return true;
+	return (
+		(await folderInside(soloCrewFolder, folder)) === path.join(harnessFolder(soloCrewFolder), name) &&
+		(await ownFolder(path.join(folder, 'skills')))
+	);
 }
 
-async function factsHere(soloCrewFolder: string, folder: string, name: string): Promise<ConfigFacts> {
-	const [file, entries, sources, linkable] = await Promise.all([
+/** planConfig for config `name` in `folder` here, whose skills' sources are this Mac's sources too. */
+async function planHere(
+	soloCrewFolder: string,
+	folder: string,
+	name: string,
+	replaceEdited = false,
+): Promise<ConfigPlan> {
+	const sources = await readSources(soloCrewFolder, name);
+	const [file, entries, linkable] = await Promise.all([
 		readInstructionsFile(path.join(folder, CLAUDE_MD)),
 		readEntries(path.join(folder, 'skills')),
-		skillsIn(path.join(configsFolder(soloCrewFolder), name, 'skills')),
 		linkableHere(soloCrewFolder, folder, name),
 	]);
-	return {file, entries, sources, linkable};
+	return planConfig(folder, name, {file, entries, sources: sources.skills, linkable}, sources, replaceEdited);
 }
 
 // What writes to this Mac's configs/ and its managed configs takes turns: a part saved from the window, an
@@ -389,17 +401,8 @@ function oneAtATime<T>(task: () => Promise<T>): Promise<T> {
 	return next;
 }
 
-/** Saves `text` as `name`'s own part while it has none; false when one came meanwhile. In its turn. */
-async function writeOwnPart(soloCrewFolder: string, name: string, text: string): Promise<boolean> {
-	const file = path.join(configsFolder(soloCrewFolder), name, INSTRUCTIONS);
-	if ((await readText(file)) !== null) return false;
-	await fs.mkdir(path.dirname(file), {recursive: true, mode: 0o755});
-	await writeModePreservingAtomically(file, text, 0o644);
-	return true;
-}
-
 /** Makes the changes here, each only while what it changes is as it was read. */
-async function changeHere(changes: ReadonlyArray<ConfigChange>): Promise<void> {
+export async function changeHere(changes: ReadonlyArray<ConfigChange>): Promise<void> {
 	const unchanged = async (file: string, sum: string) => (await readInstructionsFile(file)).sum === sum;
 	for (const change of changes) {
 		switch (change.kind) {
@@ -437,9 +440,7 @@ async function entryHere(config: SoloCrewConfig, folder: string): Promise<SoloCr
 	const soloCrew = config.workspace;
 	const shaped = managedName(soloCrew, folder);
 	const name = shaped !== null && (await ownFolder(folder)) ? shaped : null;
-	const facts = name === null ? null : await factsHere(soloCrew, folder, name);
-	const plan =
-		name === null || facts === null ? null : planConfig(folder, name, facts, await readSources(soloCrew, name));
+	const plan = name === null ? null : await planHere(soloCrew, folder, name);
 	return entryOf(config, THIS_MAC, folder, await isDirectory(folder), name, plan);
 }
 
@@ -448,11 +449,15 @@ export async function configsHere(config: SoloCrewConfig, offered: ReadonlyArray
 	try {
 		return {outcome: 'listed', configs: await Promise.all(offered.map((folder) => entryHere(config, folder)))};
 	} catch (error) {
-		return {outcome: 'failed', reason: message(error)};
+		return {outcome: 'failed', reason: errorMessage(error)};
 	}
 }
 
-/** Applies the managed configs on this Mac that `pick` takes, in its turn; a read or write that fails makes it `failed`. */
+/**
+ * Applies the managed configs on this Mac that `pick` takes, in its turn. A read or write that fails stops
+ * only its config's apply: the others go on, and the outcome is `failed`, with the first reason, naming its
+ * config, and the configs that were applied.
+ */
 export function applyHere(
 	config: SoloCrewConfig,
 	pick: ConfigPick,
@@ -460,56 +465,61 @@ export function applyHere(
 ): Promise<SoloCrewConfigApplied> {
 	const soloCrew = config.workspace;
 	return oneAtATime(async (): Promise<SoloCrewConfigApplied> => {
-		try {
-			const configs: Array<SoloCrewConfigEntry> = [];
-			for (const folder of await harnessFolders(soloCrew)) {
-				const name = managedName(soloCrew, folder);
-				if (name === null || !pick(name, folder) || !(await ownFolder(folder))) continue;
-				const sources = await readSources(soloCrew, name);
-				const plan = planConfig(folder, name, await factsHere(soloCrew, folder, name), sources, replaceEdited);
-				// An own part that came meanwhile makes the file one someone else wrote: it stays.
-				const adopted = plan.adopt === null || (await writeOwnPart(soloCrew, name, plan.adopt));
+		const configs: Array<SoloCrewConfigEntry> = [];
+		let reason: string | null = null;
+		for (const folder of await harnessFolders(soloCrew)) {
+			const name = managedName(soloCrew, folder);
+			if (name === null || !pick(name, folder) || !(await ownFolder(folder))) continue;
+			try {
+				const plan = await planHere(soloCrew, folder, name, replaceEdited);
+				// Saved as the window saves a part, in this turn already (savePart); an own part that came
+				// meanwhile makes the file one someone else wrote: it stays.
+				const adopted =
+					plan.adopt === null ||
+					(await savePart(soloCrew, {name, text: plan.adopt, revision: null})).outcome === 'saved';
 				await changeHere(adopted ? plan.changes : plan.changes.filter(isSkillChange));
 				configs.push(await entryHere(config, folder));
+			} catch (error) {
+				reason ??= `${name}: ${errorMessage(error)}`;
 			}
-			return {device: THIS_MAC, outcome: 'applied', reason: null, configs};
-		} catch (error) {
-			return {device: THIS_MAC, outcome: 'failed', reason: message(error), configs: []};
 		}
+		return {device: THIS_MAC, outcome: reason === null ? 'applied' : 'failed', reason, configs};
 	});
 }
 
+// What a file is now, as both scripts tell it: its cksum line while it is a file the account can read;
+// `other` for a link (never followed), anything but a file, or a file it can't read, which the app never
+// writes over; `missing` when nothing is there, not even a link.
+const NOW = `now() { if [ -L "$1" ]; then echo other; elif [ -f "$1" ] && [ -r "$1" ]; then cksum < "$1" || echo other; elif [ -e "$1" ]; then echo other; else echo missing; fi; }`;
+
 // What a device's SoloCrew folder has of its managed configs, every folder of its own (never a link) in
 // harness/claude/ named as configs are, whose files alone are read: in one pass, every value (each
-// CLAUDE.md's cksum and mode, a link there counting as `other`, never followed; whether links made in its
-// skills/ would lead where they say), then each CLAUDE.md's text, each entry in its skills/ with its link
-// target (NUL-separated) and the skills in ~/SoloCrew/configs/, all in base64, so each cksum is taken
+// CLAUDE.md as now() tells it, with a file's mode; whether links made in its skills/ would lead where they
+// say: PRELUDE's inside), then the text of each CLAUDE.md it can read, each entry in its skills/ with its
+// link target (NUL-separated) and the skills in ~/SoloCrew/configs/, all in base64, so each cksum is taken
 // before its text is read. With the configs the device offers (LIST_CONFIGS), and which of them, and of
 // the values, are folders there.
-const READ = String.raw`h="$HOME/SoloCrew/harness/claude"
+const READ = String.raw`${NOW}
+h="$HOME/SoloCrew/harness/claude" root="$HOME/SoloCrew"
 managed() {
 	for d in "$h"/*/; do
 		n=${'$'}{d%/}; n=${'$'}{n##*/}
 		case $n in -* | *[!A-Za-z0-9_-]*) ;; *) [ -d "$h/$n" ] && [ ! -L "$h/$n" ] && printf '%s\n' "$n" ;; esac
 	done
 }
-real=$(cd -P "$HOME/SoloCrew" 2>/dev/null && pwd -P)
 section values
 say home "$HOME"
 ${LIST_CONFIGS}
 for c in "$h/steward" "$HOME/.claude" "$h"/*/ "$@"; do c=${'$'}{c%/}; [ -d "$c" ] && say exists "$c"; done
 for n in $(managed); do
 	f="$h/$n/CLAUDE.md" s="$h/$n/skills"
-	if [ -L "$f" ]; then say "claude:$n" other
-	elif [ -f "$f" ]; then say "claude:$n" "$(cksum < "$f")$tab$(stat -f %Lp "$f")"
-	elif [ -e "$f" ]; then say "claude:$n" other
-	else say "claude:$n" missing; fi
-	[ "$(cd -P "$h/$n" 2>/dev/null && pwd -P)" = "$real/harness/claude/$n" ] && [ ! -L "$s" ] &&
-		{ [ ! -e "$s" ] || [ -d "$s" ]; } && say linkable "$n"
+	c=$(now "$f")
+	case $c in missing | other) say "claude:$n" "$c" ;; *) say "claude:$n" "$c$tab$(stat -f %Lp "$f")" ;; esac
+	inside "$h/$n" && [ "$kept" = "$h/$n" ] && [ ! -L "$s" ] && { [ ! -e "$s" ] || [ -d "$s" ]; } && say linkable "$n"
 done
 for n in $(managed); do
 	f="$h/$n/CLAUDE.md"
-	if [ -f "$f" ] && [ ! -L "$f" ]; then section "text:$n"; /usr/bin/base64 < "$f"; fi
+	if [ -f "$f" ] && [ ! -L "$f" ] && [ -r "$f" ]; then section "text:$n"; /usr/bin/base64 < "$f"; fi
 	section "skills:$n"
 	for e in "$h/$n/skills"/*; do
 		if [ -L "$e" ]; then printf '%s\0%s\0' "${'$'}{e##*/}" "$(readlink "$e")"
@@ -522,21 +532,22 @@ for k in "$HOME/SoloCrew/configs"/*/skills/*/SKILL.md; do
 done | /usr/bin/base64
 finish`;
 
-// The changes, each only while what it changes is as it was read: a file by its cksum (`missing`: nothing
-// there, not even a link), a link by its target. A text comes in base64 and is written beside its file,
-// then moved over it. A change whose file changed since is skipped; one that fails stops the script,
-// saying which. Nothing is printed before the configs are read again, the answer.
-const WRITE = `now() { if [ -L "$1" ]; then echo other; elif [ -f "$1" ]; then cksum < "$1"; elif [ -e "$1" ]; then echo other; else echo missing; fi; }
+// The changes, each only while what it changes is as it was read: a file as now() tells it, a link by its
+// target. A text comes in base64 and is written beside its file, then moved over it. A move never goes
+// into a folder a link at its target leads to (mv -h). A change whose file changed since is skipped; one
+// that fails stops the script, saying which. Nothing is printed before the configs are read again, the
+// answer.
+const WRITE = `${NOW}
 fail() { echo "Couldn’t change $1" >&2; exit 3; }
 while [ $# -gt 0 ]; do
 	case $1 in
 		put)
 			if [ "$(now "$2")" = "$3" ]; then
-				t=$(mktemp "$2.XXXXXX") && printf '%s' "$5" | /usr/bin/base64 -D > "$t" && chmod "$4" "$t" && mv -f "$t" "$2" ||
+				t=$(mktemp "$2.XXXXXX") && printf '%s' "$5" | /usr/bin/base64 -D > "$t" && chmod "$4" "$t" && mv -fh "$t" "$2" ||
 					{ rm -f "$t"; fail "$2"; }
 			fi
 			shift 5 || exit 3 ;;
-		aside) if [ "$(now "$2")" = "$3" ] && [ "$(now "$4")" = missing ]; then mv "$2" "$4" || fail "$2"; fi; shift 4 || exit 3 ;;
+		aside) if [ "$(now "$2")" = "$3" ] && [ "$(now "$4")" = missing ]; then mv -h "$2" "$4" || fail "$2"; fi; shift 4 || exit 3 ;;
 		remove) if [ "$(now "$2")" = "$3" ]; then rm -f "$2" || fail "$2"; fi; shift 3 || exit 3 ;;
 		link)
 			if [ "$(now "$2")" = missing ]; then { [ -d "${'$'}{2%/*}" ] || mkdir "${'$'}{2%/*}"; } && ln -s "$3" "$2" || fail "$2"; fi
@@ -580,21 +591,16 @@ function factsThere(answer: Answered, name: string): ConfigFacts {
 	return {file, entries, sources, linkable};
 }
 
-/** The name of a config there the app manages: a folder of its own (or not there yet), never a link. */
-function nameThere(answer: Answered, folder: string): string | null {
-	const name = managedName(soloCrewThere(answer), folder);
-	const exists = (answer.values.get('exists') ?? []).includes(folder);
-	return name !== null && (!exists || answer.values.has(`claude:${name}`)) ? name : null;
-}
-
 async function entryThere(
 	config: SoloCrewConfig,
 	device: SoloCrewDeviceRecord,
 	answer: Answered,
 	folder: string,
 ): Promise<SoloCrewConfigEntry> {
-	const name = nameThere(answer, folder);
 	const exists = (answer.values.get('exists') ?? []).includes(folder);
+	// The app manages it there as a folder of its own (or one not there yet), never a link.
+	const shaped = managedName(soloCrewThere(answer), folder);
+	const name = shaped !== null && (!exists || answer.values.has(`claude:${shaped}`)) ? shaped : null;
 	const plan =
 		name === null
 			? null
@@ -612,12 +618,12 @@ export async function configsOnDevice(
 ): Promise<SoloCrewConfigs> {
 	const answer = await askDevice(tools, paths, device, READ, recorded);
 	if (!answer.ok) return {outcome: answer.unreachable ? 'unreachable' : 'failed', reason: answer.reason};
-	const offered = [...new Set([...(answer.values.get('config') ?? []), ...recorded])].filter(isAbsolutePathValue);
+	const offered = offeredConfigs(answer, recorded);
 	try {
 		const configs = await Promise.all(offered.map((folder) => entryThere(config, device, answer, folder)));
 		return {outcome: 'listed', configs};
 	} catch (error) {
-		return {outcome: 'failed', reason: message(error)};
+		return {outcome: 'failed', reason: errorMessage(error)};
 	}
 }
 
@@ -678,8 +684,11 @@ export async function applyOnDevice(
 			for (const name of names.filter((each) => read.values.has(`claude:${each}`))) {
 				const sources = await readSources(config.workspace, name);
 				const plan = planConfig(path.join(harness, name), name, factsThere(read, name), sources, replaceEdited);
-				const own = plan.adopt;
-				const adopted = own === null || (await oneAtATime(() => writeOwnPart(config.workspace, name, own)));
+				// Saved on this Mac as the window saves a part, in its turn; an own part that came meanwhile makes
+				// the file one someone else wrote: it stays.
+				const adopted =
+					plan.adopt === null ||
+					(await saveInstructions(config.workspace, {name, text: plan.adopt, revision: null})).outcome === 'saved';
 				changes.push(...(adopted ? plan.changes : plan.changes.filter(isSkillChange)));
 			}
 			if (changes.length === 0) break;
@@ -695,8 +704,22 @@ export async function applyOnDevice(
 		);
 		return {device: device.id, outcome: 'applied', reason: null, configs};
 	} catch (error) {
-		return failed(message(error));
+		return failed(errorMessage(error));
 	}
+}
+
+/** Applies the managed configs that `pick` takes on this Mac (`device` null) or on a paired device. */
+export function applyOn(
+	tools: DeviceTools,
+	paths: SoloCrewPaths,
+	device: SoloCrewDeviceRecord | null,
+	config: SoloCrewConfig,
+	pick: ConfigPick,
+	replaceEdited = false,
+): Promise<SoloCrewConfigApplied> {
+	return device === null
+		? applyHere(config, pick, replaceEdited)
+		: applyOnDevice(tools, paths, device, config, pick, replaceEdited);
 }
 
 /** Says in the log what applying left undone: a file someone edited, skills not linked, a Mac that failed. */
@@ -728,12 +751,9 @@ export async function applyBeforeStart(
 	claudeConfig: string,
 ): Promise<void> {
 	const config = await readSoloCrewConfig(paths);
-	const isIt: ConfigPick = (_name, folder) => folder === claudeConfig;
-	if (device === null) {
-		if (managedName(config.workspace, claudeConfig) !== null) logApplied(await applyHere(config, isIt));
-	} else if (shapedName(claudeConfig) !== null) {
-		logApplied(await applyOnDevice(tools, paths, device, config, isIt));
-	}
+	const name = device === null ? managedName(config.workspace, claudeConfig) : shapedName(claudeConfig);
+	if (name !== null)
+		logApplied(await applyOn(tools, paths, device, config, (_name, folder) => folder === claudeConfig));
 }
 
 /** Every config name known: managed configs here, folders in configs/, and those recorded anywhere, once each. */
@@ -744,14 +764,10 @@ export async function configNames(
 	const soloCrew = config.workspace;
 	const folders = await fs.readdir(configsFolder(soloCrew), {withFileTypes: true}).catch(() => []);
 	const sources = folders.flatMap((entry) => (entry.isDirectory() && isConfigName(entry.name) ? [entry.name] : []));
-	const records = [
-		...(config.sprite === null ? [] : [{...config.sprite, device: THIS_MAC}]),
-		...config.agents,
-		...(config.stewards ?? []),
-	];
-	const recorded = records.flatMap(
-		(record) =>
-			(record.device === THIS_MAC ? managedName(soloCrew, record.claudeConfig) : shapedName(record.claudeConfig)) ?? [],
+	// This Mac's Steward and agents use configs `offered` has (claudeConfigCandidates offers them): only the
+	// agents and Stewards on devices are left, named by their path's shape there.
+	const recorded = [...config.agents, ...(config.stewards ?? [])].flatMap((record) =>
+		record.device === THIS_MAC ? [] : (shapedName(record.claudeConfig) ?? []),
 	);
 	const names = new Map<string, string>();
 	for (const name of [...offered.flatMap((folder) => managedName(soloCrew, folder) ?? []), ...sources, ...recorded]) {
@@ -783,10 +799,9 @@ export async function readInstructions(soloCrewFolder: string, name: string | nu
 
 /** What the window sends to save a part, checked before any file is touched. */
 export function readInstructionsSave(value: unknown): SoloCrewInstructionsSave {
-	if (!isRecord(value) || Object.keys(value).some((key) => !['name', 'text', 'revision'].includes(key))) {
-		throw new Error('Invalid instructions');
-	}
-	const {name, text, revision} = value;
+	const record = readExactPlainRecord({value, expectedKeys: ['name', 'text', 'revision']});
+	if (record === null) throw new Error('Invalid instructions');
+	const {name, text, revision} = record;
 	if (name !== null && !isConfigName(name)) throw new Error('Invalid config name');
 	if (typeof text !== 'string' || text.includes('\0')) throw new Error('Invalid instructions');
 	if (revision !== null && (typeof revision !== 'string' || !REVISION.test(revision))) {
@@ -803,29 +818,34 @@ type Saved =
 	| ({readonly outcome: 'changed'} & SoloCrewInstructions);
 
 /**
- * Saves a part, in its turn, unless it changed since `revision` was read (an agent, or another Mac's sync,
- * changed it): then it says so, with what is there now. An empty text removes the file.
+ * Saves a part unless it changed since `revision` was read (an agent, or another Mac's sync, changed it):
+ * then it says so, with what is there now. An empty text removes the file. It takes no turn of its own:
+ * saveInstructions takes one for it, and a task already in its turn (an apply here adopting a CLAUDE.md)
+ * calls it as it is, since one waiting for a later turn there would wait for itself.
  */
+async function savePart(soloCrewFolder: string, save: SoloCrewInstructionsSave): Promise<Saved> {
+	const current = await readInstructions(soloCrewFolder, save.name);
+	if (current.revision !== save.revision) return {outcome: 'changed', ...current};
+	const file = instructionsPath(soloCrewFolder, save.name);
+	if (save.text === '') {
+		await fs.rm(file, {force: true});
+		return {outcome: 'saved', revision: null};
+	}
+	await fs.mkdir(path.dirname(file), {recursive: true, mode: 0o755});
+	const mode = await fs.stat(file).then(
+		(stats) => stats.mode & 0o777,
+		() => 0o644,
+	);
+	const unchanged = async () => (await readInstructions(soloCrewFolder, save.name)).revision === save.revision;
+	if (!(await writeModePreservingAtomically(file, save.text, mode, unchanged))) {
+		return {outcome: 'changed', ...(await readInstructions(soloCrewFolder, save.name))};
+	}
+	return {outcome: 'saved', revision: sha256(save.text)};
+}
+
+/** Saves a part (savePart), in its turn. */
 export function saveInstructions(soloCrewFolder: string, save: SoloCrewInstructionsSave): Promise<Saved> {
-	return oneAtATime(async (): Promise<Saved> => {
-		const current = await readInstructions(soloCrewFolder, save.name);
-		if (current.revision !== save.revision) return {outcome: 'changed', ...current};
-		const file = instructionsPath(soloCrewFolder, save.name);
-		if (save.text === '') {
-			await fs.rm(file, {force: true});
-			return {outcome: 'saved', revision: null};
-		}
-		await fs.mkdir(path.dirname(file), {recursive: true, mode: 0o755});
-		const mode = await fs.stat(file).then(
-			(stats) => stats.mode & 0o777,
-			() => 0o644,
-		);
-		const unchanged = async () => (await readInstructions(soloCrewFolder, save.name)).revision === save.revision;
-		if (!(await writeModePreservingAtomically(file, save.text, mode, unchanged))) {
-			return {outcome: 'changed', ...(await readInstructions(soloCrewFolder, save.name))};
-		}
-		return {outcome: 'saved', revision: sha256(save.text)};
-	});
+	return oneAtATime(() => savePart(soloCrewFolder, save));
 }
 
 /**
@@ -846,6 +866,6 @@ export async function newConfigHere(
 		await fs.mkdir(config, {recursive: true, mode: 0o700});
 		return {outcome: 'created', config};
 	} catch (error) {
-		return {outcome: 'failed', reason: message(error)};
+		return {outcome: 'failed', reason: errorMessage(error)};
 	}
 }

@@ -25,6 +25,7 @@ import path from 'node:path';
 import {
 	applyHere,
 	type ConfigFacts,
+	changeHere,
 	composeInstructions,
 	configNames,
 	configsHere,
@@ -57,6 +58,8 @@ const CASE_INSENSITIVE = (() => {
 		rmSync(probe, {recursive: true, force: true});
 	}
 })();
+// Root reads and writes any file, whatever its mode: what the app can't read or write can't be made then.
+const AS_ROOT = process.getuid?.() === 0;
 
 let root: string;
 let soloCrew: string;
@@ -197,6 +200,91 @@ describe('writing CLAUDE.md into a config this Mac manages', () => {
 		source('INSTRUCTIONS.md', 'Shared.\n');
 		expect(await applied('builder')).toMatchObject({instructions: 'current'});
 		expect(existsSync(path.join(soloCrew, 'configs', 'builder', 'INSTRUCTIONS.md'))).toBe(false);
+	});
+
+	it.skipIf(AS_ROOT)('leaves a CLAUDE.md it can’t read, which counts as edited', async () => {
+		madeConfig('builder');
+		source('INSTRUCTIONS.md', 'Shared.\n');
+		writeFileSync(claudeMd('builder'), 'Theirs, unreadable.\n');
+		chmodSync(claudeMd('builder'), 0o000);
+		try {
+			await expect(configsHere(config, [harness('builder')])).resolves.toMatchObject({
+				configs: [{instructions: 'edited'}],
+			});
+			expect(await applied('builder')).toMatchObject({instructions: 'edited'});
+			expect(mode(claudeMd('builder'))).toBe(0o000);
+		} finally {
+			chmodSync(claudeMd('builder'), 0o644);
+		}
+		expect(readFileSync(claudeMd('builder'), 'utf8')).toBe('Theirs, unreadable.\n');
+		expect(existsSync(path.join(soloCrew, 'configs', 'builder', 'INSTRUCTIONS.md'))).toBe(false);
+	});
+
+	it('leaves a CLAUDE.md whose text the window couldn’t save as a part, never adopting it', async () => {
+		madeConfig('builder');
+		source('INSTRUCTIONS.md', 'Shared.\n');
+		// Not UTF-8: read as text, its é is U+FFFD, and the byte it was would be lost.
+		const latin1 = Buffer.from([0x63, 0x61, 0x66, 0xe9, 0x0a]);
+		writeFileSync(claudeMd('builder'), latin1);
+		expect(await applied('builder')).toMatchObject({instructions: 'edited'});
+		expect(readFileSync(claudeMd('builder'))).toEqual(latin1);
+		expect(existsSync(path.join(soloCrew, 'configs', 'builder', 'INSTRUCTIONS.md'))).toBe(false);
+		// Nor one with a NUL, or longer than a part may be.
+		for (const text of ['A\0B\n', 'x'.repeat(MAX_INSTRUCTIONS_BYTES + 1)]) {
+			const facts: ConfigFacts = {
+				file: {kind: 'file', text, sum: 'as read', mode: 0o644},
+				entries: new Map(),
+				sources: new Set(),
+				linkable: true,
+			};
+			const plan = planConfig(harness('builder'), 'builder', facts, {shared: '', own: null, skills: new Set()});
+			expect(plan).toMatchObject({instructions: 'edited', adopt: null, changes: []});
+		}
+	});
+
+	it.skipIf(AS_ROOT)('applies the other configs when one fails, and says which failed', async () => {
+		source('INSTRUCTIONS.md', 'Shared.\n');
+		madeConfig('a');
+		madeConfig('b');
+		// Nothing can be written in a's folder.
+		chmodSync(harness('a'), 0o555);
+		try {
+			const result = await applyHere(config, everyConfig);
+			expect(result).toMatchObject({device: 'local', outcome: 'failed', reason: expect.stringMatching(/^a: EACCES/)});
+			expect(result.configs.map((entry) => entry.name)).toEqual(['b']);
+		} finally {
+			chmodSync(harness('a'), 0o755);
+		}
+		expect(existsSync(claudeMd('a'))).toBe(false);
+		expect(readFileSync(claudeMd('b'), 'utf8')).toBe(composeInstructions('b', 'Shared.\n', ''));
+	});
+
+	it('changes a file or link only while it is as it was read', async () => {
+		madeConfig('builder');
+		mkdirSync(skills('builder'));
+		const file = claudeMd('builder');
+		writeFileSync(file, 'Changed since.\n');
+		const link = path.join(skills('builder'), 'review');
+		mkdirSync(link);
+		const gone = path.join(skills('builder'), 'gone');
+		symlinkSync('../somewhere-else', gone);
+		const sum = sha256('As read.\n');
+		await changeHere([
+			{kind: 'put', file, sum, mode: 0o644, text: 'SoloCrew’s.\n'},
+			{kind: 'remove', file, sum},
+			{kind: 'aside', file, sum, to: `${file}.edited-20261210-120000`},
+			{kind: 'link', file: link, target: skillLink('builder', 'review')},
+			{kind: 'unlink', file: gone, target: skillLink('builder', 'gone')},
+		]);
+		expect(readFileSync(file, 'utf8')).toBe('Changed since.\n');
+		// No file put aside, and no temporary one left.
+		expect(readdirSync(harness('builder')).sort()).toEqual(['CLAUDE.md', 'skills']);
+		expect(lstatSync(link).isDirectory()).toBe(true);
+		expect(readlinkSync(gone)).toBe('../somewhere-else');
+		// As it was read, it is written, in its mode.
+		await changeHere([{kind: 'put', file, sum: sha256('Changed since.\n'), mode: 0o600, text: 'SoloCrew’s.\n'}]);
+		expect(readFileSync(file, 'utf8')).toBe('SoloCrew’s.\n');
+		expect(mode(file)).toBe(0o600);
 	});
 
 	it('never writes through a link at CLAUDE.md, which counts as edited', async () => {
