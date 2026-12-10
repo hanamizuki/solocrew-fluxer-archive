@@ -17,12 +17,14 @@ import {createChildLogger} from '@electron/common/Logger';
 import {readExactPlainRecord} from '@electron/common/PlainRecord';
 import {writeFileAtomically} from '@electron/main/AtomicFile';
 import {isDeviceAddress, isDeviceUser, isSpriteName, type SoloCrewPaths} from '@electron/main/SoloCrewHome';
-import {findOnPath, type RunResult, recentToolchain, run} from '@electron/main/SoloCrewSprite';
+import {findOnPath, type RunResult, recentPath, recentToolchain, run} from '@electron/main/SoloCrewSprite';
 import type {
+	SoloCrewDeviceCheck,
 	SoloCrewDeviceReach,
 	SoloCrewDeviceRecord,
 	SoloCrewDiscovery,
 	SoloCrewKeyLeft,
+	SoloCrewOutOfReach,
 	SoloCrewPairing,
 	SoloCrewPairRequest,
 	SoloCrewPeer,
@@ -35,10 +37,20 @@ const logger = createChildLogger('SoloCrewDevices');
 export interface DeviceTools {
 	readonly ssh: string;
 	readonly sshKeygen: string;
+	/** Tailscale's CLIs on this Mac (tailscaleClis), asked why a device that didn't answer is out of reach. */
+	readonly tailscale: () => Promise<ReadonlyArray<string>>;
 }
 
-/** The Mac's own OpenSSH, never one found on PATH. */
-export const SYSTEM_OPENSSH: DeviceTools = {ssh: '/usr/bin/ssh', sshKeygen: '/usr/bin/ssh-keygen'};
+/**
+ * The Mac's own OpenSSH, never one found on PATH, and Tailscale's CLIs as discovery finds them, with the
+ * login shell's PATH a recent probe read: a status polled while a device is offline starts no login shell
+ * each time, also on a Mac without tmux.
+ */
+export const SYSTEM_OPENSSH: DeviceTools = {
+	ssh: '/usr/bin/ssh',
+	sshKeygen: '/usr/bin/ssh-keygen',
+	tailscale: async () => tailscaleClis(await recentPath()),
+};
 
 const TAILSCALE_APP_CLI = '/Applications/Tailscale.app/Contents/MacOS/Tailscale';
 const KEY_FILE = 'id_ed25519';
@@ -357,7 +369,7 @@ export async function runOnDevice(
 		// lookup and nc's connect, would carry the login; a transport through Tailscale's own daemon
 		// would close that if it ever matters.
 		const via = target.tailnet === undefined ? undefined : tailscaleInterface(target.tailnet.ownIp);
-		if (via === null) return {problem: 'offline', reason: TAILSCALE_DOWN, code: null, stdout: ''};
+		if (via === null) return {problem: 'tailscale-off', reason: TAILSCALE_DOWN, code: null, stdout: ''};
 		const timeoutMs = input?.timeoutMs ?? limitsOf(login).timeoutMs;
 		const args = sshArgs(paths, target, login, command, via);
 		result = await run(tools.ssh, args, env, timeoutMs, undefined, input?.script, input?.maxBuffer);
@@ -463,8 +475,9 @@ async function pairWithNewKey(
 	// The password goes to the peer's own Tailscale IP, so the host key it trusts never comes from a
 	// DNS answer, and only through Tailscale's interface, so it never takes another route there.
 	// Later logins use the address, and a spoofed answer fails on that host key. Each password login
-	// looks that interface up again; looked up here first, nothing is made without one.
-	if (tailscaleInterface(peer.ownIp) === null) return {outcome: 'failed', problem: 'offline', reason: TAILSCALE_DOWN};
+	// looks that interface up again; looked up here first, nothing is made without one. The problem says it
+	// all, so no reason repeats it.
+	if (tailscaleInterface(peer.ownIp) === null) return {outcome: 'failed', problem: 'tailscale-off', reason: null};
 	const publicKey = await makeDeviceKey(tools, paths, id);
 	// A host key known for an address no device has is from a pairing that didn't finish or a device
 	// removed since: the first login records the device's own.
@@ -557,13 +570,47 @@ export async function pairDevice(
 	return pairing;
 }
 
-/** Whether the device takes this Mac's key now. */
+/**
+ * Whether the device takes this Mac's key now, and when it doesn't answer, why (outOfReach). Tailscale not
+ * connected here is why, whatever ssh said. With it connected, a name that doesn't resolve is a check that
+ * failed, not a device asleep, as whyOutOfReach keeps ssh's reason for it: MagicDNS answers for an offline
+ * device too, so this Mac doesn't use Tailscale's DNS, or the device was renamed since pairing.
+ */
 export async function reachDevice(
 	tools: DeviceTools,
 	paths: SoloCrewPaths,
 	device: SoloCrewDeviceRecord,
-): Promise<SoloCrewDeviceReach> {
-	return (await onDevice(tools, paths, device, {key: deviceKey(paths, device.id)}, 'true')).problem ?? 'reachable';
+): Promise<SoloCrewDeviceCheck> {
+	const {problem, reason} = await onDevice(tools, paths, device, {key: deviceKey(paths, device.id)}, 'true');
+	if (problem !== 'offline') return {reach: problem ?? 'reachable', lastSeen: null};
+	const why = await outOfReach(tools, device.address);
+	const unresolved = why.reach === 'offline' && reason?.includes('Could not resolve hostname') === true;
+	return unresolved ? {reach: 'failed', lastSeen: null} : why;
+}
+
+/**
+ * Why a device at `address` didn't answer, as Tailscale on this Mac sees it, asked only once ssh has failed:
+ * Tailscale's flag can lag, so it never skips or cuts a connection short. Tailscale not there, or its CLI
+ * saying that it isn't connected here (a status that isn't Running, or that it can't reach a local Tailscale
+ * service), is `tailscale-off`; otherwise the device is `offline`, with when Tailscale last saw it while it
+ * lists the device offline. It is found by its recorded address, which pairing took from the same listing, or
+ * by its Tailscale IP: a device paired while the tailnet had no MagicDNS is recorded under that IP, and listed
+ * by its name once MagicDNS is on. No CLI answering in time, or anything else one says (another error,
+ * something that isn't a status), says nothing of Tailscale, nor does a lookup that fails: the device is only
+ * said offline, as ssh found it.
+ */
+export async function outOfReach(tools: DeviceTools, address: string): Promise<SoloCrewOutOfReach> {
+	try {
+		// Asked after every failed call, so each CLI gets 5 seconds, not discovery's 15: `tailscale status`
+		// answers in well under one.
+		const {tailscale, peers} = await readTailscale(await tools.tailscale(), [], 5_000);
+		if (tailscale === 'missing' || tailscale === 'off') return {reach: 'tailscale-off', lastSeen: null};
+		const peer = peers.find((candidate) => candidate.address === address || candidate.ip === address);
+		return {reach: 'offline', lastSeen: peer?.online === false ? (peer.lastSeen ?? null) : null};
+	} catch (error) {
+		logger.warn('Could not ask Tailscale why a device didn’t answer', {code: (error as NodeJS.ErrnoException).code});
+		return {reach: 'offline', lastSeen: null};
+	}
 }
 
 /**
@@ -611,6 +658,8 @@ export async function tailscaleClis(searchPath?: string): Promise<Array<string>>
 interface TailscalePeer extends SoloCrewPeer {
 	readonly ip: string;
 	readonly ownIp: string;
+	/** When Tailscale last saw it (ISO 8601), when it says: an offline peer's `LastSeen`. */
+	readonly lastSeen?: string;
 }
 
 const ipsIn = (value: unknown): Array<string> =>
@@ -650,32 +699,64 @@ export function readTailscalePeers(
 		const hostName = isSpriteName(peer.HostName) ? peer.HostName : address;
 		const name = hasDnsName ? dnsName.split('.')[0] : hostName;
 		const paired = devices.some((device) => device.address === address);
-		peers.push({name, address, node: peer.ID, ip, ownIp, online: peer.Online === true, paired});
+		// An online peer's LastSeen is Go's zero time, year 1; one ahead of this Mac's clock is said as now.
+		const seen = typeof peer.LastSeen === 'string' ? Date.parse(peer.LastSeen) : Number.NaN;
+		const lastSeen = seen > 0 ? {lastSeen: new Date(Math.min(seen, Date.now())).toISOString()} : {};
+		peers.push({name, address, node: peer.ID, ip, ownIp, online: peer.Online === true, paired, ...lastSeen});
 	}
 	return peers.sort((a, b) => a.name.localeCompare(b.name));
 }
 
-/** This Mac's tailnet as Tailscale's CLI sees it, trying each CLI until one is connected. */
+/**
+ * This Mac's tailnet as Tailscale's CLI sees it, trying each CLI until one is connected. When none says
+ * whether Tailscale is, that is `off` too: there is no Mac to offer or pair with either way.
+ */
 export async function discoverDevices(
 	clis: ReadonlyArray<string>,
 	devices: ReadonlyArray<SoloCrewDeviceRecord>,
 ): Promise<Omit<SoloCrewDiscovery, 'peers'> & {readonly peers: ReadonlyArray<TailscalePeer>}> {
 	const account = os.userInfo().username;
 	const user = isDeviceUser(account) ? account : '';
-	if (clis.length === 0) return {tailscale: 'missing', peers: [], user};
+	const {tailscale, peers} = await readTailscale(clis, devices, 15_000);
+	return {tailscale: tailscale === 'unknown' ? 'off' : tailscale, peers, user};
+}
+
+/**
+ * What Tailscale's CLIs say, each tried for `timeoutMs` at most until one is connected: `missing` without
+ * a CLI, `off` when one said that Tailscale isn't running or connected here, and `unknown` when none said
+ * either.
+ */
+async function readTailscale(
+	clis: ReadonlyArray<string>,
+	devices: ReadonlyArray<SoloCrewDeviceRecord>,
+	timeoutMs: number,
+): Promise<{
+	readonly tailscale: SoloCrewDiscovery['tailscale'] | 'unknown';
+	readonly peers: ReadonlyArray<TailscalePeer>;
+}> {
+	if (clis.length === 0) return {tailscale: 'missing', peers: []};
 	// The CLI inside Tailscale's app opens the app instead unless it looks run from a terminal, which
 	// an app opened from Finder doesn't.
 	const env = {...process.env, TAILSCALE_BE_CLI: '1'};
+	let off = false;
 	for (const cli of clis) {
-		const result = await run(cli, ['status', '--json'], env, 15_000);
-		let status: unknown = null;
+		const result = await run(cli, ['status', '--json'], env, timeoutMs);
+		// Undefined unless it printed JSON, which never parses to that.
+		let status: unknown;
 		try {
 			status = JSON.parse(result.stdout);
 		} catch {}
 		const peers = result.code === 0 ? readTailscalePeers(status, devices) : null;
-		if (peers !== null) return {tailscale: 'connected', peers, user};
+		if (peers !== null) return {tailscale: 'connected', peers};
+		// Off only when it says so: a status whose state isn't Running (Stopped, NeedsLogin…), or its error for
+		// finding no Tailscale service here to talk to ("failed to connect to local Tailscale service" on macOS,
+		// "… local tailscaled" elsewhere). A CLI killed at its time limit (or never started), failing with
+		// another error, or printing something that isn't a status said nothing of Tailscale.
+		const stopped = result.code === 0 && isRecord(status) && typeof status.BackendState === 'string';
+		const noService = result.code !== null && result.code !== 0 && /failed to connect to local/i.test(result.stderr);
+		if (stopped || noService) off = true;
 	}
-	return {tailscale: 'off', peers: [], user};
+	return {tailscale: off ? 'off' : 'unknown', peers: []};
 }
 
 /**

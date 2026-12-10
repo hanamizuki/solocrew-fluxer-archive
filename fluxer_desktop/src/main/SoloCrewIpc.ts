@@ -87,6 +87,7 @@ import {
 	holdOnDevice,
 	installHomebrewOnDevice,
 	installOnDevice,
+	keepAwakeOnDevice,
 	keysOnDevice,
 	listDeviceFolders,
 	lmStudioModelsOnDevice,
@@ -96,6 +97,7 @@ import {
 	repositoryOnDevice,
 	restoreOnDevice,
 	setKeyOnDevice,
+	sleepOnDevice,
 	startOnDevice,
 	stopOnDevice,
 } from '@electron/main/SoloCrewRemote';
@@ -121,6 +123,7 @@ import {
 	isKeyValue,
 	isNewConfigName,
 	isPlatform,
+	outOfReachError,
 	SOLOCREW_CHANNELS,
 	SOLOCREW_MODELS,
 	type SoloCrewAgent,
@@ -1185,7 +1188,9 @@ function handleRecords<R extends Member>(
 			agentStart(value, kind, async (paths, record) => {
 				const stopped = await stopAgent(paths, record);
 				// Its device didn't answer: the old window may run there still, which a start would leave as it is.
+				// Out of reach, the window says why in its own words.
 				if (stopped.state === 'unreachable') {
+					if (stopped.outOfReach !== undefined) throw outOfReachError(stopped.outOfReach);
 					throw new Error(`This Mac couldn’t reach the ${kind.noun}’s device to stop it: ${stopped.reason ?? ''}`);
 				}
 				return startOne(paths, record);
@@ -1829,9 +1834,8 @@ function registerDeviceHandlers(): void {
 				if (paired !== undefined) return {outcome: 'already-paired', device: paired};
 				// Only a Mac Tailscale lists right now is ever connected to.
 				const {tailscale, peers} = await discoverDevices(await tailscaleClis(), []);
-				if (tailscale !== 'connected') {
-					return {outcome: 'failed', problem: 'offline', reason: 'Tailscale isn’t connected on this Mac'};
-				}
+				// The problem says it all, so no reason repeats it.
+				if (tailscale !== 'connected') return {outcome: 'failed', problem: 'tailscale-off', reason: null};
 				const peer = peers.find((candidate) => candidate.address === request.address);
 				// Renamed or gone since the window listed it, or never listed: nothing is made or sent.
 				if (peer === undefined) {
@@ -1939,6 +1943,26 @@ function registerDeviceHandlers(): void {
 			// The error never repeats what was sent.
 			if (!isDevicePassword(password)) throw new Error('Invalid password');
 			return installHomebrewOnDevice(SYSTEM_OPENSSH, paths, device, password);
+		},
+		false,
+	);
+	handle(
+		SOLOCREW_CHANNELS.deviceSleep,
+		async (_event, value) => {
+			const paths = soloCrewPaths();
+			// Over SSH, outside the shared queue, as the device's other reads are.
+			return sleepOnDevice(SYSTEM_OPENSSH, paths, await findDevice(paths, value));
+		},
+		false,
+	);
+	handle(
+		SOLOCREW_CHANNELS.keepDeviceAwake,
+		async (_event, value, password) => {
+			const paths = soloCrewPaths();
+			const device = await findDevice(paths, value);
+			// The error never repeats what was sent.
+			if (!isDevicePassword(password)) throw new Error('Invalid password');
+			return keepAwakeOnDevice(SYSTEM_OPENSSH, paths, device, password);
 		},
 		false,
 	);

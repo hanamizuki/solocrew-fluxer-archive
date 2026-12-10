@@ -55,7 +55,8 @@ import {dialog} from 'electron';
 import {afterAll, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
 
 const fake = vi.hoisted(() => ({
-	tools: {ssh: '', sshKeygen: ''},
+	// Tailscale's CLIs are the fake's, set before the tests run.
+	tools: {ssh: '', sshKeygen: '', tailscale: async (): Promise<ReadonlyArray<string>> => []},
 	tailscale: [] as Array<string>,
 	logs: [] as Array<string>,
 	handlers: new Map<string, (event: unknown, value?: unknown) => Promise<unknown>>(),
@@ -363,6 +364,7 @@ beforeAll(async () => {
 	fake.tools.ssh = fakeProgram('ssh');
 	fake.tools.sshKeygen = fakeProgram('ssh-keygen');
 	fake.tailscale = [fakeProgram('tailscale')];
+	fake.tools.tailscale = async () => fake.tailscale;
 	Object.defineProperty(process, 'platform', {value: 'darwin'});
 	const {registerSoloCrewHandlers} = await import('@electron/main/SoloCrewIpc');
 	registerSoloCrewHandlers();
@@ -457,6 +459,21 @@ describe.skipIf(process.platform === 'win32')('discovery', () => {
 			{name: 'studio', address: '192.0.2.10', node: 'n10', ip: '192.0.2.10', ownIp, online: true, paired: false},
 			{name: 'v6', address: '2001:db8::30', node: 'n30', ip: '2001:db8::30', ownIp: '::1', online: true, paired: false},
 		]);
+	});
+
+	it('says when Tailscale last saw a Mac, never with Go’s zero time, nor later than now', () => {
+		const status = tailscaleStatus({
+			Peer: {
+				a: {...peer('studio', '192.0.2.10', 'macOS', false), LastSeen: '2026-12-08T10:21:41.1Z'},
+				b: {...peer('mini', '192.0.2.12', 'macOS', true), LastSeen: '0001-01-01T00:00:00Z'},
+				c: {...peer('laptop', '192.0.2.11', 'macOS', false), LastSeen: '2999-01-01T00:00:00Z'},
+			},
+		});
+		const seen = new Map((readTailscalePeers(status, []) ?? []).map(({name, lastSeen}) => [name, lastSeen]));
+		expect(seen.get('studio')).toBe('2026-12-08T10:21:41.100Z');
+		expect(seen.get('mini')).toBeUndefined();
+		// A clock ahead of this Mac's says now, never a time to come.
+		expect(Date.parse(seen.get('laptop') ?? '')).toBeLessThanOrEqual(Date.now());
 	});
 
 	it('says when Tailscale is missing or not connected, and tries the next CLI', async () => {
@@ -671,18 +688,11 @@ describe.skipIf(!DEVICE_SCRIPTS)('pairing', () => {
 	});
 
 	it('sends nothing unless Tailscale is connected and one interface here has this Mac’s address', async () => {
+		// Said as a problem of its own, which needs no reason.
 		setTailscale(null);
-		await expect(pair(STUDIO)).resolves.toEqual({
-			outcome: 'failed',
-			problem: 'offline',
-			reason: 'Tailscale isn’t connected on this Mac',
-		});
+		await expect(pair(STUDIO)).resolves.toEqual({outcome: 'failed', problem: 'tailscale-off', reason: null});
 		setTailscale(tailscaleStatus({TailscaleIPs: ['192.0.2.1']}));
-		await expect(pair(STUDIO)).resolves.toEqual({
-			outcome: 'failed',
-			problem: 'offline',
-			reason: 'Tailscale isn’t up on this Mac',
-		});
+		await expect(pair(STUDIO)).resolves.toEqual({outcome: 'failed', problem: 'tailscale-off', reason: null});
 		// Two with it: either could be the one that isn't Tailscale's.
 		setTailscale(tailscaleStatus());
 		const own = {
@@ -711,7 +721,7 @@ describe.skipIf(!DEVICE_SCRIPTS)('pairing', () => {
 		mkdirSync(path.join(paths.home, 'ssh'), {recursive: true});
 		const target = {address: STUDIO, user: USER, tailnet: {ip: '192.0.2.10', ownIp: '192.0.2.1'}};
 		await expect(onDevice(fake.tools, paths, target, {password: PASSWORD}, 'true')).resolves.toEqual({
-			problem: 'offline',
+			problem: 'tailscale-off',
 			reason: 'Tailscale isn’t up on this Mac',
 			done: false,
 		});
@@ -982,17 +992,123 @@ describe.skipIf(!DEVICE_SCRIPTS)('paired devices', () => {
 	it('checks each with its key alone, and refuses a host key that changed', async () => {
 		const {id} = await paired();
 		const check = () => call(SOLOCREW_CHANNELS.checkDevice, id);
-		await expect(check()).resolves.toBe('reachable');
+		await expect(check()).resolves.toEqual({reach: 'reachable', lastSeen: null});
 		expect(option(calls('ssh').at(-1) as Call, 'ConnectTimeout')).toBe('5');
 		setDevice(STUDIO, {hostKey: `ssh-ed25519 ${keyBlob()}`});
-		await expect(check()).resolves.toBe('host-key-changed');
+		await expect(check()).resolves.toEqual({reach: 'host-key-changed', lastSeen: null});
 		setDevice(STUDIO, {hostKey: `ssh-ed25519 ${hostBlobs.get(STUDIO)}`, offline: true});
-		await expect(check()).resolves.toBe('offline');
+		await expect(check()).resolves.toEqual({reach: 'offline', lastSeen: null});
 		setDevice(STUDIO, {offline: false, remoteLoginOff: true});
-		await expect(check()).resolves.toBe('remote-login-off');
+		await expect(check()).resolves.toEqual({reach: 'remote-login-off', lastSeen: null});
 		setDevice(STUDIO, {remoteLoginOff: false}, `${OTHER_KEY}\n`);
-		await expect(check()).resolves.toBe('denied');
+		await expect(check()).resolves.toEqual({reach: 'denied', lastSeen: null});
 		await expect(call(SOLOCREW_CHANNELS.devices)).resolves.toHaveLength(1);
+	});
+
+	it('says why one doesn’t answer as Tailscale here sees it, asking only once ssh has failed', async () => {
+		const {id} = await paired();
+		const check = () => call(SOLOCREW_CHANNELS.checkDevice, id);
+		// Studio as Tailscale lists it now: offline, unless said otherwise.
+		const listed = (changes: Record<string, unknown>) =>
+			tailscaleStatus({Peer: {a: {...peer('studio', '192.0.2.10', 'macOS', false), ...changes}}});
+		setDevice(STUDIO, {offline: true});
+		const tried = calls('ssh').length;
+		// Listed offline, with when Tailscale last saw it, as Tailscale writes it (Go's time).
+		setTailscale(listed({LastSeen: '2026-12-08T10:21:41.123456789Z'}));
+		await expect(check()).resolves.toEqual({reach: 'offline', lastSeen: '2026-12-08T10:21:41.123Z'});
+		// Listed offline without a time: Go's zero time, nothing, or something that isn't one.
+		for (const LastSeen of ['0001-01-01T00:00:00Z', undefined, 'yesterday']) {
+			setTailscale(listed({LastSeen}));
+			await expect(check()).resolves.toEqual({reach: 'offline', lastSeen: null});
+		}
+		// Not listed.
+		setTailscale(tailscaleStatus({Peer: {}}));
+		await expect(check()).resolves.toEqual({reach: 'offline', lastSeen: null});
+		// Listed online, yet ssh got no answer: its flag can lag.
+		setTailscale(listed({Online: true, LastSeen: '2026-12-08T10:21:41.1Z'}));
+		await expect(check()).resolves.toEqual({reach: 'offline', lastSeen: null});
+		// Tailscale down on this Mac: its service isn't there, or it isn't connected.
+		setTailscale(null);
+		await expect(check()).resolves.toEqual({reach: 'tailscale-off', lastSeen: null});
+		setTailscale(tailscaleStatus({BackendState: 'Stopped'}));
+		await expect(check()).resolves.toEqual({reach: 'tailscale-off', lastSeen: null});
+		// Every one of those eight checks tried ssh, whatever Tailscale said; and listed offline, a device
+		// that answers is reachable, without Tailscale being asked.
+		expect(calls('ssh').length).toBe(tried + 8);
+		// No CLI here answered: one ended well printing something that isn't a status, or was killed before it
+		// said anything, as its time limit ends one that hangs. That isn't Tailscale off: ssh's diagnosis stands.
+		writeFileSync(path.join(world, 'tailscale.json'), 'not json');
+		await expect(check()).resolves.toEqual({reach: 'offline', lastSeen: null});
+		setTailscale({});
+		await expect(check()).resolves.toEqual({reach: 'offline', lastSeen: null});
+		const killed = path.join(world, 'bin', 'killed-tailscale');
+		writeFileSync(killed, '#!/bin/sh\nkill -KILL $$\n');
+		chmodSync(killed, 0o755);
+		fake.tools.tailscale = async () => [killed];
+		try {
+			await expect(check()).resolves.toEqual({reach: 'offline', lastSeen: null});
+		} finally {
+			fake.tools.tailscale = async () => fake.tailscale;
+		}
+		// Nor is an error other than finding no Tailscale service here to talk to.
+		const failing = path.join(world, 'bin', 'failing-tailscale');
+		writeFileSync(failing, '#!/bin/sh\necho some other error >&2\nexit 1\n');
+		chmodSync(failing, 0o755);
+		fake.tools.tailscale = async () => [failing];
+		try {
+			await expect(check()).resolves.toEqual({reach: 'offline', lastSeen: null});
+		} finally {
+			fake.tools.tailscale = async () => fake.tailscale;
+		}
+		// Tailscale here can't be asked at all: the device is only said offline, and the check still answers.
+		fake.tools.tailscale = () => Promise.reject(new Error('Tailscale’s CLIs couldn’t be looked for'));
+		try {
+			await expect(check()).resolves.toEqual({reach: 'offline', lastSeen: null});
+		} finally {
+			fake.tools.tailscale = async () => fake.tailscale;
+		}
+		setDevice(STUDIO, {offline: false});
+		setTailscale(listed({LastSeen: '2026-12-08T10:21:41.1Z'}));
+		const before = {ssh: calls('ssh').length, tailscale: calls('tailscale').length};
+		await expect(check()).resolves.toEqual({reach: 'reachable', lastSeen: null});
+		expect({ssh: calls('ssh').length, tailscale: calls('tailscale').length}).toEqual({
+			ssh: before.ssh + 1,
+			tailscale: before.tailscale,
+		});
+		expect(calls('tailscale').every((ran) => ran.args.join(' ') === 'status --json' && ran.beCli === '1')).toBe(true);
+	});
+
+	it('says a name that doesn’t resolve while Tailscale is connected here is a check that failed, not a Mac asleep', async () => {
+		const {id} = await paired();
+		const check = () => call(SOLOCREW_CHANNELS.checkDevice, id);
+		// MagicDNS answers for an offline Mac too: this Mac doesn't use Tailscale's DNS, or the device was renamed
+		// since pairing. So it isn't said offline, whether Tailscale lists it online or offline since a time.
+		rmSync(path.join(world, 'devices', `${STUDIO}.json`));
+		await expect(check()).resolves.toEqual({reach: 'failed', lastSeen: null});
+		const studio = {...peer('studio', '192.0.2.10', 'macOS', false), LastSeen: '2026-12-08T10:21:41.1Z'};
+		setTailscale(tailscaleStatus({Peer: {a: studio}}));
+		await expect(check()).resolves.toEqual({reach: 'failed', lastSeen: null});
+		// With Tailscale off here, that is why.
+		setTailscale(null);
+		await expect(check()).resolves.toEqual({reach: 'tailscale-off', lastSeen: null});
+	});
+
+	it('finds one paired by its Tailscale IP once Tailscale lists it by its name', async () => {
+		// Paired while the tailnet had no MagicDNS, it is recorded under the IP pairing connected to.
+		const ip = '192.0.2.10';
+		setTailscale(tailscaleStatus({CurrentTailnet: {MagicDNSEnabled: false}}));
+		setDevice(ip);
+		const pairing = await pair(ip, PASSWORD, USER, 'n10');
+		if (pairing.outcome === 'failed') throw new Error(`Pairing failed: ${pairing.problem}`);
+		expect(pairing.device.address).toBe(ip);
+		// MagicDNS on since: Tailscale lists it offline under its name, with when it last saw it.
+		const studio = {...peer('studio', ip, 'macOS', false), LastSeen: '2026-12-08T10:21:41.1Z'};
+		setTailscale(tailscaleStatus({Peer: {a: studio}}));
+		setDevice(ip, {offline: true});
+		await expect(call(SOLOCREW_CHANNELS.checkDevice, pairing.device.id)).resolves.toEqual({
+			reach: 'offline',
+			lastSeen: '2026-12-08T10:21:41.100Z',
+		});
 	});
 
 	it('removes exactly its own line from the device, then its key, host key and record', async () => {
@@ -1346,7 +1462,8 @@ describe.skipIf(!DEVICE_SCRIPTS || !existsSync(SSHD) || !existsSync('/usr/bin/nc
 		const ssh = path.join(scratch, 'ssh');
 		writeFileSync(ssh, `#!/bin/sh\nprintf '%s\\n' "$@" > '${scratch}/last-args'\nexec /usr/bin/ssh -p ${port} "$@"\n`);
 		chmodSync(ssh, 0o755);
-		tools = {ssh, sshKeygen: '/usr/bin/ssh-keygen'};
+		// The sshd answers every login, so Tailscale is never asked why it didn't.
+		tools = {ssh, sshKeygen: '/usr/bin/ssh-keygen', tailscale: async () => fake.tailscale};
 		ownPaths = soloCrewPaths({SOLOCREW_HOME: path.join(scratch, 'solocrew')});
 		const id = randomUUID();
 		const publicKey = await makeDeviceKey(tools, ownPaths, id);
@@ -1417,7 +1534,7 @@ describe.skipIf(!DEVICE_SCRIPTS || !existsSync(SSHD) || !existsSync('/usr/bin/nc
 		const key = deviceKey(ownPaths, device.id);
 		expect(statSync(path.dirname(key)).mode & 0o777).toBe(0o700);
 		expect(statSync(key).mode & 0o777).toBe(0o600);
-		await expect(reachDevice(tools, ownPaths, device)).resolves.toBe('reachable');
+		await expect(reachDevice(tools, ownPaths, device)).resolves.toEqual({reach: 'reachable', lastSeen: null});
 		const lastArgs = readFileSync(path.join(scratch, 'last-args'), 'utf8').split('\n');
 		for (const expected of [
 			'BatchMode=yes',
@@ -1439,13 +1556,13 @@ describe.skipIf(!DEVICE_SCRIPTS || !existsSync(SSHD) || !existsSync('/usr/bin/nc
 		expect(readFileSync(authorized, 'utf8')).toBe(`${OTHER_KEY}\n${publicKey}\n`);
 		// Without its line there, the key is turned away.
 		writeFileSync(authorized, `${OTHER_KEY}\n`);
-		await expect(reachDevice(tools, ownPaths, device)).resolves.toBe('denied');
+		await expect(reachDevice(tools, ownPaths, device)).resolves.toEqual({reach: 'denied', lastSeen: null});
 		writeFileSync(authorized, `${OTHER_KEY}\n${publicKey}\n`);
 		// A host key that changed is refused.
 		const knownHosts = path.join(ownPaths.home, 'ssh', 'known_hosts');
 		const known = readFileSync(knownHosts, 'utf8');
 		writeFileSync(knownHosts, known.replace(/ssh-ed25519 \S+/, `ssh-ed25519 ${keyBlob()}`));
-		await expect(reachDevice(tools, ownPaths, device)).resolves.toBe('host-key-changed');
+		await expect(reachDevice(tools, ownPaths, device)).resolves.toEqual({reach: 'host-key-changed', lastSeen: null});
 		writeFileSync(knownHosts, known);
 		await expect(unpairDevice(tools, ownPaths, device)).resolves.toBeNull();
 		expect(readFileSync(authorized, 'utf8')).toBe(`${OTHER_KEY}\n`);

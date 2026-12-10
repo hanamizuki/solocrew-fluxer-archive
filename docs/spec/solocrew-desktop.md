@@ -1023,7 +1023,9 @@ dialog's menu.
 
 1. Device: This Mac, then each paired device, checked when the form opens (Checking… until it
    answers, and Check again for one that can't be reached). Only a device this Mac reaches now
-   can be chosen; another says why it is unavailable. The agent's Claude config, main folder and
+   can be chosen; another says why it is unavailable: one that didn't answer at all says it is
+   offline (it may be asleep, shut down or not connected to Tailscale, with when Tailscale last
+   saw it) or that Tailscale isn't connected on this Mac, never ssh's words. The agent's Claude config, main folder and
    extra folders are that device's, so choosing another device starts them afresh (see Agents
    on devices). Once a try has made the agent's channel, the device can't change, and the field
    says so.
@@ -1080,8 +1082,11 @@ dialog's menu.
 6. Claude config: chosen and checked as for the Steward, with the same list, folder picker,
    missing tools and sign-in command; the plugin is turned on for the agent's main folder
    only. On a device the list is that device's configs, with New config on <device>… in place of
-   the folder picker, and the check runs there (see Agents on devices). On This Mac, New config on
-   This Mac… joins the folder picker: the same dialog, which makes
+   the folder picker, and the check runs there (see Agents on devices). When the device's
+   configs can't be read, or the check or a typed extra folder's can't run there, because the
+   device didn't answer, the field says why as the Device field does (Try again reads the configs
+   again; Check again and Add folder ask again); any other failure keeps the Mac app's reason. On
+   This Mac, New config on This Mac… joins the folder picker: the same dialog, which makes
    `<SoloCrew folder>/harness/claude/<name>` (see Configs). Under the list, each name the app knows
    (`configNames`) that the Mac doesn't have yet, ignoring case and never `steward`, is a button
    saying where the window knows it from (`builder — from Studio`: This Mac's own configs, and those
@@ -1125,7 +1130,8 @@ dialog's menu.
    offer while the search names another. When the list for what is typed holds nothing and
    that can't be a new folder, the field says no folder in `workspace/` matches. The folder's
    full path, as it is saved, shows beside the field once the list gives `workspace/`'s;
-   Create waits for that list, and one the Mac app couldn't give says so, with Try again. An
+   Create waits for that list, and one the Mac app couldn't give says so, with Try again (on a
+   device that didn't answer, it says why as the Device field does). An
    existing folder, a new one included, keeps what is in it. When the Mac app then refuses the
    agent's first save, the very folders that try made for the new folder go again, the
    deepest first, each while no agent has it (even spelled in another case), it is still that
@@ -1480,9 +1486,10 @@ the user can't see.
   The same holds for a Steward on a device, whose IDs the Mac app makes too, whose config is one
   its device offers, and whose instructions are fixed text with the device's name as pairing
   recorded it.
-- The password for installing Homebrew on a device: the window asks for it in a `type=password`
-  field kept only in that dialog's state, which Install clears as it hands the password over (to the
-  macOS app, not to what the window keeps of the device's installs), and
+- The password for installing Homebrew on a device, or for keeping it awake: the window asks for it
+  in a `type=password` field kept only in that dialog's state, which Install (or Keep it awake)
+  clears as it hands the password over (to the macOS app, not to what the window keeps of the
+  device's installs or of its row), and
   the macOS app takes it as pairing's (1,023 bytes at most, without a line break or NUL). It reaches
   the device only inside the script on ssh's standard input, as one of its single-quoted values, so
   it is in neither Mac's process arguments; the app doesn't log or keep it, and masks it in what
@@ -1490,9 +1497,13 @@ the user can't see.
   put only in the environment of `sudo -A -k -v` and of `lockf` running Homebrew's installer, and so
   of what the installer starts (processes of the account whose password it is), whose sudo runs the
   askpass helper: a script made for that install, mode 0700, in a new `mktemp -d` folder that a trap
-  removes on every exit, which prints the password from its environment and holds none of it. The
-  login shell's PATH probe, `dseditgroup`, the installer's download and `brew install tmux` don't get
-  it, and nothing writes it to a file.
+  removes on every exit, which holds none of the password: it takes it out of its own environment
+  first, so the `rm` it runs doesn't get it, then prints it. The login shell's PATH probe,
+  `dseditgroup`, the installer's download and `brew install tmux` don't get it, and nothing writes
+  it to a file. Keeping a device awake takes the same path, with one
+  difference: the password goes only into the environment of the one `sudo -A -k` that runs
+  `pmset -c sleep 0`, which `env -u` starts without it (and without the helper's variables),
+  whatever sudoers keeps.
 - Claimed agents: a scan is a fixed script, on this Mac as on a device, whose values (launchctl's
   path and the program it runs) are its arguments. It only reads files and asks `launchctl list`
   about the labels it found, and keeps launchctl's answer there but for the PID. Its program reads
@@ -1550,12 +1561,12 @@ tab).
   that error instead, and the key pair can stay in `ssh/`), and the outcome says why:
   `remote-login-off` (the connection was refused), `denied` (wrong account or password:
   ssh's own refusal for that account and the host it was given, not the same words from
-  the account's shell files), `offline` (the Mac isn't reachable, or Tailscale isn't up on this Mac),
-  `key-refused`, `host-key-changed` or `failed`, with ssh's or the script's last error line
-  as its reason. A paired outcome carries the device's record; once the record is written, the
+  the account's shell files), `offline` (the Mac isn't reachable), `tailscale-off` (Tailscale
+  isn't up on this Mac), `key-refused`, `host-key-changed` or `failed`, with ssh's or the
+  script's last error line as its reason. A paired outcome carries the device's record; once the record is written, the
   app starts the device's SoloCrew folder's history with its key, in the background (see
   The SoloCrew folder's history). While Tailscale isn't connected on this Mac, a request fails
-  as `offline` before anything is made or sent. When the address now belongs to another
+  as `tailscale-off`, without a reason, before anything is made or sent. When the address now belongs to another
   node than the one named (another Mac took that name since discovery), it fails as
   `failed`, also before anything is made or sent; looking for Macs again shows the Mac that
   has the address now. So does a request whose address Tailscale doesn't list now (the Mac
@@ -1650,8 +1661,63 @@ tab).
   record naming it, and its line on the device.
 - Status: a key-only login with a 5-second connect timeout says whether the device is
   reachable now, offline, has Remote Login off, no longer takes this Mac's key, or doesn't
-  show the host key recorded at pairing (another one, or none recorded any more). A device
-  that can't be reached stays listed.
+  show the host key recorded at pairing (another one, or none recorded any more); a name that
+  doesn't resolve while Tailscale is connected on this Mac is a check that failed, not an offline
+  device (see Out of reach). A device that can't be reached stays listed.
+- Out of reach: when a login gets no answer at all (ssh's connection timed out or failed, or
+  this Mac's own time limit for the call ran out), and only then, the app asks this Mac's
+  Tailscale why, with `tailscale status --json` as discovery runs it, but giving each CLI 5
+  seconds, as this follows every failed call: `tailscale-off` when Tailscale isn't there, or
+  its CLI says it isn't connected on this Mac (a status that isn't Running, or that it can't
+  reach a local Tailscale service), else `offline`, with when Tailscale last saw the device
+  when it lists it as offline (its `LastSeen`; an online peer's is Go's zero time and says
+  nothing, and a time ahead of this Mac's clock is said as now). The device is matched by the
+  address it was paired under, as discovery builds it, or by its Tailscale IP, which a device
+  paired while the tailnet had no MagicDNS is recorded under. Anything else a CLI says (another
+  error, or something that isn't a status), or no answer in time, leaves ssh's diagnosis:
+  `offline`, without a time. A device Tailscale lists as online that
+  still didn't answer is `offline` without a time. What Tailscale says never skips or shortens
+  a login: each one tries ssh first. The status check returns that (`reach` and
+  `lastSeen`); the calls that read a device for the forms and the Devices tab (its configs, a
+  config's check, its folders, its SoloCrew folder's history, its sleep), which otherwise reject
+  with `Couldn’t reach <name>: <ssh's reason>`, reject with a marker the contract's
+  `outOfReachOf` reads back, so the window says why in its own words, never ssh's; an agent's or
+  a Steward on a device's `unreachable` status carries it as `outOfReach`, and so does a Restart
+  refused because its device didn't answer. The status check always says why a login got no
+  answer, unless its name didn't resolve (below); the other calls say it only where Tailscale
+  explains it, and otherwise keep their reason. A login this Mac's own time limit ended got
+  through (the connect timeout covers the connection and its handshake), so it says why only
+  when Tailscale says the device went offline, with a time, or isn't connected here; else it
+  says No answer in time. And unless Tailscale says it isn't connected here, a name that
+  doesn't resolve isn't a device asleep, as Tailscale's MagicDNS answers for an offline one too
+  (this Mac isn't using Tailscale's DNS, or the device was renamed since pairing): the status
+  check says it failed (`failed`), not `offline`, whatever Tailscale lists, and the other calls
+  keep ssh's reason. Making a config there, installs and the claimed agents' scan keep ssh's
+  reason.
+- Sleep and login: once the Devices tab shows a device as reachable, it asks the Mac app what
+  could keep its agents from answering, read there without an administrator: after how many
+  minutes without use it goes to sleep by itself on power (`sleep` in the AC Power part of
+  `pmset -g custom`, a desktop Mac's only part; a laptop's Battery Power part is left out; 0 is
+  never), whether the account this Mac uses there logs in by itself after a restart
+  (`defaults read /Library/Preferences/com.apple.loginwindow autoLoginUser` names that account;
+  no such key is nobody, and a preference it can't read is unknown: `defaults` fails the same way
+  for both, so the key is missing only when its error names the key), and whether FileVault is
+  on (`fdesetup status`), which keeps any account from logging in by itself. What a tool doesn't
+  say cleanly is unknown, never a problem.
+- Keep it awake: `pmset -c sleep 0` as root there, with the password of the account this Mac
+  uses there, so the device no longer goes to sleep by itself while it's on power (a laptop on
+  battery still does). One `sudo -A -k` runs `pmset` itself, once `dseditgroup` says the
+  account is an administrator there, with the askpass helper Homebrew's install uses (see
+  Security); `-k` leaves no cached credential behind, so one sudo does it all. The outcome is
+  `done`, `wrong-password` (sudo counted a wrong one, tried once), `not-admin` (before anything
+  is asked), `unreachable` (ssh turned the login away before the script ran, so nothing
+  changed; said only when ssh's own words show it: Remote Login off, this Mac's key refused,
+  another host key, or no connection made, as ssh words a connect that timed out or found no
+  route, or a name it couldn't resolve), `unconfirmed` (any other way ssh failed, as the script
+  may have run there although its answer didn't come back: this Mac's own time limit ended a
+  login that got through, as the connect timeout covers the connection and its handshake; a
+  session that timed out or dropped later, while it ran; or ssh failing in no known way) or
+  `failed` with the last lines of sudo's or `pmset`'s error output.
 - Removing: the app takes exactly its line off the device's `authorized_keys` when the
   device answers (the file without it is written beside it and moved over it, so it ends up
   0600; a link is followed to its file, through eight links at most, and that file is
@@ -1682,11 +1748,48 @@ fingerprint under the label Host key (copyable, for reference: nothing asks the 
 and whether this Mac reaches it now: the tab asks the Mac app's status check once for each device it shows, says
 Checking… until that answers (a check that fails counts as failed), and keeps a device it can't
 reach listed. Reachable and offline are said beside the address; anything else (Remote Login off,
-this Mac's key refused, another host key) on a line of its own with what to do, and a device that
-isn't reachable has Check again. Once a device is reachable, the tab asks the Mac app to make its
+this Mac's key refused, another host key, Tailscale not connected on this Mac) on a line of its own
+with what to do, and a device that isn't reachable has Check again. An offline device also says,
+on a line of its own, that it may be asleep, shut down or not connected to Tailscale, with when
+Tailscale last saw it (how long ago, as the app says times, kept up as time passes while the row
+shows) when Tailscale says; a device that
+stops answering while its history or sleep is read is said the same way. Once a device is reachable, the tab asks the Mac app to make its
 SoloCrew folder's history unless it is there, and says on a line of its own when git isn't
 installed there (creating an agent or a Steward there offers to install it) or why the folder has
-no history, with Check again. Add a Device is there, also while there are none, and in the Add a
+no history, with Check again; a history read that fails while the device answers is said as the
+history's failure, and the device still shows as reachable, but the row asks the Mac app's status
+check once more, so a device that has turned this Mac away since (Remote Login off, this Mac's key
+refused, another host key), or stopped answering, shows that instead. Only a check that finds such a
+problem replaces what the row shows: one that finds the device reachable, or that fails, changes
+nothing, and the row keeps the history's failure and what its sleep read says. It also
+reads the device's sleep and login (see Devices) and,
+under what the device shows, warns when it goes to sleep after some minutes without use, since its
+agents don't answer while it sleeps, with Keep it awake; reminds, when the account this Mac uses
+there doesn't log in by itself after a restart and FileVault is off, that its agents come back only
+once that account logs in, and to turn on automatic login for it in System Settings → Users &
+Groups; and, with FileVault on, that the device can't log in by itself, so that account has to log
+in there after a restart. Both name the account, as the agents start with its login: another account
+logging in doesn't bring them back. With automatic login on, or what it can't tell, it says nothing;
+it never turns automatic login on. A read of the sleep and login that fails while the device answers
+says nothing either, but asks the status check once more, as the history read does.
+Keep it awake asks for the password of the account there in a dialog, as installing Homebrew does,
+and shows the button working until the Mac app answers, even when Check again is pressed meanwhile,
+so no second try starts: done says the device no longer goes to sleep by itself while
+it's plugged in, and the sleep is read again, which takes the warning away; a wrong password opens
+the dialog again saying so, and the row says so too until the next try; an account that isn't an
+administrator there, or anything else that failed, says why. A login refused before it ran changed
+nothing there: the row says so, that it couldn't reach the device and to try again, while it checks
+the device again, which says why; that stays until Check again, as the other outcomes do, so a
+device that answers by then still says the setting didn't change. Only an answer that may have been
+lost, as `pmset` may have run there all the same, makes the row say it couldn't confirm the change,
+with Check again, and check the device again, which says why. That stays until a read of the sleep says
+whether it took: done when the device no longer goes to sleep by itself; otherwise the warning,
+with its button, offers another try; a sleep it can't tell leaves it unconfirmed. Leaving the tab,
+or opening Add a Device, while Keep it awake runs doesn't stop it: the device's row shown again
+meanwhile shows it running and says its outcome when it ends, as the row that started it would but
+without opening the dialog again after a wrong password, and done reads the sleep again there too.
+One that ends while no row shows it isn't said; the row shown next reads the device afresh.
+Add a Device is there, also while there are none, and in the Add a
 crew dialog next to Create an Agent (an instance in single-community mode hides that dialog, so
 there only the tab offers it); both open the same form.
 
@@ -1894,7 +1997,11 @@ here, with the same window, values and plugin patch.
   removed, the agent's status is Device unreachable, and it can't be renamed or given another bot,
   since it may be running there; nor can it while a start of it is under way. A restart that can't
   reach the device to stop the agent fails instead of starting it, as the old window may run there
-  still.
+  still. When the device didn't answer at all, the status, and a Restart refused for it, say why as
+  the Devices tab does (offline, with when Tailscale last saw it, or Tailscale not connected on this
+  Mac), never ssh's words; the status asks again every few seconds, so it needs no Check again, and
+  a Restart refused that way stops saying so once the next status comes, which says how the device
+  is then.
 - Waiting: the settings API's calls take turns in one queue, which a device's SSH would hold up for
   seconds or minutes. So a save asks the device before its turn, about the config and folders it
   sends and, when it renames the agent or gives it another bot, about its window (a start asked
