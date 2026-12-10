@@ -1088,7 +1088,7 @@ export const MAKE_RESIDENT_DESCRIPTOR = msg({
 });
 export const RESIDENT_DESCRIPTION_DESCRIPTOR = msg({
 	message:
-		'The resident Steward does the jobs only one Steward should do, so they aren’t done twice: keeping project forums in step with the task files; posting tasks that are overdue, waiting for your OK or assigned to you to your inbox; and passing what you pick on a decision card on to the agent. Put it on a Mac that stays on: on a laptop, these jobs stop while it sleeps or is off. One Steward is resident at a time; Make resident on another moves the mark. Nothing uses the mark yet: these jobs come with the task system.',
+		'The resident Steward does the jobs only one Steward should do, so they aren’t done twice: keeping project forums in step with the task files; posting reminders to your inbox about tasks that are overdue, waiting for your OK or assigned to you; and passing what you pick on a decision card on to the agent. Put it on a Mac that stays on: on a laptop, these jobs stop while it sleeps or is off. One Steward is resident at a time; Make resident on another moves the mark. Nothing uses the mark yet: these jobs come with the task system.',
 	comment: 'Under the list of Stewards on the Steward tab of SoloCrew settings, explaining the Resident mark.',
 });
 export const RESIDENT_FAILED_DESCRIPTOR = msg({
