@@ -2724,8 +2724,8 @@ when it starts. A vendor can issue a key again: when every Mac is lost, the user
   keys to starts (a connector's, a model provider's) adds a source with `addStartKeys` in the main process:
   for each start, the source gets whose start it is (`local` for this Mac's Steward, else the ID of the agent
   or of the Steward on a device), the Mac it runs on and its Claude config there, and gives its pairs, which
-  join those of the sources added before it, each pair once. None is added yet, so every start has none and
-  runs as before. `env` is 1 to 128 capital letters, digits and `_`, not starting with a digit, and never one
+  join those of the sources added before it, each pair once. Connectors add one (see Connectors): a start gets
+  the keys its config's connectors need, and one that needs none runs as before. `env` is 1 to 128 capital letters, digits and `_`, not starting with a digit, and never one
   the window script manages itself (`CLAUDE_CONFIG_DIR`, `DISCORD_STATE_DIR`, `DISCORD_BOT_TOKEN`,
   `DISCORD_ACCESS_MODE`, `CLAUDE_CODE_EFFORT_LEVEL`, `IFS`, anything starting with `SOLOCREW_` or
   `CLAUDE_CODE_PLUGIN_`, and `PWD` and `OLDPWD`, which its `cd` sets), nor `PATH`,
@@ -2755,6 +2755,216 @@ when it starts. A vendor can issue a key again: when every Mac is lost, the user
 - Never written elsewhere: a key's value never goes into git, a log, `config.json`, the SoloCrew folder or a
   chat. Only the settings API writes keys: no agent tool, chat command or file in the SoloCrew folder can.
 
+### Connectors
+
+Connectors are the MCP servers a config's agents reach (Figma, Notion, Sentry…). Like its instructions and
+skills, a config name has one list of them, and the app writes it into each Claude config of that name it
+manages, with Claude Code's own commands; Claude Code signs in to each itself and keeps its tokens where it
+keeps them, while the app walks the user through it. There is no local MCP proxy or gateway: a vendor such
+as Figma lets only known clients like Claude Code sign in. Only Claude Code's user scope is written.
+
+- The list: `configs/<name>/connectors.json` in the SoloCrew folder, beside the name's other sources, which
+  its git sync brings to every Mac: `{"version": 1, "connectors": [...]}`, each entry a `name` of 1 to 64
+  ASCII letters, digits, `-` and `_`, not starting with `-`, which claude would read as an option (so never
+  a plugin's `plugin:…` server or a claude.ai `claude.ai …` connector), unique ignoring case; a
+  `transport`, `http` or `sse` with a `url` (`https`, or `http` to
+  `localhost` or `127.0.0.1` with a port, `:80` too, without a user or password in it) and maybe `headers`, or `stdio`
+  with a `command` and `args`, kept as given, and maybe `env`; and `catalog`, the catalog ID it came from,
+  if any. The list holds names, addresses, commands and key names, never a secret: each header's and
+  variable's value holds at least one key, `${NAME}` (`NAME` a key's name as the key store has it: a
+  capital letter, then up to 63 capital letters, digits and `_`), which Claude Code fills in from its
+  environment, where an agent's start puts the keys the user set (see Keys), and around the keys
+  at most 24 characters of letters, spaces and `:=,;._-` (`Bearer ${TOKEN}`, `${USER}:${PASS}`); any other
+  value is refused, saying it needs a key. Claude Code fills keys in addresses and args too, so an address
+  or a program's arg that looks like it holds a secret outside its keys is refused the same way: a password
+  in an address, a UUID, or a run of 20 or more letters and digits with both (an API key, a token in a
+  path); a heuristic, which a short password or a token without digits passes. The file is read
+  leniently: an entry that breaks a rule, or takes a name an earlier one has (that one skipped or not:
+  the first entry by a name keeps it), is skipped and reported (a
+  server the app wrote for an entry that breaks a rule stays as it is, and recorded, until the entry is
+  fixed or taken away, its name compared ignoring case), and fields the app doesn't know, in an entry or around the list, are kept when it writes the file again. A
+  file that isn't a list SoloCrew can read (not JSON, say, one whose `version` is there and isn't 1, as a list
+  without one is read as version 1 and written with it, one without its
+  `connectors` array, which is never read as an empty list, one that isn't a regular file, which is
+  never waited on, or one that is there but can't be read, one it may not open or a link whose target is
+  missing now, a path
+  that can't be followed, `configs/<name>` a file, say, or one behind `configs/` or `configs/<name>/` as a
+  link that doesn't resolve now) stops
+  every change of it (refused, saying so), and an apply of its name, which reports it, and a reading lists the
+  config's servers with it as the list's problem; only nothing at all at its path (its
+  folder missing too), or `"connectors": []`, is an empty list. It is written beside itself
+  and moved over itself, 0644 with `configs/` and `configs/<name>/` made 0755 as needed, only while it is
+  what was read.
+- The catalog (`SoloCrewConnectorCatalog.ts`, shared by the main process and the window): the vendors' own
+  hosted MCP servers from Orca's list (Vercel, Sentry, Datadog, PostHog, Cloudflare, Supabase, Neon,
+  Netlify, GitLab, Context7, Atlassian, Notion, Stripe, ClickUp, Airtable, Todoist, Zapier, Granola,
+  Intercom, under its MIT license, kept in the file's header) and Figma. Each has an ID, a name, a line
+  saying what it does, an `https` URL, a sign-in kind (`browser`, or `none` for Context7) and a category.
+  Datadog and Intercom have a site to pick for their URL's blank, and GitLab a host to type
+  (`host[:port]`, for a self-managed instance; GitLab.com by default). Adding one makes
+  `{name: <ID>, transport: "http", url, catalog: <ID>}`.
+- Writing it into Claude Code: one more step of applying a config (see Configs), so it happens after the
+  list is changed (that name's configs), after New config makes or finds one, before every start of this
+  Mac's Steward, an agent or a Steward on a device whose config is managed (what it leaves undone is only
+  logged, and the start goes on), and when the window asks (`applyConfig`). In each managed config, the app
+  compares the list with `mcpServers` in that config's Claude state file (its `.claude.json`, or the legacy
+  file Claude Code still uses, picked as a start picks it), read only, and with
+  `<config>/.solocrew-connectors.json`, the servers the app wrote there, each with a fingerprint of what it
+  wrote (the SHA-256 of its settings as Claude Code reads them), `{"version":1,"written":{"<name>":
+  "<fingerprint>"}}`, a file of that Mac's alone that the SoloCrew folder's git leaves out. A server there
+  is the app's while it is recorded and still what the app wrote; one the user changed since, or added
+  again by that name, is the user's own. A connector that isn't there is added (`claude mcp add-json -s
+  user <name> <json>`); one of the app's that is now different is removed and added again; one the same is
+  left; one of the user's own by that name is left and called a conflict; each server of the app's that
+  the list no longer has is removed (`claude mcp remove -s user <name>`), and one of the user's own only
+  leaves the record. The JSON is Claude Code's own form, `{"type":"http","url":…,"headers":…}` or
+  `{"type":"stdio","command":…,"args":…,"env":…}`, the keys left as `${NAME}`. The record is written again
+  around every step, so a server is never there without it however the apply ends (the app quitting, a
+  device going away): it starts with what is kept and each server about to be removed, a removal that
+  worked takes its name away, an add puts its fingerprint in before it runs and takes it out again when
+  it fails (the fingerprint keeps it from claiming a server of the user's by that name; on this Mac an
+  add claude says failed, or that timed out, whose server is there after all with that fingerprint, as
+  claude may die after it wrote, is the app's and done, but never one claude refused as there already
+  (`MCP server <name> already exists…`, or without the name, `MCP server already exists in user config`),
+  which the user added meanwhile and is theirs however like the app's it is; a device's script can't tell,
+  so there such a server is left the user's), and runs only
+  once that record is saved (a record that can't be written, in a folder it may not write in say, adds
+  nothing),
+  and what couldn't be removed stays the app's, its replacement not added over it (that would fail as a
+  duplicate and take its fingerprint away), so the next apply tries again. On this Mac a server is looked at again just before it is removed: one the user changed
+  meanwhile is theirs, left there (with any replacement of it) and taken off the record; a device's script
+  can't compute a fingerprint, so there a server the user changes between this Mac's read and its removal,
+  seconds apart, is still removed. A step that fails makes that Mac's outcome `failed` with the first
+  reason, naming its config and connector, and the others still run. claude runs with the
+  config's environment, as the app's other claude calls run it, in an empty folder of the app's,
+  `~/.solocrew/data/connector-check/` (0700), never an agent's folder: Claude Code doesn't trust it, so it
+  starts no server's program to check it. Nothing runs, and nothing beyond the list and the record is
+  read, for a name without connectors where the app wrote none. On a device the configs' read script says
+  which managed configs have anything at the record's path there, and this Mac remembers the ones it gave one (that read comes
+  before the device's turn, so an apply there just before it isn't missed; another Mac's still can be,
+  until its next apply), so such a name costs no other SSH; for the rest one fixed
+  script reads each record and state file, this Mac decides with the same code, and a second makes the
+  changes and writes the records, with names, JSON and fingerprints only as its values; a record left
+  empty is taken away, and a config whose record is a link, or that isn't that very folder of the SoloCrew
+  folder there any more when the second script runs, is left as it is, none of its steps run (the apply
+  fails, saying so). A record there that can't be read, which anything at its path but a file the script
+  may read is (a link, a folder), is never taken for none (the app's servers would then be the user's, and a
+  write would put a record without them in its place): this Mac plans nothing for that config, even one
+  whose list is emptied, and the apply, a reading and an adoption fail, saying so. Only a config that is that very folder of the SoloCrew folder
+  there is read at all.
+  On this Mac too a record that is a link, or not a file, is never read or written through: the apply, a
+  reading and an adoption fail, saying so, before claude runs. The configs' apply checks a config's folder
+  before its own changes, and the connector step may wait for its turn after that: in its turn the folder
+  is checked again before the record is read, and right before each write (a record saved, a claude
+  command), to be a folder still and not a link, so one made a link or taken away since stops the step,
+  saying so, and nothing goes where a link leads (what was written before stays recorded). A config's writes take
+  turns in this Mac: this Mac's by the config folder's real path (one folder spelled two ways on a volume
+  that ignores case takes one turn), a device's by the device (the lists read in that
+  turn too, so an apply that waited writes them as they are then; one that can't be read fails its name
+  alone), and an adoption reads the record again
+  in its turn before it adds to it.
+- Keys at a start: an agent's start, or a Steward's, this Mac's or a device's, gets the keys its config's
+  connectors need from the key store (see Keys), each in the variable of its name, where Claude Code reads
+  `${NAME}`: those of the list of the config name the app manages (on this Mac, a config that is that very
+  folder of the SoloCrew folder's `harness/claude/`, never a link nor reached through one (`harness/` or
+  `harness/claude/` a link), its name compared ignoring case, so a
+  folder a volume that ignores case spells otherwise is that config, and a link by its name isn't, not even
+  one to that config spelled otherwise on a volume that minds case; on a device, by the path's shape), and only the variables a start may hand a key in, a
+  connector's `${HOME}` being the start's own. A sign-in gets its keys the same way. A list that can't be
+  read gives none, and so does one whose keys are more than a start takes (1 KB of `NAME=NAME` pairs, see
+  Keys), which the reading reports among what of the list was skipped; a start never fails for it.
+- Reading (`connectors(device, config)`), for one config a Mac offers, managed or not, from `claude mcp
+  list` run as above (90 seconds at most), with the keys its connectors need that Mac holds in the key
+  store (see Keys) in claude's environment, as an agent's start has them, so a server that works with its
+  key isn't reported as failing (on this Mac each of those variables is unset first, as a start unsets
+  it, so one the app inherited never stands in for a key the store lacks; on a device each is read from its file there, never through a link, never
+  printed, and only for that very managed folder there, never a link by a managed config's name): `listed`, with each server Claude Code sees there, its `name`,
+  its `source` (`solocrew`: the app's, as above, in the list or taken off it and not yet removed there;
+  `user`: a user-scope server of the user's own; `plugin`, with the plugin's name; `claude.ai`), its
+  `transport`, its `host` (an http or sse
+  server's scheme and host alone, a program's command's file name alone: a whole address can hold a token,
+  as one claude.ai connector's path does; the key values taken out of a reason below go out of all of
+  claude's output before it is read, so a key claude filled into an address or a command never reaches a
+  host either) and its `status` (`connected`, `needs-sign-in`, `failed` with the
+  reason, any address, anything after a `?` or `#`, what looks like a secret (a UUID, or a run of 20 or
+  more letters and digits with both), and the value of each key its connectors need that this Mac holds
+  (this Mac holds every key the user set, and a device copies of them; those of 6 bytes or more, so a
+  short one takes no ordinary word out), as a server's error may echo the key it was given, taken out (on a
+  device each value claude was given there is taken out there too, before its output leaves the device, as
+  an old one a device that slept through a change still holds), 300 characters at most, `not-checked` or
+  `pending-approval`; a status SoloCrew doesn't know is `failed`, with it as the reason); for a managed
+  config, the list's connectors with their state there, `written`,
+  `conflict` or `missing` (not written yet, or written as the list had it before: an apply writes it), and
+  the keys each needs, and what of the list was skipped and why; or `unreachable` or `failed`, with ssh's or
+  claude's last line. claude isn't run for a config folder that isn't there yet, which it would make.
+- Changing: `addConnector(name, input)` takes a catalog pick (`{catalog, variable}`) or text, read and
+  never run: an `https` address (an http server named after its host unless a name is given); a JSON server
+  entry in Claude Code's `mcpServers` form, `{"name": {…}}`, `{"mcpServers": {"name": {…}}}` (one server)
+  or a bare entry with a name (one whose `type`, `url` or `command` is text: a server can be named `type`,
+  and `{"mcpServers": {"type": …}}` is one server named `mcpServers`);
+  or one `claude mcp add …` line, with `-t`/`--transport`, `-e KEY=value…`,
+  `-H "Name: value"…` (each, given its value as the next word, takes every word after it up to the next
+  option or `--`, as Claude Code's do, each refused unless it is `KEY=value` or `Name: value`, so
+  `-e A=1 one -- npx x` is refused, as Claude Code refuses it), `-s` (ignored), `--` before a program and its own flags, and shell quotes, backslashes
+  and line continuations, anything else (another option, a substitution, a second command, on that line or
+  a later one: only blank lines and comments may follow) refused. A
+  setting the list doesn't keep (an `oauth`, say) is refused rather than lost. Refused too: a name an entry
+  of the list has, ignoring case, one the list skips for breaking a rule too; an address that a config of that name, in this SoloCrew folder on this Mac or a
+  device still paired, reaches already from a plugin or claude.ai, as the app last read it, a trailing `/`
+  ignored; a value of its own in a header or variable; and one whose keys would make the list's more than a
+  start takes (1 KB of `NAME=NAME` pairs). Then the
+  list is saved and that name's configs applied on every Mac, as after its instructions are saved.
+  `removeConnector(name, connector)` takes it off the list, by its name ignoring case (an entry skipped for
+  breaking a rule too), and applies the name: the app's server goes from
+  each config it reaches, and one it can't reach loses it at its next apply. `adoptConnector(device,
+  config, server)`, "Let SoloCrew manage it", copies a `user` server of a managed config into the list as it
+  is, then records it there as the app's, with the fingerprint of what is there, then applies the name;
+  refused for a value of its own (synced with the list, it would be a secret in git), for a name an entry
+  of the list has (one it skips too) with another server, or by that name in another case (another server to Claude Code), for keys that
+  would make the list's more than a start takes, and for a server the app manages there already. With this very server by its very name in the list already
+  (adopted before, its record not written then) it is recorded now; a record that can't be
+  written answers `refused`, saying so, the list keeping the server, and adopting it again records it. On
+  a device nothing of a folder that isn't a managed config's is read. A list's changes go one at a time in this Mac (read, change, write, apply), apart from the
+  settings API's shared queue; each answers `saved`, with what every Mac's apply came to, or `refused` with
+  why.
+- Signing in: `startConnectorLogin(device, config, server)` runs `claude mcp login <server> --no-browser`,
+  which refuses to run without a terminal, under one of its own (`/usr/bin/script -q /dev/null`, which reads
+  without the 1024-byte line limit: `stty -icanon`, for a long redirect), in the same empty folder with the
+  config's environment and the keys its connectors need that the Mac running it holds, as listing gets them
+  (an address can name its tenant with one; never printed or logged): on this Mac with `/bin/sh` reading a
+  fixed script (without the app's exported shell functions and shell settings), on a device as a fixed
+  script over a long SSH (which notices a dropped connection within a minute), the keys exported there from
+  the key store's files, never through a link, and only for that very managed folder there (a child of its
+  `~/SoloCrew/harness/claude/` whose real path is itself: never a link by a managed config's name, nor a
+  config in another SoloCrew folder inside that one). What comes
+  on its standard input after the script goes to claude, through a pipe (`script` refuses a socket, and a
+  FIFO is one on macOS), and nothing else in the script, or the shell, ever reads it; when it ends, claude
+  is ended, and so it is after 10 minutes there whatever happens to the connection (the script's shell
+  itself, holding no port, waits there until the device notices a connection that dropped). The app reads
+  claude's output, escape sequences taken out, until the address it prints after "Visit this URL to authorize:", an
+  `https` one with a `state` and a `redirect_uri` of exactly `http://localhost:<port>/callback`, and answers
+  `{loginId, url, port, needsPaste}`; with none in a minute, or another kind, the sign-in fails. One sign-in
+  waits per config per Mac (on this Mac per config folder by its real path, so one folder spelled two ways
+  on a volume that ignores case can't have two). The window opens the address with `openConnectorLogin(loginId)`: the main process
+  opens only that waiting sign-in's `https` address, with `shell.openExternal`. On this Mac claude listens on
+  the port itself. For a device, this Mac listens on `127.0.0.1` and `::1` at that port before answering
+  (a Mac without IPv6 has no `::1`); for one `GET /callback` whose `state` is the address's, it answers with
+  a short page saying sign-in finished and the tab can be closed (or, for one that carries an `error` or no
+  `code`, that the sign-in didn't finish, never in the redirect's own words), writes that whole URL and a
+  newline to the device's sign-in, where claude ends it with its own reason when it carries an error, and
+  stops listening; any other request gets 404 and changes nothing. When either address
+  can't be listened on there, `needsPaste` is true and the window asks for the address the browser shows
+  after authorizing; `pasteConnectorLogin(loginId, url)` writes it after the same checks (`http://localhost`,
+  as claude gave it, that port, `/callback`, that state, no control character). `connectorLoginStatus(loginId)` says `waiting`,
+  `signed-in` (claude ended well; the window then reads the connectors again), `failed` (claude's last
+  line, cleaned as a reason is, the keys it was given taken out too, on a device those this Mac holds: an
+  old value the device still holds of a key changed while it slept isn't; or ssh's), `cancelled` or `expired` (10 minutes);
+  `cancelConnectorLogin(loginId)` ends it. When a sign-in ends, its listeners close, its input ends and its
+  process is killed if it lingers; 10 minutes later it is forgotten.
+- Never logged: a sign-in's address (its `state` and `code_challenge`), the redirect that comes back (its
+  `code`), and anything claude prints while signing in; a whole server address, which the window never
+  gets either.
+
 ### Not yet
 
 The Steward doesn't start at login and can't be removed from these settings. On this Mac, the app
@@ -2780,4 +2990,8 @@ value until the key is set again, and one that can't be reached when a key is re
 its agents there still get, at login and at every start from this Mac (a start copies only the keys a
 device is missing), until the key is removed again while that device can be reached; an agent that runs
 has the values it started with until it starts again. An agent's model provider can't be chosen in the
-form yet, and an agent on a cloud provider doesn't start until its start is handed the provider's key.
+form yet, and an agent on a cloud provider doesn't start until its start is handed the provider's key. Connectors are written into Claude Code alone,
+in its user scope: not other harnesses, nor project or local scopes (`.mcp.json`); the window has no
+Connectors section yet, and nothing signs a server out. An agent on a device that starts at login there
+keeps the keys of its last start from the app: a connector key added since reaches it at its next start
+from the app.

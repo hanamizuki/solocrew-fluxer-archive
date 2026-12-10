@@ -5,9 +5,9 @@
 // agents, more such sessions, each with a bot of its own, on this Mac or on a device, and the devices,
 // other Macs this one reaches over SSH, each with a Steward of its own if the owner adds one, every Mac's
 // configs, Claude Code's, Codex's, Grok's and Antigravity's, with the instructions and skills the app writes
-// into those it manages, and the API keys the user types once, which agents get as environment variables
-// when they start. Only the macOS app exposes this API; the web app shows the settings button only when it
-// exists.
+// into those it manages and the connectors (MCP servers) it writes into its Claude ones, and the API keys the
+// user types once, which agents get as environment variables when they start. Only the macOS app exposes
+// this API; the web app shows the settings button only when it exists.
 
 import type {SoloCrewProviderId} from '@fluxer/desktop_ipc/src/SoloCrewProviders';
 
@@ -68,6 +68,15 @@ export const SOLOCREW_CHANNELS = {
 	github: 'solocrew:github',
 	workspaceSync: 'solocrew:workspace-sync',
 	connectWorkspace: 'solocrew:connect-workspace',
+	connectors: 'solocrew:connectors',
+	addConnector: 'solocrew:add-connector',
+	removeConnector: 'solocrew:remove-connector',
+	adoptConnector: 'solocrew:adopt-connector',
+	startConnectorLogin: 'solocrew:start-connector-login',
+	openConnectorLogin: 'solocrew:open-connector-login',
+	pasteConnectorLogin: 'solocrew:paste-connector-login',
+	connectorLoginStatus: 'solocrew:connector-login-status',
+	cancelConnectorLogin: 'solocrew:cancel-connector-login',
 } as const;
 
 /** What the user installs; the macOS app fetches bun itself when the Mac has none. */
@@ -851,6 +860,106 @@ export interface SoloCrewKeyChange {
 	readonly reason: string | null;
 }
 
+/** How Claude Code reaches an MCP server: over HTTP, server-sent events, or a program it starts. */
+export type SoloCrewConnectorTransport = 'http' | 'sse' | 'stdio';
+
+/**
+ * Whose a server a config reaches is: `solocrew`, in the name's list and written there by the app; `user`,
+ * one of the user's own user-scope servers; `plugin`, a plugin's; `claude.ai`, a connector of the
+ * config's claude.ai account.
+ */
+export type SoloCrewConnectorSource = 'solocrew' | 'user' | 'plugin' | 'claude.ai';
+
+/**
+ * What `claude mcp list` says of a server. `not-checked`: Claude Code didn't start it (a program, in a
+ * folder it doesn't trust). `pending-approval`: it waits for the user to approve it in Claude Code.
+ */
+export type SoloCrewConnectorStatus = 'connected' | 'needs-sign-in' | 'failed' | 'not-checked' | 'pending-approval';
+
+/** A server Claude Code reaches from a config, never its full address: that can hold a token. */
+export interface SoloCrewConnectorServer {
+	readonly name: string;
+	readonly source: SoloCrewConnectorSource;
+	/** With `plugin`, the plugin's name, else null. */
+	readonly plugin: string | null;
+	readonly transport: SoloCrewConnectorTransport;
+	/** An http or sse server's scheme and host, or the file name of a program's command. */
+	readonly host: string;
+	readonly status: SoloCrewConnectorStatus;
+	/** With `failed`, why, with any address and anything after a `?` or `#` taken out; else null. */
+	readonly reason: string | null;
+}
+
+/**
+ * A connector of a config name's list, as a config the app manages has it. `written`: there as the app
+ * writes it. `conflict`: a server of the user's own has its name there, which the app leaves. `missing`:
+ * not written there yet, or written as the list had it before; the next apply writes it.
+ */
+export interface SoloCrewConnectorEntry {
+	readonly name: string;
+	readonly transport: SoloCrewConnectorTransport;
+	/** As SoloCrewConnectorServer's `host`. */
+	readonly host: string;
+	/** The catalog ID it was added from, or null. */
+	readonly catalog: string | null;
+	readonly state: 'written' | 'conflict' | 'missing';
+	/** The keys (`${NAME}` in its address, command, args, headers or env) it needs, in name order. */
+	readonly keys: ReadonlyArray<string>;
+}
+
+/**
+ * The servers one config reaches on its Mac, and for a config the app manages, its name's list there
+ * (`connectors`, else null) and what of the list was skipped (`problems`, an entry that breaks its rules);
+ * or why they couldn't be read: ssh's or claude's last line.
+ */
+export type SoloCrewConnectors =
+	| {
+			readonly outcome: 'listed';
+			readonly servers: ReadonlyArray<SoloCrewConnectorServer>;
+			readonly connectors: ReadonlyArray<SoloCrewConnectorEntry> | null;
+			readonly problems: ReadonlyArray<string>;
+	  }
+	| {readonly outcome: 'unreachable' | 'failed'; readonly reason: string};
+
+/**
+ * What to add to a config name's list: a catalog connector (`variable`, its blank's value, when it has
+ * one), or text, read and never run: an https address, a JSON server entry as Claude Code's mcpServers
+ * holds them, or one `claude mcp add …` line. `name` names a connector the text doesn't.
+ */
+export type SoloCrewConnectorInput =
+	| {readonly catalog: string; readonly variable?: string}
+	| {readonly text: string; readonly name?: string};
+
+/**
+ * A list changed and applied, with what each Mac's apply came to; or why it wasn't changed. One exception: an
+ * adoption whose record couldn't be written there is `refused` with its entry on the list already, unapplied;
+ * adopting it again records it, so the window reads the list again after a refused adoption.
+ */
+export type SoloCrewConnectorChange =
+	| {readonly outcome: 'saved'; readonly applied: ReadonlyArray<SoloCrewConfigApplied>}
+	| {readonly outcome: 'refused'; readonly reason: string};
+
+/** A sign-in begun: the address to open in the browser, and the port its redirect comes back to. */
+export interface SoloCrewConnectorLogin {
+	readonly loginId: string;
+	readonly url: string;
+	readonly port: number;
+	/**
+	 * On a device whose port couldn't be listened on here: the window asks for the address the browser shows
+	 * after authorizing, for `pasteConnectorLogin`.
+	 */
+	readonly needsPaste: boolean;
+}
+
+/**
+ * A sign-in's state. `signed-in`: claude ended well; the connectors read again say so. `failed`: claude's
+ * last line, or ssh's, says why. `expired`: not done in 10 minutes.
+ */
+export interface SoloCrewConnectorLoginStatus {
+	readonly state: 'waiting' | 'signed-in' | 'failed' | 'cancelled' | 'expired';
+	readonly reason: string | null;
+}
+
 /** What removing a device did. */
 export interface SoloCrewRemoval {
 	/** The devices left. */
@@ -993,7 +1102,10 @@ export interface SoloCrewDesktopAPI {
 	 * when the SoloCrew folder is no longer the one the text was edited for.
 	 */
 	saveConfigInstructions(save: SoloCrewInstructionsSave): Promise<SoloCrewInstructionsSaved>;
-	/** Writes a name's instructions and skills into its configs, every platform's, on one Mac or on every one. */
+	/**
+	 * Writes a name's instructions and skills into its configs, every platform's, and its connectors into its
+	 * Claude configs, on one Mac or on every one.
+	 */
 	applyConfig(name: string, options?: SoloCrewApplyOptions): Promise<ReadonlyArray<SoloCrewConfigApplied>>;
 	/** The names of the keys this Mac holds, never a value. */
 	keys(): Promise<ReadonlyArray<string>>;
@@ -1033,6 +1145,22 @@ export interface SoloCrewDesktopAPI {
 	 * the default one.
 	 */
 	connectWorkspace(repository?: string): Promise<SoloCrewConnect>;
+	/** The servers one config (one `configs` lists) reaches on its Mac, with its name's list there when managed. */
+	connectors(device: SoloCrewDevice, config: string): Promise<SoloCrewConnectors>;
+	/** Adds a connector to a config name's list, then applies the name's configs. */
+	addConnector(name: string, input: SoloCrewConnectorInput): Promise<SoloCrewConnectorChange>;
+	/** Takes a connector off a config name's list, then applies the name's configs, so it goes from each. */
+	removeConnector(name: string, connector: string): Promise<SoloCrewConnectorChange>;
+	/** Puts a server of the user's own in a managed config into its name's list, recorded as the app's there. */
+	adoptConnector(device: SoloCrewDevice, config: string, server: string): Promise<SoloCrewConnectorChange>;
+	/** Starts Claude Code's sign-in to a server of a config; fails with claude's or ssh's last line. */
+	startConnectorLogin(device: SoloCrewDevice, config: string, server: string): Promise<SoloCrewConnectorLogin>;
+	/** Opens a waiting sign-in's address in the browser. */
+	openConnectorLogin(loginId: string): Promise<void>;
+	/** Hands a sign-in the address the browser showed after authorizing; refused unless it is its redirect. */
+	pasteConnectorLogin(loginId: string, url: string): Promise<SoloCrewConnectorLoginStatus>;
+	connectorLoginStatus(loginId: string): Promise<SoloCrewConnectorLoginStatus>;
+	cancelConnectorLogin(loginId: string): Promise<SoloCrewConnectorLoginStatus>;
 }
 
 // fork: the SoloCrew folder's sync with a private GitHub repository (SoloCrewSync).
