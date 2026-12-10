@@ -156,8 +156,8 @@ export const DeviceStewardForm = observer(({desktop, state, onState, onBack}: De
 
 	const create = async () => {
 		if (!ready || device === null || claudeConfig === null || ownerId === null || crewId === null) return;
-		await withSignedInPost(ownerId, (post, signedInApiUrl) =>
-			deviceStewardSetup.create(post, desktop, {
+		await withSignedInPost(ownerId, (post, signedInApiUrl, _patch, _remove, put) =>
+			deviceStewardSetup.create(post, put, desktop, {
 				device,
 				name: trimmed,
 				nameTyped: typedName !== null,

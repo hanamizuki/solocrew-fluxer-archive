@@ -366,8 +366,13 @@ describe('setUpAgent', () => {
 		const server = fakeServer();
 		await setUpAgent(server.post, server.patch, fakeDesktop(), {...request, chatMode: 'forum'});
 		const channel = server.requests.find(({path}) => path === '/guilds/300/channels');
-		assert.deepStrictEqual(channel?.body, agentChannelBody('Writer', 'forum', '200'));
-		assert.partialDeepStrictEqual(channel?.body, {type: 15, default_auto_archive_duration: 10080});
+		// The crew sees it, unlike a Steward's channel: only the bot's own overwrite.
+		assert.deepStrictEqual(channel?.body, {
+			name: 'Writer',
+			type: 15,
+			default_auto_archive_duration: 10080,
+			permission_overwrites: [{id: '200', type: 1, allow: AGENT_CHANNEL_ALLOW}],
+		});
 	});
 
 	it('makes a text channel for a direct or thread agent, with the thread permissions in the bot’s overwrite', async () => {

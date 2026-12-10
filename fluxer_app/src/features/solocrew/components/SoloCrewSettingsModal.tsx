@@ -52,6 +52,7 @@ import {
 	removeWhile,
 	type SpritePatch,
 	type SpritePost,
+	type SpritePut,
 	type SpriteRemove,
 	setUpSprite,
 	spriteApiUrl,
@@ -95,10 +96,11 @@ type SettingsTab = 'folder' | 'sprite' | 'agents' | 'devices';
 const NEW_COMMUNITY = 'new';
 const STATUS_POLL_MS = 5000;
 
-// The agents and Stewards whose new bot no try has added to their crew yet, kept in the app's storage
-// outside any account's, so a restart or signing out still finishes them; here, as the app's storage
-// doesn't load outside the app, where the setup's own modules are tested. Written at once, not after the
-// usual delay: a try marks one before the Mac app saves its new bot's token.
+// The agents and Stewards whose new bot no try has added to their crew (or, a Steward's, let into its
+// channel) yet, kept in the app's storage outside any account's, so a restart or signing out still
+// finishes them; here, as the app's storage doesn't load outside the app, where the setup's own modules
+// are tested. Written at once, not after the usual delay: a try marks one before the Mac app saves its
+// new bot's token.
 // ponytail: the write is queued, not awaited, a server round trip before that token is saved, so a crash
 // in between loses the mark; keep the mark with the Mac app's record if that ever matters.
 void makePersistent(newBots, AppStorageKey.SOLOCREW_BOTS_TO_ADD, ['botsToAdd'], {
@@ -216,13 +218,19 @@ export function currentAccount(): {ownerId: string | null; apiUrl: string} {
 }
 
 /**
- * Runs `work` with a post, a patch and a delete bound to the account and server signed in now: once
- * either changes, or an account switch starts, they send nothing more. Does nothing while an account
- * switch is under way.
+ * Runs `work` with a post, a patch, a delete and a put bound to the account and server signed in now:
+ * once either changes, or an account switch starts, they send nothing more. Does nothing while an
+ * account switch is under way.
  */
 export async function withSignedInPost(
 	ownerId: string,
-	work: (post: SpritePost, apiUrl: string, patch: SpritePatch, remove: SpriteRemove) => Promise<unknown>,
+	work: (
+		post: SpritePost,
+		apiUrl: string,
+		patch: SpritePatch,
+		remove: SpriteRemove,
+		put: SpritePut,
+	) => Promise<unknown>,
 ): Promise<void> {
 	const apiUrl = currentApiUrl();
 	let ticket: AccountScopedWorkTicket;
@@ -241,8 +249,16 @@ export async function withSignedInPost(
 	const patch: SpritePatch = async <T,>(path: string, body: Record<string, unknown>) =>
 		(await http.patch<T>(path, {body, suppressContentBlockedModal: true})).body;
 	const remove: SpriteRemove = async (path) => (await http.delete(path)).body;
+	const put: SpritePut = async <T,>(path: string, body: Record<string, unknown>) =>
+		(await http.put<T>(path, {body})).body;
 	try {
-		await work(postWhile(post, signedIn), apiUrl, postWhile(patch, signedIn), removeWhile(remove, signedIn));
+		await work(
+			postWhile(post, signedIn),
+			apiUrl,
+			postWhile(patch, signedIn),
+			removeWhile(remove, signedIn),
+			postWhile(put, signedIn),
+		);
 	} finally {
 		ticket.dispose();
 	}
@@ -1575,11 +1591,12 @@ const SpriteSetupView = observer(({desktop, state, onState, picked, onPick}: Set
 
 	const create = async () => {
 		if (!ready || claudeConfig === null || ownerId === null) return;
-		await withSignedInPost(ownerId, (post, apiUrl) =>
+		await withSignedInPost(ownerId, (post, apiUrl, _patch, _remove, put) =>
 			spriteSetup.run(
 				(unsaved) =>
 					setUpSprite(
 						post,
+						put,
 						desktop,
 						{
 							claudeConfig,

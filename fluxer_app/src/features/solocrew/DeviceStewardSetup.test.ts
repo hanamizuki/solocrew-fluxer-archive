@@ -14,7 +14,13 @@ import {
 	stewardName,
 } from '@app/features/solocrew/DeviceStewardSetup';
 import {newBots} from '@app/features/solocrew/NewBots';
-import {agentChannelBody, isNameTaken, SPRITE_PERMISSIONS, type SpritePost} from '@app/features/solocrew/SpriteSetup';
+import {
+	AGENT_CHANNEL_ALLOW,
+	isNameTaken,
+	SPRITE_PERMISSIONS,
+	type SpritePost,
+	type SpritePut,
+} from '@app/features/solocrew/SpriteSetup';
 import type {
 	SoloCrewDeviceRecord,
 	SoloCrewDeviceSteward,
@@ -165,7 +171,10 @@ function fakeDesktop(
 	};
 }
 
-/** Answers like the API and remembers what it made; `failOnce` fails the first request to that path. */
+/**
+ * Answers like the API and remembers what it made, recording a PUT with the posts; `failOnce` fails the
+ * first request to that path.
+ */
 function fakeServer(options: {failOnce?: string} = {}) {
 	const requests: Array<{path: string; body: Record<string, unknown>}> = [];
 	const members = new Set<string>();
@@ -193,8 +202,13 @@ function fakeServer(options: {failOnce?: string} = {}) {
 		if (path === '/guilds/300/channels') return {id: String(400 + channels++)} as T;
 		throw new Error(`unexpected request ${path}`);
 	};
+	const put: SpritePut = async <T>(path: string, body: Record<string, unknown>): Promise<T> => {
+		requests.push({path, body});
+		return undefined as T;
+	};
 	return {
 		post,
+		put,
 		requests,
 		get bots() {
 			return bots;
@@ -204,6 +218,9 @@ function fakeServer(options: {failOnce?: string} = {}) {
 		},
 	};
 }
+
+/** For a try that never lets a new bot into a channel: one that does fails the test. */
+const noPut: SpritePut = async () => assert.fail('unexpected PUT');
 
 const device = (id: string, name: string): SoloCrewDeviceRecord => ({
 	id,
@@ -308,18 +325,29 @@ describe('DeviceStewardSetupState.offered', () => {
 });
 
 describe('setUpDeviceSteward', () => {
-	it('saves the Steward, makes its bot, adds it to the crew and gives it a text channel with its overwrite', async () => {
+	it('saves the Steward, makes its bot, adds it to the crew and gives it a private text channel', async () => {
 		const desktop = fakeDesktop();
 		const server = fakeServer();
-		const made = await setUpDeviceSteward(server.post, desktop, request);
+		const made = await setUpDeviceSteward(server.post, server.put, desktop, request);
 		assert.deepStrictEqual(server.requests, [
 			{path: '/oauth2/applications', body: {name: 'mini-steward', redirect_uris: []}},
 			{
 				path: '/oauth2/authorize/consent',
 				body: {client_id: '200', scope: 'bot', guild_id: '300', permissions: SPRITE_PERMISSIONS},
 			},
-			// As an agent's text channel: named after it, with the bot's member overwrite.
-			{path: '/guilds/300/channels', body: agentChannelBody('mini-steward', 'direct', '200')},
+			// A text channel named after it, as this Mac's Steward's: kept from the crew but for its owner and its bot.
+			{
+				path: '/guilds/300/channels',
+				body: {
+					name: 'mini-steward',
+					type: 0,
+					permission_overwrites: [
+						{id: '300', type: 0, deny: '1024'},
+						{id: '100', type: 1, allow: SPRITE_PERMISSIONS},
+						{id: '200', type: 1, allow: AGENT_CHANNEL_ALLOW},
+					],
+				},
+			},
 		]);
 		assert.partialDeepStrictEqual(made, {device: MINI, applicationId: '200', guildId: '300', channelId: '400'});
 		assert.strictEqual(made.hasToken, true);
@@ -349,10 +377,12 @@ describe('setUpDeviceSteward', () => {
 
 	it('continues a Steward by its ID without a second bot or channel', async () => {
 		const desktop = fakeDesktop();
-		await assert.rejects(setUpDeviceSteward(fakeServer({failOnce: '/guilds/300/channels'}).post, desktop, request));
+		await assert.rejects(
+			setUpDeviceSteward(fakeServer({failOnce: '/guilds/300/channels'}).post, noPut, desktop, request),
+		);
 		const [unfinished] = desktop.stewards.values();
 		const server = fakeServer();
-		const made = await setUpDeviceSteward(server.post, desktop, request, {id: unfinished.id});
+		const made = await setUpDeviceSteward(server.post, server.put, desktop, request, {id: unfinished.id});
 		assert.deepStrictEqual(
 			server.requests.map(({path}) => path),
 			['/oauth2/authorize/consent', '/guilds/300/channels'],
@@ -374,7 +404,7 @@ describe('setUpDeviceSteward', () => {
 		const bot = {applicationId: '250', botId: '250', token: '250.kept', ownerId: '100', apiUrl: API_URL};
 		let replayed = 0;
 		const onReplayed = () => replayed++;
-		const made = await setUpDeviceSteward(fakeServer().post, desktop, request, {
+		const made = await setUpDeviceSteward(fakeServer().post, noPut, desktop, request, {
 			unsaved: {id: other.id, ...bot},
 			stewards: [other],
 			onReplayed,
@@ -383,7 +413,7 @@ describe('setUpDeviceSteward', () => {
 		assert.partialDeepStrictEqual(made, {device: MINI, channelId: '400'});
 		// Refused, it doesn't hold this Steward up: it is let go.
 		refusing = true;
-		const again = await setUpDeviceSteward(fakeServer().post, desktop, request, {
+		const again = await setUpDeviceSteward(fakeServer().post, noPut, desktop, request, {
 			id: made.id,
 			unsaved: {id: other.id, guildId: '300', ownerId: '100', apiUrl: API_URL},
 			stewards: [...desktop.stewards.values()],
@@ -415,7 +445,7 @@ describe('setUpDeviceSteward', () => {
 		assert.ok(known !== undefined);
 		// Its token was lost and a try made it another bot that never reached its crew.
 		const kept = {id: other.id, applicationId: '250', botId: '250', token: '250.kept', ownerId: '100', apiUrl: API_URL};
-		await setUpDeviceSteward(fakeServer().post, desktop, request, {unsaved: kept, stewards: [known]});
+		await setUpDeviceSteward(fakeServer().post, noPut, desktop, request, {unsaved: kept, stewards: [known]});
 		assert.strictEqual(desktop.stewards.get(other.id)?.applicationId, '240');
 	});
 });
@@ -426,10 +456,10 @@ describe('DeviceStewardSetupState', () => {
 			const creation = new DeviceStewardSetupState();
 			const desktop = fakeDesktop();
 			const server = fakeServer({failOnce: path});
-			assert.strictEqual(await creation.create(server.post, desktop, request), false);
+			assert.strictEqual(await creation.create(server.post, server.put, desktop, request), false);
 			assert.notStrictEqual(creation.setup.error, null);
 			assert.strictEqual(creation.created, null);
-			assert.strictEqual(await creation.create(server.post, desktop, request), true);
+			assert.strictEqual(await creation.create(server.post, server.put, desktop, request), true);
 			assert.strictEqual(server.bots, 1);
 			assert.strictEqual(server.channels, 1);
 			assert.strictEqual(desktop.stewards.size, 1);
@@ -444,7 +474,7 @@ describe('DeviceStewardSetupState', () => {
 		const creation = new DeviceStewardSetupState();
 		const desktop = fakeDesktop({failSave: (update) => failing && update.token !== undefined});
 		const server = fakeServer();
-		assert.strictEqual(await creation.create(server.post, desktop, request), false);
+		assert.strictEqual(await creation.create(server.post, server.put, desktop, request), false);
 		assert.match(creation.setup.error ?? '', /^Could not save the Steward on this Mac: disk full\.$/);
 		assert.deepStrictEqual(
 			server.requests.map(({path}) => path),
@@ -455,7 +485,7 @@ describe('DeviceStewardSetupState', () => {
 			applicationId: '200',
 		});
 		failing = false;
-		assert.strictEqual(await creation.create(server.post, desktop, request), true);
+		assert.strictEqual(await creation.create(server.post, server.put, desktop, request), true);
 		assert.strictEqual(server.bots, 1);
 		assert.partialDeepStrictEqual(creation.created, {applicationId: '200', hasToken: true, channelId: '400'});
 	});
@@ -465,7 +495,7 @@ describe('DeviceStewardSetupState', () => {
 		const creation = new DeviceStewardSetupState();
 		const desktop = fakeDesktop({failStart: () => failing});
 		const server = fakeServer();
-		assert.strictEqual(await creation.create(server.post, desktop, request), false);
+		assert.strictEqual(await creation.create(server.post, server.put, desktop, request), false);
 		// Set up now, it is still the one Try again continues there, and its device stays offered.
 		const {stewards} = await desktop.state();
 		assert.deepStrictEqual(
@@ -474,7 +504,7 @@ describe('DeviceStewardSetupState', () => {
 		);
 		const requests = server.requests.length;
 		failing = false;
-		assert.strictEqual(await creation.create(server.post, desktop, request), true);
+		assert.strictEqual(await creation.create(server.post, server.put, desktop, request), true);
 		assert.deepStrictEqual(
 			server.requests.slice(requests).map(({path}) => path),
 			['/oauth2/authorize/consent'],
@@ -487,17 +517,17 @@ describe('DeviceStewardSetupState', () => {
 		const creation = new DeviceStewardSetupState();
 		const desktop = fakeDesktop();
 		const server = fakeServer({failOnce: '/oauth2/authorize/consent'});
-		assert.strictEqual(await creation.create(server.post, desktop, request), false);
+		assert.strictEqual(await creation.create(server.post, server.put, desktop, request), false);
 		const requests = server.requests.length;
-		assert.strictEqual(await creation.create(server.post, desktop, {...request, name: 'renamed'}), false);
+		assert.strictEqual(await creation.create(server.post, server.put, desktop, {...request, name: 'renamed'}), false);
 		assert.match(creation.setup.error ?? '', /already made as mini-steward/u);
 		assert.strictEqual(server.requests.length, requests);
 		// Before its bot is made, another name is the Steward's.
 		const renamed = new DeviceStewardSetupState();
 		const before = fakeDesktop();
 		const failing = fakeServer({failOnce: '/oauth2/applications'});
-		assert.strictEqual(await renamed.create(failing.post, before, request), false);
-		assert.strictEqual(await renamed.create(failing.post, before, {...request, name: 'mini'}), true);
+		assert.strictEqual(await renamed.create(failing.post, failing.put, before, request), false);
+		assert.strictEqual(await renamed.create(failing.post, failing.put, before, {...request, name: 'mini'}), true);
 		assert.strictEqual(before.stewards.size, 1);
 		assert.partialDeepStrictEqual(renamed.created, {name: 'mini'});
 	});
@@ -505,13 +535,18 @@ describe('DeviceStewardSetupState', () => {
 	it('stops a Steward whose token was lost before giving it another bot', async () => {
 		const desktop = fakeDesktop();
 		const server = fakeServer();
-		assert.strictEqual(await new DeviceStewardSetupState().create(server.post, desktop, request), true);
+		assert.strictEqual(await new DeviceStewardSetupState().create(server.post, server.put, desktop, request), true);
 		const [made] = desktop.stewards.values();
 		desktop.stewards.set(made.id, {...made, hasToken: false}); // Its .env went missing while it ran.
-		assert.strictEqual(await new DeviceStewardSetupState().create(server.post, desktop, request), true);
+		assert.strictEqual(await new DeviceStewardSetupState().create(server.post, server.put, desktop, request), true);
 		assert.deepStrictEqual(desktop.stopped, [made.id]);
 		assert.partialDeepStrictEqual(desktop.stewards.get(made.id), {applicationId: '201', hasToken: true});
 		assert.strictEqual(server.channels, 1);
+		// No second channel: the new bot gets the bot's overwrite on the one it has, which the crew can't see.
+		assert.deepStrictEqual(server.requests.at(-1), {
+			path: '/channels/400/permissions/201',
+			body: {type: 1, allow: AGENT_CHANNEL_ALLOW},
+		});
 	});
 
 	it('still finishes a Steward whose new bot never joined its crew, after a try on another device and a restart', async () => {
@@ -520,10 +555,10 @@ describe('DeviceStewardSetupState', () => {
 		desktop.stewards.set('mini', steward({id: 'mini', applicationId: '199', botId: '199', hasToken: false}));
 		const server = fakeServer({failOnce: '/oauth2/authorize/consent'});
 		const creation = new DeviceStewardSetupState();
-		assert.strictEqual(await creation.create(server.post, desktop, request), false);
+		assert.strictEqual(await creation.create(server.post, server.put, desktop, request), false);
 		// Saved with its new bot, it looks set up; then a try on another device is the one the last try saved.
 		const studio = {...request, device: STUDIO, name: 'studio-steward'};
-		assert.strictEqual(await creation.create(server.post, desktop, studio), true);
+		assert.strictEqual(await creation.create(server.post, server.put, desktop, studio), true);
 		// A restart forgets the window's memory, but not what the app's storage kept (newBots).
 		const restarted = new DeviceStewardSetupState();
 		const {stewards} = await desktop.state();
@@ -533,11 +568,11 @@ describe('DeviceStewardSetupState', () => {
 			[MINI],
 		);
 		const requests = server.requests.length;
-		assert.strictEqual(await restarted.create(server.post, desktop, request), true);
-		// Only the invite again, for the bot made the first time.
+		assert.strictEqual(await restarted.create(server.post, server.put, desktop, request), true);
+		// Only the invite again, for the bot made the first time, and its overwrite on the Steward's channel.
 		assert.deepStrictEqual(
-			server.requests.slice(requests).map(({path, body}) => `${path} ${body.client_id}`),
-			['/oauth2/authorize/consent 200'],
+			server.requests.slice(requests).map(({path, body}) => `${path} ${body.client_id ?? body.allow}`),
+			['/oauth2/authorize/consent 200', `/channels/400/permissions/200 ${AGENT_CHANNEL_ALLOW}`],
 		);
 		assert.deepStrictEqual(newBots.botsToAdd, []);
 		assert.deepStrictEqual(restarted.offered(devices, (await desktop.state()).stewards, request), []);
@@ -546,10 +581,10 @@ describe('DeviceStewardSetupState', () => {
 	it('leaves another account’s Steward on the device alone', async () => {
 		const desktop = fakeDesktop();
 		const server = fakeServer({failOnce: '/oauth2/applications'});
-		assert.strictEqual(await new DeviceStewardSetupState().create(server.post, desktop, request), false);
+		assert.strictEqual(await new DeviceStewardSetupState().create(server.post, server.put, desktop, request), false);
 		const other = new DeviceStewardSetupState();
 		const asked = {...request, ownerId: '101', ownerName: 'someone-else'};
-		assert.strictEqual(await other.create(server.post, desktop, asked), false);
+		assert.strictEqual(await other.create(server.post, server.put, desktop, asked), false);
 		assert.match(other.setup.error ?? '', /That device has a Steward already/);
 		assert.strictEqual(server.bots, 0);
 	});

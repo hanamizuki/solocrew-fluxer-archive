@@ -616,6 +616,83 @@ void main() {
     );
   });
 
+  testWidgets(
+    "finds a renamed Steward's private channel before one named after it",
+    (WidgetTester tester) async {
+      final FluxerDatabase database = await _seed();
+      // Someone's channel has the Steward's new name, and comes first; the Mac
+      // keeps the Steward's #steward from the crew but for its owner and bot.
+      await _channel(database, '121', 'atlas');
+      await _channel(
+        database,
+        '122',
+        'steward',
+        position: 1,
+        overwrites: jsonEncode(<Map<String, Object>>[
+          <String, Object>{
+            'id': _crew,
+            'type': 0,
+            'allow': '0',
+            'deny': '$_viewChannel',
+          },
+          <String, Object>{
+            'id': '900',
+            'type': 1,
+            'allow': '$_agentPermissions',
+            'deny': '0',
+          },
+          <String, Object>{
+            'id': _steward,
+            'type': 1,
+            'allow': '${_agentPermissions | 1 << 35 | 1 << 38}',
+            'deny': '0',
+          },
+        ]),
+      );
+      final GoRouter router = await _pump(
+        tester,
+        database: database,
+        client: _soleBot(_steward, 'Atlas'),
+      );
+      await tester.tap(find.text('Atlas'));
+      await tester.pump();
+      expect(
+        router.routeInformationProvider.value.uri.path,
+        '/channels/$_crew/122',
+      );
+    },
+  );
+
+  testWidgets(
+    "keeps an older Steward's #steward before a channel granted to it by hand",
+    (WidgetTester tester) async {
+      final FluxerDatabase database = await _seed();
+      // Someone let the Steward read and write in another channel, listed
+      // first, without the thread permissions the Mac's overwrite has; its
+      // #steward, made before the Mac kept it private, has no overwrite.
+      await _channel(
+        database,
+        '121',
+        'ops',
+        position: -1,
+        overwrites: jsonEncode(<Map<String, Object>>[
+          <String, Object>{
+            'id': _steward,
+            'type': 1,
+            'allow': '$_agentPermissions',
+            'deny': '0',
+          },
+        ]),
+      );
+      await _pump(tester, database: database, client: _stewardOnly());
+
+      expect(
+        find.text('${testL10n.statusOffline} · Garden · #steward'),
+        findsOneWidget,
+      );
+    },
+  );
+
   testWidgets('still skips a voice channel named after the bot', (
     WidgetTester tester,
   ) async {
