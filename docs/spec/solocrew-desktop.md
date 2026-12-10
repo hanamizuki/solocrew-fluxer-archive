@@ -718,9 +718,10 @@ gets isn't this server's, so the token never goes to Discord), `home_channels` a
 (no mention needed in the bot's own channel, its threads and forum posts; answers in the channel or
 in a thread per message) and `thread_history_messages` (a new session in a thread gets the thread's
 earlier messages). In its own channel only its owner talks to it, without mentioning it; in any
-other channel the bot can read it answers its owner's mention every time, unlike a Claude agent,
-which answers in its own channel only; and it answers its owner's direct messages too. For now it
-runs on this Mac only.
+other channel the bot can read, unlike a Claude agent, which answers in its own channel only, it
+answers its owner's mention in a new thread it makes from that message (in place when the message
+is already in a thread), and doesn't answer when it can't make that thread (it has no permission
+there); and it answers its owner's direct messages too. For now it runs on this Mac only.
 
 - Records: an agent's `harness` is `claude`, `codex`, `grok` or `antigravity` (the config
   platforms, see Configs), and every one but `claude` runs through OpenAB; a record without it, or
@@ -757,9 +758,12 @@ runs on this Mac only.
     pinned to `2.13.0`, which runs under the `bun` SoloCrew makes sure of for Claude's plugin (see
     Running the Steward), with a `bunfig.toml` of its own and no `.env` loading: OpenAB runs it in
     the main folder, and `bun` would otherwise load that folder's `.env` files and its
-    `bunfig.toml`. That `bun` installs it (`bun add --exact`) in a folder of its own, given a
-    `package.json` first so `bun` never installs into one it finds above, and it is kept once its
-    `--version` answers and the Codex it carries runs; the user's `codex` only signs a config in.
+    `bunfig.toml`. It starts the Codex it carries directly, its Apple-silicon binary, which
+    `CODEX_PATH` names, not through a second `bun`, which, without those flags, would load the main
+    folder's `.env` files and `bunfig.toml`. That `bun` installs it (`bun add --exact`) in a folder
+    of its own, given a `package.json` first so `bun` never installs into one it finds above, and it
+    is kept once its `--version` answers and the Codex at that path runs; the user's `codex` only
+    signs a config in.
   - The CLIs (`agy`, `grok`, `codex`) are the user's, found as Configs finds them. One missing fails
     the start with `missing-tools`, naming it, as a missing tmux does.
 - Starting: the same window machinery as a Claude agent's: a window in the `solocrew` session named
@@ -782,8 +786,9 @@ runs on this Mac only.
   absolute path (for Codex, `bun` with codex-acp's `bunfig.toml`, `--no-env-file` and its entry
   point, all through `current`), its ACP arguments (`acp --stdio`
   for `agy`, `agent stdio` for Grok) and the main folder; `[agent.env]` with the config's
-  environment (see Configs) and `HOME`: the account's own for Codex and Grok, the config folder for
-  `agy`; and `[pool] max_sessions`. Every value is written as an escaped TOML string, with `$` as
+  environment (see Configs), `HOME`: the account's own for Codex and Grok, the config folder for
+  `agy`, and for Codex `CODEX_PATH`, the Codex codex-acp carries, through `current`; and
+  `[pool] max_sessions`. Every value is written as an escaped TOML string, with `$` as
   `\u0024`: OpenAB replaces each `${NAME}` in the raw text of its config with that variable before
   parsing it, so a folder with such a name can't bring a variable, the token included, into the
   file; it also reads an `[agent.env]` value that is all `${NAME}` from its environment, and no

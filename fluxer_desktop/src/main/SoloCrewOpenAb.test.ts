@@ -181,10 +181,12 @@ describe('openab.toml', () => {
 			'--no-env-file',
 			`${codexAcp.folder}/node_modules/@agentclientprotocol/codex-acp/dist/index.js`,
 		];
+		// And the Codex it carries, which codex-acp then starts itself, not through a second bun without those flags.
+		const codexPath = `${codexAcp.folder}/node_modules/@openai/codex-darwin-arm64/vendor/aarch64-apple-darwin/bin/codex`;
 		expect(openAbAgent('codex', '/opt/homebrew/bin/codex', codexAcp, home, folder('codex'))).toEqual({
 			command: '/opt/homebrew/bin/bun',
 			args: bunArgs,
-			env: {HOME: home, CODEX_HOME: folder('codex')},
+			env: {HOME: home, CODEX_HOME: folder('codex'), CODEX_PATH: codexPath},
 		});
 		expect(() => openAbAgent('codex', '/opt/homebrew/bin/codex', null, home, folder('codex'))).toThrow(/codex-acp/);
 		const toml = openAbToml({
@@ -193,7 +195,7 @@ describe('openab.toml', () => {
 			...openAbAgent('codex', 'codex', codexAcp, home, folder('codex')),
 		});
 		expect(toml).toContain(
-			`[agent]\ncommand = "/opt/homebrew/bin/bun"\nargs = ["${bunArgs.join('", "')}"]\nworking_dir = "${values.workingDir}"\n\n[agent.env]\nHOME = "${home}"\nCODEX_HOME = "${folder('codex')}"\n`,
+			`[agent]\ncommand = "/opt/homebrew/bin/bun"\nargs = ["${bunArgs.join('", "')}"]\nworking_dir = "${values.workingDir}"\n\n[agent.env]\nHOME = "${home}"\nCODEX_HOME = "${folder('codex')}"\nCODEX_PATH = "${codexPath}"\n`,
 		);
 	});
 
@@ -368,10 +370,11 @@ describe('installing the tools', () => {
 	it('installs codex-acp with bun into a folder of its own, once, with a bunfig of its own', async () => {
 		const paths = home();
 		// Plays bun: --config and --no-env-file come first, and as bun does it ends on a --config file that
-		// isn't there; `add` makes the package where it runs, and the entry point answers --version, and `cli -V`
-		// for the Codex it carries.
+		// isn't there; `add` makes the package where it runs, with the Codex it carries, and the entry point
+		// answers --version, and `cli -V` only by running the Codex CODEX_PATH names, as codex-acp does.
 		const bun = path.join(scratch, 'bun');
 		const log = path.join(scratch, 'bun.log');
+		const codexBin = 'node_modules/@openai/codex-darwin-arm64/vendor/aarch64-apple-darwin/bin';
 		writeFileSync(
 			bun,
 			[
@@ -388,11 +391,14 @@ describe('installing the tools', () => {
 				'  [ -f package.json ] && [ -f bunfig.toml ] || exit 3',
 				'  mkdir -p node_modules/@agentclientprotocol/codex-acp/dist',
 				`  printf '%s\\n' 'console.log("@agentclientprotocol/codex-acp ${CODEX_ACP.version}")' > node_modules/@agentclientprotocol/codex-acp/dist/index.js`,
+				`  mkdir -p ${codexBin}`,
+				`  printf '%s\\n' '#!/bin/sh' '[ "$1" = -V ] && echo "codex-cli 0.172.0"' > ${codexBin}/codex`,
+				`  chmod +x ${codexBin}/codex`,
 				'  exit 0',
 				'fi',
 				'[ -f "$1" ] && grep -q codex-acp "$1" || exit 1',
 				'[ "$2" = --version ] && { echo "@agentclientprotocol/codex-acp 2.13.0"; exit 0; }',
-				'[ "$2 $3" = "cli -V" ] && { echo "codex-cli 0.172.0"; exit 0; }',
+				'[ "$2 $3" = "cli -V" ] && exec "$CODEX_PATH" -V',
 				'exit 1',
 				'',
 			].join('\n'),

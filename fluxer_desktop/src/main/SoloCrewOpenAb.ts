@@ -78,6 +78,16 @@ export type OpenAbRelease = {readonly [K in keyof typeof OPENAB_RELEASE]: string
  */
 export const CODEX_ACP = {name: '@agentclientprotocol/codex-acp', version: '2.13.0'} as const;
 const CODEX_ACP_ENTRY = ['node_modules', '@agentclientprotocol', 'codex-acp', 'dist', 'index.js'];
+/** The Codex codex-acp carries, its Apple-silicon binary, where bun installs it beside codex-acp (openAbAgent). */
+const CODEX_BINARY = [
+	'node_modules',
+	'@openai',
+	'codex-darwin-arm64',
+	'vendor',
+	'aarch64-apple-darwin',
+	'bin',
+	'codex',
+];
 /** The bunfig.toml installed with codex-acp, which bun reads in place of the main folder's (codexAcpArgs). */
 const BUNFIG_FILE = 'bunfig.toml';
 
@@ -184,7 +194,10 @@ export interface OpenAbConfig {
 	readonly args: ReadonlyArray<string>;
 	/** The main folder. */
 	readonly workingDir: string;
-	/** What the CLI runs with besides HOME, PATH and USER, which OpenAB passes on: its config folder's. */
+	/**
+	 * What the CLI runs with besides HOME, PATH and USER, which OpenAB passes on: its config folder's, and for
+	 * Codex the Codex codex-acp starts (CODEX_PATH).
+	 */
 	readonly env: Readonly<Record<string, string>>;
 	readonly maxSessions: number;
 }
@@ -246,7 +259,8 @@ export interface CodexAcp {
 /**
  * What bun runs codex-acp in `folder` with: the bunfig.toml installed beside it and no .env file, then its entry
  * point. bun otherwise loads the .env files of the folder it runs in and runs the preloads of that folder's
- * bunfig.toml, and OpenAB runs it in the main folder.
+ * bunfig.toml, and OpenAB runs it in the main folder. They hold for this bun only, not for one it starts, so
+ * codex-acp is also given the Codex to start directly (CODEX_PATH, openAbAgent).
  */
 function codexAcpArgs(folder: string): Array<string> {
 	return [`--config=${path.join(folder, BUNFIG_FILE)}`, '--no-env-file', path.join(folder, ...CODEX_ACP_ENTRY)];
@@ -267,7 +281,11 @@ export function openAbAgent(
 	const env = {HOME: homedir, ...platformEnvironment(harness, folder)};
 	if (harness !== 'codex') return {command: cli, args: ACP_ARGS[harness], env};
 	if (codexAcp === null) throw new Error('A Codex agent runs through codex-acp, which isn’t installed');
-	return {command: codexAcp.bun, args: codexAcpArgs(codexAcp.folder), env};
+	// codex-acp starts the Codex that CODEX_PATH names; without it, through a second bun running Codex's
+	// codex.js, in the main folder too and without codexAcpArgs' flags, so that bun would load the folder's
+	// .env files, whose values would reach Codex, and run its bunfig.toml's preloads.
+	const codexPath = path.join(codexAcp.folder, ...CODEX_BINARY);
+	return {command: codexAcp.bun, args: codexAcpArgs(codexAcp.folder), env: {...env, CODEX_PATH: codexPath}};
 }
 
 /**
@@ -362,8 +380,8 @@ export async function ensureOpenAb(
 /**
  * codex-acp, pinned, into tools/codex-acp/ with `bun` (`bun add --exact` in a folder of its own, with a
  * bunfig.toml that loads no .env file), kept once it answers --version with that version and the Codex it
- * carries runs, each run as the agent's (codexAcpArgs), so a release without its bunfig.toml is installed
- * again. Returns the folder it is in, through `current`.
+ * carries runs, at the path the agent's CODEX_PATH names, each run as the agent's (codexAcpArgs), so a release
+ * without its bunfig.toml or that Codex is installed again. Returns the folder it is in, through `current`.
  */
 export async function ensureCodexAcp(paths: SoloCrewPaths, bun: string, searchPath: string): Promise<string> {
 	const env = {...accountEnvironment(), PATH: searchPath};
@@ -371,7 +389,9 @@ export async function ensureCodexAcp(paths: SoloCrewPaths, bun: string, searchPa
 		const answer = await run(bun, [...codexAcpArgs(folder), '--version'], env, 30_000);
 		if (answer.code !== 0 || !answer.stdout.includes(CODEX_ACP.version)) return false;
 		// And the Codex it carries runs: `cli` hands it the rest, but codex-acp answers a --version there itself.
-		const codex = await run(bun, [...codexAcpArgs(folder), 'cli', '-V'], env, 30_000);
+		// By CODEX_PATH, as the agent's codex-acp starts it (openAbAgent), so this is the binary the agent runs.
+		const codexEnv = {...env, CODEX_PATH: path.join(folder, ...CODEX_BINARY)};
+		const codex = await run(bun, [...codexAcpArgs(folder), 'cli', '-V'], codexEnv, 30_000);
 		return codex.code === 0 && codex.stdout.startsWith('codex-cli');
 	};
 	const current = await ensureTool(paths, 'codex-acp', CODEX_ACP.version, runs, async (scratch) => {
