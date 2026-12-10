@@ -40,14 +40,17 @@ list comes from the server, so it is the same while the Mac that runs them is
 off: each bot's name and avatar, the crew it is in among the user's crews, its
 channel there and whether it is online. A bot's channel, in any of the crews it
 shares with the user, is first a text channel or forum named after it where an
-overwrite for the bot itself allows at least what the Mac's overwrite on an
-agent's or a Steward's channel allows; or else any text channel or forum with
-such an overwrite (so a channel the Mac made is found after a rename, even where
-everyone sees it, while a grant added by hand doesn't count); or else one only
-named after it, like an older Steward's `#steward`; or else one kept from
-everyone that its permission overwrites let the bot or one of its roles see. A
-name equal but for case comes before one that also differs in spaces or
-punctuation, and a bot in several crews is shown in the one with its channel.
+overwrite for the bot itself allows at least what the Mac's first agents got
+(view, send, read history, react, attach files and embed links); or else any
+text channel or forum where such an overwrite also allows starting public
+threads and sending in them, as the Mac's overwrite on an agent's or a
+Steward's channel does now (so a channel the Mac made is found after a rename,
+even where everyone sees it, while a grant added by hand seldom counts); or
+else one only named after it, like an older Steward's `#steward`; or else one
+with the shorter overwrite; or else one kept from everyone that its permission
+overwrites let the bot or one of its roles see. A name equal but for case comes
+before one that also differs in spaces or punctuation, and a bot in several
+crews is shown in the one with its channel.
 The Mac names this Mac's Steward's channel `#steward` whatever the Steward is
 called and gives it that overwrite, so a Steward set up under another name is
 found by its `#steward`, even when another channel has the Steward's name. A

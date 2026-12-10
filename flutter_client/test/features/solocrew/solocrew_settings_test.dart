@@ -663,6 +663,36 @@ void main() {
     },
   );
 
+  testWidgets(
+    "keeps an older Steward's #steward before a channel granted to it by hand",
+    (WidgetTester tester) async {
+      final FluxerDatabase database = await _seed();
+      // Someone let the Steward read and write in another channel, listed
+      // first, without the thread permissions the Mac's overwrite has; its
+      // #steward, made before the Mac kept it private, has no overwrite.
+      await _channel(
+        database,
+        '121',
+        'ops',
+        position: -1,
+        overwrites: jsonEncode(<Map<String, Object>>[
+          <String, Object>{
+            'id': _steward,
+            'type': 1,
+            'allow': '$_agentPermissions',
+            'deny': '0',
+          },
+        ]),
+      );
+      await _pump(tester, database: database, client: _stewardOnly());
+
+      expect(
+        find.text('${testL10n.statusOffline} · Garden · #steward'),
+        findsOneWidget,
+      );
+    },
+  );
+
   testWidgets('still skips a voice channel named after the bot', (
     WidgetTester tester,
   ) async {
