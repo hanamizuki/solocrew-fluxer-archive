@@ -10,12 +10,7 @@ import {mock, test} from 'node:test';
 import type {InstanceInfo} from '@app/features/auth/flow/instance_selector/InstanceDirectoryStorage';
 
 mock.module('@app/features/platform/types/Env', {
-	exports: {
-		IS_DEV: false,
-		MODE: 'production',
-		SOLOCREW_INSTANCE_URL: 'https://chat.example.com/api',
-		SOLOCREW_BUILD_COMMIT: null,
-	},
+	exports: {IS_DEV: false, SOLOCREW_INSTANCE_URL: 'https://chat.example.com/api'},
 });
 
 const {isOfficialInstanceInfo, resolveLocalDevelopmentInstance, shouldSaveKnownInstance} = await import(

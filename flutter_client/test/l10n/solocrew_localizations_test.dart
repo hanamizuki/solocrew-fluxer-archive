@@ -183,6 +183,13 @@ void main() {
         (FluxerLocalizations l) => l.instanceUrlPlaceholder,
         (FluxerLocalizations l) => l.instanceUrlHelper,
       ]) {
+        // The swap in a build with FLUXER_BASE_URL relies on every translation
+        // naming it as written.
+        expect(
+          message(upstream),
+          contains(InstanceConstants.defaultInstanceInputUrl),
+          reason: '$locale',
+        );
         if (input == null) {
           expect(message(branded), message(upstream), reason: '$locale');
         } else {

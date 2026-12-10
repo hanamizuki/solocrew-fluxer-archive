@@ -82,31 +82,41 @@ function instanceDomainOrigin(domain: string): string | null {
 	}
 }
 
-// fork: outside a development build, the picker's pinned row is the instance our build opens on
-// (SOLOCREW_INSTANCE_URL, fork/desktop-mac.sh). It is keyed as that instance's snapshot is and has no name of
-// its own, so once the app has reached the instance the row shows its product name and icon, as a recent
-// instance's row does.
 export function resolveLocalDevelopmentInstance(knownInstances: ReadonlyArray<InstanceInfo>): InstanceInfo | null {
-	const developmentUrl = globalThis.window?.electron?.localDevelopmentInstanceUrl;
-	const url = developmentUrl ?? SOLOCREW_INSTANCE_URL;
+	const url = globalThis.window?.electron?.localDevelopmentInstanceUrl;
 	if (url == null) {
-		return null;
+		// fork: outside a development build, the pinned row is the server our build opens on.
+		return resolveBuildInstance(knownInstances);
 	}
-	const ours = developmentUrl == null;
 	const domain = normalizeInstanceDomain(url);
 	const origin = instanceDomainOrigin(url);
-	const instanceKey = ours ? normalizeInstanceEndpoint(url, InstanceEndpointKind.API) : LOCAL_DEVELOPMENT_INSTANCE_KEY;
+	if (domain == null || origin == null) {
+		return null;
+	}
+	if (knownInstances.some((instance) => instanceDomainOrigin(instance.domain) === origin)) {
+		return null;
+	}
+	return {instanceKey: LOCAL_DEVELOPMENT_INSTANCE_KEY, domain, name: new URL(origin).host, lastUsed: 0};
+}
+
+// fork: the server our build opens on (SOLOCREW_INSTANCE_URL, fork/desktop-mac.sh), unless a recent row already
+// lists it. Its key is the one runtimeInstanceKey (InstanceSnapshotStore) gives that server's snapshot, and it has
+// no name of its own, so once the app has reached the server the row shows its product name and icon, as a recent
+// instance's row does.
+function resolveBuildInstance(knownInstances: ReadonlyArray<InstanceInfo>): InstanceInfo | null {
+	if (SOLOCREW_INSTANCE_URL == null) {
+		return null;
+	}
+	const domain = normalizeInstanceDomain(SOLOCREW_INSTANCE_URL);
+	const origin = instanceDomainOrigin(SOLOCREW_INSTANCE_URL);
+	const instanceKey = normalizeInstanceEndpoint(SOLOCREW_INSTANCE_URL, InstanceEndpointKind.API);
 	if (domain == null || origin == null || instanceKey == null) {
 		return null;
 	}
-	if (
-		knownInstances.some(
-			(instance) => instanceDomainOrigin(instance.domain) === origin || instance.instanceKey === instanceKey,
-		)
-	) {
-		return null;
-	}
-	return {instanceKey, domain, name: ours ? null : new URL(origin).host, lastUsed: 0};
+	const listed = knownInstances.some(
+		(instance) => instance.instanceKey === instanceKey || instanceDomainOrigin(instance.domain) === origin,
+	);
+	return listed ? null : {instanceKey, domain, name: null, lastUsed: 0};
 }
 
 function getDesktopKnownInstanceAPI(): DesktopKnownInstanceStorageAPI | null {

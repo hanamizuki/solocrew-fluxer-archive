@@ -267,19 +267,15 @@ void _resetTests() {
     );
     await tester.pumpAndSettle();
 
-    final bool buildDefault =
-        InstanceConstants.buildDefaultApiBaseUrl.isNotEmpty;
+    final String? input = buildDefaultInstanceInput;
     expect(
       testL10n.resetToDefaultInstance,
-      contains(buildDefault ? 'SoloCrew' : 'Fluxer'),
+      contains(input != null ? 'SoloCrew' : 'Fluxer'),
     );
     await tester.tap(find.text(testL10n.resetToDefaultInstance));
     await tester.pumpAndSettle();
     expect(selector.calls, <String>[
-      if (buildDefault)
-        'connect ${const InstanceEndpointNormalizer().describeApiEndpoint(InstanceConstants.buildDefaultApiBaseUrl)}'
-      else
-        'reset to Fluxer',
+      if (input != null) 'connect $input' else 'reset to Fluxer',
     ]);
   });
 }

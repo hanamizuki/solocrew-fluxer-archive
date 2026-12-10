@@ -34,11 +34,11 @@ upstream merges stay clean. Today they are:
   (`fluxer_app/scripts/BrandCompiledCatalogs.ts`, run after `lingui compile`); the
   default icons, favicons, logo, wordmark, avatars and the Mac menu bar icon are
   SoloCrew's; the Mac permission prompts name the app; a self-hosted instance doesn't
-  offer Fluxer's downloads or Android app, and the sign-in instance picker suggests the
-  server a build opens on and doesn't list Fluxer's hosted instance; and the client
-  information credits Fluxer next to the source link.
+  offer Fluxer's downloads or Android app, and the sign-in instance picker doesn't list
+  Fluxer's hosted instance; and the client information credits Fluxer next to the source
+  link.
   - The picker's official row stays hidden (`OFFERS_OFFICIAL_INSTANCE` in
-    `InstancePickerRows.tsx`); its pinned row is the server the build opens on instead.
+    `InstancePickerRows.tsx`).
 - Our server and the build's commit on the Mac (`fork: open our builds on our server, and
   show the build's commit`): `SOLOCREW_INSTANCE_URL`, compiled into the shell
   (`fluxer_desktop/scripts/build.mjs`) and the web app (`fluxer_app/rspack.config.mjs`),

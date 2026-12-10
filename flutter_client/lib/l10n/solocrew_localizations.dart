@@ -256,15 +256,12 @@ mixin SoloCrewProductName on FluxerLocalizations {
 String _rebrand(String message) =>
     message.replaceAll('Fluxer', InstanceConstants.defaultProductName);
 
-// Every translation of those two messages suggests fluxer.com as written.
-String _suggestBuildDefaultInstance(String message) =>
-    switch (buildDefaultInstanceInput) {
-      final String input => message.replaceAll(
-        InstanceConstants.defaultInstanceInputUrl,
-        input,
-      ),
-      null => message,
-    };
+// Every translation of those two messages suggests fluxer.com as written; a
+// build without a default instance keeps it.
+String _suggestBuildDefaultInstance(String message) => message.replaceAll(
+  InstanceConstants.defaultInstanceInputUrl,
+  buildDefaultInstanceInput ?? InstanceConstants.defaultInstanceInputUrl,
+);
 
 // Rebrands a message without touching the value put into it, so an instance
 // called "Fluxer Community" keeps its name.
