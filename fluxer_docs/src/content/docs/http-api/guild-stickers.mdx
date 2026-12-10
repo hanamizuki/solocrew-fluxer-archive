@@ -25,6 +25,8 @@ A sticker is an image a guild stores for its members to send with a message. Nam
 | available | boolean | Always `true`, for Discord client libraries |
 | user? | [partial user](/http-api/users/#partial-user-object) object | The account that uploaded the sticker, only on [List guild stickers](#list-guild-stickers) |
 
+Under [`/v10`](/http-api/#base-url), `tags` is one comma-separated string in every guild sticker object a response carries, as Discord sends it. Requests still take a list.
+
 ### Example
 
 ```json
