@@ -1259,6 +1259,11 @@ export const INSTRUCTIONS_STALE_DESCRIPTOR = msg({
 	comment:
 		'On a config’s page on the Configs tab, above Apply. {mac} is This Mac or a device’s name. Keep CLAUDE.md as it is: it is a file’s name.',
 });
+export const SKILLS_UNLINKED_DESCRIPTOR = msg({
+	message: 'Some of its skills on {mac} aren’t linked yet.',
+	comment:
+		'On a config’s page on the Configs tab, above Apply, which links them. {mac} is This Mac or a device’s name.',
+});
 export const INSTRUCTIONS_EDITED_DESCRIPTOR = msg({
 	message: 'Its CLAUDE.md on {mac} was changed outside SoloCrew, so SoloCrew left it as it is.',
 	comment:

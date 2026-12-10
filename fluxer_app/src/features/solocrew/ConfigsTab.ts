@@ -85,10 +85,10 @@ interface RowConfig {
 }
 
 /**
- * What a Mac's row shows: `checking` while its configs are read (undefined or null), why they couldn't be,
- * or its configs by platform, each with its sign-in.
+ * What a Mac's row shows: `checking` until its configs are first read, why they couldn't be, or its configs by
+ * platform, each with its sign-in.
  */
-export type MacRow =
+type MacRow =
 	| {readonly kind: 'checking'}
 	| {readonly kind: 'unreachable' | 'failed'; readonly reason: string}
 	| {
@@ -99,13 +99,17 @@ export type MacRow =
 /** A Mac's row while its configs aren't listed. */
 export type NotListed = Exclude<MacRow, {readonly kind: 'listed'}>;
 
+/** What a Mac whose configs aren't listed says: checking until they are first read, else why they couldn't be. */
+export function notListed(listing: Exclude<SoloCrewConfigs, {readonly outcome: 'listed'}> | undefined): NotListed {
+	return listing === undefined ? {kind: 'checking'} : {kind: listing.outcome, reason: listing.reason};
+}
+
 export function macRow(
 	device: SoloCrewDevice,
-	listing: SoloCrewConfigs | null | undefined,
+	listing: SoloCrewConfigs | undefined,
 	checks: ReadonlyMap<string, CheckAnswer>,
 ): MacRow {
-	if (listing == null) return {kind: 'checking'};
-	if (listing.outcome !== 'listed') return {kind: listing.outcome, reason: listing.reason};
+	if (listing?.outcome !== 'listed') return notListed(listing);
 	const groups = new Map<string, Array<RowConfig>>();
 	for (const entry of listing.configs) {
 		const answer = checks.get(checkKey(device, entry.path));
@@ -156,16 +160,29 @@ export function instructionsProblem(text: string): 'too-long' | 'nul' | null {
 	return new TextEncoder().encode(text).length > MAX_INSTRUCTIONS_BYTES ? 'too-long' : null;
 }
 
-/** A Mac's configs as the tab holds them: undefined until asked, null while they are read. */
+/** A Mac's configs as the tab holds them: undefined until they are first read. */
 interface MacListing {
 	readonly device: SoloCrewDevice;
-	readonly listing: SoloCrewConfigs | null | undefined;
+	readonly listing: SoloCrewConfigs | undefined;
 }
 
 /** What a managed config's page shows, across Macs. */
 interface NamedConfig {
-	/** The Macs that have it, each with its configs of that name (one per platform). */
-	readonly macs: ReadonlyArray<{readonly device: SoloCrewDevice; readonly entries: ReadonlyArray<SoloCrewConfigEntry>}>;
+	/**
+	 * The Macs that have it, each with its configs of that name (one per platform) and what those need, from the
+	 * ones whose folder is there: one listed before it is there (`notYet`) has nothing an apply could write yet.
+	 */
+	readonly macs: ReadonlyArray<{
+		readonly device: SoloCrewDevice;
+		readonly entries: ReadonlyArray<SoloCrewConfigEntry>;
+		readonly notYet: boolean;
+		/** A CLAUDE.md older than its sources, which Apply writes. */
+		readonly stale: boolean;
+		/** A CLAUDE.md someone else changed, which Use SoloCrew's replaces. */
+		readonly edited: boolean;
+		/** A skill not linked yet, which Apply links. */
+		readonly unlinked: boolean;
+	}>;
 	/** The Macs whose configs aren't read yet, or couldn't be: they may have it too. */
 	readonly unknown: ReadonlyArray<{readonly device: SoloCrewDevice; readonly row: NotListed}>;
 	/**
@@ -184,13 +201,21 @@ export function namedConfig(name: string, listings: ReadonlyArray<MacListing>): 
 	const macs: Array<NamedConfig['macs'][number]> = [];
 	const unknown: Array<NamedConfig['unknown'][number]> = [];
 	for (const {device, listing} of listings) {
-		if (listing == null || listing.outcome !== 'listed') {
-			const row = macRow(device, listing, new Map());
-			if (row.kind !== 'listed') unknown.push({device, row});
+		if (listing?.outcome !== 'listed') {
+			unknown.push({device, row: notListed(listing)});
 			continue;
 		}
 		const entries = listing.configs.filter((entry) => entry.name !== null && foldName(entry.name) === foldName(name));
-		if (entries.length > 0) macs.push({device, entries});
+		if (entries.length === 0) continue;
+		const there = entries.filter((entry) => entry.exists);
+		macs.push({
+			device,
+			entries,
+			notYet: there.length < entries.length,
+			stale: there.some((entry) => entry.instructions === 'stale'),
+			edited: there.some((entry) => entry.instructions === 'edited'),
+			unlinked: there.some((entry) => entry.skills?.some((skill) => skill.state === 'missing')),
+		});
 	}
 	const skills = new Map<string, Array<{device: SoloCrewDevice; state: SoloCrewSkillState}>>();
 	for (const {device, entries} of macs) {
@@ -219,6 +244,8 @@ interface AppliedRow {
 	readonly reason: string | null;
 	/** The names of its configs SoloCrew left as someone else edited them, once each. */
 	readonly edited: ReadonlyArray<string>;
+	/** Something was written there: not when each config of it was left as someone else edited it. */
+	readonly written: boolean;
 }
 
 /**
@@ -241,6 +268,7 @@ export function appliedRows(
 			outcome,
 			reason,
 			edited: managedNames(configs.filter((entry) => entry.instructions === 'edited')),
+			written: configs.some((entry) => entry.instructions !== 'edited'),
 		}));
 }
 
@@ -258,10 +286,16 @@ function replaceEntries(
 
 /**
  * A Mac's apply after another try there (Apply again, Use SoloCrew's): its configs take the place of those at
- * the same paths, and the outcome is the latest try's.
+ * the same paths, and the outcome is the latest try's, unless that try was `partial`, of one name of the many the
+ * Mac's outcome is about, and applied: the others' failure stays said.
  */
-export function mergeApplied(previous: SoloCrewConfigApplied, next: SoloCrewConfigApplied): SoloCrewConfigApplied {
-	return {...next, configs: replaceEntries(previous.configs, next.configs, true)};
+export function mergeApplied(
+	previous: SoloCrewConfigApplied,
+	next: SoloCrewConfigApplied,
+	partial = false,
+): SoloCrewConfigApplied {
+	const configs = replaceEntries(previous.configs, next.configs, true);
+	return partial && next.outcome === 'applied' ? {...previous, configs} : {...next, configs};
 }
 
 /** Several applies on one Mac, one per name, as one: the first that didn't apply says why. */
@@ -300,8 +334,10 @@ class PartEdit {
 	text = '';
 	readFailed: string | null = null;
 	saving = false;
+	/** The save under way, for a page opened meanwhile to take what it applied. */
+	pending: Promise<ReadonlyArray<SoloCrewConfigApplied> | null> | null = null;
 	outcome: SaveOutcome | null = null;
-	/** The Mac another try after the save runs on: one at a time. */
+	/** The Mac another try after the save runs on: one at a time, and never with a save. */
 	retrying: SoloCrewDevice | null = null;
 
 	constructor(private readonly name: string | null) {
@@ -345,16 +381,24 @@ class PartEdit {
 
 	/**
 	 * Saves the text over `revision`, the one it was edited from unless the user keeps theirs over a newer one.
-	 * Returns what each Mac's apply came to once saved, else null.
+	 * Returns what each Mac's apply came to once saved, else null; nothing while a save or another try runs.
 	 */
-	async save(
+	save(
 		desktop: Pick<SoloCrewDesktopAPI, 'saveConfigInstructions'>,
 		revision: string | null = this.base?.revision ?? null,
 	): Promise<ReadonlyArray<SoloCrewConfigApplied> | null> {
-		if (this.base === null || this.saving) return null;
-		const text = this.text;
+		if (this.base === null || this.saving || this.retrying !== null) return Promise.resolve(null);
 		this.saving = true;
 		this.outcome = null;
+		this.pending = this.send(desktop, this.text, revision);
+		return this.pending;
+	}
+
+	private async send(
+		desktop: Pick<SoloCrewDesktopAPI, 'saveConfigInstructions'>,
+		text: string,
+		revision: string | null,
+	): Promise<ReadonlyArray<SoloCrewConfigApplied> | null> {
 		try {
 			const saved = await desktop.saveConfigInstructions({name: this.name, text, revision});
 			runInAction(() => {
@@ -374,25 +418,33 @@ class PartEdit {
 		} finally {
 			runInAction(() => {
 				this.saving = false;
+				this.pending = null;
 			});
 		}
 	}
 
-	/** Another try on one Mac after the save (Apply again, Use SoloCrew's): its outcome takes that Mac's place. */
+	/**
+	 * Another try on one Mac after the save (Apply again, Use SoloCrew's): its outcome takes that Mac's place, as
+	 * mergeApplied merges it (`partial`: a try of one name of the many that outcome is about), unless the part has
+	 * another outcome by then. Nothing while a save or another try runs.
+	 */
 	async retry(
 		device: SoloCrewDevice,
 		run: () => Promise<SoloCrewConfigApplied>,
+		partial = false,
 	): Promise<SoloCrewConfigApplied | null> {
-		if (this.retrying !== null) return null;
+		if (this.retrying !== null || this.saving) return null;
+		const started = this.outcome;
 		this.retrying = device;
 		const next = await run().catch(
 			(error: unknown): SoloCrewConfigApplied => ({device, outcome: 'failed', reason: errorReason(error), configs: []}),
 		);
 		runInAction(() => {
 			this.retrying = null;
-			const {outcome} = this;
-			if (outcome?.kind !== 'saved') return;
-			const applied = outcome.applied.map((each) => (each.device === device ? mergeApplied(each, next) : each));
+			if (started?.kind !== 'saved' || this.outcome !== started) return;
+			const applied = started.applied.map((each) =>
+				each.device === device ? mergeApplied(each, next, partial) : each,
+			);
 			this.outcome = {kind: 'saved', applied};
 		});
 		return next;

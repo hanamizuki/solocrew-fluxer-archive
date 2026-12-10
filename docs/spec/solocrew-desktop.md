@@ -2026,8 +2026,10 @@ platform (Claude, or the ID of a platform the tab doesn't know yet), each by its
 SoloCrew doesn't manage it, with its sign-in from `check`: ✓ signed in, ✗ not signed in, … while checking,
 and ? when the tab can't tell (the check failed, Claude Code isn't installed there, or the config is another
 platform's, which `check` doesn't cover); a line under the list says what the marks mean. A Mac's Claude
-configs are checked one at a time, as this Mac's checks take turns with saves and starts in the Mac app's
-queue and each of a device's opens an SSH session. Choosing a config opens its page in the tab's place, with
+configs are checked one at a time once its configs are read, as this Mac's checks take turns with saves and
+starts in the Mac app's queue and each of a device's opens an SSH session; reading a Mac again marks each of
+them … until its new check answers, and an answer from before is dropped. A Mac read again keeps showing its
+earlier configs meanwhile, with its Check again busy. Choosing a config opens its page in the tab's place, with
 Back.
 
 - Shared instructions, at the top: Edit opens the shared part's editor, a page of its own.
@@ -2037,18 +2039,19 @@ Back.
   and never `steward`, each saying which Macs the tab found it on ("same instructions and skills as on
   Studio"), or a new one, typed, with the config-name rule said under the field as it is typed, and not one that
   Mac has already. The field waits for that Mac's configs. Create makes it (`newDeviceConfig`); once it is
-  made, or found there already, that Mac's configs are read again and the config's page opens, with its
-  sign-in command; a device out of reach, or a folder that couldn't be made, is said above Create, which then
-  reads Try again. A config made on This Mac also reads the window's state again, so the other tabs list it.
+  made, or found there already, that Mac's configs are read again and the config's page opens, without waiting
+  for the checks, the new config checked first, so its sign-in command follows; a device out of reach, or a
+  folder that couldn't be made, is said above Create, which then reads Try again. A config made on This Mac also
+  reads the window's state again, so the other tabs list it.
 - A managed config's page: its name and platform, then each Mac that has a config of that name, each config
   with its sign-in, Sign in (when it isn't signed in, its command shows at once) or Sign in again, which shows
   the command from `check` with a copy button, and Check again, which reads that Mac's configs again and checks
   them. One listed before its folder is there (`harness/claude/steward` before its sign-in, say) says that
   signing it in makes it, and nothing else: no apply reaches it yet. A Mac whose `CLAUDE.md` is `stale` says
-  so, as does one with a skill not linked yet, with Apply; one whose `CLAUDE.md` is `edited` says it was changed
-  outside SoloCrew and left as it is, with Use SoloCrew's, which asks first (the file is kept beside the new one
-  as `CLAUDE.md.edited-<date and time>`) and then applies with `replaceEdited`; an apply that doesn't apply
-  says why. A Mac whose configs are still being read, or couldn't be, says so. Then:
+  so, and one with a skill not linked yet says that, each with Apply; one whose `CLAUDE.md` is `edited` says it
+  was changed outside SoloCrew and left as it is, with Use SoloCrew's, which asks first (the file is kept beside
+  the new one as `CLAUDE.md.edited-<date and time>`) and then applies with `replaceEdited`; an apply that doesn't
+  apply says why. While one Mac applies, the other Macs' buttons wait. A Mac whose configs are still being read, or couldn't be, says so. Then:
   - Instructions: the shared part, read-only, its first lines with Show all and Edit shared, and this name's own
     part in a text field with Save.
   - Skills: each skill with its state on each Mac whose config is there (linked; arriving when the SoloCrew
@@ -2058,21 +2061,24 @@ Back.
   - Used by: each agent and Steward using a config of that name, with its Mac, or nothing yet.
 - An unmanaged config's page (`~/.claude`, a folder added from elsewhere): its path, its Mac, its sign-in and
   who uses it, and a line saying SoloCrew doesn't change files in that folder: only the configs in the SoloCrew
-  folder's `harness/` share instructions and skills.
+  folder's `harness/` share instructions and skills. While its Mac's configs are first read, or when they
+  couldn't be, the page says so (with Check again) in place of its sign-in and users.
 - Editing a part, the shared one or a name's own: Save, once the text differs, sends it with the revision the
   editor opened with; a text the Mac app wouldn't save (over 256 KB, or with a NUL) is said under the field.
   When the file changed since (an agent, or another Mac's sync), the page says so and shows what it holds now
   under the user's text, with Use theirs (which loads it) and Keep mine (which saves again over that revision).
-  Once saved, the page says so and what each Mac's apply came to, This Mac first: written; out of reach, with the
-  reason, saying that Mac gets the change at its next agent start, with Apply again; failed, with the reason and
-  Apply again; and each config whose `CLAUDE.md` was changed outside SoloCrew, naming its Mac, with Use
-  SoloCrew's, as above. A Mac without a config of that name isn't listed. The shared part's Apply again reads
-  that Mac's configs again and applies each name there. An apply's answer updates the configs the tab lists; a
-  Mac being read meanwhile is read again. Back from a page whose text isn't saved asks first; Edit shared,
-  switching tabs or closing settings keeps that text, with the revision it was edited from, for the page's next
-  opening, until the app reloads, as it keeps a save under way, which Back and the field wait for. A page that
-  opens with neither reads its part afresh; what a save that ended meanwhile came to shows on the configs'
-  pages, as each Mac's `CLAUDE.md` state.
+  Once saved, the page says so and what each Mac's apply came to, This Mac first: written (not said of a Mac
+  where each config of that name was left, below); out of reach, with the reason, saying that Mac gets the change
+  at its next agent start, with Apply again; failed, with the reason and Apply again; and each config whose
+  `CLAUDE.md` was changed outside SoloCrew, naming its Mac, with Use SoloCrew's, as above. A Mac without a config
+  of that name isn't listed. The shared part's Apply again reads that Mac's configs again and applies each name
+  there; its Use SoloCrew's replaces one name's file, so that Mac's failure from another name stays said. One
+  try at a time, and no save while one runs. An apply's answer updates the configs the tab lists; a Mac being read
+  meanwhile is read again. Back from a page whose text isn't saved asks first; Edit shared, switching tabs or
+  closing settings keeps that text, with the revision it was edited from, for the page's next opening, until the
+  app reloads, as it keeps a save under way, which Back and the field wait for, and whose answer still updates the
+  tab's configs when the page opened again meanwhile. A page that opens with neither reads its part afresh; what a
+  save that ended meanwhile came to shows on the configs' pages, as each Mac's `CLAUDE.md` state.
 
 ### Not yet
 

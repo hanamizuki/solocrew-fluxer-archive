@@ -28,6 +28,7 @@ import {
 	type NotListed,
 	namedConfig,
 	newNameProblem,
+	notListed,
 	offeredNames,
 	partEdit,
 	platformLabel,
@@ -57,7 +58,6 @@ import {
 	type SoloCrewDesktopAPI,
 	type SoloCrewDevice,
 	type SoloCrewDeviceRecord,
-	type SoloCrewInstructions,
 	type SoloCrewSkillState,
 	type SoloCrewState,
 	THIS_MAC,
@@ -95,11 +95,11 @@ const SKILL_TEXTS: Readonly<Record<SoloCrewSkillState, MessageDescriptor>> = {
 };
 
 /**
- * Leaves the page of part `name` (undefined: a page without one) at once, or once the user discards the text
- * typed there and not saved, which switching tabs or closing settings keeps (partEdit).
+ * Leaves the page of part `name` at once, or once the user discards the text typed there and not saved, which
+ * switching tabs or closing settings keeps (partEdit).
  */
-function leave(i18n: I18n, name: string | null | undefined, go: () => void): void {
-	if (name === undefined || !partEdit(name).unsaved) {
+function leave(i18n: I18n, name: string | null, go: () => void): void {
+	if (!partEdit(name).unsaved) {
 		go();
 		return;
 	}
@@ -118,6 +118,48 @@ function leave(i18n: I18n, name: string | null | undefined, go: () => void): voi
 			/>
 		)),
 	);
+}
+
+/** Asks before Use SoloCrew's on `name`'s config on `mac`, whose CLAUDE.md is then kept beside the new one. */
+function askUseSoloCrew(i18n: I18n, mac: string, name: string, onUse: () => void): void {
+	ModalCommands.push(
+		ModalCommands.modal(() => (
+			<ConfirmModal
+				title={i18n._(M.USE_SOLOCREW_TITLE_DESCRIPTOR, {mac})}
+				description={i18n._(M.USE_SOLOCREW_DESCRIPTION_DESCRIPTOR, {name})}
+				primaryText={i18n._(M.USE_SOLOCREW_DESCRIPTOR)}
+				// Closes at once: the page shows the apply.
+				onPrimary={onUse}
+				data-flx="solocrew.configs.ask-use-solocrew.confirm-modal"
+			/>
+		)),
+	);
+}
+
+/** Applies `name` on one Mac, which the Mac app then answers for alone. */
+async function applyOn(
+	desktop: SoloCrewDesktopAPI,
+	name: string,
+	device: SoloCrewDevice,
+	replaceEdited = false,
+): Promise<SoloCrewConfigApplied> {
+	return (await desktop.applyConfig(name, {device, replaceEdited}))[0];
+}
+
+/** The config names the app knows (`configNames`): none until they are read, or when they can't be. */
+function useConfigNames(desktop: SoloCrewDesktopAPI): ReadonlyArray<SoloCrewConfigName> {
+	const [known, setKnown] = useState<ReadonlyArray<SoloCrewConfigName>>([]);
+	useEffect(() => {
+		let shown = true;
+		desktop.configNames().then(
+			(names) => shown && setKnown(names),
+			() => undefined,
+		);
+		return () => {
+			shown = false;
+		};
+	}, [desktop]);
+	return known;
 }
 
 /**
@@ -143,17 +185,7 @@ export function ConfigNameOffers({
 	onMake: (name: string) => void;
 }) {
 	const {i18n} = useLingui();
-	const [known, setKnown] = useState<ReadonlyArray<SoloCrewConfigName>>([]);
-	useEffect(() => {
-		let shown = true;
-		desktop.configNames().then(
-			(names) => shown && setKnown(names),
-			() => undefined,
-		);
-		return () => {
-			shown = false;
-		};
-	}, [desktop]);
+	const known = useConfigNames(desktop);
 	const devices = useDevices(desktop);
 	const has = configs.flatMap((path) => configNameOf(path, device.id === THIS_MAC ? state.workspace : null) ?? []);
 	// Where each name is, as far as the window knows without asking every Mac: this Mac's own configs, and those the
@@ -207,11 +239,16 @@ interface Listings {
 	/** This Mac, then each paired device. */
 	readonly macs: ReadonlyArray<SoloCrewDevice>;
 	readonly label: (device: SoloCrewDevice) => string;
-	/** Each Mac's configs: undefined until asked, null while they are read. */
-	readonly listings: ReadonlyMap<SoloCrewDevice, SoloCrewConfigs | null>;
+	/** Each Mac's configs: undefined until they are first read; a Mac read again shows its earlier ones meanwhile. */
+	readonly listings: ReadonlyMap<SoloCrewDevice, SoloCrewConfigs>;
+	/** The Macs whose configs are being read, whose Check again is busy meanwhile. */
+	readonly reading: ReadonlySet<SoloCrewDevice>;
 	readonly checks: ReadonlyMap<string, CheckAnswer>;
-	/** Reads a Mac's configs again, then checks each Claude one there. */
-	readonly onRelist: (device: SoloCrewDevice) => Promise<void>;
+	/**
+	 * Reads a Mac's configs again, done once they are listed; each Claude one there is checked then, one at a time,
+	 * `first` first.
+	 */
+	readonly onRelist: (device: SoloCrewDevice, first?: string) => Promise<void>;
 	/** Takes what a save or an apply wrote into the listings. */
 	readonly onApplied: (applied: ReadonlyArray<SoloCrewConfigApplied>) => void;
 }
@@ -238,10 +275,13 @@ export function ConfigsPage({
 	const {i18n} = useLingui();
 	const devices = useDevices(desktop);
 	const [view, setView] = useState<View>({page: 'list'});
-	const [listings, setListings] = useState<ReadonlyMap<SoloCrewDevice, SoloCrewConfigs | null>>(new Map());
+	const [listings, setListings] = useState<ReadonlyMap<SoloCrewDevice, SoloCrewConfigs>>(new Map());
 	const [checks, setChecks] = useState<ReadonlyMap<string, CheckAnswer>>(new Map());
-	// Only the latest read of a Mac and check of a config count, and none once the tab is gone.
-	const runs = useRef(new Map<string, number>());
+	// The Macs being read: in state for their busy Check again, and at once for an apply's answer to compare with.
+	const [reading, setReading] = useState<ReadonlySet<SoloCrewDevice>>(new Set());
+	const readingNow = useRef(new Set<SoloCrewDevice>());
+	// Only the latest read of a Mac counts, with the checks it starts, and none once the tab is gone.
+	const runs = useRef(new Map<SoloCrewDevice, number>());
 	const open = useRef(false);
 	useEffect(() => {
 		open.current = true;
@@ -249,41 +289,45 @@ export function ConfigsPage({
 			open.current = false;
 		};
 	}, []);
-	const latest = (key: string) => {
-		const run = (runs.current.get(key) ?? 0) + 1;
-		runs.current.set(key, run);
-		return () => open.current && runs.current.get(key) === run;
-	};
-	const recheck = useCallback(
-		async (device: SoloCrewDevice, path: string) => {
-			const key = checkKey(device, path);
-			const current = latest(`check\n${key}`);
-			const put = (answer: CheckAnswer) => current() && setChecks((before) => new Map(before).set(key, answer));
-			put(null);
-			put(await desktop.check(path, device).catch((error: unknown) => ({error: errorReason(error)})));
-		},
-		[desktop],
-	);
-	// What the tab shows now, for an apply's answer to compare with.
-	const shownListings = useRef(listings);
-	shownListings.current = listings;
 	const relist = useCallback(
-		async (device: SoloCrewDevice) => {
-			const current = latest(`list\n${device}`);
-			setListings((before) => new Map(before).set(device, null));
+		async (device: SoloCrewDevice, first?: string) => {
+			const run = (runs.current.get(device) ?? 0) + 1;
+			runs.current.set(device, run);
+			const current = () => open.current && runs.current.get(device) === run;
+			const read = (busy: boolean) => {
+				if (busy) readingNow.current.add(device);
+				else readingNow.current.delete(device);
+				setReading(new Set(readingNow.current));
+			};
+			read(true);
 			const listing = await desktop
 				.configs(device)
 				.catch((error: unknown): SoloCrewConfigs => ({outcome: 'failed', reason: errorReason(error)}));
 			if (!current()) return;
+			read(false);
 			setListings((before) => new Map(before).set(device, listing));
-			// One at a time: this Mac's checks take turns with saves and starts in the Mac app's queue, and a device's
-			// each open an SSH session. `check` is Claude's: another platform's config shows that it can't tell.
 			if (listing.outcome !== 'listed') return;
-			for (const entry of listing.configs) {
-				if (entry.platform === 'claude' && current()) await recheck(device, entry.path);
-			}
+			// `check` is Claude's: another platform's config shows that it can't tell.
+			const paths = listing.configs.flatMap((entry) => (entry.platform === 'claude' ? [entry.path] : []));
+			const order =
+				first !== undefined && paths.includes(first) ? [first, ...paths.filter((path) => path !== first)] : paths;
+			// Each says it is checked until its answer comes: none from before this read stays.
+			setChecks((before) => {
+				const next = new Map(before);
+				for (const path of order) next.set(checkKey(device, path), null);
+				return next;
+			});
+			// Not waited for, and one at a time: this Mac's checks take turns with saves and starts in the Mac app's
+			// queue, and a device's each open an SSH session.
+			void (async () => {
+				for (const path of order) {
+					if (!current()) return;
+					const answer = await desktop.check(path, device).catch((error: unknown) => ({error: errorReason(error)}));
+					if (current()) setChecks((before) => new Map(before).set(checkKey(device, path), answer));
+				}
+			})();
 		},
-		[desktop, recheck],
+		[desktop],
 	);
 	// This Mac at once, each device once they are read.
 	const paired = devices?.map((device) => device.id).join('\n') ?? null;
@@ -297,12 +341,11 @@ export function ConfigsPage({
 	// be from before the apply.
 	const onApplied = (applied: ReadonlyArray<SoloCrewConfigApplied>) => {
 		for (const each of applied) {
-			const listing = shownListings.current.get(each.device);
-			if (listing === null) void relist(each.device);
-			else if (listing !== undefined) {
+			if (readingNow.current.has(each.device)) void relist(each.device);
+			else {
 				setListings((before) => {
 					const now = before.get(each.device);
-					return now == null ? before : new Map(before).set(each.device, withApplied(now, each));
+					return now === undefined ? before : new Map(before).set(each.device, withApplied(now, each));
 				});
 			}
 		}
@@ -312,6 +355,7 @@ export function ConfigsPage({
 		macs: [THIS_MAC, ...(devices ?? []).map((device) => device.id)],
 		label: (device) => deviceLabel(i18n, devices, device),
 		listings,
+		reading,
 		checks,
 		onRelist: relist,
 		onApplied,
@@ -324,9 +368,9 @@ export function ConfigsPage({
 					{...lists}
 					devices={devices}
 					onBack={toList}
-					// Its page opens once its Mac's configs, the new one among them, are read again.
+					// Its page opens once its Mac's configs, the new one among them, are read again; it is checked first.
 					onMade={async (device, path) => {
-						await relist(device);
+						await relist(device, path);
 						// This Mac's configs come with the window's state too, which the other tabs list.
 						if (device === THIS_MAC) void desktop.state().then(onState, () => undefined);
 						setView({page: 'named', name: path.slice(path.lastIndexOf('/') + 1)});
@@ -402,8 +446,18 @@ function BackButton({onBack, disabled = false}: {onBack: () => void; disabled?: 
 	);
 }
 
-/** What a Mac whose configs aren't listed says: still read, or why not, with Check again. */
-function MacNotListed({mac, row, onCheckAgain}: {mac: string; row: NotListed; onCheckAgain: () => void}) {
+/** What a Mac whose configs aren't listed says: still read, or why not, with Check again, busy while it reads. */
+function MacNotListed({
+	mac,
+	row,
+	busy,
+	onCheckAgain,
+}: {
+	mac: string;
+	row: NotListed;
+	busy: boolean;
+	onCheckAgain: () => void;
+}) {
 	const {i18n} = useLingui();
 	if (row.kind === 'checking') {
 		return (
@@ -420,6 +474,7 @@ function MacNotListed({mac, row, onCheckAgain}: {mac: string; row: NotListed; on
 			<Button
 				variant="secondary"
 				small
+				submitting={busy}
 				onClick={onCheckAgain}
 				data-flx="solocrew.configs.mac-not-listed.button.check-again"
 			>
@@ -436,7 +491,7 @@ interface ConfigListProps extends Listings {
 }
 
 /** The tab's list: the shared instructions, then each Mac's configs with their sign-in, New config and the marks' legend. */
-function ConfigList({macs, label, listings, checks, onRelist, onEditShared, onNew, onOpen}: ConfigListProps) {
+function ConfigList({macs, label, listings, reading, checks, onRelist, onEditShared, onNew, onOpen}: ConfigListProps) {
 	const {i18n} = useLingui();
 	return (
 		<section className={styles.section} data-flx="solocrew.configs.config-list.section">
@@ -493,6 +548,7 @@ function ConfigList({macs, label, listings, checks, onRelist, onEditShared, onNe
 							<MacNotListed
 								mac={label(device)}
 								row={row}
+								busy={reading.has(device)}
 								onCheckAgain={() => void onRelist(device)}
 								data-flx="solocrew.configs.config-list.not-listed"
 							/>
@@ -521,12 +577,15 @@ function SignInLine({
 	mac,
 	device,
 	answer,
+	busy,
 	onCheckAgain,
 }: {
 	entry: SoloCrewConfigEntry;
 	mac: string;
 	device: SoloCrewDevice;
 	answer: CheckAnswer | undefined;
+	/** Its Mac's configs are being read. */
+	busy: boolean;
 	/** Reads its Mac's configs again, a new one's folder made by its sign-in included, and checks them. */
 	onCheckAgain: () => void;
 }) {
@@ -571,7 +630,7 @@ function SignInLine({
 					<Button
 						variant="secondary"
 						small
-						submitting={state === 'checking'}
+						submitting={busy || state === 'checking'}
 						onClick={onCheckAgain}
 						data-flx="solocrew.configs.sign-in-line.button.check-again"
 					>
@@ -633,7 +692,7 @@ interface NamedConfigPageProps extends Listings {
  * and skills need, then the instructions, the skills and who uses it.
  */
 const NamedConfigPage = observer(function NamedConfigPage(props: NamedConfigPageProps) {
-	const {desktop, name, macs, label, listings, checks, onRelist, onApplied, onBack, onEditShared} = props;
+	const {desktop, name, macs, label, listings, reading, checks, onRelist, onApplied, onBack, onEditShared} = props;
 	const {i18n} = useLingui();
 	const page = namedConfig(
 		name,
@@ -649,7 +708,7 @@ const NamedConfigPage = observer(function NamedConfigPage(props: NamedConfigPage
 		setApplying(device);
 		let why: string | null = null;
 		try {
-			const [result] = await desktop.applyConfig(name, {device, replaceEdited});
+			const result = await applyOn(desktop, name, device, replaceEdited);
 			onApplied([result]);
 			if (result.outcome !== 'applied') why = result.reason ?? result.outcome;
 		} catch (error) {
@@ -663,19 +722,6 @@ const NamedConfigPage = observer(function NamedConfigPage(props: NamedConfigPage
 			return next;
 		});
 	};
-	const askReplace = (device: SoloCrewDevice) =>
-		ModalCommands.push(
-			ModalCommands.modal(() => (
-				<ConfirmModal
-					title={i18n._(M.USE_SOLOCREW_TITLE_DESCRIPTOR, {mac: label(device)})}
-					description={i18n._(M.USE_SOLOCREW_DESCRIPTION_DESCRIPTOR, {name})}
-					primaryText={i18n._(M.USE_SOLOCREW_DESCRIPTOR)}
-					// Closes at once: the page shows the apply.
-					onPrimary={() => void apply(device, true)}
-					data-flx="solocrew.configs.named-config-page.replace.confirm-modal"
-				/>
-			)),
-		);
 	return (
 		<section className={styles.section} data-flx="solocrew.configs.named-config-page.section">
 			<BackButton
@@ -686,16 +732,11 @@ const NamedConfigPage = observer(function NamedConfigPage(props: NamedConfigPage
 			<h3 className={styles.heading} data-flx="solocrew.configs.named-config-page.heading">
 				{platforms.length === 0 ? name : `${name} · ${platforms.join(', ')}`}
 			</h3>
-			{page.macs.map(({device, entries}) => {
+			{page.macs.map(({device, entries, notYet, stale, edited, unlinked}) => {
 				const mac = label(device);
-				// One listed before its folder is there (harness/claude/steward before its sign-in, say) has nothing an
-				// apply could write yet: it gets its instructions and skills once it is made.
-				const there = entries.filter((entry) => entry.exists);
-				const notYet = entries.some((entry) => !entry.exists);
-				const stale = there.some((entry) => entry.instructions === 'stale');
-				const edited = there.some((entry) => entry.instructions === 'edited');
-				const unlinked = there.some((entry) => entry.skills?.some((skill) => skill.state === 'missing'));
 				const why = refused.get(device);
+				// Held for the other Macs while one applies; the one pressed stays enabled, keeping its focus.
+				const held = applying !== null && applying !== device;
 				return (
 					<div key={device} className={styles.choice} data-flx="solocrew.configs.named-config-page.mac">
 						<h3 className={styles.heading} data-flx="solocrew.configs.named-config-page.mac-heading">
@@ -708,10 +749,13 @@ const NamedConfigPage = observer(function NamedConfigPage(props: NamedConfigPage
 								mac={mac}
 								device={device}
 								answer={checks.get(checkKey(device, entry.path))}
+								busy={reading.has(device)}
 								onCheckAgain={() => void onRelist(device)}
 								data-flx="solocrew.configs.named-config-page.sign-in-line"
 							/>
 						))}
+						{/* One listed before its folder is there (harness/claude/steward before its sign-in, say) has
+						    nothing an apply could write yet: it gets its instructions and skills once it is made. */}
 						{notYet && (
 							<p className={styles.description} data-flx="solocrew.configs.named-config-page.not-made">
 								{i18n._(M.CONFIG_NOT_MADE_DESCRIPTOR, {mac})}
@@ -720,6 +764,11 @@ const NamedConfigPage = observer(function NamedConfigPage(props: NamedConfigPage
 						{stale && (
 							<p className={styles.description} data-flx="solocrew.configs.named-config-page.stale">
 								{i18n._(M.INSTRUCTIONS_STALE_DESCRIPTOR, {mac})}
+							</p>
+						)}
+						{unlinked && (
+							<p className={styles.description} data-flx="solocrew.configs.named-config-page.unlinked">
+								{i18n._(M.SKILLS_UNLINKED_DESCRIPTOR, {mac})}
 							</p>
 						)}
 						{edited && (
@@ -734,7 +783,7 @@ const NamedConfigPage = observer(function NamedConfigPage(props: NamedConfigPage
 										variant="secondary"
 										small
 										submitting={applying === device}
-										disabled={applying !== null}
+										disabled={held}
 										onClick={() => void apply(device, false)}
 										data-flx="solocrew.configs.named-config-page.button.apply"
 									>
@@ -746,8 +795,8 @@ const NamedConfigPage = observer(function NamedConfigPage(props: NamedConfigPage
 										variant="secondary"
 										small
 										submitting={applying === device}
-										disabled={applying !== null}
-										onClick={() => askReplace(device)}
+										disabled={held}
+										onClick={() => askUseSoloCrew(i18n, mac, name, () => void apply(device, true))}
 										data-flx="solocrew.configs.named-config-page.button.use-solocrew"
 									>
 										{i18n._(M.USE_SOLOCREW_DESCRIPTOR)}
@@ -768,6 +817,7 @@ const NamedConfigPage = observer(function NamedConfigPage(props: NamedConfigPage
 					key={device}
 					mac={label(device)}
 					row={row}
+					busy={reading.has(device)}
 					onCheckAgain={() => void onRelist(device)}
 					data-flx="solocrew.configs.named-config-page.not-listed"
 				/>
@@ -809,12 +859,15 @@ function UnmanagedConfigPage({
 	path,
 	label,
 	listings,
+	reading,
 	checks,
 	onRelist,
 	onBack,
 }: Listings & {device: SoloCrewDevice; path: string; onBack: () => void}) {
 	const {i18n} = useLingui();
 	const listing = listings.get(device);
+	// Its Mac's configs aren't listed: still read, or why they couldn't be, in place of its sign-in and users.
+	const missing = listing?.outcome === 'listed' ? null : notListed(listing);
 	const entry = listing?.outcome === 'listed' ? listing.configs.find((each) => each.path === path) : undefined;
 	const mac = label(device);
 	return (
@@ -826,12 +879,22 @@ function UnmanagedConfigPage({
 			<h3 className={styles.heading} data-flx="solocrew.configs.unmanaged-config-page.mac-heading">
 				{mac}
 			</h3>
+			{missing !== null && (
+				<MacNotListed
+					mac={mac}
+					row={missing}
+					busy={reading.has(device)}
+					onCheckAgain={() => void onRelist(device)}
+					data-flx="solocrew.configs.unmanaged-config-page.not-listed"
+				/>
+			)}
 			{entry !== undefined && (
 				<SignInLine
 					entry={entry}
 					mac={mac}
 					device={device}
 					answer={checks.get(checkKey(device, path))}
+					busy={reading.has(device)}
 					onCheckAgain={() => void onRelist(device)}
 					data-flx="solocrew.configs.unmanaged-config-page.sign-in-line"
 				/>
@@ -839,44 +902,43 @@ function UnmanagedConfigPage({
 			<p className={styles.description} data-flx="solocrew.configs.unmanaged-config-page.not-managed">
 				{i18n._(M.CONFIG_NOT_MANAGED_DESCRIPTOR)}
 			</p>
-			<UsedBy
-				users={(entry?.usedBy ?? []).map((user) => ({device, user}))}
-				label={label}
-				data-flx="solocrew.configs.unmanaged-config-page.used-by"
-			/>
+			{missing === null && (
+				<UsedBy
+					users={(entry?.usedBy ?? []).map((user) => ({device, user}))}
+					label={label}
+					data-flx="solocrew.configs.unmanaged-config-page.used-by"
+				/>
+			)}
 		</section>
 	);
 }
 
-/** The shared part on a config's page, read-only: its first lines, Show all and Edit shared. */
-function SharedPart({desktop, onEdit}: {desktop: SoloCrewDesktopAPI; onEdit: () => void}) {
+/**
+ * The shared part on a config's page, read-only, as its editor holds it (partEdit): its first lines, Show all and
+ * Edit shared. While text typed in its editor isn't saved, it shows the part as last read or saved.
+ */
+const SharedPart = observer(function SharedPart({desktop, onEdit}: {desktop: SoloCrewDesktopAPI; onEdit: () => void}) {
 	const {i18n} = useLingui();
-	const [part, setPart] = useState<SoloCrewInstructions | {readonly error: string} | null>(null);
+	const part = partEdit(null);
 	const [all, setAll] = useState(false);
 	useEffect(() => {
-		let shown = true;
-		desktop.configInstructions(null).then(
-			(read) => shown && setPart(read),
-			(error: unknown) => shown && setPart({error: errorReason(error)}),
-		);
-		return () => {
-			shown = false;
-		};
-	}, [desktop]);
-	const text = part !== null && 'text' in part ? part.text.trimEnd() : '';
+		void part.open(desktop);
+	}, [part, desktop]);
+	const {base, readFailed} = part;
+	const text = base?.text.trimEnd() ?? '';
 	const lines = text === '' ? [] : text.split('\n');
 	return (
 		<div className={styles.choice} data-flx="solocrew.configs.shared-part.choice">
 			<p className={styles.description} data-flx="solocrew.configs.shared-part.label">
 				<strong data-flx="solocrew.configs.shared-part.strong">{i18n._(M.SHARED_PART_DESCRIPTOR)}</strong>
 			</p>
-			{part === null && <Spinner data-flx="solocrew.configs.shared-part.spinner" />}
-			{part !== null && 'error' in part && (
+			{base === null && readFailed === null && <Spinner data-flx="solocrew.configs.shared-part.spinner" />}
+			{readFailed !== null && (
 				<p className={styles.problem} data-flx="solocrew.configs.shared-part.problem">
-					{i18n._(M.INSTRUCTIONS_READ_FAILED_DESCRIPTOR, {reason: part.error})}
+					{i18n._(M.INSTRUCTIONS_READ_FAILED_DESCRIPTOR, {reason: readFailed})}
 				</p>
 			)}
-			{part !== null && 'text' in part && lines.length === 0 && (
+			{base !== null && lines.length === 0 && (
 				<p className={styles.description} data-flx="solocrew.configs.shared-part.empty">
 					{i18n._(M.NO_SHARED_PART_DESCRIPTOR)}
 				</p>
@@ -904,7 +966,7 @@ function SharedPart({desktop, onEdit}: {desktop: SoloCrewDesktopAPI; onEdit: () 
 			</div>
 		</div>
 	);
-}
+});
 
 /** The shared part's page: its editor, whose save goes into every config SoloCrew manages, on every Mac. */
 const SharedPage = observer(function SharedPage(props: Listings & {onBack: () => void}) {
@@ -948,18 +1010,24 @@ const InstructionsEditor = observer(function InstructionsEditor({
 	const {i18n} = useLingui();
 	const part = partEdit(name);
 	useEffect(() => {
+		let shown = true;
+		// A save of this part started on an earlier opening of its page still updates the tab once it ends.
+		void part.pending?.then((applied) => {
+			if (shown && applied !== null) onApplied(applied);
+		});
 		void part.open(desktop);
+		return () => {
+			shown = false;
+		};
 	}, [part, desktop]);
 	const save = async (revision?: string | null) => {
 		const applied = await part.save(desktop, revision);
 		if (applied !== null) onApplied(applied);
 	};
-	const retry = async (device: SoloCrewDevice, run: () => Promise<SoloCrewConfigApplied>) => {
-		const next = await part.retry(device, run);
+	const retry = async (device: SoloCrewDevice, run: () => Promise<SoloCrewConfigApplied>, partial = false) => {
+		const next = await part.retry(device, run, partial);
 		if (next !== null) onApplied([next]);
 	};
-	const applyOne = async (configName: string, device: SoloCrewDevice, replaceEdited = false) =>
-		(await desktop.applyConfig(configName, {device, replaceEdited}))[0];
 	// The shared part goes into every config on a Mac: its configs are read again, then each name whose folder is
 	// there is applied, one at a time, as each opens an SSH session on a device.
 	const applyEvery = async (device: SoloCrewDevice): Promise<SoloCrewConfigApplied> => {
@@ -967,22 +1035,16 @@ const InstructionsEditor = observer(function InstructionsEditor({
 		if (listing.outcome !== 'listed') return {device, outcome: listing.outcome, reason: listing.reason, configs: []};
 		const results: Array<SoloCrewConfigApplied> = [];
 		for (const each of managedNames(listing.configs.filter((entry) => entry.exists))) {
-			results.push(await applyOne(each, device));
+			results.push(await applyOn(desktop, each, device));
 		}
 		return combineApplied(device, results);
 	};
-	const askReplace = (device: SoloCrewDevice, configName: string) =>
-		ModalCommands.push(
-			ModalCommands.modal(() => (
-				<ConfirmModal
-					title={i18n._(M.USE_SOLOCREW_TITLE_DESCRIPTOR, {mac: label(device)})}
-					description={i18n._(M.USE_SOLOCREW_DESCRIPTION_DESCRIPTOR, {name: configName})}
-					primaryText={i18n._(M.USE_SOLOCREW_DESCRIPTOR)}
-					onPrimary={() => void retry(device, () => applyOne(configName, device, true))}
-					data-flx="solocrew.configs.instructions-editor.replace.confirm-modal"
-				/>
-			)),
-		);
+	// On the shared part's results, a Mac's row is about every name there: replacing one name's file says nothing of
+	// another's failure.
+	const replace = (device: SoloCrewDevice, configName: string) =>
+		askUseSoloCrew(i18n, label(device), configName, () => {
+			void retry(device, () => applyOn(desktop, configName, device, true), name === null);
+		});
 	const {base, text, outcome, saving, retrying} = part;
 	if (base === null) {
 		if (part.readFailed === null) return <Spinner data-flx="solocrew.configs.instructions-editor.spinner" />;
@@ -1048,7 +1110,7 @@ const InstructionsEditor = observer(function InstructionsEditor({
 						<Button
 							small
 							submitting={saving}
-							disabled={problem !== null}
+							disabled={problem !== null || retrying !== null}
 							onClick={() => void save(outcome.theirs.revision)}
 							data-flx="solocrew.configs.instructions-editor.button.keep-mine"
 						>
@@ -1069,22 +1131,25 @@ const InstructionsEditor = observer(function InstructionsEditor({
 					</p>
 					{applied.map((row) => (
 						<div key={row.device} className={styles.choice} data-flx="solocrew.configs.instructions-editor.applied">
-							<p
-								className={row.outcome === 'applied' ? styles.description : styles.problem}
-								data-flx="solocrew.configs.instructions-editor.applied-outcome"
-							>
-								{appliedText(row)}
-							</p>
+							{/* Nothing to say written where each config of it was left as someone edited it. */}
+							{(row.outcome !== 'applied' || row.written) && (
+								<p
+									className={row.outcome === 'applied' ? styles.description : styles.problem}
+									data-flx="solocrew.configs.instructions-editor.applied-outcome"
+								>
+									{appliedText(row)}
+								</p>
+							)}
 							{row.outcome !== 'applied' && (
 								<div className={styles.actions} data-flx="solocrew.configs.instructions-editor.applied-actions">
 									<Button
 										variant="secondary"
 										small
 										submitting={retrying === row.device}
-										disabled={retrying !== null}
+										disabled={retrying !== null && retrying !== row.device}
 										onClick={() =>
 											void retry(row.device, () =>
-												name === null ? applyEvery(row.device) : applyOne(name, row.device),
+												name === null ? applyEvery(row.device) : applyOn(desktop, name, row.device),
 											)
 										}
 										data-flx="solocrew.configs.instructions-editor.button.apply-again"
@@ -1102,8 +1167,8 @@ const InstructionsEditor = observer(function InstructionsEditor({
 										variant="secondary"
 										small
 										submitting={retrying === row.device}
-										disabled={retrying !== null}
-										onClick={() => askReplace(row.device, configName)}
+										disabled={retrying !== null && retrying !== row.device}
+										onClick={() => replace(row.device, configName)}
 										data-flx="solocrew.configs.instructions-editor.button.use-solocrew"
 									>
 										{i18n._(M.USE_SOLOCREW_DESCRIPTOR)}
@@ -1118,7 +1183,8 @@ const InstructionsEditor = observer(function InstructionsEditor({
 				<Button
 					small
 					submitting={saving}
-					disabled={!part.unsaved || problem !== null || outcome?.kind === 'changed'}
+					// Held while another try runs, whose answer is about the save before.
+					disabled={!part.unsaved || problem !== null || outcome?.kind === 'changed' || retrying !== null}
 					onClick={() => void save()}
 					data-flx="solocrew.configs.instructions-editor.button.save"
 				>
@@ -1141,20 +1207,10 @@ interface NewConfigPageProps extends Listings {
  * that the Mac doesn't have, or a new one typed by the config-name rule. Create makes it there.
  */
 function NewConfigPage(props: NewConfigPageProps) {
-	const {desktop, devices, macs, label, listings, onRelist, onBack, onMade} = props;
+	const {desktop, devices, macs, label, listings, reading, onRelist, onBack, onMade} = props;
 	const {i18n} = useLingui();
 	const [device, setDevice] = useState<SoloCrewDevice>(THIS_MAC);
-	const [known, setKnown] = useState<ReadonlyArray<SoloCrewConfigName>>([]);
-	useEffect(() => {
-		let shown = true;
-		desktop.configNames().then(
-			(names) => shown && setKnown(names),
-			() => undefined,
-		);
-		return () => {
-			shown = false;
-		};
-	}, [desktop]);
+	const known = useConfigNames(desktop);
 	// A name offered, or null while one is typed.
 	const [picked, setPicked] = useState<string | null>(null);
 	const [typed, setTyped] = useState('');
@@ -1163,7 +1219,7 @@ function NewConfigPage(props: NewConfigPageProps) {
 	const mac = label(device);
 	const listing = listings.get(device);
 	// The names that Mac has for this platform, once its configs are read: the field waits for them.
-	const row = macRow(device, listing, new Map());
+	const missing = listing?.outcome === 'listed' ? null : notListed(listing);
 	const has = listing?.outcome === 'listed' ? managedNames(listing.configs, PLATFORM) : null;
 	const elsewhere = macs.flatMap((other) => {
 		const theirs = listings.get(other);
@@ -1175,9 +1231,10 @@ function NewConfigPage(props: NewConfigPageProps) {
 	const choice = offers.some((offer) => offer.name === picked) ? picked : null;
 	const name = choice ?? typed.trim();
 	const problem = choice === null && has !== null ? newNameProblem(typed, has) : null;
-	const ready = has !== null && name !== '' && problem === null && !making;
+	// Create stays enabled while it makes one, keeping its focus: `submitting` holds it then.
+	const ready = has !== null && name !== '' && problem === null;
 	const create = async () => {
-		if (!ready) return;
+		if (!ready || making) return;
 		setMaking(true);
 		setFailed(null);
 		const made = await desktop
@@ -1227,10 +1284,11 @@ function NewConfigPage(props: NewConfigPageProps) {
 			<h3 className={styles.heading} data-flx="solocrew.configs.new-config-page.name-heading">
 				{i18n._(M.NEW_CONFIG_NAME_DESCRIPTOR)}
 			</h3>
-			{row.kind !== 'listed' ? (
+			{missing !== null ? (
 				<MacNotListed
 					mac={mac}
-					row={row}
+					row={missing}
+					busy={reading.has(device)}
 					onCheckAgain={() => void onRelist(device)}
 					data-flx="solocrew.configs.new-config-page.not-listed"
 				/>

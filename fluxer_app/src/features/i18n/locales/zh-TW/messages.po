@@ -1246,6 +1246,11 @@ msgstr "無法在 {mac} 套用：{reason}"
 msgid "Its CLAUDE.md on {mac} is older than its instructions, which changed since (by a sync, say)."
 msgstr "{mac} 上的 CLAUDE.md 比它的指示舊（指示之後改過，例如同步過來的）。"
 
+#. On a config’s page on the Configs tab, above Apply, which links them. {mac} is This Mac or a device’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Some of its skills on {mac} aren’t linked yet."
+msgstr "它在 {mac} 上有些技能還沒連結。"
+
 #. On a config’s page on the Configs tab, above Use SoloCrew’s. {mac} is This Mac or a device’s name. Keep CLAUDE.md as it is: it is a file’s name.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "Its CLAUDE.md on {mac} was changed outside SoloCrew, so SoloCrew left it as it is."

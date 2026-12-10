@@ -1246,6 +1246,11 @@ msgstr "Couldn’t apply it on {mac}: {reason}"
 msgid "Its CLAUDE.md on {mac} is older than its instructions, which changed since (by a sync, say)."
 msgstr "Its CLAUDE.md on {mac} is older than its instructions, which changed since (by a sync, say)."
 
+#. On a config’s page on the Configs tab, above Apply, which links them. {mac} is This Mac or a device’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Some of its skills on {mac} aren’t linked yet."
+msgstr "Some of its skills on {mac} aren’t linked yet."
+
 #. On a config’s page on the Configs tab, above Use SoloCrew’s. {mac} is This Mac or a device’s name. Keep CLAUDE.md as it is: it is a file’s name.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "Its CLAUDE.md on {mac} was changed outside SoloCrew, so SoloCrew left it as it is."

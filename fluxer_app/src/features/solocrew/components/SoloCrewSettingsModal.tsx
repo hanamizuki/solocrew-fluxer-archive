@@ -718,7 +718,11 @@ export const ClaudeConfigChoice = observer(function ClaudeConfigChoice({
 			.newDeviceConfig(target.id, name)
 			.catch((error: unknown) => ({outcome: 'failed' as const, reason: errorReason(error)}));
 		onMaking?.(-1);
-		if (!open.current) return;
+		if (!open.current) {
+			// This Mac's configs are the window's, not the form's: the other forms list the new one.
+			if (target.id === THIS_MAC && 'config' in made) void desktop.state().then(onState, () => undefined);
+			return;
+		}
 		if (!('config' in made)) {
 			const failed =
 				made.outcome === 'unreachable' ? M.NEW_CONFIG_UNREACHABLE_DESCRIPTOR : M.NEW_CONFIG_FAILED_DESCRIPTOR;

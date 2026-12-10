@@ -87,7 +87,6 @@ describe('macRow', () => {
 
 	it('says it checks while its configs are read, and why they couldn’t be', () => {
 		assert.deepStrictEqual(macRow('local', undefined, new Map()), {kind: 'checking'});
-		assert.deepStrictEqual(macRow('local', null, new Map()), {kind: 'checking'});
 		assert.deepStrictEqual(macRow(STUDIO, {outcome: 'unreachable', reason: 'timed out'}, new Map()), {
 			kind: 'unreachable',
 			reason: 'timed out',
@@ -253,9 +252,36 @@ describe('namedConfig', () => {
 		assert.deepStrictEqual(page.skills, [{skill: 'review-pr', states: []}]);
 	});
 
+	it('says what each Mac’s configs of that name need, from the ones whose folder is there', () => {
+		const older = entry(`${HERE}/harness/claude/builder`, {
+			instructions: 'stale',
+			skills: [{skill: 'deploy', state: 'missing'}],
+		});
+		const unmade = entry('/Users/mini/SoloCrew/harness/claude/builder', {
+			name: 'builder',
+			exists: false,
+			instructions: 'stale',
+			skills: [{skill: 'deploy', state: 'missing'}],
+		});
+		const changed = entry('/Users/x/SoloCrew/harness/claude/builder', {name: 'builder', instructions: 'edited'});
+		const page = namedConfig('builder', [
+			{device: 'local', listing: listed(older)},
+			{device: STUDIO, listing: listed(unmade)},
+			{device: 'mini-id', listing: listed(changed)},
+		]);
+		assert.deepStrictEqual(
+			page.macs.map(({device, notYet, stale, edited, unlinked}) => ({device, notYet, stale, edited, unlinked})),
+			[
+				{device: 'local', notYet: false, stale: true, edited: false, unlinked: true},
+				{device: STUDIO, notYet: true, stale: false, edited: false, unlinked: false},
+				{device: 'mini-id', notYet: false, stale: false, edited: true, unlinked: false},
+			],
+		);
+	});
+
 	it('says which Macs it can’t tell about yet', () => {
 		const page = namedConfig('builder', [
-			{device: 'local', listing: null},
+			{device: 'local', listing: undefined},
 			{device: STUDIO, listing: {outcome: 'unreachable', reason: 'timed out'}},
 		]);
 		assert.deepStrictEqual(page.macs, []);
@@ -290,11 +316,17 @@ describe('the outcomes of saving and applying', () => {
 				['local', STUDIO, 'mini-id'],
 			),
 			[
-				{device: 'local', outcome: 'applied', reason: null, edited: ['builder']},
-				{device: STUDIO, outcome: 'unreachable', reason: 'timed out', edited: []},
-				{device: 'removed-id', outcome: 'applied', reason: null, edited: []},
+				{device: 'local', outcome: 'applied', reason: null, edited: ['builder'], written: true},
+				{device: STUDIO, outcome: 'unreachable', reason: 'timed out', edited: [], written: false},
+				{device: 'removed-id', outcome: 'applied', reason: null, edited: [], written: true},
 			],
 		);
+	});
+
+	it('doesn’t say a Mac was written when each config of it was left as someone edited it', () => {
+		assert.deepStrictEqual(appliedRows([applied('local', {configs: [edited]})], ['local']), [
+			{device: 'local', outcome: 'applied', reason: null, edited: ['builder'], written: false},
+		]);
 	});
 
 	it('takes another try on a Mac over the configs it returned, keeping the rest', () => {
@@ -306,6 +338,20 @@ describe('the outcomes of saving and applying', () => {
 		assert.deepStrictEqual(
 			mergeApplied(applied(STUDIO, {configs: [edited]}), applied(STUDIO, {outcome: 'unreachable', reason: 'gone'})),
 			applied(STUDIO, {outcome: 'unreachable', reason: 'gone', configs: [edited]}),
+		);
+	});
+
+	it('keeps a Mac’s failure when one name of the many it is about is tried again and applies', () => {
+		const fixed = {...edited, instructions: 'current' as const};
+		const failed = applied('local', {outcome: 'failed', reason: 'writer: denied', configs: [edited]});
+		assert.deepStrictEqual(mergeApplied(failed, applied('local', {configs: [fixed]}), true), {
+			...failed,
+			configs: [fixed],
+		});
+		// A try that fails says why.
+		assert.deepStrictEqual(
+			mergeApplied(failed, applied('local', {outcome: 'failed', reason: 'builder: denied'}), true),
+			applied('local', {outcome: 'failed', reason: 'builder: denied', configs: [edited]}),
 		);
 	});
 
@@ -363,12 +409,15 @@ describe('a part being edited', () => {
 		assert.strictEqual(part.unsaved, true);
 		const saving = part.save(mac.desktop);
 		assert.strictEqual(part.saving, true);
+		// For a page opened meanwhile.
+		assert.strictEqual(part.pending, saving);
 		assert.deepStrictEqual(mac.saves, [{name: 'saved-part', text: 'new', revision: 'a'.repeat(64)}]);
 		const applied = [{device: 'local', outcome: 'applied' as const, reason: null, configs: []}];
 		mac.answer({outcome: 'saved', revision: 'b'.repeat(64), applied});
 		assert.deepStrictEqual(await saving, applied);
 		assert.deepStrictEqual(part.base, {text: 'new', revision: 'b'.repeat(64)});
 		assert.strictEqual(part.unsaved, false);
+		assert.strictEqual(part.pending, null);
 		assert.deepStrictEqual(part.outcome, {kind: 'saved', applied});
 		discardPart('saved-part');
 	});
@@ -446,5 +495,43 @@ describe('a part being edited', () => {
 		});
 		assert.strictEqual(part.retrying, null);
 		discardPart(null);
+	});
+
+	it('keeps a save and another try apart, and drops a try’s answer once the part has another outcome', async () => {
+		const mac = fakeMac({text: '', revision: null});
+		const part = partEdit('apart-part');
+		await part.open(mac.desktop);
+		part.type('one');
+		const saving = part.save(mac.desktop);
+		const tried = (device: string): Promise<SoloCrewConfigApplied> =>
+			Promise.resolve({device, outcome: 'applied', reason: null, configs: []});
+		// No try while it saves.
+		assert.strictEqual(await part.retry('local', () => tried('local')), null);
+		mac.answer({
+			outcome: 'saved',
+			revision: 'f'.repeat(64),
+			applied: [{device: STUDIO, outcome: 'unreachable', reason: 'timed out', configs: []}],
+		});
+		await saving;
+		let reach: (applied: SoloCrewConfigApplied) => void = () => undefined;
+		const trying = part.retry(
+			STUDIO,
+			() =>
+				new Promise((resolve) => {
+					reach = resolve;
+				}),
+		);
+		// No save while it tries.
+		part.type('two');
+		assert.strictEqual(await part.save(mac.desktop), null);
+		assert.strictEqual(mac.saves.length, 1);
+		// Its page opened afresh meanwhile, which has no outcome yet: the try's answer doesn't make one.
+		part.type('one');
+		await part.open(mac.desktop);
+		reach({device: STUDIO, outcome: 'applied', reason: null, configs: []});
+		assert.deepStrictEqual(await trying, {device: STUDIO, outcome: 'applied', reason: null, configs: []});
+		assert.strictEqual(part.outcome, null);
+		assert.strictEqual(part.retrying, null);
+		discardPart('apart-part');
 	});
 });
