@@ -15,6 +15,8 @@ import os from 'node:os';
 import path from 'node:path';
 import {writeFileAtomically} from '@electron/main/AtomicFile';
 import {
+	isGitHubAccount,
+	isRepositoryFullName,
 	SOLOCREW_CHAT_MODES,
 	SOLOCREW_EFFORTS,
 	SOLOCREW_GATEWAY_HARNESSES,
@@ -28,6 +30,7 @@ import {
 	type SoloCrewFolders,
 	type SoloCrewSpriteRecord,
 	type SoloCrewSpriteUpdate,
+	type SoloCrewWorkspaceRemote,
 	THIS_MAC,
 } from '@fluxer/desktop_ipc/src/SoloCrewContract';
 import {isAgentModel, isProviderId} from '@fluxer/desktop_ipc/src/SoloCrewProviders';
@@ -55,6 +58,8 @@ export interface SoloCrewConfig {
 	readonly resident?: string;
 	/** The claimed agents of OpenClaw and Hermes gateways, likewise read only when there is one. */
 	readonly claimed?: ReadonlyArray<SoloCrewClaimedAgent>;
+	/** fork: the SoloCrew folder's GitHub repository (SoloCrewSync), likewise read only when there is one. */
+	readonly workspaceRemote?: SoloCrewWorkspaceRemote;
 }
 
 const MAX_PATH_LENGTH = 1024;
@@ -422,6 +427,14 @@ async function readConfigFile(paths: SoloCrewPaths): Promise<Record<string, unkn
 	}
 }
 
+const REMOTE_STATES = new Set(['repository', 'key', 'connected']);
+
+function readWorkspaceRemote(value: unknown): SoloCrewWorkspaceRemote | null {
+	if (!isRecord(value) || !isGitHubAccount(value.account) || !isRepositoryFullName(value.repository)) return null;
+	if (typeof value.state !== 'string' || !REMOTE_STATES.has(value.state)) return null;
+	return {account: value.account, repository: value.repository, state: value.state as SoloCrewWorkspaceRemote['state']};
+}
+
 /** Reads config.json, dropping anything that doesn't validate. A missing file is an empty config. */
 export async function readSoloCrewConfig(
 	paths: SoloCrewPaths,
@@ -466,6 +479,7 @@ export async function readSoloCrewConfig(
 		const repeats = claimed.some((other) => other.id === record.id || isSameGatewayAgent(other, record));
 		if (!repeats) claimed.push(record);
 	}
+	const workspaceRemote = readWorkspaceRemote(parsed.workspaceRemote);
 	return {
 		workspace: isAbsolutePathValue(parsed.workspace) ? parsed.workspace : defaultWorkspace(homedir),
 		claudeConfigs: [...new Set(claudeConfigs)],
@@ -476,6 +490,7 @@ export async function readSoloCrewConfig(
 		...(stewards.length > 0 && {stewards}),
 		...(residentKept && {resident}),
 		...(claimed.length > 0 && {claimed}),
+		...(workspaceRemote !== null && {workspaceRemote}),
 	};
 }
 
@@ -492,6 +507,7 @@ const CONFIG_KEYS = new Set(
 		stewards: true,
 		resident: true,
 		claimed: true,
+		workspaceRemote: true,
 	} satisfies Record<keyof SoloCrewConfig | 'steward', true>),
 );
 
@@ -532,6 +548,9 @@ export async function writeSoloCrewConfig(paths: SoloCrewPaths, config: SoloCrew
 		...(rest.stewards !== undefined && {stewards: recordsKept(rest.stewards, onDisk.stewards)}),
 		// Written only when there is one, so forgetting the last one leaves the file as it was before any.
 		...(claimed !== undefined && claimed.length > 0 && {claimed: recordsKept(claimed, onDisk.claimed)}),
+		...(rest.workspaceRemote !== undefined && {
+			workspaceRemote: withFieldsKept(rest.workspaceRemote, onDisk.workspaceRemote),
+		}),
 		// Files written before the rename call the Steward `sprite`.
 		steward: withFieldsKept(sprite, onDisk.steward ?? onDisk.sprite),
 		agents: recordsKept(agents, onDisk.agents),
