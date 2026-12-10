@@ -287,17 +287,16 @@ function replaceEntries(
 /**
  * A Mac's apply after another try there. A whole one (Apply again) covers every config the Mac's outcome is
  * about, so it takes that outcome's place, and a config gone since goes with it. A `partial` one (Use SoloCrew's
- * on the shared part's results, of one name of the many) puts its configs in place of those at the same paths,
- * and says why when it didn't apply; when it did, the others' failure stays said.
+ * on the shared part's results, of one name of the many) only puts its configs in place of those at the same
+ * paths: the Mac's outcome is still the one the last whole apply left, about the other names too, and the try's
+ * own failure is said by name (PartEdit.retry).
  */
 export function mergeApplied(
 	previous: SoloCrewConfigApplied,
 	next: SoloCrewConfigApplied,
 	partial = false,
 ): SoloCrewConfigApplied {
-	if (!partial) return next;
-	const configs = replaceEntries(previous.configs, next.configs, true);
-	return next.outcome === 'applied' ? {...previous, configs} : {...next, configs};
+	return partial ? {...previous, configs: replaceEntries(previous.configs, next.configs, true)} : next;
 }
 
 /** Several applies on one Mac, one per name, as one: the first that didn't apply says why. */
@@ -320,11 +319,44 @@ export function withApplied(listing: SoloCrewConfigs, applied: SoloCrewConfigApp
 	return {...listing, configs: replaceEntries(listing.configs, applied.configs, false)};
 }
 
-/** What the last save of a part came to: changed since its revision, with what is there now, saved, or refused. */
+/** Why a try of one name on a Mac (Use SoloCrew's on the shared part's results) didn't apply, by Mac, then name. */
+type NameFailures = ReadonlyMap<SoloCrewDevice, ReadonlyMap<string, string>>;
+
+/**
+ * What the last save of a part came to: changed since its revision, with what is there now, saved, with each
+ * Mac's apply and the tries of one name since that failed, or refused.
+ */
 type SaveOutcome =
 	| {readonly kind: 'changed'; readonly theirs: SoloCrewInstructions}
-	| {readonly kind: 'saved'; readonly applied: ReadonlyArray<SoloCrewConfigApplied>}
+	| {
+			readonly kind: 'saved';
+			readonly applied: ReadonlyArray<SoloCrewConfigApplied>;
+			readonly refused: NameFailures;
+	  }
 	| {readonly kind: 'failed'; readonly reason: string};
+
+/**
+ * `refused` after another try on `device`: a whole one (no `only`) clears that Mac's, as its outcome takes their
+ * place; a try of the name `only` says why it didn't apply, or clears that name's once it did.
+ */
+function triedName(
+	refused: NameFailures,
+	device: SoloCrewDevice,
+	only: string | undefined,
+	next: SoloCrewConfigApplied,
+): NameFailures {
+	const after = new Map(refused);
+	if (only === undefined) {
+		after.delete(device);
+		return after;
+	}
+	const names = new Map(after.get(device));
+	if (next.outcome === 'applied') names.delete(only);
+	else names.set(only, next.reason ?? next.outcome);
+	if (names.size === 0) after.delete(device);
+	else after.set(device, names);
+	return after;
+}
 
 /**
  * A part of the instructions being edited, the shared one or a name's own, kept outside the tab: leaving it, or
@@ -424,7 +456,7 @@ class PartEdit {
 					this.outcome = {kind: 'changed', theirs: {text: saved.text, revision: saved.revision}};
 				} else {
 					this.base = {text, revision: saved.revision};
-					this.outcome = {kind: 'saved', applied: saved.applied};
+					this.outcome = {kind: 'saved', applied: saved.applied, refused: new Map()};
 				}
 			});
 			return saved.outcome === 'saved' ? saved.applied : null;
@@ -443,13 +475,14 @@ class PartEdit {
 
 	/**
 	 * Another try on one Mac after the save (Apply again, Use SoloCrew's): its outcome takes that Mac's place, as
-	 * mergeApplied merges it (`partial`: a try of one name of the many that outcome is about), unless the part has
-	 * another outcome by then. Nothing while a save or another try runs.
+	 * mergeApplied merges it, unless the part has another outcome by then. `only` names the one name it tries of the
+	 * many that Mac's outcome is about (Use SoloCrew's on the shared part's results): that outcome stays, and the
+	 * try's failure is kept by name. Nothing while a save or another try runs.
 	 */
 	async retry(
 		device: SoloCrewDevice,
 		run: () => Promise<SoloCrewConfigApplied>,
-		partial = false,
+		only?: string,
 	): Promise<SoloCrewConfigApplied | null> {
 		if (this.retrying !== null || this.saving) return null;
 		const started = this.outcome;
@@ -461,9 +494,9 @@ class PartEdit {
 			this.retrying = null;
 			if (started?.kind !== 'saved' || this.outcome !== started) return;
 			const applied = started.applied.map((each) =>
-				each.device === device ? mergeApplied(each, next, partial) : each,
+				each.device === device ? mergeApplied(each, next, only !== undefined) : each,
 			);
-			this.outcome = {kind: 'saved', applied};
+			this.outcome = {kind: 'saved', applied, refused: triedName(started.refused, device, only, next)};
 		});
 		return next;
 	}

@@ -77,22 +77,30 @@ const SHARED_PREVIEW_LINES = 4;
 /** The value of New config's typed-name option, which no config name is. */
 const TYPED_NAME = '';
 
-/**
- * The configs being made, by New config or a form's config choice, kept outside the tab as the part store keeps
- * saves: one that ends after its page went away (another tab, settings closed) still has the Configs tab open then
- * read its Mac again (ConfigsPage). ponytail: module-level, as there is one settings window.
- */
-const creations = new Set<{readonly device: SoloCrewDevice; readonly made: Promise<SoloCrewNewConfig>}>();
+/** What a write on a Mac ended with for the tab: nothing new there (null), or news, with a config to check first. */
+type WriteNews = {readonly first?: string} | null;
 
-/** Records `made`, a config being made on `device`, until it ends (see creations), and hands it back. */
+/**
+ * The writes on a Mac under way, a config being made (New config, a form's config choice) or an apply (Apply, Apply
+ * again, Use SoloCrew's), kept outside the tab as the part store keeps saves: one that ends after its page went away
+ * (another tab, settings closed) still has the Configs tab open then read its Mac again (ConfigsPage).
+ * ponytail: module-level, as there is one settings window.
+ */
+const writes = new Set<{readonly device: SoloCrewDevice; readonly ended: Promise<WriteNews>}>();
+
+/** Records `write` on `device` until it ends (see writes), `news` saying what its answer gives the tab, and hands it back. */
+function track<T>(device: SoloCrewDevice, write: Promise<T>, news: (answer: T) => WriteNews): Promise<T> {
+	const tracked = {device, ended: write.then(news, (): WriteNews => null)};
+	writes.add(tracked);
+	void tracked.ended.then(() => {
+		writes.delete(tracked);
+	});
+	return write;
+}
+
+/** Records `made`, a config being made on `device` (see writes): once made, or found there, it is checked first. */
 export function trackCreation(device: SoloCrewDevice, made: Promise<SoloCrewNewConfig>): Promise<SoloCrewNewConfig> {
-	const creation = {device, made};
-	creations.add(creation);
-	const done = () => {
-		creations.delete(creation);
-	};
-	made.then(done, done);
-	return made;
+	return track(device, made, (answer) => ('config' in answer ? {first: answer.config} : null));
 }
 
 const MARKS: Readonly<Record<SignIn, string>> = {yes: '✓', no: '✗', checking: '…', unknown: '?'};
@@ -157,14 +165,32 @@ function askUseSoloCrew(i18n: I18n, mac: string, name: string, onUse: () => void
 	);
 }
 
-/** Applies `name` on one Mac, which the Mac app then answers for alone. */
+/** Applies `name` on one Mac, which the Mac app then answers for alone, as a write the tab keeps track of (writes). */
 async function applyOn(
 	desktop: SoloCrewDesktopAPI,
 	name: string,
 	device: SoloCrewDevice,
 	replaceEdited = false,
 ): Promise<SoloCrewConfigApplied> {
-	return (await desktop.applyConfig(name, {device, replaceEdited}))[0];
+	return (await track(device, desktop.applyConfig(name, {device, replaceEdited}), () => ({})))[0];
+}
+
+/**
+ * Applies the shared part on one Mac, which goes into every config there: its configs are read again, then each
+ * name whose folder is there is applied, one at a time, as each opens an SSH session on a device. Kept track of as
+ * one write (writes), so a tab opened while its configs are read still reads that Mac again once it ends.
+ */
+function applyEvery(desktop: SoloCrewDesktopAPI, device: SoloCrewDevice): Promise<SoloCrewConfigApplied> {
+	const every = async (): Promise<SoloCrewConfigApplied> => {
+		const listing = await desktop.configs(device);
+		if (listing.outcome !== 'listed') return {device, outcome: listing.outcome, reason: listing.reason, configs: []};
+		const results: Array<SoloCrewConfigApplied> = [];
+		for (const each of managedNames(listing.configs.filter((entry) => entry.exists))) {
+			results.push(await applyOn(desktop, each, device));
+		}
+		return combineApplied(device, results);
+	};
+	return track(device, every(), () => ({}));
 }
 
 /** The config names the app knows (`configNames`): none until they are read, or when they can't be. */
@@ -391,8 +417,9 @@ export function ConfigsPage({
 	};
 	// A save that a page of an earlier opening of the tab started has each Mac it reached read again once it ends:
 	// these listings were read after it began, so what it answers for a Mac is as new as them at best (a CLAUDE.md
-	// replaced meanwhile would come back as edited). A config being made then has its Mac read again once it is made,
-	// the new one checked first. Those started here update the tab from their own pages.
+	// replaced meanwhile would come back as edited). Any other write on a Mac then (a config being made, an apply)
+	// has that Mac read again once it ends, a new config checked first. Those started here update the tab from their
+	// own pages.
 	useEffect(() => {
 		for (const saving of pendingSaves()) {
 			void saving.then((applied) => {
@@ -402,13 +429,10 @@ export function ConfigsPage({
 				}
 			});
 		}
-		for (const {device, made} of creations) {
-			made.then(
-				(answer) => {
-					if ('config' in answer) void relist(device, answer.config);
-				},
-				() => undefined,
-			);
+		for (const {device, ended} of writes) {
+			void ended.then((news) => {
+				if (news !== null) void relist(device, news.first);
+			});
 		}
 	}, []);
 	const lists: Listings = {
@@ -1115,32 +1139,23 @@ const InstructionsEditor = observer(function InstructionsEditor({
 		const applied = await part.save(desktop, revision);
 		if (applied !== null) onApplied(applied);
 	};
-	const retry = async (device: SoloCrewDevice, run: () => Promise<SoloCrewConfigApplied>, partial = false) => {
-		const next = await part.retry(device, run, partial);
+	const retry = async (device: SoloCrewDevice, run: () => Promise<SoloCrewConfigApplied>, only?: string) => {
+		const next = await part.retry(device, run, only);
 		if (next !== null) onApplied([next]);
-	};
-	// The shared part goes into every config on a Mac: its configs are read again, then each name whose folder is
-	// there is applied, one at a time, as each opens an SSH session on a device.
-	const applyEvery = async (device: SoloCrewDevice): Promise<SoloCrewConfigApplied> => {
-		const listing = await desktop.configs(device);
-		if (listing.outcome !== 'listed') return {device, outcome: listing.outcome, reason: listing.reason, configs: []};
-		const results: Array<SoloCrewConfigApplied> = [];
-		for (const each of managedNames(listing.configs.filter((entry) => entry.exists))) {
-			results.push(await applyOn(desktop, each, device));
-		}
-		return combineApplied(device, results);
 	};
 	// Apply again covers every config of the row on that Mac, which may have come or gone since the tab read them: once
 	// it ends, that Mac is read again rather than patched with what was applied.
 	const applyAgain = async (device: SoloCrewDevice) => {
-		const next = await part.retry(device, () => (name === null ? applyEvery(device) : applyOn(desktop, name, device)));
+		const next = await part.retry(device, () =>
+			name === null ? applyEvery(desktop, device) : applyOn(desktop, name, device),
+		);
 		if (next !== null) void onRelist(device);
 	};
-	// On the shared part's results, a Mac's row is about every name there: replacing one name's file says nothing of
-	// another's failure.
+	// On the shared part's results, a Mac's row is about every name there: replacing one name's file is a try of that
+	// name alone, whose failure is said under it and leaves the row's own.
 	const replace = (device: SoloCrewDevice, configName: string) =>
 		askUseSoloCrew(i18n, label(device), configName, () => {
-			void retry(device, () => applyOn(desktop, configName, device, true), name === null);
+			void retry(device, () => applyOn(desktop, configName, device, true), name === null ? configName : undefined);
 		});
 	const {base, text, outcome, saving, retrying} = part;
 	if (base === null) {
@@ -1162,6 +1177,7 @@ const InstructionsEditor = observer(function InstructionsEditor({
 		);
 	}
 	const applied = outcome?.kind === 'saved' ? appliedRows(outcome.applied, macs) : [];
+	const refused = outcome?.kind === 'saved' ? outcome.refused : null;
 	const problem = instructionsProblem(text);
 	const appliedText = (row: (typeof applied)[number]) => {
 		const mac = label(row.device);
@@ -1251,23 +1267,42 @@ const InstructionsEditor = observer(function InstructionsEditor({
 									</Button>
 								</div>
 							)}
-							{row.edited.map((configName) => (
-								<div key={configName} className={styles.row} data-flx="solocrew.configs.instructions-editor.edited">
-									<p className={styles.problem} data-flx="solocrew.configs.instructions-editor.edited-note">
-										{i18n._(M.APPLIED_EDITED_DESCRIPTOR, {mac: label(row.device), name: configName})}
-									</p>
-									<Button
-										variant="secondary"
-										small
-										submitting={retrying === row.device}
-										disabled={retrying !== null && retrying !== row.device}
-										onClick={() => replace(row.device, configName)}
-										data-flx="solocrew.configs.instructions-editor.button.use-solocrew"
+							{row.edited.map((configName) => {
+								// Why this name's own last Use SoloCrew's didn't apply, from the shared part's results.
+								const why = refused?.get(row.device)?.get(configName);
+								return (
+									<div
+										key={configName}
+										className={styles.choice}
+										data-flx="solocrew.configs.instructions-editor.edited"
 									>
-										{i18n._(M.USE_SOLOCREW_DESCRIPTOR)}
-									</Button>
-								</div>
-							))}
+										<div className={styles.row} data-flx="solocrew.configs.instructions-editor.edited-row">
+											<p className={styles.problem} data-flx="solocrew.configs.instructions-editor.edited-note">
+												{i18n._(M.APPLIED_EDITED_DESCRIPTOR, {mac: label(row.device), name: configName})}
+											</p>
+											<Button
+												variant="secondary"
+												small
+												submitting={retrying === row.device}
+												disabled={retrying !== null && retrying !== row.device}
+												onClick={() => replace(row.device, configName)}
+												data-flx="solocrew.configs.instructions-editor.button.use-solocrew"
+											>
+												{i18n._(M.USE_SOLOCREW_DESCRIPTOR)}
+											</Button>
+										</div>
+										{why !== undefined && (
+											<p
+												className={styles.problem}
+												role="alert"
+												data-flx="solocrew.configs.instructions-editor.edited-failed"
+											>
+												{i18n._(M.APPLY_FAILED_DESCRIPTOR, {mac: label(row.device), reason: why})}
+											</p>
+										)}
+									</div>
+								);
+							})}
 						</div>
 					))}
 				</div>

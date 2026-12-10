@@ -344,17 +344,17 @@ describe('the outcomes of saving and applying', () => {
 		);
 	});
 
-	it('keeps a Mac’s failure when one name of the many it is about is tried again and applies', () => {
+	it('keeps a Mac’s outcome when one name of the many it is about is tried again', () => {
 		const fixed = {...edited, instructions: 'current' as const};
 		const failed = applied('local', {outcome: 'failed', reason: 'writer: denied', configs: [edited]});
 		assert.deepStrictEqual(mergeApplied(failed, applied('local', {configs: [fixed]}), true), {
 			...failed,
 			configs: [fixed],
 		});
-		// A try that fails says why.
+		// One that fails doesn't take the place of the others' failure either: its own is kept by name.
 		assert.deepStrictEqual(
 			mergeApplied(failed, applied('local', {outcome: 'failed', reason: 'builder: denied'}), true),
-			applied('local', {outcome: 'failed', reason: 'builder: denied', configs: [edited]}),
+			failed,
 		);
 	});
 
@@ -422,7 +422,7 @@ describe('a part being edited', () => {
 		assert.deepStrictEqual(part.base, {text: 'new', revision: 'b'.repeat(64)});
 		assert.strictEqual(part.unsaved, false);
 		assert.strictEqual(part.pending, null);
-		assert.deepStrictEqual(part.outcome, {kind: 'saved', applied});
+		assert.deepStrictEqual(part.outcome, {kind: 'saved', applied, refused: new Map()});
 		discardPart(HERE, 'saved-part');
 	});
 
@@ -534,8 +534,52 @@ describe('a part being edited', () => {
 				{device: 'local', outcome: 'applied', reason: null, configs: [fixed]},
 				{device: STUDIO, outcome: 'failed', reason: 'Unknown device', configs: []},
 			],
+			refused: new Map(),
 		});
 		assert.strictEqual(part.retrying, null);
+		discardPart(HERE, null);
+	});
+
+	it('keeps a try of one name apart from its Mac’s outcome, and says that try’s failure by name', async () => {
+		const mac = fakeMac({text: '', revision: null});
+		const part = partEdit(HERE, null);
+		await part.open(mac.desktop);
+		part.type('shared');
+		const saving = part.save(mac.desktop);
+		const builder = entry(`${HERE}/harness/claude/builder`, {instructions: 'edited'});
+		const row: SoloCrewConfigApplied = {
+			device: 'local',
+			outcome: 'failed',
+			reason: 'writer: EACCES',
+			configs: [builder],
+		};
+		mac.answer({outcome: 'saved', revision: 'e'.repeat(64), applied: [row]});
+		await saving;
+		const useSoloCrews = (answer: Partial<SoloCrewConfigApplied>) =>
+			part.retry(
+				'local',
+				async () => ({device: 'local', outcome: 'applied', reason: null, configs: [], ...answer}),
+				'builder',
+			);
+		// Use SoloCrew's on builder fails: the row still says writer's failure, and builder says its own.
+		await useSoloCrews({outcome: 'failed', reason: 'builder: busy'});
+		assert.deepStrictEqual(part.outcome, {
+			kind: 'saved',
+			applied: [row],
+			refused: new Map([['local', new Map([['builder', 'builder: busy']])]]),
+		});
+		// Once it applies, builder's failure goes, and its config with it from the edited ones; writer's stays.
+		const fixed = {...builder, instructions: 'current' as const};
+		await useSoloCrews({configs: [fixed]});
+		assert.deepStrictEqual(part.outcome, {kind: 'saved', applied: [{...row, configs: [fixed]}], refused: new Map()});
+		// Apply again takes the row's place, and the failures by name on that Mac go with it.
+		await useSoloCrews({outcome: 'failed', reason: 'builder: busy'});
+		await part.retry('local', async () => ({device: 'local', outcome: 'applied', reason: null, configs: [fixed]}));
+		assert.deepStrictEqual(part.outcome, {
+			kind: 'saved',
+			applied: [{device: 'local', outcome: 'applied', reason: null, configs: [fixed]}],
+			refused: new Map(),
+		});
 		discardPart(HERE, null);
 	});
 

@@ -2086,9 +2086,12 @@ Back.
   of that name isn't listed. The shared part's Apply again reads that Mac's configs again and applies each name
   there. An Apply again's answer takes that Mac's place in the results, so a config gone since isn't offered
   any more, and once it ends that Mac's configs are read again for the tab, as some may have come or gone; the
-  shared part's Use SoloCrew's replaces one name's file, so that Mac's failure from another name
-  stays said. One try at a time, and no save while one runs. An apply's answer updates the configs the tab lists; a Mac being read
-  meanwhile is read again, and so is one that couldn't be read and has just applied, as it is back in reach. Back
+  shared part's Use SoloCrew's replaces one name's file alone, so that Mac's outcome stays as the save or its Apply
+  again left it, and one that fails is said under that name's line, until a try of it applies or Apply again
+  answers for that Mac. One try at a time, and no save while one runs. An apply's answer updates the configs the
+  tab lists; a Mac being read meanwhile is read again, and so is one that couldn't be read and has just applied,
+  as it is back in reach. An apply that ends after its page went away (another tab, settings closed) has its Mac
+  read again by the Configs tab open then, as a config being made does. Back
   from a page whose text isn't saved asks first; Edit shared, switching tabs or closing settings keeps that text,
   with the revision it was edited from, for the page's next opening, until the app reloads, as it keeps a save
   under way, which Back and the field wait for; a tab opened again meanwhile reads each Mac that save reached

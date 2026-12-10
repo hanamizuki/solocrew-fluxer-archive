@@ -1253,7 +1253,7 @@ export const APPLY_DESCRIPTOR = msg({
 export const APPLY_FAILED_DESCRIPTOR = msg({
 	message: 'Couldn’t apply it on {mac}: {reason}',
 	comment:
-		'On a config’s page on the Configs tab, when writing its instructions and skills on a Mac failed. {mac} is This Mac or a device’s name; {reason} is the error, in English.',
+		'On a config’s page on the Configs tab, when writing its instructions and skills on a Mac failed, and under a config’s line in the results of saving the shared instructions, when Use SoloCrew’s for it failed. {mac} is This Mac or a device’s name; {reason} is the error, in English.',
 });
 export const INSTRUCTIONS_STALE_DESCRIPTOR = msg({
 	message: 'Its CLAUDE.md on {mac} is older than its instructions, which changed since (by a sync, say).',

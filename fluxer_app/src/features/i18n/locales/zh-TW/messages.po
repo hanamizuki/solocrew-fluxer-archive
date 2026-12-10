@@ -1236,7 +1236,7 @@ msgstr "要在 {mac} 改用 SoloCrew 的 CLAUDE.md 嗎？"
 msgid "The CLAUDE.md there was changed outside SoloCrew. SoloCrew keeps it beside the new one as CLAUDE.md.edited-<date and time>, then writes its own from the instructions of {name}."
 msgstr "那裡的 CLAUDE.md 在 SoloCrew 之外被改過。SoloCrew 會把它留在旁邊，改名為 CLAUDE.md.edited-<日期時間>，再依 {name} 的指示寫入自己的版本。"
 
-#. On a config’s page on the Configs tab, when writing its instructions and skills on a Mac failed. {mac} is This Mac or a device’s name; {reason} is the error, in English.
+#. On a config’s page on the Configs tab, when writing its instructions and skills on a Mac failed, and under a config’s line in the results of saving the shared instructions, when Use SoloCrew’s for it failed. {mac} is This Mac or a device’s name; {reason} is the error, in English.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "Couldn’t apply it on {mac}: {reason}"
 msgstr "無法在 {mac} 套用：{reason}"
