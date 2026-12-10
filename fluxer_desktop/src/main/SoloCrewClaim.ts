@@ -15,6 +15,7 @@
 
 import {randomUUID} from 'node:crypto';
 import net from 'node:net';
+import {isDeepStrictEqual} from 'node:util';
 import {readExactPlainRecord} from '@electron/common/PlainRecord';
 import type {DeviceTools} from '@electron/main/SoloCrewDevices';
 import {
@@ -48,8 +49,6 @@ import {isRecord} from '@fluxer/record_utils/src/RecordGuards';
 const MAX_PICKS = 50;
 const MAX_ID_LENGTH = 128;
 const MAX_URL_LENGTH = 1024;
-// The most communities a Discord account's bindings give other agents that a scan's answer may list.
-const MAX_BOUND_GUILDS = 200;
 // Hermes's code for a platform's state or last error: a word, never a message. The program checks it too.
 const CODE = /^[a-z][a-z0-9_]{0,63}$/;
 // Why an OpenClaw config can't be read, by the code the program sends.
@@ -71,8 +70,8 @@ const JXA = String.raw`function run(argv) {
 	const home = argv[0];
 	const CODE = ${CODE};
 	// What an OpenClaw gateway's environment is read for; nothing else of it is. DISCORD_BOT_TOKEN's value is
-	// read here only for whether it is set and for the application ID a token of this server's names: the
-	// token never leaves this Mac.
+	// read here only for whether it is set, the application ID a token of this server's names and whether
+	// another account has that token too: the token never leaves this Mac.
 	const OPENCLAW_ENV = ['OPENCLAW_STATE_DIR', 'OPENCLAW_CONFIG_PATH', 'OPENCLAW_PROFILE', 'OPENCLAW_WORKSPACE_DIR', 'DISCORD_API_URL', 'DISCORD_BOT_TOKEN'];
 	// A channel with one of these keys of its own set has OpenClaw's implicit default account. Set as OpenClaw
 	// counts it: text that isn't blank, or any other value but null (a secret reference, say).
@@ -259,13 +258,20 @@ const JXA = String.raw`function run(argv) {
 		else if (includes(config)) reason = 'include';
 		if (reason !== null) config = null;
 		const settings = record(config);
-		// The process environment first, then the state folder's .env, then the config's env.vars.
+		// As OpenClaw takes them: the process environment first, then the .env of the folder the gateway runs in,
+		// then the state folder's, then the config's env.vars. Only the token is read from the first .env:
+		// OpenClaw takes no DISCORD_API_URL from that one, as a workspace's file may not move a server.
+		const workspaceEnv = envLines(read(job.cwd.replace(/\/+$/, '') + '/.env'), ['DISCORD_BOT_TOKEN']);
 		const dotenv = envLines(read(state + '/.env'), ['DISCORD_API_URL', 'DISCORD_BOT_TOKEN']);
 		const fromEnv = (key) =>
-			string(env[key]) || string(dotenv[key]) || string(record(record(settings.env).vars)[key]);
+			string(env[key]) ||
+			string(workspaceEnv[key]) ||
+			string(dotenv[key]) ||
+			string(record(record(settings.env).vars)[key]);
 		const discordApiUrl = fromEnv('DISCORD_API_URL');
 		// Set, it gives a Discord channel its default account; its value is read here only for the application ID
-		// a token of this server's names (platform), and never leaves this Mac.
+		// a token of this server's names and whether another account has that token too (platform), and never
+		// leaves this Mac.
 		const discordBotToken = fromEnv('DISCORD_BOT_TOKEN');
 		const discordToken = discordBotToken !== '';
 		// The roster is agents.entries (current OpenClaw), else agents.list, even an empty one; with neither,
@@ -352,33 +358,51 @@ const JXA = String.raw`function run(argv) {
 		};
 		// Whether an unscoped binding names a channel's account, whatever agent it points at.
 		const bound = (channel, account) => routesFor(channel, account).some((route) => !route.scoped);
-		// One of an agent's accounts, which inherits its channel's settings, as OpenClaw merges them; one that
-		// isn't there is off.
-		const platform = (channel, account, agent) => {
+		// One of a channel's accounts, which inherits its channel's settings, as OpenClaw merges them: its own
+		// settings (null without an entry under accounts), and whether it is on (one that isn't there is off).
+		const accountOf = (channel, account) => {
 			const shared = record(channels[channel]);
 			const accounts = record(shared.accounts);
 			const own = has(accounts, account) ? record(accounts[account]) : null;
 			const on =
 				accountsOf(channel).includes(account) && shared.enabled !== false && (own === null || own.enabled !== false);
+			return {shared, own, on};
+		};
+		// A Discord account's token as OpenClaw takes it: the account's own key, else the channel's, else, for
+		// the default account, DISCORD_BOT_TOKEN, a 'Bot ' prefix dropped. Only one in plain text is read: a
+		// reference or a file is none ('').
+		const tokenOf = (account) => {
+			const {shared, own} = accountOf('discord', account);
+			const plain = (value) => string(value).replace(/^Bot\s+/i, '');
+			if (own !== null && has(own, 'token')) return plain(own.token);
+			if (isSet(shared.token)) return plain(shared.token);
+			return accountId(account) === 'default' ? plain(discordBotToken) : '';
+		};
+		// One of an agent's accounts on a channel.
+		const platform = (channel, account, agent) => {
+			const {shared, own, on} = accountOf(channel, account);
 			if (channel !== 'discord') return {platform: channel, account, on, state: null, error: null, applicationId: null};
 			const id = own !== null && typeof own.applicationId === 'string' ? own.applicationId : shared.applicationId;
 			const named = typeof id === 'string' && /^[0-9]{1,20}$/.test(id) ? id : null;
 			// A token of this server's, <application ID>.<secret>, names its application: an application ID
-			// the config names beside another's token is wrong, and one it doesn't name is the token's. The
-			// token as OpenClaw takes it: the account's own key, else the channel's, else, for the default
-			// account, DISCORD_BOT_TOKEN, a 'Bot ' prefix dropped. Only the ID is kept; a reference or a
-			// file isn't read, and a token so given leaves the config's ID as it is.
-			const plain = (value) => string(value).replace(/^Bot\s+/i, '');
-			let token = '';
-			if (own !== null && has(own, 'token')) token = plain(own.token);
-			else if (isSet(shared.token)) token = plain(shared.token);
-			else if (accountId(account) === 'default') token = plain(discordBotToken);
+			// the config names beside another's token is wrong, and one it doesn't name is the token's. Only the
+			// ID is kept, and a token given by reference or file leaves the config's ID as it is.
+			const token = tokenOf(account);
 			const tokenApp = /^([0-9]{1,20})\.[^.\s]+$/.exec(token);
 			let applicationId = named;
 			if (tokenApp !== null) applicationId = named === null || named === tokenApp[1] ? tokenApp[1] : null;
+			// OpenClaw runs one Discord account for a bot token and turns the others with that token off
+			// (duplicate bot token), so this one may not be the one it runs when another that is on has its token.
+			// ponytail: both accounts of a shared token are left out, though OpenClaw runs one (the first by
+			// account ID of those whose token is the config's, else the environment's); model that order if
+			// offering that one matters.
+			const shares =
+				token !== '' &&
+				accountsOf(channel).some((other) => other !== account && accountOf(channel, other).on && tokenOf(other) === token);
 			// Whether a community added to its own settings reaches the agent: it has settings of its own (an
-			// entry under accounts), and a community no binding names routes to the agent.
-			const newGuilds = own !== null && newGuildAgent(channel, account) === agent;
+			// entry under accounts), no other account that is on has its token, and a community no binding names
+			// routes to the agent.
+			const newGuilds = own !== null && !shares && newGuildAgent(channel, account) === agent;
 			// The communities whose every channel a binding of the account gives another agent: OpenClaw tries
 			// those (a community's, its members' roles' too) before the account's own, so in one of them this
 			// agent wouldn't answer, or not to everyone.
@@ -517,7 +541,10 @@ const JXA = String.raw`function run(argv) {
 		if (harness === null) continue;
 		const named = file.endsWith('/' + label + '.plist');
 		if (jobs.has(label) && (!named || jobs.get(label).named)) continue;
-		jobs.set(label, {harness, label, args, env: record(plist.EnvironmentVariables), named});
+		// The folder launchd runs the job in: its WorkingDirectory, else /.
+		const directory = plist.WorkingDirectory;
+		const cwd = typeof directory === 'string' && directory.startsWith('/') ? directory : '/';
+		jobs.set(label, {harness, label, args, env: record(plist.EnvironmentVariables), cwd, named});
 	}
 	// Files this program didn't expect, which it then fails on, leave out that gateway, not the scan.
 	const gateways = [];
@@ -610,10 +637,9 @@ function readPlatform(value: unknown, onServer: boolean): SoloCrewGatewayPlatfor
 		onThisServer: onServer && discord,
 		applicationId: isSnowflake(applicationId) ? applicationId : null,
 		...(discord && typeof value.newGuilds === 'boolean' && {newGuilds: value.newGuilds}),
-		// Community IDs only: a binding's guildId that isn't one names no community.
-		...(discord &&
-			Array.isArray(boundGuilds) &&
-			boundGuilds.length <= MAX_BOUND_GUILDS && {boundGuilds: boundGuilds.filter(isSnowflake)}),
+		// Community IDs only, every one (the device's answer has a size limit of its own): a binding's guildId
+		// that isn't one names no community.
+		...(discord && Array.isArray(boundGuilds) && {boundGuilds: boundGuilds.filter(isSnowflake)}),
 	};
 }
 
@@ -832,10 +858,8 @@ interface CrewChange {
 	/** OpenClaw's paths for the account's settings and this crew among its allowed crews. */
 	readonly account: string;
 	readonly entry: string;
-	/** The crew's setting, as standard JSON: written at its entry, which has to be absent then. */
-	readonly value: string;
-	readonly ownerId: string;
-	readonly channelId: string;
+	/** The crew's setting: written at its entry as standard JSON, the entry absent then, and read back as is. */
+	readonly setting: object;
 }
 
 /**
@@ -863,14 +887,7 @@ function crewChange(record: SoloCrewClaimedAgent, dryRun: boolean): CrewChange {
 		channels: {[channelId]: {requireMention: false}, '*': {requireMention: true}},
 	};
 	const settings = `channels.discord.accounts["${account}"]`;
-	return {
-		label,
-		account: settings,
-		entry: `${settings}.guilds["${guildId}"]`,
-		value: JSON.stringify(setting),
-		ownerId,
-		channelId,
-	};
+	return {label, account: settings, entry: `${settings}.guilds["${guildId}"]`, setting};
 }
 
 /**
@@ -1141,25 +1158,10 @@ function readJoin(answer: Answer, change: CrewChange, dryRun: boolean): SoloCrew
 	const found = value('found');
 	if (FOUND.includes(found)) return stopped('account', '', found);
 	if (found !== '') return stopped('account', why(value('failed')));
-	// The crew's entry says what the write gives it, in the keys OpenClaw's community and channel settings
-	// listen by: only the owner, no roles, and its channel on, answered without a mention, with no list of its
-	// own. Any other is someone else's, read back after a write or found before one.
-	const holds = (step: string) => {
-		const read = printedJson(printed(step));
-		const channel = isRecord(read) && isRecord(read.channels) ? read.channels[change.channelId] : undefined;
-		return (
-			isRecord(read) &&
-			Array.isArray(read.users) &&
-			read.users.length === 1 &&
-			String(read.users[0]) === change.ownerId &&
-			read.roles === undefined &&
-			isRecord(channel) &&
-			channel.requireMention === false &&
-			channel.enabled !== false &&
-			channel.users === undefined &&
-			channel.roles === undefined
-		);
-	};
+	// The crew's entry is SoloCrew's only when it is exactly the setting the write gives: OpenClaw's config get
+	// prints an entry as it was written (a crew's settings have no defaults), so another channel's rule, a
+	// changed `*`, another user or roles make it someone else's, read back after a write or found before one.
+	const holds = (step: string) => isDeepStrictEqual(printedJson(printed(step)), change.setting);
 	const existed = value('existed') === '1';
 	if (dryRun) {
 		// Settings for the crew it didn't write: an earlier try's hold its channel, which a dry run before the
@@ -1188,9 +1190,10 @@ function readJoin(answer: Answer, change: CrewChange, dryRun: boolean): SoloCrew
  * account as the window offered it, before the device step's check and again before its write: the
  * window's scan can be out of date, and the bot, the server or the agent a new crew reaches can change
  * behind an account. Its agent's `discord` account has to be on, on this server, reaching this agent from a
- * new crew (`newGuilds`), with the record's bot; else `changed`. A binding that gives the record's crew to
- * another agent outranks the account's own (`bound`). Null when it may go on; a scan that failed stops it
- * as the device step would, as `device` or `gateway`.
+ * new crew (`newGuilds`), with the record's bot and a list of the crews bindings give other agents
+ * (`boundGuilds`, which a fresh scan always has: without it nothing says the crew isn't one); else
+ * `changed`. A binding that gives the record's crew to another agent outranks the account's own (`bound`).
+ * Null when it may go on; a scan that failed stops it as the device step would, as `device` or `gateway`.
  */
 export function recheckJoin(scan: SoloCrewScan, record: SoloCrewClaimedAgent): SoloCrewCrewJoin | null {
 	if (scan.outcome !== 'scanned') {
@@ -1211,12 +1214,13 @@ export function recheckJoin(scan: SoloCrewScan, record: SoloCrewClaimedAgent): S
 		platform.on !== true ||
 		!platform.onThisServer ||
 		platform.newGuilds !== true ||
-		platform.applicationId !== record.botId
+		platform.applicationId !== record.botId ||
+		platform.boundGuilds === undefined
 	) {
 		return stopped('changed');
 	}
 	const {guildId} = record;
-	return guildId !== undefined && platform.boundGuilds?.includes(guildId) === true ? stopped('bound') : null;
+	return guildId !== undefined && platform.boundGuilds.includes(guildId) ? stopped('bound') : null;
 }
 
 /**
@@ -1233,7 +1237,7 @@ export async function joinCrewOnDevice(
 	dryRun: boolean,
 ): Promise<SoloCrewCrewJoin> {
 	const change = crewChange(record, dryRun);
-	const values = [change.label, dryRun ? 'dry' : 'real', change.account, change.entry, change.value];
+	const values = [change.label, dryRun ? 'dry' : 'real', change.account, change.entry, JSON.stringify(change.setting)];
 	const answer =
 		device === null
 			? await askHere(JOIN, values, JOIN_TIMEOUT_MS)

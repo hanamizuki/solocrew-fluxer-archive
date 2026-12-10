@@ -481,6 +481,35 @@ describe.skipIf(!MAC)('scanning for OpenClaw gateways', () => {
 		expect((await gateway('ai.openclaw.none'))?.agents.map((agent) => agent.key)).toEqual(['main']);
 	});
 
+	it('takes DISCORD_BOT_TOKEN from the .env of the folder the gateway runs in before the state folder’s, but not its server', async () => {
+		const home = freshHome();
+		const token = (id: string) => `${id}.AbCdEfGhIjKlMnOpQrStUvWxYz012345`;
+		const state = path.join(home, 'state');
+		const work = path.join(home, 'work');
+		launchAgent(home, 'ai.openclaw.gateway.plist', {
+			Label: 'ai.openclaw.gateway',
+			ProgramArguments: ['/usr/local/bin/node', '/opt/openclaw/dist/index.js', 'gateway'],
+			EnvironmentVariables: {OPENCLAW_STATE_DIR: state},
+			WorkingDirectory: work,
+		});
+		put(path.join(state, 'openclaw.json'), JSON.stringify({channels: {discord: {}}}));
+		put(path.join(state, '.env'), `DISCORD_BOT_TOKEN=${token('1576000000000000001')}\nDISCORD_API_URL=${API_URL}\n`);
+		// OpenClaw loads the working folder's first: it may give the token, never move the server.
+		const elsewhere = 'DISCORD_API_URL=https://elsewhere.example.com/api/v10\n';
+		put(path.join(work, '.env'), `DISCORD_BOT_TOKEN=${token('1576000000000000002')}\n${elsewhere}`);
+		const bot = async () => {
+			const found = await gateway('ai.openclaw.gateway');
+			return [
+				found?.discordApiUrl,
+				found?.agents[0]?.platforms?.map(({account, applicationId}) => [account, applicationId]),
+			];
+		};
+		expect(await bot()).toEqual([API_URL, [['default', '1576000000000000002']]]);
+		// Without a token there, the state folder's.
+		put(path.join(work, '.env'), elsewhere);
+		expect(await bot()).toEqual([API_URL, [['default', '1576000000000000001']]]);
+	});
+
 	it('reads a comment after a value, quoted or not, and Windows line endings in env files, as dotenv and sh do', async () => {
 		const home = freshHome();
 		// The state folder's .env with Windows line endings, an unquoted address followed by a comment.
@@ -620,6 +649,31 @@ describe.skipIf(!MAC)('scanning for OpenClaw gateways', () => {
 			coder: {b: true, d: false},
 		});
 		expect(reach('ai.openclaw.other')).toEqual({main: {}, writer: {c: true}, coder: {c: false, f: true}});
+	});
+
+	it('offers no Discord account whose token another account that is on has, as OpenClaw runs one account per token', async () => {
+		const home = freshHome();
+		const reach = async (discord: object) => {
+			openclawGateway(home, 'ai.openclaw.gateway', {channels: {discord}});
+			const [found] = await gateways('local', null);
+			return Object.fromEntries(
+				(found?.agents[0]?.platforms ?? []).map(({account, newGuilds}) => [account, newGuilds]),
+			);
+		};
+		// Two that inherit the channel's token, which its default account has too.
+		expect(await reach({token: 'shared', accounts: {a: {}, b: {}}})).toEqual({a: false, b: false, default: false});
+		// One token as OpenClaw takes it, a `Bot ` prefix and spaces dropped.
+		expect(await reach({accounts: {a: {token: 'same'}, b: {token: ' Bot same '}}})).toEqual({a: false, b: false});
+		// Tokens of their own that differ, or another with the token that is off.
+		expect(await reach({token: 'shared', accounts: {a: {token: 'a'}, b: {token: 'b'}}})).toEqual({
+			a: true,
+			b: true,
+			default: false,
+		});
+		expect(await reach({accounts: {a: {token: 'same'}, b: {token: 'same', enabled: false}}})).toEqual({
+			a: true,
+			b: false,
+		});
 	});
 
 	it('lists the communities a binding of a Discord account gives another agent, which OpenClaw routes by first', async () => {
@@ -1552,18 +1606,19 @@ describe('reading what a device sent', () => {
 		});
 	});
 
-	it('takes the communities bound to other agents for a Discord account only, as community IDs', () => {
+	it('takes the communities bound to other agents for a Discord account only, as community IDs, every one', () => {
+		const many = Array.from({length: 201}, (_, index) => `1575000000000${String(index).padStart(6, '0')}`);
 		const platforms = [
 			{...platform, boundGuilds: ['1575000000000000002', 'my-crew', 7, '1'.repeat(21)]},
-			// More than an answer lists, or no list.
-			{...platform, boundGuilds: Array(201).fill('1575000000000000002')},
+			// However many the answer lists, or no list.
+			{...platform, boundGuilds: many},
 			{...platform, boundGuilds: '1575000000000000002'},
 			{...platform, platform: 'telegram', boundGuilds: ['1575000000000000002']},
 		];
 		const read = readScan(answer('', {gateways: [{...openclaw, agents: [{key: 'a', name: 'A', platforms}]}]}), context);
 		expect(
 			read.outcome === 'scanned' && read.gateways[0]?.agents[0]?.platforms?.map((each) => each.boundGuilds),
-		).toEqual([['1575000000000000002'], undefined, undefined, undefined]);
+		).toEqual([['1575000000000000002'], many, undefined, undefined]);
 	});
 
 	it('words a config’s problem from the code the device sent, and lists no agent for it', () => {
@@ -1714,7 +1769,11 @@ describe('rechecking a claimed agent’s account before the device step', () => 
 
 	it('goes on only for the account the window offered, and not where a binding gives the crew to another agent', () => {
 		expect(recheckJoin(scanned(discord), record)).toBeNull();
+		// Without the list of crews its bindings give other agents, which a fresh scan always has, nothing says
+		// the crew isn't one.
+		const {boundGuilds: _, ...unlisted} = discord;
 		for (const scan of [
+			scanned(unlisted),
 			{outcome: 'scanned', gateways: []} as const,
 			scanned(),
 			scanned({...discord, account: 'other-bot'}),
@@ -2340,7 +2399,7 @@ process.exit(64);
 		expect(await join(record.id, {dryRun: false})).toEqual(existing);
 		expect(stored().channels.discord.accounts['writer-bot'].guilds).toEqual({[CREW]: {users: ['42']}});
 		// Nor one that says more than the write gives: another user, roles, or its channel answered only when
-		// mentioned, turned off, or with a list of its own.
+		// mentioned, turned off, or with a list of its own; or another channel's rule, or `*` changed.
 		const ours = setting();
 		for (const theirs of [
 			{...ours, users: [OWNER, '42']},
@@ -2348,6 +2407,8 @@ process.exit(64);
 			{...ours, channels: {...ours.channels, [CHANNEL]: {requireMention: true}}},
 			{...ours, channels: {...ours.channels, [CHANNEL]: {requireMention: false, enabled: false}}},
 			{...ours, channels: {...ours.channels, [CHANNEL]: {requireMention: false, roles: ['7']}}},
+			{...ours, channels: {...ours.channels, '1576000000000000011': {users: ['42']}}},
+			{...ours, channels: {...ours.channels, '*': {requireMention: false}}},
 		]) {
 			settings({token: 'kept', guilds: {[CREW]: theirs}});
 			expect(await join(record.id, {dryRun: false})).toEqual(existing);

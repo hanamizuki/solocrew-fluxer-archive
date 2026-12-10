@@ -225,15 +225,16 @@ export interface SoloCrewGatewayPlatform {
 	readonly applicationId: string | null;
 	/**
 	 * An OpenClaw Discord account's: whether a community added to its own settings would reach this agent,
-	 * the account having an entry of its own under the channel's accounts, and OpenClaw routing a message in
-	 * a community no binding names to this agent. Absent for other platforms.
+	 * the account having an entry of its own under the channel's accounts, a token no other account that is
+	 * on has (OpenClaw runs one account for a bot token), and OpenClaw routing a message in a community no
+	 * binding names to this agent. Absent for other platforms.
 	 */
 	readonly newGuilds?: boolean;
 	/**
 	 * An OpenClaw Discord account's: the communities whose every channel a binding of the account gives
 	 * another agent (one for the community or its members' roles, with no channel named), which OpenClaw
 	 * routes by before the account's own binding, so this agent wouldn't answer there, or not to everyone.
-	 * Community IDs, 200 at most. Absent for other platforms.
+	 * Community IDs, every one. Absent for other platforms.
 	 */
 	readonly boundGuilds?: ReadonlyArray<string>;
 }
