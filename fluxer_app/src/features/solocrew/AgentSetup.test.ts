@@ -68,6 +68,8 @@ const AGENT_UPDATE_KEYS: Readonly<Record<keyof SoloCrewAgentUpdate, true>> = {
 	model: true,
 	effort: true,
 	device: true,
+	harness: true,
+	maxSessions: true,
 };
 const API_URL = 'https://chat.example.com/api/v10';
 const USERNAME_REFUSAL = 'You’ve changed your username too many times. Try again in 42 minutes.';
@@ -88,6 +90,8 @@ const request: AgentSetupRequest = {
 	chatMode: 'direct',
 	model: null,
 	effort: 'max',
+	harness: 'claude',
+	maxSessions: null,
 };
 
 // The bots to add (newBots) are the app's, shared by every test here, whose fakes reuse IDs: each starts
@@ -133,6 +137,7 @@ function fakeDesktop(
 			resident: null,
 			claimed: [],
 			git: {state: 'repository'},
+			openAbHere: true,
 		}),
 		// A device's folder is noted with its ID; this Mac's by its name alone.
 		createFolder: async (name: string, device?: string): Promise<string> => {
@@ -177,6 +182,7 @@ function fakeDesktop(
 				id,
 				name: '',
 				harness: 'claude',
+				maxSessions: null,
 				claudeConfig: '',
 				mainFolder: '',
 				extraFolders: [],
@@ -434,6 +440,8 @@ describe('setUpAgent', () => {
 				chatMode: asked.chatMode,
 				model: asked.model,
 				effort: asked.effort,
+				harness: asked.harness,
+				maxSessions: asked.maxSessions,
 			});
 			assert.strictEqual(agent.guildId, asked.guildId);
 			assert.deepStrictEqual(desktop.created, mainFolder === null ? ['Writer'] : []);
@@ -1200,6 +1208,8 @@ describe('switchSettings', () => {
 			mainFolder: `${WORKSPACE}/Writer`,
 			extraFolders: ['/Users/someone/Notes'],
 			skipPermissions: true,
+			harness: 'claude',
+			maxSessions: null,
 		};
 		const drafts = new Map();
 		// A new agent's, then an unfinished agent's saved ones, changed, then the new agent's again.

@@ -334,6 +334,7 @@ describe('agents', () => {
 			id: AGENT,
 			name: 'Scout',
 			harness: 'claude',
+			maxSessions: null,
 			claudeConfig: CONFIG,
 			mainFolder: MAIN,
 			extraFolders: [],
@@ -364,6 +365,7 @@ describe('agents', () => {
 			id: AGENT,
 			name: 'Scout',
 			harness: 'claude',
+			maxSessions: null,
 			claudeConfig: CONFIG,
 			mainFolder: MAIN,
 			extraFolders: [],
@@ -493,6 +495,12 @@ describe('readAgentUpdate', () => {
 		expect(readAgentUpdate({device: 'local'}, offered)).toEqual({device: 'local'});
 		expect(readAgentUpdate({device: OTHER}, offered)).toEqual({device: OTHER});
 		expect(readAgentUpdate({device: OTHER.toUpperCase()}, offered)).toBeNull();
+		// fork: what runs it and how many conversations at once, which the IPC handler holds to its harness.
+		expect(readAgentUpdate({harness: 'grok', maxSessions: 4}, offered)).toEqual({harness: 'grok', maxSessions: 4});
+		expect(readAgentUpdate({harness: 'claude', maxSessions: null}, offered)).toEqual({
+			harness: 'claude',
+			maxSessions: null,
+		});
 		const paths = soloCrewPaths({SOLOCREW_HOME: root});
 		const agent = (id: string, device: unknown) => ({
 			id,
@@ -516,7 +524,9 @@ describe('readAgentUpdate', () => {
 			'more extra folders than one tmux command holds',
 			{extraFolders: [1, 2, 3, 4, 5].map((n) => `/${'x'.repeat(900)}${n}`)},
 		],
-		['a harness, which the app sets itself', {harness: 'claude'}],
+		['a harness that isn’t a config platform', {harness: 'openab'}],
+		['conversations at once that aren’t a whole number', {maxSessions: 1.5}],
+		['conversations at once as text', {maxSessions: '2'}],
 		['a device that is neither this Mac nor a device’s ID', {device: 'studio'}],
 		['a created-crew flag, which only the Steward has', {guildCreated: true}],
 		['a name with a control character', {name: 'Scout\u0007'}],

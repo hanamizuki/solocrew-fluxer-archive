@@ -185,6 +185,21 @@ export async function platformFolders(soloCrewFolder: string, platform: OtherPla
 }
 
 /**
+ * fork: the configs of `platform` the app manages in this Mac's SoloCrew folder, the folders of its
+ * harness/<platform>/ that are, links resolved, that very folder: the configs an agent through OpenAB may have.
+ */
+export async function managedFolders(soloCrewFolder: string, platform: SoloCrewPlatform): Promise<Array<string>> {
+	const folders = await harnessFolders(soloCrewFolder, platform);
+	const managed = await Promise.all(
+		folders.map(async (folder) => {
+			const name = managedName(soloCrewFolder, folder, platform);
+			return name !== null && (await managedHere(soloCrewFolder, folder, name, platform)) ? [folder] : [];
+		}),
+	);
+	return managed.flat();
+}
+
+/**
  * Whether each folder on the way from `root` to `root/relative`, that one included, is a folder of its own
  * or not there yet: a link there (or a file) leads to one others use, or to someone's own files.
  */
@@ -1002,9 +1017,11 @@ export async function applyBeforeStart(
 	paths: SoloCrewPaths,
 	device: SoloCrewDeviceRecord | null,
 	claudeConfig: string,
+	// fork: the config's platform, Codex's, Grok's or Antigravity's for an agent through OpenAB (on this Mac only).
+	platform: SoloCrewPlatform = 'claude',
 ): Promise<void> {
 	const config = await readSoloCrewConfig(paths);
-	const name = device === null ? managedName(config.workspace, claudeConfig) : shapedName(claudeConfig);
+	const name = device === null ? managedName(config.workspace, claudeConfig, platform) : shapedName(claudeConfig);
 	// Picked by its whole path, ignoring case: a folder of that shape elsewhere is not the one starting. The
 	// folders picked from are made from the same SoloCrew folder as the start's path (config.workspace here,
 	// $HOME/SoloCrew there), so only the case of the last part can differ: the start may have the path as it

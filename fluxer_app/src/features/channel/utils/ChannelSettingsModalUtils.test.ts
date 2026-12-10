@@ -47,6 +47,7 @@ const writer: SoloCrewAgent = {
 	id: 'agent-1',
 	name: 'Writer',
 	harness: 'claude',
+	maxSessions: null,
 	claudeConfig: '/Users/someone/.claude',
 	mainFolder: '/Users/someone/SoloCrew/workspace/Writer',
 	extraFolders: [],
@@ -79,6 +80,7 @@ async function loadAgents(agents: ReadonlyArray<SoloCrewAgent>): Promise<void> {
 		resident: null,
 		claimed: [],
 		git: {state: 'repository'},
+		openAbHere: true,
 	};
 	await soloCrewAgents.load({state: async () => state});
 }

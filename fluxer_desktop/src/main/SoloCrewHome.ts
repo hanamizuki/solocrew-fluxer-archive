@@ -15,6 +15,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {writeFileAtomically} from '@electron/main/AtomicFile';
 import {
+	isPlatform,
 	SOLOCREW_CHAT_MODES,
 	SOLOCREW_EFFORTS,
 	SOLOCREW_GATEWAY_HARNESSES,
@@ -30,6 +31,7 @@ import {
 	type SoloCrewSpriteUpdate,
 	THIS_MAC,
 } from '@fluxer/desktop_ipc/src/SoloCrewContract';
+import {defaultMaxSessions, isMaxSessions} from '@fluxer/desktop_ipc/src/SoloCrewHarnesses';
 import {isRecord} from '@fluxer/record_utils/src/RecordGuards';
 
 export interface SoloCrewPaths {
@@ -240,6 +242,10 @@ const AGENT_UPDATE_CHECKS: Readonly<Record<keyof SoloCrewAgentUpdate, Check>> = 
 	effort: isEffort,
 	// This Mac, or a device's ID; the IPC handler checks that device is paired.
 	device: (value) => value === THIS_MAC || isAgentId(value),
+	// fork: what runs it, and how many conversations OpenAB runs at once, which the IPC handler holds to its
+	// harness's range (SoloCrewOpenAb).
+	harness: isPlatform,
+	maxSessions: (value) => value === null || Number.isSafeInteger(value),
 };
 
 const DEVICE_STEWARD_UPDATE_CHECKS: Readonly<Record<keyof SoloCrewDeviceStewardUpdate, Check>> = {
@@ -347,10 +353,14 @@ function readAgentRecord(record: unknown): SoloCrewAgentRecord | null {
 	}
 	if (typeof device !== 'string') return null;
 	const extraFolders = Array.isArray(record.extraFolders) ? record.extraFolders.filter(isAbsolutePathValue) : [];
+	// fork: a record without a harness, or with one this build doesn't know, is Claude Code's, as before; its
+	// conversations at once, when it runs through OpenAB, its harness's default unless in range.
+	const harness = isPlatform(record.harness) ? record.harness : 'claude';
 	return {
 		id,
 		name,
-		harness: 'claude',
+		harness,
+		maxSessions: isMaxSessions(harness, record.maxSessions) ? record.maxSessions : defaultMaxSessions(harness),
 		claudeConfig,
 		mainFolder,
 		extraFolders,

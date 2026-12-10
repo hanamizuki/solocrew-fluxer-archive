@@ -13,6 +13,7 @@ const writer: SoloCrewAgent = {
 	id: 'agent-1',
 	name: 'Writer',
 	harness: 'claude',
+	maxSessions: null,
 	claudeConfig: '/Users/someone/.claude',
 	mainFolder: '/Users/someone/SoloCrew/workspace/Writer',
 	extraFolders: [],
@@ -42,6 +43,7 @@ function stateWith(agents: ReadonlyArray<SoloCrewAgent>): SoloCrewState {
 		resident: null,
 		claimed: [],
 		git: {state: 'repository'},
+		openAbHere: true,
 	};
 }
 

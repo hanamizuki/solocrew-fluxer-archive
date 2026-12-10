@@ -119,6 +119,11 @@ export interface WindowOwner {
 	 * index 3 and `=@1` the window with ID @1.
 	 */
 	readonly target: string;
+	/**
+	 * fork: for an agent that runs through OpenAB, the openab its window runs (SoloCrewOpenAb), which alone
+	 * makes the window running (classifyOpenAb).
+	 */
+	readonly openab?: string;
 }
 
 export const STEWARD_WINDOW: WindowOwner = {
@@ -334,7 +339,7 @@ interface Toolchain {
 	readonly tools: Readonly<Record<SoloCrewTool, string | null>>;
 }
 
-async function resolveToolchain(): Promise<Toolchain> {
+export async function resolveToolchain(): Promise<Toolchain> {
 	const shell = loginShell();
 	// Interactive too, because that's where installers such as bun's put their PATH line.
 	const probe = await run(
@@ -616,7 +621,7 @@ export function lastLines(text: string): string {
 	return lines.slice(-LAST_LINES).join('\n');
 }
 
-async function tmux(toolchain: Toolchain, target: TmuxTarget, ...args: Array<string>): Promise<RunResult> {
+export async function tmux(toolchain: Toolchain, target: TmuxTarget, ...args: Array<string>): Promise<RunResult> {
 	const binary = toolchain.tools.tmux;
 	if (binary === null) return {code: null, stdout: '', stderr: 'tmux is missing'};
 	return run(binary, tmuxArgs(target, ...args), {...process.env, PATH: toolchain.path}, 10_000);
@@ -647,7 +652,11 @@ export function findSpriteWindow(listing: string, owner: WindowOwner = STEWARD_W
 // Steward's window, the agent mark set to an agent's ID (never 1) makes it that agent's.
 export const PANE_FORMAT = `#{window_id}\t#{window_name}\t#{${OWNER_OPTION}},#{${OLD_OWNER_OPTION}},#{${AGENT_OPTION}}\t#{pane_dead}\t#{pane_pid}`;
 
-async function spriteWindow(toolchain: Toolchain, target: TmuxTarget, owner: WindowOwner): Promise<SpriteWindow> {
+export async function spriteWindow(
+	toolchain: Toolchain,
+	target: TmuxTarget,
+	owner: WindowOwner,
+): Promise<SpriteWindow> {
 	// The trailing colon keeps the session exact: list-panes reads `=solocrew` alone as a window, and
 	// with no session of that name lists another's whose name starts with it.
 	const panes = await tmux(toolchain, target, 'list-panes', '-s', '-t', `=${target.session}:`, '-F', PANE_FORMAT);
@@ -727,6 +736,28 @@ export function classifySprite(
 	return serving ? 'running' : 'waiting';
 }
 
+/** fork: what an OpenAB agent's window script passes on (SoloCrewOpenAb's OPENAB_WINDOW_SCRIPT), and nothing else's. */
+export const OPENAB_MARK = 'SOLOCREW_OPENAB="$SOLOCREW_OPENAB"';
+
+/**
+ * fork: an OpenAB agent's window. Running while `openab`, SoloCrew's (WindowOwner.openab), runs as the window
+ * shell's child, or while that shell is still on its way to it, running the OpenAB window script, which then
+ * execs it. Failed once OpenAB has exited and the plain login shell took over, or the shell has exited too.
+ * No waiting: OpenAB asks nothing in its window.
+ */
+export function classifyOpenAb(
+	paneDead: boolean,
+	panePid: number,
+	processes: ReadonlyArray<ProcessEntry>,
+	openab: string,
+): SoloCrewSpriteState {
+	if (paneDead) return 'failed';
+	const runs = (entry: ProcessEntry) => entry.args === openab || entry.args.startsWith(`${openab} `);
+	if (processes.some((entry) => entry.ppid === panePid && runs(entry))) return 'running';
+	const shell = processes.find((entry) => entry.pid === panePid);
+	return shell?.args.includes(OPENAB_MARK) === true ? 'running' : 'failed';
+}
+
 function status(
 	target: TmuxTarget,
 	owner: WindowOwner,
@@ -746,7 +777,7 @@ function status(
 	};
 }
 
-async function readStatus(
+export async function readStatus(
 	toolchain: Toolchain,
 	target: TmuxTarget,
 	owner: WindowOwner,
@@ -757,8 +788,13 @@ async function readStatus(
 	if (found.kind === 'none') return status(target, owner, 'stopped');
 	const ps = await run('/bin/ps', ['-A', '-o', 'pid=,ppid=,args='], process.env, 10_000);
 	const processes = parseProcessTable(ps.stdout);
-	const state = classifySprite(found.paneDead, found.panePid, processes);
-	const withoutAsking = found.paneDead ? null : runsWithoutAsking(found.panePid, processes);
+	// fork: an OpenAB agent's window runs openab, never claude, and nothing there asks.
+	const {openab} = owner;
+	const state =
+		openab === undefined
+			? classifySprite(found.paneDead, found.panePid, processes)
+			: classifyOpenAb(found.paneDead, found.panePid, processes, openab);
+	const withoutAsking = found.paneDead || openab !== undefined ? null : runsWithoutAsking(found.panePid, processes);
 	const attach = {attachCommand: attachCommand(target, found.id)};
 	if (state === 'running') return {...status(target, owner, state, null, null, withoutAsking), ...attach};
 	const capture = await tmux(toolchain, target, 'capture-pane', '-p', '-J', '-t', found.id, '-S', '-60');
@@ -776,7 +812,7 @@ let windowChanges: Promise<unknown> = Promise.resolve();
  * session's last window between that start's has-session and new-window would end the session
  * under it. ponytail: one lock for every owner, held for a few tmux calls; never around anything slow.
  */
-function changingWindows<T>(task: () => Promise<T>): Promise<T> {
+export function changingWindows<T>(task: () => Promise<T>): Promise<T> {
 	const next = windowChanges.then(task, task);
 	windowChanges = next.catch(() => undefined);
 	return next;
@@ -906,7 +942,7 @@ const BUN_BUILDS: Readonly<Partial<Record<NodeJS.Architecture, string>>> = {
  * shell's PATH, else SoloCrew's in its bin folder, downloaded from Bun's latest release when it is
  * missing or doesn't run (one copied from a Mac with another chip, say). Null when there is none.
  */
-async function ensureBun(toolchain: Toolchain, paths: SoloCrewPaths): Promise<string | null> {
+export async function ensureBun(toolchain: Toolchain, paths: SoloCrewPaths): Promise<string | null> {
 	const system = await findOnPath('bun', toolchain.path);
 	if (system !== null) return system;
 	const own = path.join(paths.binDir, 'bun');

@@ -46,9 +46,10 @@ local half.
   Steward (under `steward`; a file that still calls it `sprite` is read too): its name,
   Claude config folder, bot application and user IDs, community, channel, owner and the
   server's API address, and the agents (under `agents`; see Agents): each with the ID the
-  Mac app gave it when it was first saved, its name, harness (`claude`), Claude config
-  folder, main folder, extra folders, device (`local` for this Mac, else a paired device's ID;
-  see Agents on devices), chat mode, model, effort, bot
+  Mac app gave it when it was first saved, its name, harness (`claude`, or `codex`, `grok` or
+  `antigravity` for one through OpenAB; see Agents through OpenAB), config folder, conversations
+  at once (`maxSessions`, for one through OpenAB), main folder, extra folders, device (`local` for
+  this Mac, else a paired device's ID; see Agents on devices), chat mode, model, effort, bot
   application and user IDs, crew, channel, owner, the server's API address and whether it
   asks before each action, the paired devices (under `devices`; see Devices), the Stewards on
   them (under `stewards`), which Steward is resident (under `resident`; see Stewards on
@@ -73,17 +74,22 @@ local half.
   `.env`, `access.json` (for that agent's owner and channel) and `claude-settings.json` as
   the Steward's. A Steward on a device keeps its `.env` in one too, under its own ID. For an
   agent or Steward on a device, no plugin reads this copy, and only a saved token rewrites
-  it under the new name; each start writes the new name into the device's own `.env`.
+  it under the new name; each start writes the new name into the device's own `.env`. An agent
+  through OpenAB keeps there `.env` as well, then `openab.toml`, OpenAB's own files (`.openab/`:
+  its sessions and caches) and its control socket `ctl.sock`.
 - `data/keys/`: the API keys the user typed in the app, one file each, named after the key, holding its
   value as typed (see Keys).
 - `bin/`: the `bun` SoloCrew downloads when the Mac has none (see Running the Steward).
+- `tools/`: what agents through OpenAB need, each in `tools/<tool>/releases/<version>/` with a
+  `current` link to the release in use, only ever switched by moving a new link over it: `openab`
+  and, for Codex agents, `codex-acp` (see Agents through OpenAB).
 - `ssh/`: each device's key pair in `<device ID>/` (`id_ed25519` and `id_ed25519.pub`), the
   devices' host keys in `known_hosts`, and `askpass`, the script that hands ssh the password
   while a device is paired (see Devices), with an empty `askpass-<random>` file while each
   password login runs.
 
 Folders are readable by the owner only (0700) and so are the files (0600), except
-`bin/bun`, which is executable (0755), `ssh/askpass` (0700), and the public keys and
+`bin/bun` and the tools' programs, which are executable, `ssh/askpass` (0700), and the public keys and
 `known_hosts` OpenSSH writes in `ssh/`, which may be 0644 inside those folders.
 
 ### Folder
@@ -554,8 +560,10 @@ through Claude's official Discord channel plugin.
 
 ### Agents
 
-Besides the Steward, the macOS app runs other Claude Code agents, on this Mac or on a paired
-device (see Agents on devices), each a bot of its own in a crew. They are made with Create an
+Besides the Steward, the macOS app runs other agents, each a bot of its own in a crew: Claude Code
+ones, on this Mac or on a paired device (see Agents on devices), and Antigravity, Grok or Codex
+ones on this Mac (see Agents through OpenAB). What follows is a Claude Code agent's; one through
+OpenAB differs where that section says. They are made with Create an
 Agent and listed on the Agents tab, both through the settings API.
 
 - Saving: like the Steward's setup, each save sends what the last step got and is merged
@@ -700,6 +708,105 @@ Agent and listed on the Agents tab, both through the settings API.
   nor that its name is taken by its own new window before the app marks it. A start asked for
   with a value that isn't an agent's ID is refused at once.
 
+### Agents through OpenAB
+
+An agent can run Antigravity (`agy`), Grok or Codex instead of Claude Code, through OpenAB
+(`openab`), which connects one CLI speaking the Agent Client Protocol (ACP) to a Discord-style
+server as one bot. SoloCrew runs builds of its own fork of OpenAB, which add what such an agent
+needs: `[discord] base_url` (connect to this server: OpenAB refuses to start when the gateway it
+gets isn't this server's, so the token never goes to Discord), `home_channels` and `home_reply`
+(no mention needed in the bot's own channel, its threads and forum posts; answers in the channel or
+in a thread per message) and `thread_history_messages` (a new session in a thread gets the thread's
+earlier messages). It talks as a Claude agent does: in its own channel only its owner talks to it,
+without mentioning it; elsewhere it needs a mention every time; its owner's direct messages too.
+For now it runs on this Mac only.
+
+- Records: an agent's `harness` is `claude`, `codex`, `grok` or `antigravity` (the config
+  platforms, see Configs), and every one but `claude` runs through OpenAB; a record without it, or
+  with a value this build doesn't know, is `claude`, as before. `claudeConfig` keeps its name and
+  holds the agent's config for its harness: for an agent through OpenAB, one the app manages of that
+  platform on this Mac (`<SoloCrew folder>/harness/<platform>/<name>`). The platform's own folder
+  (`~/.codex`, `~/.grok`, `~/.gemini`) isn't offered or accepted: an Antigravity agent there would
+  use the account the Mac's keychain holds. `maxSessions` is how many conversations OpenAB runs at
+  once (`[pool] max_sessions`): Antigravity 1 or 2, 1 by default (Google suspended accounts that
+  ran 4 to 8 at once), Codex and Grok 1 to 5, 3 by default, and null for a Claude agent; a record
+  with another value reads as its harness's default. Such an agent has no model or effort of its
+  own (each CLI uses its own; its `model` is saved null), no extra folders, and never asks before
+  acting: OpenAB allows every tool request, so its `skipPermissions` is saved true whatever is
+  sent. Its chat mode works as a Claude agent's, a channel being a text channel or a forum for
+  good: `direct` answers in its channel, `thread` in a thread for each message, and for `forum` its
+  forum is its home channel, whose posts are its threads.
+- Saving refuses an agent through OpenAB on a paired device (a later version adds them), on a Mac
+  without Apple silicon (the fork publishes Apple-silicon builds only), on a server whose API
+  address isn't an origin OpenAB takes (https, or http to this Mac) followed by `/api/v<n>`
+  (OpenAB's `base_url` is that origin, and it builds `/api/v10/...` on it), with extra folders, or
+  with conversations at once outside its harness's range; and a Claude agent with any number of
+  them. An agent keeps its harness once its channel is made, as it keeps its device; before that, a
+  save that changes it takes a config of the new harness with it. An agent moved back to Claude Code
+  then asks before acting again unless that save says otherwise.
+- Tools, installed on the first start that needs them, and only when the right version isn't there
+  or doesn't run: in `tools/<tool>/releases/<version>/`, with `current` linked to it.
+  - `openab`: the pinned archive of SoloCrew's OpenAB release (its tag, archive name and SHA-256
+    are in the code; a new release is a one-line change with its hash), downloaded with
+    `/usr/bin/curl --disable`, so no `~/.curlrc` applies, into a folder under `SOLOCREW_HOME` that
+    is removed afterwards, checked against the pinned SHA-256, unpacked with `/usr/bin/tar`, and
+    moved into place once its `openab --version` prints the release's version. A failure fails the
+    start, saying which step.
+  - `codex-acp`, for Codex: Codex's ACP adapter, the Node package `@agentclientprotocol/codex-acp`
+    pinned to `2.13.0`, which runs under the `bun` SoloCrew makes sure of for Claude's plugin (see
+    Running the Steward). That `bun` installs it (`bun add --exact`) in a folder of its own, given a
+    `package.json` first so `bun` never installs into one it finds above, and it is kept once its
+    `--version` answers. It carries its own Codex; the user's `codex` only signs a config in.
+  - The CLIs (`agy`, `grok`, `codex`) are the user's, found as Configs finds them. One missing fails
+    the start with `missing-tools`, naming it, as a missing tmux does.
+- Starting: the same window machinery as a Claude agent's: a window in the `solocrew` session named
+  after the agent and marked `@solocrew_agent=<id>`, the same queue and order, Start, Stop and
+  Restart, `window-taken`, `start-error`, last lines and the command that opens the window. Before
+  the window opens: the config's check (see Configs): not signed in fails the start with
+  `not-logged-in` and the command that signs it in, one SoloCrew can't tell about goes on, and an
+  `agy` too old to say fails it with a message to update it; then the tools, the config's
+  instructions and skills (logged when they fail, never failing the start) and the main folder,
+  which must be there. Its state folder, `data/agents/<id>/` (0700), gets `.env` as a Claude
+  agent's (the bot token only there) and `openab.toml` (0600), written on every start from the
+  record: `[discord]` with `bot_token = "${DISCORD_BOT_TOKEN}"`, `base_url`, its owner alone in
+  `allowed_users`, its channel in `home_channels`, `home_reply` from its chat mode (`channel` for
+  `direct`, `thread` for `thread`, none for a forum), `allow_dm = true`,
+  `allow_user_messages = "mentions"` (a mention every time outside its home channel, in threads
+  there too), `allow_bot_messages = "off"` and `thread_history_messages = 50`, and no
+  `allowed_channels`, so every channel the bot can read is allowed; `[agent]` with the CLI's
+  absolute path (for Codex, `bun` with codex-acp's entry point), its ACP arguments (`acp --stdio`
+  for `agy`, `agent stdio` for Grok) and the main folder; `[agent.env]` with the config's
+  environment (see Configs) and `HOME`: the account's own for Codex and Grok, the config folder for
+  `agy`; and `[pool] max_sessions`. Every value is written as an escaped TOML string, with `$` as
+  `\u0024`: OpenAB replaces each `${NAME}` in the raw text of its config with that variable before
+  parsing it, so a folder with such a name can't bring a variable, the token included, into the
+  file; it also reads an `[agent.env]` value that is all `${NAME}` from its environment, and no
+  value starts so. A start fails before the window opens when the control socket's path (below) is
+  104 bytes or more, macOS's limit.
+- The window runs the login shell, for its PATH, which hands over through `/usr/bin/env -i` to a
+  fixed `/bin/sh` script with nothing else of its environment: `HOME`, `PATH`, `USER`, `LOGNAME`
+  and the window's own values. So no variable the tmux server or a startup file sets reaches
+  OpenAB, which starts another chat adapter (Telegram's, LINE's, Feishu's, …) when it finds that
+  adapter's token in its environment. The values reach the script in variables of their own, set
+  by tmux, never inside it. It puts SoloCrew's `bin/` last on PATH, changes into the main folder
+  (and stops if it can't), reads the token from the state folder's `.env` into
+  `DISCORD_BOT_TOKEN` (and stops without one), sets `HOME` to the state folder (OpenAB keeps its
+  session map and caches in `$HOME/.openab/`, which several agents must not share) and
+  `OPENAB_SOCK` to `<state folder>/ctl.sock` (OpenAB's default `/tmp/openab.sock` is every
+  OpenAB's on the Mac), and runs `<SOLOCREW_HOME>/tools/openab/current/openab run -c
+  <state folder>/openab.toml` by that path, never one found on PATH, where an OpenAB without
+  `base_url` would connect to Discord. OpenAB clears the environment of the CLI it starts but for
+  `HOME`, `PATH`, `USER` and `[agent.env]`, so the token doesn't reach the CLI either. When OpenAB
+  exits, the login shell takes over, so the window keeps its last lines.
+- Stopping, and a restart's stop: `openab` gets SIGTERM first, on which it keeps its sessions (a
+  restarted agent resumes them) and ends its CLI's processes, and up to 10 seconds to exit; then
+  the window closes as a Claude agent's does. A turn under way can hold OpenAB past that; closing
+  the window then ends it, and its CLI ends when its input closes.
+- Status: running while the `openab` in SoloCrew's tools runs in the window's pane, or the window's
+  shell is still on its way to it; failed when the window is there without it (its last lines show
+  why, OpenAB's own log included); stopped without a window. Nothing waits for an answer in such a
+  window, so there is no waiting, and `runningWithoutAsking` is null.
+
 ### Creating an agent
 
 The Add a crew dialog's Create an Agent makes an agent on one page. An instance in
@@ -715,7 +822,17 @@ dialog's menu.
    extra folders are that device's, so choosing another device starts them afresh (see Agents
    on devices). Once a try has made the agent's channel, the device can't change, and the field
    says so.
-2. Crew: the crews where the server lets the user add the agent's bot with the Steward's
+2. Runs with: Claude Code, Antigravity, Grok or Codex, Claude Code by default. The three that run
+   through OpenAB (see Agents through OpenAB) can be chosen on This Mac only: with a device chosen
+   they are listed but unavailable, and the field says they come later, and choosing a device takes
+   the agent back to Claude Code. On a Mac without Apple silicon they aren't listed at all, and the
+   field says why. For those three it says under it that the agent runs through OpenAB, which allows
+   every tool the agent asks for without asking, so it never asks before acting; for Antigravity
+   also that running several conversations at once can get the Google account suspended, so the
+   agents on one account should keep to two conversations at once in total, and that this Mac may
+   be able to keep only one Antigravity account signed in. Changing it starts the config afresh.
+   Once a try has made the agent's channel, it can't change.
+3. Crew: the crews where the server lets the user add the agent's bot with the Steward's
    permissions, checked with the server's own rule (Manage Crew or Administrator, and every
    permission the bot gets) on the permissions the app has worked out for the user there.
    Making the bot's channel also takes Manage Channels and Manage Roles, and, since the server
@@ -728,7 +845,7 @@ dialog's menu.
    channel already exists the crew is the channel's: while none or another is picked, the
    field names that crew and says it stays there. Create needs the crew the setup uses to pass
    this check, and the field names it and says when it no longer does.
-3. Name: one the Mac app takes for an agent (trimmed, not empty, at most 80 characters,
+4. Name: one the Mac app takes for an agent (trimmed, not empty, at most 80 characters,
    no control characters and no `#[`, which tmux would read as a style in the window's
    name), checked before anything is made; not the Steward's window name (`steward`), another
    agent's nor a Steward on a device's, ignoring case and Unicode form since such names share a
@@ -739,7 +856,7 @@ dialog's menu.
    result the Mac app couldn't save yet, the name can't change, and a try asking for another
    name is refused before any request. If the Mac app can't give its state, the page says so
    where the Claude config waits for it, with Try again.
-4. Username: the username of the agent's bot. Until the user types in it, it follows the name:
+5. Username: the username of the agent's bot. Until the user types in it, it follows the name:
    the name with each space, `-` and `.` as `_`, when that is already a username by the server's
    rule (1 to 32 letters, digits or `_`, not `everyone` or `here`, nothing with `fluxer`). Nothing
    is transliterated, dropped or cut, so a name in Chinese, or with emoji or other symbols, leaves
@@ -759,13 +876,14 @@ dialog's menu.
    typed; one the server refused is kept too, and Try again says why again. In the crew the bot
    shows the agent's name, its nickname there; direct messages have no crew, so the bot's direct
    messages (its permission requests, for one) show this username.
-5. Chat mode: Direct (it replies right in its channel), A thread for each message (it starts
+6. Chat mode: Direct (it replies right in its channel), A thread for each message (it starts
    a thread on each message in its channel and answers there) or Forum (its channel is a
    forum, one post per piece of work); Forum by default. A channel is a text channel or a
    forum for good, so once a try has made the agent's channel, even one whose result the Mac
    app couldn't save yet, only the modes of that channel's kind are offered, and the others
    say why. Moving a text-channel agent to a forum isn't part of creating it.
-6. Claude config: chosen and checked as for the Steward, with the same list, folder picker,
+7. Claude config, or the config of the platform it runs with: a Claude Code agent's is chosen and
+   checked as for the Steward, with the same list, folder picker,
    missing tools and sign-in command; the plugin is turned on for the agent's main folder
    only. On a device the list is that device's configs, with New config on <device>… in place of
    the folder picker, and the check runs there (see Agents on devices). On This Mac, New config on
@@ -777,8 +895,14 @@ dialog's menu.
    it). Pressing one makes that config on the Mac, as New config does, and chooses it; they are
    buttons rather than choices of the list, which the arrow keys move through. The folder picker waits
    while a config is made on This Mac: one made while it is open would be the new folder it finds, in
-   place of the one chosen.
-7. Model: Default (the Claude config's own model, chosen at first), Opus, Sonnet, Haiku or
+   place of the one chosen. An agent through OpenAB has its platform's config instead: the field lists
+   that platform's configs the app manages on This Mac (`configs('local')`, the entries with a name),
+   never the platform's own folder, with New config…, which asks for a name as a device's does, makes
+   it with `newDeviceConfig('local', name, platform)` and chooses it, and Check again. It then shows
+   what `checkConfig` found for the one chosen: the CLI missing or too old, signed in, or not signed
+   in, with the command that signs it in; one SoloCrew can't tell about also shows that command.
+   Create waits for a config whose check passed: signed in, or one it can't tell about.
+8. Model: Default (the Claude config's own model, chosen at first), Opus, Sonnet, Haiku or
    Fable, Claude Code's aliases for each one's latest version. It comes after the Claude
    config because Fable is offered only when the check of the chosen config says its plan is
    Max or Ultra, which count Fable toward the plan up to half of the weekly limit, and the
@@ -789,9 +913,11 @@ dialog's menu.
    checked, it says nothing about Fable. A Fable that a kept try or an unfinished agent brings
    back, with a config whose plan doesn't include it, is shown as the field's problem, and
    Create waits for another model or config.
-8. Effort: low, medium, high, xhigh or max, max by default; a model that doesn't support a
-   level uses its highest one.
-9. Main folder: by default a new folder named after the agent, `workspace/<name>/`, made
+9. Effort: low, medium, high, xhigh or max, max by default; a model that doesn't support a
+   level uses its highest one. An agent through OpenAB has neither a model nor an effort (each CLI
+   uses its own), and in their place Conversations at once: 1 or 2 for Antigravity, 1 by default,
+   and 1 to 5 for Grok and Codex, 3 by default.
+10. Main folder: by default a new folder named after the agent, `workspace/<name>/`, made
    when the agent is created and offered when the name has no `/` and doesn't start with
    `.`; for another name the field says to choose a folder. Otherwise a folder under
    `workspace/` from the Mac app's list, narrowed by typing part of its path in Search or
@@ -820,13 +946,15 @@ dialog's menu.
    folder inside `workspace/` and it is still empty; one that was there already stays, and one
    already gone is skipped. On a device, `workspace/` is that device's `~/SoloCrew/workspace/`,
    listed and made there, and there is no folder picker.
-10. Extra folders: optional, added with the folder picker and removable until the agent is
+11. Extra folders: optional, added with the folder picker and removable until the agent is
    created. On a device each is typed as its full path there and added once the device says
-   it is a folder the account can list over SSH.
-11. "Don't ask before each action", off by default.
+   it is a folder the account can list over SSH. A Claude Code agent's only.
+12. "Don't ask before each action", off by default. A Claude Code agent's only: one through OpenAB
+   never asks.
 
-Create saves the agent before any request, with its name, device, Claude config, folders, owner,
-server, permission choice, chat mode, model and effort. The app then makes a bot application
+Create saves the agent before any request, with its name, device, harness, config, folders, owner,
+server, permission choice, chat mode, model, effort and conversations at once (none of them that
+its harness doesn't have). The app then makes a bot application
 named after it, whose bot the server makes with the username from the field (so a name the server
 would make a blocked username of doesn't matter), adds the bot to the crew with the Steward's
 permissions, gives the bot the username from the field again, and makes its channel, named after
@@ -944,7 +1072,11 @@ other mode; while the agent asks before acting, the tab says that its permission
 come to its owner by direct message and, while it is running or waiting for you, that they
 can also be answered in its window. An agent made by another
 account or on another server shows whose it is instead of its crew and channel. Each
-agent's status is asked for every five seconds, never while a request is pending.
+agent's status is asked for every five seconds, never while a request is pending. An agent through
+OpenAB (see Agents through OpenAB) has no "Don't ask before each action" choice: the tab says
+instead that it runs through OpenAB, which allows every tool the agent asks for, so it never asks
+before acting, with Antigravity's warning for an Antigravity agent; and its problems name its CLI,
+or bun for Codex, where a Claude agent's name Claude Code.
 
 An agent of the signed-in account on this server that is set up (its bot token, crew and
 channel saved, and not one whose new bot is yet to join its crew) also has Edit, which puts its form in the tab's place, with Back; another
@@ -967,8 +1099,11 @@ says it isn't a folder inside `workspace/` any more (it was removed, or the Solo
 moved without it), the field says so and Save waits for another; a new folder, named after
 the agent or typed in Search or make a folder, is made when saving, and taken back if the Mac
 app then refuses the save, as when creating, while a move to a forum (below) that then fails
-keeps it, and its Try again finds it. Save is one save with the agent's ID and every setting on
-the page (Claude config, main folder, extra folders, chat mode, model and effort, and the permission choice when it changed,
+keeps it, and its Try again finds it. An agent through OpenAB's form has its config, chat mode,
+Conversations at once and main folder, as Create an Agent shows them for it, and neither a model,
+an effort, extra folders nor a permission choice; what it runs with stays. Save is one save with the
+agent's ID and every setting on the page (Claude config, main folder, extra folders, chat mode, model
+and effort, conversations at once for an agent through OpenAB, and the permission choice when it changed,
 so one the agent's status is saving meanwhile isn't put back), never its crew,
 name, bot or channel. Before it, with the user's sign-in, Save changes the bot's username when
 the field differs from the bot's, then sets the bot's nickname in the crew to the agent's name
@@ -1199,6 +1334,17 @@ the user can't see.
   their `env` (a file that isn't JSON counts when it names either): claude would load plugins from folders it doesn't list as installed copies, where a Discord
   plugin isn't patched and would send the bot token to Discord. The window also unsets those
   variables, and `CLAUDE_CODE_PLUGIN_CACHE_DIR`, from the login shell's startup files.
+- Agents through OpenAB: OpenAB allows every tool request its CLI makes, so such an agent never asks
+  before acting, as a Claude agent with "Don't ask before each action" on; the form and the tab say
+  so. Only its owner reaches it (`allowed_users`), and no other bot does. Its config is one the app
+  manages, never the platform's own folder. The bot token is only in the agent's `.env` (0600):
+  OpenAB reads it from its environment, which the window's script sets from that file, never from
+  its command line or `openab.toml`, and the CLI OpenAB starts doesn't get it. Nothing of the tmux
+  server's or the startup files' environment reaches OpenAB (`env -i`). The `openab` it runs is
+  the pinned release, checked against its SHA-256 and run by its path in SoloCrew's tools, never one
+  found on PATH, and it refuses to start unless the server at `base_url` gives its own gateway.
+  Every value in `openab.toml` is an escaped string OpenAB can't expand, and the folders and
+  sockets of one agent are its own.
 
 ### Devices
 
@@ -1944,9 +2090,9 @@ and caches. The settings API lists every Mac's configs, Claude Code's, Codex's, 
 and writes the instructions and skills into each config the app manages.
 
 - Platforms: a config is for Claude Code (`claude`), Codex (`codex`), Grok (`grok`) or Antigravity
-  (`antigravity`, whose CLI is `agy`), which also names its configs' folder in `harness/`. Agents still
-  run only with Claude Code (an agent's `harness` stays `claude`); Codex's, Grok's and Antigravity's
-  configs are for agents that come through OpenAB, which builds on what the main process keeps for them:
+  (`antigravity`, whose CLI is `agy`), which also names its configs' folder in `harness/`. Codex's,
+  Grok's and Antigravity's configs are for agents through OpenAB (see Agents through OpenAB), on this
+  Mac the ones the app manages, which build on what the main process keeps for them:
   the table of platforms (`PLATFORMS` and `OTHER_PLATFORMS`, in `SoloCrewPlatforms`), the environment a
   CLI gets for a config folder (`platformEnvironment`), where a CLI is (`findPlatformCli` on this Mac, the
   device scripts' `find_cli` on a device) and a config's check (`checkConfig`). One row per platform:
@@ -2112,7 +2258,7 @@ and writes the instructions and skills into each config the app manages.
     `instructions`: `current`, `stale` (the app would write something else now), `edited` or `none` (no
     file and nothing to write), `skills`, each `linked`, `missing`, `not-here` or `conflict`, and `usedBy`:
     this Mac's Steward, the agents and the Stewards on devices recorded with that device and config, each
-    with its kind, ID and name (none for the other platforms' configs yet). Or `unreachable` or `failed`,
+    with its kind, ID and name (an agent through OpenAB under its platform's config). Or `unreachable` or `failed`,
     with ssh's or the script's last line. Sign-in isn't in it: the window asks `check` per Claude config
     and `checkConfig` per other one, as the forms do.
   - `configNames()`: every name the app knows (the managed configs on this Mac, every platform's, so not
@@ -2310,11 +2456,16 @@ when it starts. A vendor can issue a key again: when every Mac is lost, the user
 ### Not yet
 
 The Steward doesn't start at login and can't be removed from these settings. On this Mac, the app
-doesn't install tmux or Claude Code. The Configs tab neither removes nor renames a config. Agents run
-only with Claude Code: Codex's, Grok's and Antigravity's configs have no agents yet, and the Configs tab shows
-them only under their platform's ID, without their check, sign-in or New config, which the settings API has
-(see Configs). Agents on this Mac don't start at login, and agents can't be removed from these settings,
-where only their permission choice can be changed. An agent stays on its device once its channel is
+doesn't install tmux or Claude Code. The Configs tab neither removes nor renames a config, and it shows
+Codex's, Grok's and Antigravity's configs only under their platform's ID, without their check, sign-in or
+New config, which the settings API has (see Configs) and an agent's form uses. Agents
+through OpenAB run on this Mac only (paired devices come next), with their CLI's own model (no model or
+effort choice), and with no instructions of their own beyond their config's: a Claude agent's chat-mode
+instructions have no OpenAB counterpart, where its home channel settings stand in for them. The app
+doesn't install their CLIs, and an agent through OpenAB whose config stayed behind when the SoloCrew
+folder moved keeps starting with it, while its edit asks for one in the new folder. Agents on this Mac
+don't start at login, and agents can't be removed from these settings, where only their permission choice
+can be changed. An agent stays on its device once its channel is
 made: one whose device was removed then can't be moved or given another bot. Stewards on devices
 can't be removed, moved, renamed or given another Claude config from these settings, and the resident
 mark can move but not be taken off. Their bots have no nickname, so the crew shows their username.

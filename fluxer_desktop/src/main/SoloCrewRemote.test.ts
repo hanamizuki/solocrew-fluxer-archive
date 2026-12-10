@@ -1451,6 +1451,7 @@ function agentOn(device: SoloCrewDeviceRecord, mainFolder: string, config: strin
 		id: randomUUID(),
 		name: ODD,
 		harness: 'claude',
+		maxSessions: null,
 		claudeConfig: config,
 		mainFolder,
 		extraFolders: [path.join(deviceHome(), 'Notes and "drafts"'), path.join(deviceHome(), `it's $HOME`)],

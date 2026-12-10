@@ -38,6 +38,7 @@ import {
 } from '@app/features/solocrew/components/CreateAgentForm';
 import {DeviceStewardForm} from '@app/features/solocrew/components/DeviceStewardForm';
 import {DevicesPage, deviceLabel, useDevices} from '@app/features/solocrew/components/Devices';
+import {OPENAB_PROBLEMS, OpenAbNote} from '@app/features/solocrew/components/OpenAbFields';
 import styles from '@app/features/solocrew/components/SoloCrewSettingsModal.module.css';
 import {
 	type DeviceInstall,
@@ -96,6 +97,7 @@ import {
 	type SoloCrewTool,
 	THIS_MAC,
 } from '@fluxer/desktop_ipc/src/SoloCrewContract';
+import {isOpenAbHarness} from '@fluxer/desktop_ipc/src/SoloCrewHarnesses';
 import type {MessageDescriptor} from '@lingui/core';
 import {useLingui} from '@lingui/react/macro';
 import {clsx} from 'clsx';
@@ -1481,11 +1483,14 @@ export function AgentStatusView({
 		<BotStatusView
 			record={agent}
 			actions={actions}
-			problems={AGENT_PROBLEMS}
+			// fork: an agent through OpenAB names its CLI, and never asks before acting, with no choice of it.
+			problems={isOpenAbHarness(agent.harness) ? {...AGENT_PROBLEMS, ...OPENAB_PROBLEMS} : AGENT_PROBLEMS}
 			ownedElsewhere={M.AGENT_OWNED_ELSEWHERE_DESCRIPTOR}
 			permissionTexts={AGENT_PERMISSION_NOTES}
 			onSkipPermissions={
-				onSaved && (async (skipPermissions) => onSaved(await desktop.saveAgent({id: agent.id, skipPermissions})))
+				isOpenAbHarness(agent.harness)
+					? undefined
+					: onSaved && (async (skipPermissions) => onSaved(await desktop.saveAgent({id: agent.id, skipPermissions})))
 			}
 			onEdit={onEdit}
 			hideOpenChannel={hideOpenChannel}
@@ -1497,10 +1502,18 @@ export function AgentStatusView({
 				/>
 			}
 			notice={
-				<OldChannelNotice
-					agent={agent}
-					data-flx="solocrew.solo-crew-settings-modal.agent-status-view.old-channel-notice"
-				/>
+				<>
+					{isOpenAbHarness(agent.harness) && (
+						<OpenAbNote
+							harness={agent.harness}
+							data-flx="solocrew.solo-crew-settings-modal.agent-status-view.open-ab-note"
+						/>
+					)}
+					<OldChannelNotice
+						agent={agent}
+						data-flx="solocrew.solo-crew-settings-modal.agent-status-view.old-channel-notice"
+					/>
+				</>
 			}
 			data-flx="solocrew.solo-crew-settings-modal.agent-status-view.bot-status-view"
 		/>

@@ -31,12 +31,14 @@ import {
 	type SoloCrewDeviceReach,
 	type SoloCrewDeviceRecord,
 	type SoloCrewEffort,
+	type SoloCrewHarness,
 	type SoloCrewModel,
 	type SoloCrewSprite,
 	type SoloCrewSpriteUpdate,
 	type SoloCrewState,
 	THIS_MAC,
 } from '@fluxer/desktop_ipc/src/SoloCrewContract';
+import {isOpenAbHarness} from '@fluxer/desktop_ipc/src/SoloCrewHarnesses';
 import {ChannelNameType, GeneralChannelNameType} from '@fluxer/schema/src/primitives/ChannelValidators';
 import {normalizeString} from '@fluxer/schema/src/primitives/SchemaPrimitives';
 import {UsernameType} from '@fluxer/schema/src/primitives/UserValidators';
@@ -543,6 +545,10 @@ export interface AgentSettings {
 	readonly mainFolder: string | null | TypedFolder;
 	readonly extraFolders: ReadonlyArray<string>;
 	readonly skipPermissions: boolean;
+	/** fork: what runs it: Claude Code, or Antigravity, Grok or Codex through OpenAB (OpenAbSetup). */
+	readonly harness: SoloCrewHarness;
+	/** fork: how many conversations OpenAB runs at once; null for a Claude Code agent. */
+	readonly maxSessions: number | null;
 }
 
 /**
@@ -558,6 +564,8 @@ export const NEW_AGENT_SETTINGS: AgentSettings = {
 	mainFolder: null,
 	extraFolders: [],
 	skipPermissions: false,
+	harness: 'claude',
+	maxSessions: null,
 };
 
 /**
@@ -639,7 +647,7 @@ export function agentEdit(
 	agent: SoloCrewAgent,
 	settings: Omit<AgentSettings, 'mainFolder'> & {readonly mainFolder: string},
 ): SoloCrewAgentUpdate {
-	const {chatMode, model, effort, mainFolder, extraFolders, skipPermissions} = settings;
+	const {chatMode, model, effort, mainFolder, extraFolders, skipPermissions, maxSessions} = settings;
 	return {
 		id: agent.id,
 		claudeConfig: settings.claudeConfig ?? agent.claudeConfig,
@@ -649,6 +657,8 @@ export function agentEdit(
 		chatMode,
 		model,
 		effort,
+		// fork: an agent through OpenAB's conversations at once; a Claude Code agent has none.
+		...(isOpenAbHarness(agent.harness) ? {maxSessions} : {}),
 	};
 }
 
@@ -656,7 +666,7 @@ export function agentEdit(
  * What an agent's window starts with, besides its extra folders. Not its permission choice: the
  * status reads what the running window was started with, and its own note follows that.
  */
-const START_SETTINGS = ['claudeConfig', 'mainFolder', 'chatMode', 'model', 'effort'] as const;
+const START_SETTINGS = ['claudeConfig', 'mainFolder', 'chatMode', 'model', 'effort', 'harness', 'maxSessions'] as const;
 
 /** Whether `after` starts differently from `before`, so a window started before takes a restart. */
 export function needsRestart(before: SoloCrewAgent, after: SoloCrewAgent): boolean {
@@ -1062,6 +1072,9 @@ export async function setUpAgent(
 				chatMode: request.chatMode,
 				model: request.model,
 				effort: request.effort,
+				// fork: what runs it, and how many conversations at once through OpenAB.
+				harness: request.harness,
+				maxSessions: request.maxSessions,
 			},
 			false,
 		);
