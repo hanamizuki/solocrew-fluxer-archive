@@ -3,33 +3,59 @@
 // fork: the OpenClaw and Hermes agents SoloCrew was told about, on the Agents tab of SoloCrew settings
 // (SoloCrewContract's claimed agents): each with its gateway's status from the latest scan of its Mac,
 // asked for every 15 seconds while the tab is open, and Remove from SoloCrew; and Add existing agents, the
-// page that scans a Mac and records the agents checked there. Nothing on that Mac changes either way.
+// page that scans a Mac and records the agents checked there. Nothing on that Mac changes either way. An
+// OpenClaw agent whose bot is on this server also has Add to a community, whose page adds that bot to a
+// community with a channel of its own and changes the one OpenClaw setting that lets it answer there.
 
 import {ConfirmModal} from '@app/features/app/components/dialogs/ConfirmModal';
-import {BACK_DESCRIPTOR} from '@app/features/i18n/utils/CommonMessageDescriptors';
+import {Endpoints} from '@app/features/app/constants/Endpoints';
+import Authentication from '@app/features/auth/state/Authentication';
+import Guilds from '@app/features/guild/state/Guilds';
+import {BACK_DESCRIPTOR, TRY_AGAIN_DESCRIPTOR} from '@app/features/i18n/utils/CommonMessageDescriptors';
+import {http} from '@app/features/platform/transport/RestTransport';
+import {HttpError} from '@app/features/platform/types/EndpointError';
+import {failureCode} from '@app/features/platform/utils/ResponseInspection';
 import {
 	type ClaimedLine,
+	type CrewAccount,
+	type CrewJoinStep,
+	CrewJoinStopped,
 	checkedPicks,
 	claimedLine,
+	crewAccount,
+	crewJoin,
+	crewOf,
+	discordAccounts,
 	HARNESS_NAMES,
+	joinPageState,
 	pickKey,
 	platformLine,
 } from '@app/features/solocrew/AgentClaims';
+import {addableCrews, CrewChoice, permissionNames} from '@app/features/solocrew/components/CreateAgentForm';
 import {deviceLabel, useDevices} from '@app/features/solocrew/components/Devices';
-import {currentApiUrl} from '@app/features/solocrew/components/SoloCrewSettingsModal';
+import {
+	currentAccount,
+	currentApiUrl,
+	openChannel,
+	withSignedInPost,
+} from '@app/features/solocrew/components/SoloCrewSettingsModal';
 import styles from '@app/features/solocrew/components/SoloCrewSettingsModal.module.css';
 import * as M from '@app/features/solocrew/SoloCrewMessages';
-import {errorReason} from '@app/features/solocrew/SpriteSetup';
+import {describeSetupError, errorReason, isChannelName} from '@app/features/solocrew/SpriteSetup';
 import {pollSequentially} from '@app/features/solocrew/SpriteStatus';
 import {Button} from '@app/features/ui/button/Button';
 import {Checkbox} from '@app/features/ui/checkbox/Checkbox';
 import * as ModalCommands from '@app/features/ui/commands/ModalCommands';
 import {Spinner} from '@app/features/ui/components/Spinner';
 import {RadioGroup} from '@app/features/ui/radio_group/RadioGroup';
+import Users from '@app/features/user/state/Users';
+import {APIErrorCodes} from '@fluxer/constants/src/ApiErrorCodes';
+import {GuildFeatures} from '@fluxer/constants/src/GuildConstants';
 import {
 	type SoloCrewClaimedAgent,
 	type SoloCrewDesktopAPI,
 	type SoloCrewDevice,
+	type SoloCrewGateway,
 	type SoloCrewGatewayHarness,
 	type SoloCrewGatewayPlatform,
 	type SoloCrewScan,
@@ -39,6 +65,7 @@ import {
 import type {I18n, MessageDescriptor} from '@lingui/core';
 import {useLingui} from '@lingui/react/macro';
 import {clsx} from 'clsx';
+import {observer} from 'mobx-react-lite';
 import type React from 'react';
 import {useEffect, useId, useState} from 'react';
 
@@ -183,17 +210,47 @@ function DeviceScan({
 	return null;
 }
 
+/** What Add to a community's page is opened with: the claimed agent, and its account and gateway from the latest scan. */
+export interface CrewJoinTarget extends CrewAccount {
+	readonly id: string;
+	/** The gateway's Discord accounts, with the agents each serves, which an older OpenClaw drops a moment. */
+	readonly accounts: ReturnType<typeof discordAccounts>;
+}
+
+/** The account and server a claimed agent's crew is being added for, as the user knows them. */
+function ownerAndServer(record: SoloCrewClaimedAgent): {owner: string; server: string} {
+	let server = record.apiUrl ?? '?';
+	try {
+		server = new URL(server).host;
+	} catch {}
+	return {owner: record.ownerName ?? record.ownerId ?? '?', server};
+}
+
 interface ClaimedAgentRowProps {
 	readonly desktop: SoloCrewDesktopAPI;
 	readonly record: SoloCrewClaimedAgent;
 	/** Its device as the user knows it. */
 	readonly deviceName: string;
 	readonly line: ClaimedLine;
+	/** Its gateway in the latest scan of its Mac, once one listed it. */
+	readonly gateway: SoloCrewGateway | undefined;
 	readonly onState: (state: SoloCrewState) => void;
+	readonly onJoin: (target: CrewJoinTarget) => void;
 }
 
-/** A claimed agent: its status, folder and platforms, and Remove from SoloCrew. */
-function ClaimedAgentRow({desktop, record, deviceName, line, onState}: ClaimedAgentRowProps) {
+/**
+ * A claimed agent: its status, folder and platforms, its community once it is added to one or Add to a
+ * community while its bot is on this server, and Remove from SoloCrew.
+ */
+const ClaimedAgentRow = observer(function ClaimedAgentRow({
+	desktop,
+	record,
+	deviceName,
+	line,
+	gateway,
+	onState,
+	onJoin,
+}: ClaimedAgentRowProps) {
 	const {i18n} = useLingui();
 	// Its name, and the line with its harness, device, gateway and status, which describe its Remove from
 	// SoloCrew among the other agents', as two can share a name on different gateways.
@@ -214,12 +271,21 @@ function ClaimedAgentRow({desktop, record, deviceName, line, onState}: ClaimedAg
 			setRemoving(false);
 		}
 	};
+	const {guildId, channelId} = record;
+	const crewName = guildId === undefined ? '' : (Guilds.getGuild(guildId)?.name ?? guildId);
+	const crew = crewOf(record, currentAccount());
+	const account = crew === 'open' ? crewAccount(line.platforms) : null;
+	// Removing it from SoloCrew leaves its bot in the community and the OpenClaw setting as they are.
+	const body =
+		guildId === undefined
+			? i18n._(M.UNCLAIM_BODY_DESCRIPTOR, {name: record.name})
+			: i18n._(M.UNCLAIM_JOINED_BODY_DESCRIPTOR, {name: record.name, crew: crewName});
 	const confirm = () =>
 		ModalCommands.push(
 			ModalCommands.modal(() => (
 				<ConfirmModal
 					title={i18n._(M.UNCLAIM_TITLE_DESCRIPTOR, {name: record.name})}
-					description={i18n._(M.UNCLAIM_BODY_DESCRIPTOR, {name: record.name})}
+					description={body}
 					primaryText={i18n._(M.REMOVE_FROM_SOLOCREW_DESCRIPTOR)}
 					primaryVariant="danger"
 					// Closes at once and the agent's button shows the removal, as removing a device does.
@@ -252,12 +318,46 @@ function ClaimedAgentRow({desktop, record, deviceName, line, onState}: ClaimedAg
 				platforms={line.platforms}
 				data-flx="solocrew.claimed-agents.claimed-agent-row.agent-facts"
 			/>
+			{crew === 'joined' && (
+				<p className={styles.description} data-flx="solocrew.claimed-agents.claimed-agent-row.crew">
+					{i18n._(M.IN_CREW_DESCRIPTOR, {crew: crewName})}
+				</p>
+			)}
+			{crew === 'elsewhere' && (
+				<p className={styles.description} data-flx="solocrew.claimed-agents.claimed-agent-row.crew-elsewhere">
+					{i18n._(M.CREW_ELSEWHERE_DESCRIPTOR, {joined: String(record.joined === true), ...ownerAndServer(record)})}
+				</p>
+			)}
 			{refused !== null && (
 				<p className={styles.problem} role="alert" data-flx="solocrew.claimed-agents.claimed-agent-row.problem--2">
 					{i18n._(M.UNCLAIM_FAILED_DESCRIPTOR, {name: record.name, reason: refused})}
 				</p>
 			)}
 			<div className={styles.actions} data-flx="solocrew.claimed-agents.claimed-agent-row.actions">
+				{crew === 'joined' && guildId !== undefined && channelId !== undefined && (
+					<Button
+						variant="secondary"
+						small
+						aria-describedby={nameId}
+						onClick={() => openChannel(guildId, channelId)}
+						data-flx="solocrew.claimed-agents.claimed-agent-row.button.open-channel"
+					>
+						{i18n._(M.OPEN_CHANNEL_DESCRIPTOR)}
+					</Button>
+				)}
+				{account !== null && (
+					<Button
+						small
+						// Open while a try for it runs too: its page shows how far it got.
+						aria-describedby={`${nameId} ${lineId}`}
+						onClick={() =>
+							onJoin({id: record.id, ...account, accounts: gateway === undefined ? [] : discordAccounts(gateway)})
+						}
+						data-flx="solocrew.claimed-agents.claimed-agent-row.button.join"
+					>
+						{i18n._(M.JOIN_CREW_DESCRIPTOR)}
+					</Button>
+				)}
 				<Button
 					variant="secondary"
 					small
@@ -271,13 +371,15 @@ function ClaimedAgentRow({desktop, record, deviceName, line, onState}: ClaimedAg
 			</div>
 		</div>
 	);
-}
+});
 
 interface ClaimedAgentsProps {
 	readonly desktop: SoloCrewDesktopAPI;
 	readonly claimed: ReadonlyArray<SoloCrewClaimedAgent>;
 	/** Puts the state the Mac app returns into the window's. */
 	readonly onState: (state: SoloCrewState) => void;
+	/** Opens Add to a community's page for a claimed agent, in the tab's place. */
+	readonly onJoin: (target: CrewJoinTarget) => void;
 }
 
 /**
@@ -285,7 +387,7 @@ interface ClaimedAgentsProps {
  * tab opens, a paired device once the paired devices are read, and every 15 seconds while the tab stays
  * open, and each agent shows that Mac's latest scan.
  */
-export function ClaimedAgents({desktop, claimed, onState}: ClaimedAgentsProps) {
+export function ClaimedAgents({desktop, claimed, onState, onJoin}: ClaimedAgentsProps) {
 	const {i18n} = useLingui();
 	const devices = useDevices(desktop);
 	const [scans, setScans] = useState<ReadonlyMap<SoloCrewDevice, SoloCrewScan>>(new Map());
@@ -314,17 +416,24 @@ export function ClaimedAgents({desktop, claimed, onState}: ClaimedAgentsProps) {
 					data-flx="solocrew.claimed-agents.device-scan"
 				/>
 			))}
-			{claimed.map((record) => (
-				<ClaimedAgentRow
-					key={record.id}
-					desktop={desktop}
-					record={record}
-					deviceName={deviceLabel(i18n, devices, record.device)}
-					line={removed(record.device) ? ON_REMOVED_DEVICE : claimedLine(record, scans.get(record.device))}
-					onState={onState}
-					data-flx="solocrew.claimed-agents.claimed-agent-row"
-				/>
-			))}
+			{claimed.map((record) => {
+				const scan = scans.get(record.device);
+				return (
+					<ClaimedAgentRow
+						key={record.id}
+						desktop={desktop}
+						record={record}
+						deviceName={deviceLabel(i18n, devices, record.device)}
+						line={removed(record.device) ? ON_REMOVED_DEVICE : claimedLine(record, scan)}
+						gateway={
+							scan?.outcome === 'scanned' ? scan.gateways.find((each) => each.label === record.gateway) : undefined
+						}
+						onState={onState}
+						onJoin={onJoin}
+						data-flx="solocrew.claimed-agents.claimed-agent-row"
+					/>
+				);
+			})}
 		</section>
 	);
 }
@@ -554,3 +663,264 @@ export function AddExistingAgents({desktop, claimed, onState, onDone}: AddExisti
 		</section>
 	);
 }
+
+/** The bot as the server has it: its name, and whether the signed-in user may add it to a community. */
+type BotRead =
+	| {readonly status: 'reading'}
+	| {readonly status: 'read'; readonly name: string; readonly addable: boolean}
+	| {readonly status: 'failed'; readonly reason: string};
+
+/** Why the last try stopped, and at which step, as the page says it. */
+function joinFailure(
+	i18n: I18n,
+	failure: unknown,
+	step: CrewJoinStep | null,
+	words: {readonly device: string; readonly crew: string; readonly account: string},
+): string {
+	if (failure instanceof CrewJoinStopped) {
+		const {join} = failure;
+		if (join.step === 'reload-mode' && join.found !== null) {
+			return i18n._(M.JOIN_RELOAD_MODE_DESCRIPTOR, {mode: join.found});
+		}
+		// Select keys can't have a hyphen.
+		if (join.step === 'account') {
+			return i18n._(M.JOIN_ACCOUNT_DESCRIPTOR, {
+				found: join.found?.replace('-', '_') ?? 'other',
+				account: words.account,
+				crew: words.crew,
+				said: join.said,
+			});
+		}
+		return i18n._(M.JOIN_STOPPED_DESCRIPTOR, {
+			step: join.step.replace('-', '_'),
+			device: words.device,
+			said: join.said,
+		});
+	}
+	// The server lets only its owner add a bot that isn't public.
+	if (failure instanceof HttpError && failureCode(failure) === APIErrorCodes.BOT_IS_PRIVATE) {
+		return i18n._(M.BOT_PRIVATE_DESCRIPTOR);
+	}
+	const error = describeSetupError(failure);
+	return step === 'server'
+		? i18n._(M.JOIN_SERVER_FAILED_DESCRIPTOR, {crew: words.crew, error})
+		: i18n._(M.SETUP_FAILED_DESCRIPTOR, {error});
+}
+
+interface JoinCrewPageProps {
+	readonly desktop: SoloCrewDesktopAPI;
+	/** The claimed agent as the window has it now. */
+	readonly record: SoloCrewClaimedAgent;
+	readonly target: CrewJoinTarget;
+	readonly onBack: () => void;
+}
+
+/**
+ * Add to a community, in the Agents tab's place: the community its bot joins (Create an Agent's field, fixed
+ * once its channel is made), its bot as the server has it, what happens on the server and on its Mac, said
+ * before anything is sent, then the try (crewJoin), its steps, what OpenClaw said, and where it stopped.
+ */
+export const JoinCrewPage = observer(function JoinCrewPage({desktop, record, target, onBack}: JoinCrewPageProps) {
+	const {i18n} = useLingui();
+	const devices = useDevices(desktop);
+	const deviceName = deviceLabel(i18n, devices, record.device);
+	const ownerId = Authentication.currentUserId;
+	const fixedCrew = record.channelId === undefined ? null : (record.guildId ?? null);
+	const [picked, setPicked] = useState<string | null>(record.guildId ?? null);
+	const crewId = fixedCrew ?? picked;
+	const crews = addableCrews(ownerId);
+	const crewAllowed = crews.some((guild) => guild.id === crewId);
+	const crew = crewId === null ? undefined : Guilds.getGuild(crewId);
+	const crewName = crewId === null ? '' : (crew?.name ?? crewId);
+	// The Discord account and bot of its record once its channel is made, which stay; until then the scan's.
+	const {account, botId} =
+		record.channelId !== undefined && record.account !== undefined && record.botId !== undefined
+			? {account: record.account, botId: record.botId}
+			: target;
+	// Its channel is named after it, so the server has to take its name, by the crew's rules, unless the
+	// channel is made already: a name it refuses would stop every try there.
+	const usableName =
+		record.channelId !== undefined ||
+		isChannelName(record.name, crew?.features.has(GuildFeatures.TEXT_CHANNEL_FLEXIBLE_NAMES) ?? false);
+	const [bot, setBot] = useState<BotRead>({status: 'reading'});
+	useEffect(() => {
+		let latest = true;
+		setBot({status: 'reading'});
+		http
+			.get<{name: string; bot_public: boolean; bot?: {username?: string | null} | null}>(
+				Endpoints.OAUTH_PUBLIC_APPLICATION(botId),
+			)
+			.then(
+				({body}) => latest && setBot({status: 'read', name: body.bot?.username ?? body.name, addable: body.bot_public}),
+				(error: unknown) => latest && setBot({status: 'failed', reason: describeSetupError(error)}),
+			);
+		return () => {
+			latest = false;
+		};
+	}, [botId]);
+	const {claimId, wrote, setup} = crewJoin;
+	const page = joinPageState(record, {claimId, wrote, running: setup.running, failure: setup.failure});
+	const mine = crewJoin.claimId === record.id;
+	const failure = page === 'stopped' ? crewJoin.setup.failure : null;
+	const joined = page === 'joined';
+	const ready =
+		crewId !== null &&
+		crewAllowed &&
+		usableName &&
+		ownerId !== null &&
+		(page === 'open' || page === 'stopped') &&
+		!(bot.status === 'read' && !bot.addable);
+	const add = () => {
+		if (!ready || crewId === null || ownerId === null) return;
+		void withSignedInPost(ownerId, (post, apiUrl, patch) =>
+			crewJoin.join(post, patch, desktop, {
+				id: record.id,
+				name: record.name,
+				account,
+				botId,
+				guildId: crewId,
+				ownerId,
+				ownerName: Users.getCurrentUser()?.tag ?? ownerId,
+				apiUrl,
+			}),
+		);
+	};
+	const accounts = target.accounts.map(({account, agents}) => `${account} (${agents.join(', ')})`).join(', ');
+	let label = i18n._(M.JOIN_CREW_DESCRIPTOR);
+	if (failure !== null) label = i18n._(TRY_AGAIN_DESCRIPTOR);
+	else if (crewId !== null) label = i18n._(M.JOIN_TO_DESCRIPTOR, {crew: crewName});
+	const {guildId, channelId} = record;
+	return (
+		<section className={styles.section} data-flx="solocrew.claimed-agents.join-crew-page.section">
+			<div className={styles.actions} data-flx="solocrew.claimed-agents.join-crew-page.actions">
+				<Button
+					variant="secondary"
+					small
+					onClick={onBack}
+					data-flx="solocrew.claimed-agents.join-crew-page.button.back"
+				>
+					{i18n._(BACK_DESCRIPTOR)}
+				</Button>
+			</div>
+			<p className={styles.description} data-flx="solocrew.claimed-agents.join-crew-page.intro">
+				{i18n._(M.JOIN_CREW_INTRO_DESCRIPTOR, {name: record.name})}
+			</p>
+			{fixedCrew === null ? (
+				<CrewChoice
+					crews={crews}
+					value={picked}
+					onChange={setPicked}
+					disabled={page === 'running'}
+					description={M.JOIN_CREW_COMMUNITY_DESCRIPTION_DESCRIPTOR}
+					none={M.NO_AGENT_COMMUNITIES_DESCRIPTOR}
+					data-flx="solocrew.claimed-agents.join-crew-page.crew-choice"
+				/>
+			) : (
+				<p className={styles.description} data-flx="solocrew.claimed-agents.join-crew-page.crew-fixed">
+					{i18n._(M.CREW_FIXED_DESCRIPTOR, {crew: crewName})}
+				</p>
+			)}
+			{fixedCrew !== null && !crewAllowed && !joined && (
+				<p className={styles.problem} data-flx="solocrew.claimed-agents.join-crew-page.crew-not-allowed">
+					{i18n._(M.COMMUNITY_NOT_ALLOWED_DESCRIPTOR, {permissions: permissionNames(i18n)})}
+				</p>
+			)}
+			{bot.status === 'read' && (
+				<p className={styles.description} data-flx="solocrew.claimed-agents.join-crew-page.bot">
+					{i18n._(M.JOIN_BOT_DESCRIPTOR, {bot: bot.name, id: botId})}
+				</p>
+			)}
+			{bot.status === 'read' && !bot.addable && (
+				<p className={styles.problem} data-flx="solocrew.claimed-agents.join-crew-page.bot-private">
+					{i18n._(M.BOT_PRIVATE_DESCRIPTOR)}
+				</p>
+			)}
+			{bot.status === 'failed' && (
+				<p className={styles.problem} data-flx="solocrew.claimed-agents.join-crew-page.bot-failed">
+					{i18n._(M.BOT_READ_FAILED_DESCRIPTOR, {reason: bot.reason})}
+				</p>
+			)}
+			{crewId !== null && !usableName && !joined && (
+				<p className={styles.problem} data-flx="solocrew.claimed-agents.join-crew-page.name-unusable">
+					{i18n._(M.JOIN_NAME_UNUSABLE_DESCRIPTOR, {name: record.name, crew: crewName})}
+				</p>
+			)}
+			{crewId !== null && !joined && (
+				<>
+					<h3 className={styles.heading} data-flx="solocrew.claimed-agents.join-crew-page.heading">
+						{i18n._(M.WHAT_HAPPENS_DESCRIPTOR)}
+					</h3>
+					<p className={styles.description} data-flx="solocrew.claimed-agents.join-crew-page.server-part">
+						{i18n._(M.JOIN_SERVER_PART_DESCRIPTOR, {crew: crewName, name: record.name})}
+					</p>
+					<p className={styles.description} data-flx="solocrew.claimed-agents.join-crew-page.device-part">
+						{i18n._(M.JOIN_DEVICE_PART_DESCRIPTOR, {device: deviceName, account, crew: crewName})}
+					</p>
+					<p className={styles.description} data-flx="solocrew.claimed-agents.join-crew-page.reload-note">
+						{i18n._(M.JOIN_RELOAD_NOTE_DESCRIPTOR, {accounts})}
+					</p>
+				</>
+			)}
+			{page === 'running' && crewJoin.step !== null && (
+				<div className={styles.row} data-flx="solocrew.claimed-agents.join-crew-page.progress">
+					<Spinner data-flx="solocrew.claimed-agents.join-crew-page.spinner" />
+					<p className={styles.description} role="status" data-flx="solocrew.claimed-agents.join-crew-page.step">
+						{i18n._(M.JOIN_STEP_DESCRIPTOR, {step: crewJoin.step, device: deviceName, crew: crewName})}
+					</p>
+				</div>
+			)}
+			{page === 'busy' && (
+				<p className={styles.description} data-flx="solocrew.claimed-agents.join-crew-page.busy">
+					{i18n._(M.JOIN_BUSY_DESCRIPTOR)}
+				</p>
+			)}
+			{mine && crewJoin.checked !== null && crewJoin.checked !== '' && (
+				<p className={styles.description} data-flx="solocrew.claimed-agents.join-crew-page.checked">
+					{i18n._(M.JOIN_CHECKED_DESCRIPTOR, {said: crewJoin.checked})}
+				</p>
+			)}
+			{failure !== null && (
+				<p className={styles.problem} role="alert" data-flx="solocrew.claimed-agents.join-crew-page.failure">
+					{joinFailure(i18n, failure, crewJoin.step, {device: deviceName, crew: crewName, account})}
+				</p>
+			)}
+			{failure instanceof CrewJoinStopped && crewJoin.step === 'checking' && (
+				<p className={styles.description} data-flx="solocrew.claimed-agents.join-crew-page.nothing-sent">
+					{i18n._(M.JOIN_NOTHING_SENT_DESCRIPTOR, {device: deviceName})}
+				</p>
+			)}
+			{joined && (
+				<p className={styles.description} role="status" data-flx="solocrew.claimed-agents.join-crew-page.joined">
+					{i18n._(M.JOINED_DESCRIPTOR, {name: record.name, crew: crewName})}
+				</p>
+			)}
+			{joined && mine && crewJoin.wrote !== null && crewJoin.wrote !== '' && (
+				<p className={styles.description} data-flx="solocrew.claimed-agents.join-crew-page.wrote">
+					{i18n._(M.JOIN_WROTE_DESCRIPTOR, {said: crewJoin.wrote})}
+				</p>
+			)}
+			<div className={styles.actions} data-flx="solocrew.claimed-agents.join-crew-page.actions--2">
+				{joined && guildId !== undefined && channelId !== undefined && (
+					<Button
+						small
+						onClick={() => openChannel(guildId, channelId)}
+						data-flx="solocrew.claimed-agents.join-crew-page.button.open-channel"
+					>
+						{i18n._(M.OPEN_CHANNEL_DESCRIPTOR)}
+					</Button>
+				)}
+				{!joined && (
+					<Button
+						small
+						submitting={page === 'running'}
+						disabled={!ready}
+						onClick={add}
+						data-flx="solocrew.claimed-agents.join-crew-page.button.add"
+					>
+						{label}
+					</Button>
+				)}
+			</div>
+		</section>
+	);
+});

@@ -2,7 +2,16 @@
 
 import assert from 'node:assert/strict';
 import {describe, it} from 'node:test';
-import {checkedPicks, claimedLine, pickKey, platformLine} from '@app/features/solocrew/AgentClaims';
+import {
+	checkedPicks,
+	claimedLine,
+	crewAccount,
+	crewOf,
+	discordAccounts,
+	joinPageState,
+	pickKey,
+	platformLine,
+} from '@app/features/solocrew/AgentClaims';
 import type {SoloCrewGateway, SoloCrewGatewayPlatform, SoloCrewScan} from '@fluxer/desktop_ipc/src/SoloCrewContract';
 
 // OpenClaw's platforms have an account and whether it is on; Hermes's a state and an error code.
@@ -182,5 +191,90 @@ describe('platformLine', () => {
 			platformLine({...hermes, platform: 'constructor', state: null, error: null}, words),
 			'constructor',
 		);
+	});
+});
+
+describe('crewAccount', () => {
+	const joinable = {...writerBot, newGuilds: true};
+
+	it('takes the first Discord account that is on, on this server, has its bot and reaches this agent', () => {
+		const off = {...joinable, account: 'off-bot', on: false};
+		const elsewhere = {...joinable, account: 'discord-bot', onThisServer: false};
+		const noBot = {...joinable, account: 'no-bot', applicationId: null};
+		const telegram = {...joinable, platform: 'telegram', account: 'tg'};
+		// Bound to it only in some chats, or not known: a new community would reach another agent.
+		const scoped = {...joinable, account: 'scoped-bot', newGuilds: false};
+		const unknown = {...writerBot, account: 'unknown-bot'};
+		const second = {...joinable, account: 'second-bot', applicationId: '456'};
+		assert.deepStrictEqual(crewAccount([off, elsewhere, noBot, telegram, scoped, unknown, joinable, second]), {
+			account: 'writer-bot',
+			botId: '123',
+		});
+		assert.strictEqual(crewAccount([off, elsewhere, noBot, telegram, scoped, unknown]), null);
+		assert.strictEqual(crewAccount(null), null);
+	});
+
+	it('offers no account OpenClaw would read as another one, or a config path couldn’t hold as it is', () => {
+		for (const account of ['writer "bot"', '寫手', 'writer.bot', '__proto__', 'Constructor', 'a'.repeat(65)]) {
+			assert.strictEqual(crewAccount([{...joinable, account}]), null, account);
+		}
+		assert.deepStrictEqual(crewAccount([{...joinable, account: 'Writer_Bot-2'}]), {
+			account: 'Writer_Bot-2',
+			botId: '123',
+		});
+	});
+});
+
+describe('discordAccounts', () => {
+	it('lists each Discord account of a gateway once, with the agents it serves', () => {
+		const shared = {...writerBot, account: 'shared-bot'};
+		const gateway: SoloCrewGateway = {
+			...openClawGateway,
+			agents: [
+				{key: 'writer', name: 'Writer', mainFolder: null, platforms: [writerBot, shared, shared], claimed: null},
+				{
+					key: 'coder',
+					name: 'Coder',
+					mainFolder: null,
+					platforms: [shared, {...writerBot, platform: 'slack'}],
+					claimed: null,
+				},
+				{key: 'helper', name: 'Helper', mainFolder: null, platforms: null, claimed: null},
+			],
+		};
+		assert.deepStrictEqual(discordAccounts(gateway), [
+			{account: 'writer-bot', agents: ['Writer']},
+			{account: 'shared-bot', agents: ['Writer', 'Coder']},
+		]);
+	});
+});
+
+describe('crewOf', () => {
+	const account = {ownerId: '100', apiUrl: 'https://chat.example.com/api/v10'};
+
+	it('is open until whose crew it is gets saved, then that account’s alone', () => {
+		assert.strictEqual(crewOf({}, account), 'open');
+		assert.strictEqual(crewOf({...account}, account), 'open');
+		assert.strictEqual(crewOf({...account, joined: true}, account), 'joined');
+		assert.strictEqual(crewOf({...account, joined: true}, {...account, ownerId: '200'}), 'elsewhere');
+		assert.strictEqual(crewOf({...account}, {...account, apiUrl: 'https://other.example.com/api/v10'}), 'elsewhere');
+		assert.strictEqual(crewOf({...account}, {...account, ownerId: null}), 'elsewhere');
+	});
+});
+
+describe('joinPageState', () => {
+	const idle = {running: false, claimId: null, failure: null, wrote: null};
+
+	it('follows the record and the last try, which may be another agent’s', () => {
+		assert.strictEqual(joinPageState({id: 'a'}, idle), 'open');
+		assert.strictEqual(joinPageState({id: 'a', joined: true}, idle), 'joined');
+		assert.strictEqual(joinPageState({id: 'a'}, {...idle, running: true, claimId: 'a'}), 'running');
+		assert.strictEqual(joinPageState({id: 'a'}, {...idle, running: true, claimId: 'b'}), 'busy');
+		assert.strictEqual(joinPageState({id: 'a'}, {...idle, claimId: 'a', failure: new Error('x')}), 'stopped');
+		// Another agent's failure isn't this one's.
+		assert.strictEqual(joinPageState({id: 'a'}, {...idle, claimId: 'b', failure: new Error('x')}), 'open');
+		// Done before the window has read the record that says so.
+		assert.strictEqual(joinPageState({id: 'a'}, {...idle, claimId: 'a', wrote: 'Updated.'}), 'joined');
+		assert.strictEqual(joinPageState({id: 'a'}, {...idle, claimId: 'b', wrote: 'Updated.'}), 'open');
 	});
 });

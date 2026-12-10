@@ -3,6 +3,8 @@
 import assert from 'node:assert/strict';
 import {beforeEach, describe, it} from 'node:test';
 import {HttpError} from '@app/features/platform/types/EndpointError';
+import {failureCode} from '@app/features/platform/utils/ResponseInspection';
+import {type CrewJoinRequest, CrewJoinState, CrewJoinStopped, joinCrew} from '@app/features/solocrew/AgentClaims';
 import {newBots} from '@app/features/solocrew/NewBots';
 import {soloCrewDesktop} from '@app/features/solocrew/SoloCrewDesktop';
 import {
@@ -25,6 +27,7 @@ import {
 	SPRITE_PERMISSIONS,
 	type SpritePatch,
 	type SpritePost,
+	SpriteSaveError,
 	setUpAgent,
 	shownUsername,
 	strandsBot,
@@ -35,12 +38,16 @@ import {
 	UsernameRefused,
 } from '@app/features/solocrew/SpriteSetup';
 import {AgentSetupState} from '@app/features/solocrew/SpriteSetupState';
+import {APIErrorCodes} from '@fluxer/constants/src/ApiErrorCodes';
 import {Permissions} from '@fluxer/constants/src/ChannelConstants';
 import {ThreadPermissionFlags} from '@fluxer/constants/src/ThreadPermissionUtils';
 import {
 	isFolderPath,
 	type SoloCrewAgent,
 	type SoloCrewAgentUpdate,
+	type SoloCrewClaimedAgent,
+	type SoloCrewClaimUpdate,
+	type SoloCrewCrewJoin,
 	type SoloCrewDesktopAPI,
 	type SoloCrewDeviceRecord,
 	type SoloCrewState,
@@ -1342,5 +1349,201 @@ describe('soloCrewDesktop', () => {
 		} finally {
 			delete global.window;
 		}
+	});
+});
+
+describe('joinCrew', () => {
+	const claim: SoloCrewClaimedAgent = {
+		id: 'claim-1',
+		device: 'local',
+		harness: 'openclaw',
+		gateway: 'ai.openclaw.gateway',
+		agent: 'writer',
+		name: 'Writer',
+		mainFolder: null,
+		home: '/Users/someone/.openclaw',
+		claimedAt: '2026-12-11T00:00:00.000Z',
+	};
+	const joinRequest: CrewJoinRequest = {
+		id: claim.id,
+		name: 'Writer',
+		account: 'writer-bot',
+		botId: '500',
+		guildId: '300',
+		ownerId: '100',
+		ownerName: 'someone',
+		apiUrl: API_URL,
+	};
+	const checked: SoloCrewCrewJoin = {outcome: 'checked', said: 'Dry run successful: 1 update(s) validated.'};
+	const joined: SoloCrewCrewJoin = {outcome: 'joined', said: 'Updated it. No gateway restart needed.'};
+
+	/**
+	 * Records a claimed agent's saves as the Mac app merges them, holding them to their owner, and answers each
+	 * device step with `device`'s outcome for it (by default a dry run that passed, then the change made).
+	 */
+	function fakeClaims(
+		options: {
+			failSave?: (update: SoloCrewClaimUpdate) => boolean;
+			device?: (dryRun: boolean) => SoloCrewCrewJoin | undefined;
+		} = {},
+	) {
+		let record: SoloCrewClaimedAgent = claim;
+		const saved: Array<SoloCrewClaimUpdate> = [];
+		const steps: Array<'dry' | 'real'> = [];
+		return {
+			saved,
+			steps,
+			get record() {
+				return record;
+			},
+			saveClaim: async (id: string, update: SoloCrewClaimUpdate): Promise<SoloCrewState> => {
+				structuredClone(update);
+				assert.strictEqual(id, claim.id);
+				if (options.failSave?.(update)) throw new Error('disk full');
+				if (update.ownerId !== '100' || update.apiUrl !== API_URL) {
+					throw new Error('This agent is being added to a crew by another account or on another server');
+				}
+				saved.push(update);
+				record = {...record, ...update};
+				const state = await fakeDesktop().state();
+				return {...state, claimed: [record]};
+			},
+			joinCrewOnDevice: async (_id: string, {dryRun}: {readonly dryRun: boolean}): Promise<SoloCrewCrewJoin> => {
+				steps.push(dryRun ? 'dry' : 'real');
+				return options.device?.(dryRun) ?? (dryRun ? checked : joined);
+			},
+		};
+	}
+
+	const owned = {ownerId: '100', apiUrl: API_URL};
+	const consent = {
+		path: '/oauth2/authorize/consent',
+		body: {client_id: '500', scope: 'bot', guild_id: '300', permissions: SPRITE_PERMISSIONS},
+	};
+	const channel = {path: '/guilds/300/channels', body: agentChannelBody('Writer', 'direct', '500')};
+
+	it('checks on its Mac first, then adds the bot and makes its channel, then changes the setting', async () => {
+		const desktop = fakeClaims();
+		const server = fakeServer();
+		const said: Array<string> = [];
+		const wrote = await joinCrew(server.post, server.patch, desktop, joinRequest, {
+			onChecked: (line) => said.push(line),
+		});
+		assert.strictEqual(wrote, joined.said);
+		assert.deepStrictEqual(said, [checked.said]);
+		assert.deepStrictEqual(desktop.steps, ['dry', 'real']);
+		// A text channel with the bot's overwrite, as for an agent; its bot keeps its username.
+		assert.deepStrictEqual(server.requests, [consent, channel]);
+		assert.deepStrictEqual(server.patches, []);
+		// Its crew with the first save, so the check on its Mac is for that crew.
+		assert.deepStrictEqual(desktop.saved, [
+			{account: 'writer-bot', botId: '500', guildId: '300', ownerId: '100', ownerName: 'someone', apiUrl: API_URL},
+			{channelId: '400', ...owned},
+		]);
+	});
+
+	it('stops before anything is sent when the check on its Mac does', async () => {
+		const stopped: SoloCrewCrewJoin = {outcome: 'stopped', step: 'reload-mode', found: 'off', said: '"off"'};
+		const desktop = fakeClaims({device: (dryRun) => (dryRun ? stopped : undefined)});
+		const server = fakeServer();
+		await assert.rejects(
+			joinCrew(server.post, server.patch, desktop, joinRequest),
+			(error: unknown) => error instanceof CrewJoinStopped && error.join === stopped,
+		);
+		assert.deepStrictEqual(server.requests, []);
+		assert.deepStrictEqual(desktop.steps, ['dry']);
+		assert.strictEqual(desktop.saved.length, 1);
+	});
+
+	it('continues after each failure without a second channel', async () => {
+		for (const failing of ['/oauth2/authorize/consent', '/guilds/300/channels']) {
+			const desktop = fakeClaims();
+			const server = fakeServer({failOnce: failing});
+			await assert.rejects(joinCrew(server.post, server.patch, desktop, joinRequest));
+			assert.deepStrictEqual(desktop.steps, ['dry']);
+			await joinCrew(server.post, server.patch, desktop, joinRequest);
+			assert.strictEqual(server.channels, 1, failing);
+			assert.strictEqual(desktop.record.channelId, '400');
+		}
+		// The change on its Mac failed once its channel was made: the next try adds the bot again, a bot
+		// already there counting as added, and makes no channel.
+		let fail = true;
+		const write: SoloCrewCrewJoin = {outcome: 'stopped', step: 'write', found: null, said: 'The config changed.'};
+		const desktop = fakeClaims({device: (dryRun) => (!dryRun && fail ? write : undefined)});
+		const server = fakeServer();
+		await assert.rejects(joinCrew(server.post, server.patch, desktop, joinRequest), CrewJoinStopped);
+		fail = false;
+		assert.strictEqual(await joinCrew(server.post, server.patch, desktop, joinRequest), joined.said);
+		assert.deepStrictEqual(server.requests, [consent, channel, consent]);
+		assert.deepStrictEqual(desktop.steps, ['dry', 'real', 'dry', 'real']);
+	});
+
+	it('saves a channel it couldn’t save on the next try first, for its own agent', async () => {
+		let fail = true;
+		const desktop = fakeClaims({failSave: (update) => fail && update.channelId !== undefined});
+		const server = fakeServer();
+		const state = new CrewJoinState();
+		const post = postWhile(server.post, () => true);
+		assert.strictEqual(await state.join(post, server.patch, desktop, joinRequest), false);
+		assert.ok(state.setup.failure instanceof SpriteSaveError);
+		assert.deepStrictEqual(state.setup.unsaved, {channelId: '400', ...owned});
+		assert.strictEqual(state.step, 'server');
+		assert.strictEqual(state.checked, checked.said);
+		fail = false;
+		assert.strictEqual(await state.join(post, server.patch, desktop, joinRequest), true);
+		assert.strictEqual(server.channels, 1);
+		assert.strictEqual(desktop.record.channelId, '400');
+		assert.strictEqual(state.wrote, joined.said);
+		assert.strictEqual(state.setup.unsaved, undefined);
+		// One try at a time.
+		const running = state.join(post, server.patch, desktop, joinRequest);
+		assert.strictEqual(await state.join(post, server.patch, desktop, joinRequest), false);
+		await running;
+	});
+
+	it('gives a result kept for one agent to that agent, never to the next agent’s try', async () => {
+		const desktop = fakeClaims({failSave: (update) => update.channelId !== undefined});
+		const server = fakeServer();
+		const state = new CrewJoinState();
+		await state.join(server.post, server.patch, desktop, joinRequest);
+		const kept = state.setup.unsaved;
+		assert.deepStrictEqual(kept, {channelId: '400', ...owned});
+		const other = {...joinRequest, id: 'claim-2'};
+		const saves: Array<[string, SoloCrewClaimUpdate]> = [];
+		const otherDesktop = {
+			...desktop,
+			saveClaim: async (id: string, update: SoloCrewClaimUpdate) => {
+				saves.push([id, update]);
+				return {...(await fakeDesktop().state()), claimed: [{...claim, id, ...update}]};
+			},
+		};
+		await state.join(server.post, server.patch, otherDesktop, other);
+		assert.deepStrictEqual(saves[0], [claim.id, kept]);
+		assert.ok(saves.slice(1).every(([id]) => id === 'claim-2'));
+	});
+
+	it('leaves an owner’s bot as it is: no other bot, no username', async () => {
+		const desktop = fakeClaims();
+		const server = fakeServer();
+		await joinCrew(server.post, server.patch, desktop, joinRequest);
+		assert.strictEqual(server.bots, 0);
+		assert.ok(server.patches.every(({path}) => !path.startsWith('/oauth2/applications/')));
+	});
+
+	it('stops at consent for a bot only its owner can add, before its channel', async () => {
+		const desktop = fakeClaims();
+		const server = fakeServer();
+		const post: SpritePost = async <T>(path: string, body: Record<string, unknown>): Promise<T> => {
+			if (path === '/oauth2/authorize/consent') {
+				throw new HttpError({method: 'POST', path, status: 403, body: {code: 'BOT_IS_PRIVATE', message: 'Private'}});
+			}
+			return server.post<T>(path, body);
+		};
+		await assert.rejects(
+			joinCrew(post, server.patch, desktop, joinRequest),
+			(error: unknown) => error instanceof HttpError && failureCode(error) === APIErrorCodes.BOT_IS_PRIVATE,
+		);
+		assert.strictEqual(server.channels, 0);
+		assert.deepStrictEqual(desktop.steps, ['dry']);
 	});
 });

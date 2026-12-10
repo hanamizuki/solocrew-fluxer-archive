@@ -1276,3 +1276,139 @@ export const UNCLAIM_FAILED_DESCRIPTOR = msg({
 	comment:
 		'Under an OpenClaw or Hermes agent on the Agents tab when SoloCrew couldn’t forget it. {name} is the agent’s name; {reason} says why, in English.',
 });
+export const JOIN_CREW_DESCRIPTOR = msg({
+	message: 'Add to a community',
+	comment:
+		'Button under an OpenClaw agent on the Agents tab of SoloCrew settings, and the page it opens, that adds the agent’s bot, already on this server, to one of the user’s communities with a channel of its own.',
+});
+export const IN_CREW_DESCRIPTOR = msg({
+	message: 'In {crew}',
+	comment:
+		'Under an OpenClaw agent on the Agents tab once it was added to a community, before the button that opens its channel. {crew} is the community’s name.',
+});
+export const CREW_ELSEWHERE_DESCRIPTOR = msg({
+	message:
+		'{joined, select, true {{owner} added it to a community on {server}.} other {{owner} on {server} is adding it to a community.}}',
+	comment:
+		'Under an OpenClaw agent on the Agents tab when another account, or the same one on another server, added it, or is adding it, to a community. {owner} is that account’s name; {server} the server’s address. Translate both branches.',
+});
+export const UNCLAIM_JOINED_BODY_DESCRIPTOR = msg({
+	message:
+		'{name} stays as it is on its Mac. Its bot stays in {crew}, and so does what SoloCrew changed in its OpenClaw settings; to take the bot out, remove it in the community’s own settings. Only SoloCrew’s record of it goes.',
+	comment:
+		'Body of the confirmation before SoloCrew forgets an OpenClaw agent it added, or began adding, to a community. {name} is the agent’s name; {crew} the community’s name.',
+});
+export const JOIN_CREW_INTRO_DESCRIPTOR = msg({
+	message:
+		'Adding {name} to a community gives it a channel of its own there, where it answers you, as an agent you create does.',
+	comment: 'At the top of the Add to a community page for an OpenClaw agent. {name} is the agent’s name.',
+});
+export const JOIN_CREW_COMMUNITY_DESCRIPTION_DESCRIPTOR = msg({
+	message: 'Choose the community its bot joins. Only communities where you can create an agent are listed.',
+	comment: 'Explains the community field of the Add to a community page for an OpenClaw agent.',
+});
+export const CREW_FIXED_DESCRIPTOR = msg({
+	message: 'Its channel is in {crew} already, so it stays in that community.',
+	comment:
+		'On the Add to a community page for an OpenClaw agent, when a try already made its channel. {crew} is the community’s name.',
+});
+export const JOIN_BOT_DESCRIPTOR = msg({
+	message: 'Its bot on this server: {bot}, ID {id}',
+	comment:
+		'On the Add to a community page for an OpenClaw agent. {bot} is its bot’s name as the server has it; {id} the bot’s ID.',
+});
+export const BOT_PRIVATE_DESCRIPTOR = msg({
+	message: 'Only its bot’s owner can add it to a community: another account made the bot, and it isn’t public.',
+	comment:
+		'On the Add to a community page for an OpenClaw agent, when the server lets only the bot’s owner add it, either before trying or when a try was refused for it.',
+});
+export const BOT_READ_FAILED_DESCRIPTOR = msg({
+	message: 'Couldn’t read its bot on this server: {reason}',
+	comment:
+		'On the Add to a community page for an OpenClaw agent, when reading its bot from the server failed. {reason} is the server’s reason.',
+});
+export const WHAT_HAPPENS_DESCRIPTOR = msg({
+	message: 'What happens',
+	comment: 'Heading above what adding an OpenClaw agent to a community does, before anything is sent.',
+});
+export const JOIN_SERVER_PART_DESCRIPTOR = msg({
+	message:
+		'On this server: its bot joins {crew} with the permissions SoloCrew gives its agents, and a text channel named {name} is made there, which its bot can read and write in, as for an agent you create.',
+	comment:
+		'Under “What happens” on the Add to a community page for an OpenClaw agent. {crew} is the community’s name; {name} the agent’s name, which its channel is named after.',
+});
+export const JOIN_DEVICE_PART_DESCRIPTOR = msg({
+	message:
+		'On {device}: OpenClaw’s Discord account {account} gets {crew} among the communities it answers in. There it listens only to you, answers every message in its own channel and, in the community’s other channels, answers when mentioned. SoloCrew changes that one setting with OpenClaw’s own command, only when the gateway’s reload mode applies it without a restart (hybrid, its default, or hot), when it adds this community and changes nothing else the account does, and only after OpenClaw’s dry run of it passes.',
+	comment:
+		'Under “What happens” on the Add to a community page for an OpenClaw agent. {device} is the Mac it runs on; {account} its OpenClaw Discord account’s ID; {crew} the community’s name. OpenClaw is the name of an agent program, hybrid and hot names of its reload modes; keep them as they are.',
+});
+export const JOIN_RELOAD_NOTE_DESCRIPTOR = msg({
+	message:
+		'Current OpenClaw applies it at once, without reconnecting or restarting. An older one may reload its Discord connection instead, which drops this gateway’s Discord accounts for a few seconds: {accounts}. Its other platforms keep running.',
+	comment:
+		'Under “What happens” on the Add to a community page for an OpenClaw agent. {accounts} lists the gateway’s Discord accounts, each with the agents it serves in parentheses. A gateway is the program that runs the agents.',
+});
+export const JOIN_STEP_DESCRIPTOR = msg({
+	message:
+		'{step, select, checking {Checking on {device}…} server {Adding its bot to {crew} and making its channel…} other {Changing its setting on {device}…}}',
+	comment:
+		'On the Add to a community page for an OpenClaw agent while it is being added. {device} is the Mac it runs on; {crew} the community’s name. Translate each branch.',
+});
+export const JOIN_CHECKED_DESCRIPTOR = msg({
+	message: 'OpenClaw’s dry run: {said}',
+	comment:
+		'On the Add to a community page for an OpenClaw agent, once OpenClaw checked the change without making it. {said} is what OpenClaw printed, in English.',
+});
+export const JOIN_WROTE_DESCRIPTOR = msg({
+	message: 'OpenClaw: {said}',
+	comment:
+		'On the Add to a community page for an OpenClaw agent, once OpenClaw made the change. {said} is what OpenClaw printed, in English.',
+});
+export const JOIN_RELOAD_MODE_DESCRIPTOR = msg({
+	message:
+		'Stopped before anything was sent: this gateway’s reload mode is {mode}, under which OpenClaw restarts it to apply a change, or waits for a restart. SoloCrew doesn’t restart a gateway.',
+	comment:
+		'On the Add to a community page for an OpenClaw agent when its gateway’s reload mode (off, restart, …) would restart it or leave the change waiting. {mode} is the mode’s name in OpenClaw; keep it as it is.',
+});
+export const JOIN_ACCOUNT_DESCRIPTOR = msg({
+	message:
+		'{found, select, no_entry {OpenClaw’s Discord account {account} has no settings of its own: it takes them all from the ones its gateway’s Discord accounts share, and SoloCrew doesn’t change those.} shared {OpenClaw’s Discord account {account} answers in the communities its gateway’s Discord accounts share. A list of its own would replace them, so SoloCrew doesn’t add one.} open {OpenClaw’s Discord account {account} answers in every community it is in. Listing {crew} would stop it answering in the others, so SoloCrew doesn’t.} disabled {OpenClaw’s Discord account {account} doesn’t answer in communities: its group policy is disabled.} existing {OpenClaw already has settings for {crew} for its Discord account {account}, which SoloCrew leaves as they are.} other {Couldn’t read OpenClaw’s settings for its Discord account {account}: {said}}}',
+	comment:
+		'On the Add to a community page for an OpenClaw agent when its OpenClaw settings would change more than adding the community, so nothing is changed. {account} is its OpenClaw Discord account’s ID; {crew} the community’s name; {said} what OpenClaw said, in English. OpenClaw is the name of an agent program, and a gateway the program that runs its agents. Translate each branch.',
+});
+export const JOIN_NAME_UNUSABLE_DESCRIPTOR = msg({
+	message: 'Its channel is named after it, and this server can’t name a channel {name} in {crew}.',
+	comment:
+		'On the Add to a community page for an OpenClaw agent when the server wouldn’t accept the agent’s name for its channel, for example because it is too long. {name} is the agent’s name; {crew} the community’s name.',
+});
+export const JOIN_STOPPED_DESCRIPTOR = msg({
+	message:
+		'{step, select, device {Couldn’t reach {device}} gateway {OpenClaw’s command didn’t run on {device}} reload_mode {Couldn’t read the gateway’s reload mode} dry_run {OpenClaw’s dry run of the change failed} write {OpenClaw didn’t make the change} apply {OpenClaw saved the change, but its gateway has to restart to apply it, which SoloCrew doesn’t do. Restart it, then try again} read_back {The setting read back doesn’t hold the community} other {It stopped}}: {said}',
+	comment:
+		'On the Add to a community page for an OpenClaw agent when a step on its Mac stopped. {device} is that Mac; {said} what OpenClaw or the Mac said, in English. Translate each branch.',
+});
+export const JOIN_NOTHING_SENT_DESCRIPTOR = msg({
+	message: 'Nothing was sent to the server, and nothing changed on {device}. Trying again checks again.',
+	comment:
+		'After the reason a check on the Mac stopped, on the Add to a community page for an OpenClaw agent. {device} is that Mac.',
+});
+export const JOIN_SERVER_FAILED_DESCRIPTOR = msg({
+	message:
+		'Stopped while adding its bot to {crew} or making its channel: {error} Trying again continues where it stopped.',
+	comment:
+		'On the Add to a community page for an OpenClaw agent when a server step failed. {crew} is the community’s name; {error} the server’s reason.',
+});
+export const JOINED_DESCRIPTOR = msg({
+	message: '{name} is in {crew}. It answers you in its own channel.',
+	comment:
+		'On the Add to a community page for an OpenClaw agent once it was added. {name} is the agent’s name; {crew} the community’s name.',
+});
+export const JOIN_TO_DESCRIPTOR = msg({
+	message: 'Add to {crew}',
+	comment: 'Button on the Add to a community page for an OpenClaw agent. {crew} is the chosen community’s name.',
+});
+export const JOIN_BUSY_DESCRIPTOR = msg({
+	message: 'SoloCrew is adding another agent to a community; this one waits for it.',
+	comment: 'On the Add to a community page for an OpenClaw agent while another agent is being added to a community.',
+});

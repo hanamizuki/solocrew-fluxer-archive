@@ -46,6 +46,8 @@ export const SOLOCREW_CHANNELS = {
 	scanAgents: 'solocrew:scan-agents',
 	claimAgents: 'solocrew:claim-agents',
 	unclaimAgent: 'solocrew:unclaim-agent',
+	saveClaim: 'solocrew:save-claim',
+	joinCrewOnDevice: 'solocrew:join-crew-on-device',
 	installGit: 'solocrew:install-git',
 	deviceGit: 'solocrew:device-git',
 	configs: 'solocrew:configs',
@@ -181,8 +183,17 @@ export interface SoloCrewGatewayPlatform {
 	readonly error: string | null;
 	/** A Discord account of an OpenClaw gateway whose server is the one the window asked about. */
 	readonly onThisServer: boolean;
-	/** OpenClaw's Discord application ID for the account, which is also its bot user's ID. */
+	/**
+	 * OpenClaw's Discord application ID for the account, which is also its bot user's ID: the one its config
+	 * names, which a token of this server's (`<application ID>.<secret>`) has to name too, else the token's.
+	 */
 	readonly applicationId: string | null;
+	/**
+	 * An OpenClaw Discord account's: whether a community added to its own settings would reach this agent,
+	 * the account having an entry of its own under the channel's accounts, and OpenClaw routing a message in
+	 * a community no binding names to this agent. Absent for other platforms.
+	 */
+	readonly newGuilds?: boolean;
 }
 
 /** An agent a gateway serves: one of an OpenClaw gateway's agents, or a Hermes gateway's profile. */
@@ -227,9 +238,23 @@ export interface SoloCrewClaimPick {
 	readonly agent: string;
 }
 
+// An OpenClaw account ID that OpenClaw keeps as it is, apart from case, and that a quoted bracket key of a
+// config path holds: 1 to 64 letters, digits, `_` and `-`. A `.` would be another ID once normalized, and
+// OpenClaw takes __proto__, prototype and constructor for its default account.
+const GATEWAY_ACCOUNT = /^[A-Za-z0-9_-]{1,64}$/;
+const RESERVED_ACCOUNTS = ['__proto__', 'prototype', 'constructor'];
+
+/**
+ * Whether `value` is an OpenClaw account ID a claimed agent may be added to a crew with, as the window and
+ * the main process both check it.
+ */
+export function isGatewayAccount(value: unknown): value is string {
+	return typeof value === 'string' && GATEWAY_ACCOUNT.test(value) && !RESERVED_ACCOUNTS.includes(value.toLowerCase());
+}
+
 /**
  * A claimed agent as config.json records it under `claimed`: SoloCrew takes it in where it runs, and
- * nothing on its Mac changes. No token and no platforms: status reads those live.
+ * nothing on its Mac changes until it is added to a crew. No token and no platforms: status reads those live.
  */
 export interface SoloCrewClaimedAgent {
 	/** Made by the macOS app when it is claimed. */
@@ -248,7 +273,52 @@ export interface SoloCrewClaimedAgent {
 	readonly home: string;
 	/** ISO 8601. */
 	readonly claimedAt: string;
+	// fork: the fields below are there once adding an OpenClaw agent to a crew has saved them, each as
+	// SoloCrewClaimUpdate says; absent on a record that was only claimed.
+	/** The OpenClaw account whose bot joins the crew. */
+	readonly account?: string;
+	/** That account's application ID on this server, which is also its bot user's. */
+	readonly botId?: string;
+	readonly guildId?: string;
+	readonly channelId?: string;
+	/** Whose crew it is: once recorded, the owner and the server stay those. */
+	readonly ownerId?: string;
+	readonly ownerName?: string;
+	readonly apiUrl?: string;
+	/** The account's OpenClaw setting was read back holding the crew: the agent answers there. */
+	readonly joined?: boolean;
 }
+
+/**
+ * What adding a claimed OpenClaw agent to a crew saves on its record, step by step, so a setup that stopped
+ * resumes where it did: its account and bot, whose it is, then each server result. `joined` is the Mac
+ * app's own, once its device step has read the setting back.
+ */
+export type SoloCrewClaimUpdate = Partial<
+	Pick<SoloCrewClaimedAgent, 'account' | 'botId' | 'guildId' | 'channelId' | 'ownerId' | 'ownerName' | 'apiUrl'>
+>;
+
+/**
+ * What the device step of adding a claimed agent to a crew came to, with what OpenClaw printed (`said`, empty
+ * when it printed nothing for it). `checked`: the gateway's reload mode lets the change apply without a
+ * restart, the change only adds the crew for the account, and OpenClaw's dry run of it passed; nothing was
+ * written. `joined`: the account's settings were read back holding the crew, written now or by an earlier
+ * try. `stopped`: at `step` (`device`: it couldn't be reached; `gateway`: its LaunchAgent no longer runs that
+ * gateway as a scan finds it, or OpenClaw's command didn't answer; `apply`: written, but OpenClaw says the
+ * gateway has to restart to apply it), with what it found there (`found`): for `reload-mode` the mode the
+ * change isn't made under (`off`, `restart`, …), for `account` why the change wouldn't only add the crew
+ * (`no-entry`: the account has no settings of its own; `shared`: it takes its gateway's shared list of
+ * crews; `open`: it answers in every crew; `disabled`: in none; `existing`: it has settings for this crew
+ * already), null when OpenClaw's answer couldn't be read. Nothing was written before the `write` step.
+ */
+export type SoloCrewCrewJoin =
+	| {readonly outcome: 'checked' | 'joined'; readonly said: string}
+	| {
+			readonly outcome: 'stopped';
+			readonly step: 'device' | 'gateway' | 'reload-mode' | 'account' | 'dry-run' | 'write' | 'apply' | 'read-back';
+			readonly found: string | null;
+			readonly said: string;
+	  };
 
 /** What the setup step sends after each server call, so a failed setup resumes where it stopped. */
 export interface SoloCrewSpriteUpdate {
@@ -719,8 +789,20 @@ export interface SoloCrewDesktopAPI {
 	 * pick that scan doesn't list, or a Mac it can't scan, refuses the whole call. One already claimed stays.
 	 */
 	claimAgents(device: SoloCrewDevice, picks: ReadonlyArray<SoloCrewClaimPick>): Promise<SoloCrewState>;
-	/** Forgets a claimed agent's record; nothing on its Mac changes. */
+	/** Forgets a claimed agent's record; nothing on its Mac changes, a crew it was added to included. */
 	unclaimAgent(id: string): Promise<SoloCrewState>;
+	/**
+	 * Saves what adding a claimed OpenClaw agent to a crew has so far on its record; refused once the owner,
+	 * server, or the account, bot and crew of a channel made would change.
+	 */
+	saveClaim(id: string, update: SoloCrewClaimUpdate): Promise<SoloCrewState>;
+	/**
+	 * Adds the record's crew to its OpenClaw account's allowed crews on its Mac, with OpenClaw's own CLI and
+	 * the gateway's own command line; with `dryRun`, only checks: the gateway's reload mode, that the change
+	 * would only add the crew for the account, and OpenClaw's dry run of it, with a stand-in for a channel not
+	 * made yet. Everything comes from the record, which needs its account, owner and crew saved.
+	 */
+	joinCrewOnDevice(id: string, options: {readonly dryRun: boolean}): Promise<SoloCrewCrewJoin>;
 	/**
 	 * Opens Apple's installer for the Command Line Tools, which include git, and returns at once: it runs
 	 * in a window of its own. Fails with what `xcode-select --install` said.

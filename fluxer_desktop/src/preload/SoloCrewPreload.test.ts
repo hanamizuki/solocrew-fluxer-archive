@@ -87,7 +87,7 @@ describe('createSoloCrewPreloadAPI', () => {
 		]);
 	});
 
-	it('sends each call for Stewards on devices, and the resident mark, through its own channel', async () => {
+	it('sends each call for Stewards on devices, the resident mark and a claimed agent’s crew through its own channel', async () => {
 		const calls: Array<Array<unknown>> = [];
 		const invoke = async (...args: Array<unknown>) => {
 			calls.push(args);
@@ -105,6 +105,9 @@ describe('createSoloCrewPreloadAPI', () => {
 		await api?.setResident('local');
 		await api?.setResident(id);
 		await api?.setResident(null);
+		const update = {account: 'writer-bot', botId: '42', ownerId: '1', apiUrl: 'https://chat.example.com/api/v10'};
+		await api?.saveClaim(id, update);
+		await api?.joinCrewOnDevice(id, {dryRun: true});
 		expect(calls).toEqual([
 			[SOLOCREW_CHANNELS.saveDeviceSteward, first],
 			[SOLOCREW_CHANNELS.saveDeviceSteward, {id, skipPermissions: true}],
@@ -115,6 +118,8 @@ describe('createSoloCrewPreloadAPI', () => {
 			[SOLOCREW_CHANNELS.setResident, 'local'],
 			[SOLOCREW_CHANNELS.setResident, id],
 			[SOLOCREW_CHANNELS.setResident, null],
+			[SOLOCREW_CHANNELS.saveClaim, id, update],
+			[SOLOCREW_CHANNELS.joinCrewOnDevice, id, {dryRun: true}],
 		]);
 	});
 

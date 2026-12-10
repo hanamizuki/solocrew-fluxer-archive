@@ -1337,6 +1337,136 @@ msgstr "{name} stays as it is on its Mac. Only SoloCrew’s record of it goes, a
 msgid "Couldn’t remove {name} from SoloCrew: {reason}"
 msgstr "Couldn’t remove {name} from SoloCrew: {reason}"
 
+#. Button under an OpenClaw agent on the Agents tab of SoloCrew settings, and the page it opens, that adds the agent’s bot, already on this server, to one of the user’s communities with a channel of its own.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Add to a community"
+msgstr "Add to a community"
+
+#. Under an OpenClaw agent on the Agents tab once it was added to a community, before the button that opens its channel. {crew} is the community’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "In {crew}"
+msgstr "In {crew}"
+
+#. Under an OpenClaw agent on the Agents tab when another account, or the same one on another server, added it, or is adding it, to a community. {owner} is that account’s name; {server} the server’s address. Translate both branches.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "{joined, select, true {{owner} added it to a community on {server}.} other {{owner} on {server} is adding it to a community.}}"
+msgstr "{joined, select, true {{owner} added it to a community on {server}.} other {{owner} on {server} is adding it to a community.}}"
+
+#. Body of the confirmation before SoloCrew forgets an OpenClaw agent it added, or began adding, to a community. {name} is the agent’s name; {crew} the community’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "{name} stays as it is on its Mac. Its bot stays in {crew}, and so does what SoloCrew changed in its OpenClaw settings; to take the bot out, remove it in the community’s own settings. Only SoloCrew’s record of it goes."
+msgstr "{name} stays as it is on its Mac. Its bot stays in {crew}, and so does what SoloCrew changed in its OpenClaw settings; to take the bot out, remove it in the community’s own settings. Only SoloCrew’s record of it goes."
+
+#. At the top of the Add to a community page for an OpenClaw agent. {name} is the agent’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Adding {name} to a community gives it a channel of its own there, where it answers you, as an agent you create does."
+msgstr "Adding {name} to a community gives it a channel of its own there, where it answers you, as an agent you create does."
+
+#. Explains the community field of the Add to a community page for an OpenClaw agent.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Choose the community its bot joins. Only communities where you can create an agent are listed."
+msgstr "Choose the community its bot joins. Only communities where you can create an agent are listed."
+
+#. On the Add to a community page for an OpenClaw agent, when a try already made its channel. {crew} is the community’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Its channel is in {crew} already, so it stays in that community."
+msgstr "Its channel is in {crew} already, so it stays in that community."
+
+#. On the Add to a community page for an OpenClaw agent. {bot} is its bot’s name as the server has it; {id} the bot’s ID.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Its bot on this server: {bot}, ID {id}"
+msgstr "Its bot on this server: {bot}, ID {id}"
+
+#. On the Add to a community page for an OpenClaw agent, when the server lets only the bot’s owner add it, either before trying or when a try was refused for it.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Only its bot’s owner can add it to a community: another account made the bot, and it isn’t public."
+msgstr "Only its bot’s owner can add it to a community: another account made the bot, and it isn’t public."
+
+#. On the Add to a community page for an OpenClaw agent, when reading its bot from the server failed. {reason} is the server’s reason.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Couldn’t read its bot on this server: {reason}"
+msgstr "Couldn’t read its bot on this server: {reason}"
+
+#. Heading above what adding an OpenClaw agent to a community does, before anything is sent.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "What happens"
+msgstr "What happens"
+
+#. Under “What happens” on the Add to a community page for an OpenClaw agent. {crew} is the community’s name; {name} the agent’s name, which its channel is named after.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "On this server: its bot joins {crew} with the permissions SoloCrew gives its agents, and a text channel named {name} is made there, which its bot can read and write in, as for an agent you create."
+msgstr "On this server: its bot joins {crew} with the permissions SoloCrew gives its agents, and a text channel named {name} is made there, which its bot can read and write in, as for an agent you create."
+
+#. Under “What happens” on the Add to a community page for an OpenClaw agent. {device} is the Mac it runs on; {account} its OpenClaw Discord account’s ID; {crew} the community’s name. OpenClaw is the name of an agent program, hybrid and hot names of its reload modes; keep them as they are.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "On {device}: OpenClaw’s Discord account {account} gets {crew} among the communities it answers in. There it listens only to you, answers every message in its own channel and, in the community’s other channels, answers when mentioned. SoloCrew changes that one setting with OpenClaw’s own command, only when the gateway’s reload mode applies it without a restart (hybrid, its default, or hot), when it adds this community and changes nothing else the account does, and only after OpenClaw’s dry run of it passes."
+msgstr "On {device}: OpenClaw’s Discord account {account} gets {crew} among the communities it answers in. There it listens only to you, answers every message in its own channel and, in the community’s other channels, answers when mentioned. SoloCrew changes that one setting with OpenClaw’s own command, only when the gateway’s reload mode applies it without a restart (hybrid, its default, or hot), when it adds this community and changes nothing else the account does, and only after OpenClaw’s dry run of it passes."
+
+#. Under “What happens” on the Add to a community page for an OpenClaw agent. {accounts} lists the gateway’s Discord accounts, each with the agents it serves in parentheses. A gateway is the program that runs the agents.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Current OpenClaw applies it at once, without reconnecting or restarting. An older one may reload its Discord connection instead, which drops this gateway’s Discord accounts for a few seconds: {accounts}. Its other platforms keep running."
+msgstr "Current OpenClaw applies it at once, without reconnecting or restarting. An older one may reload its Discord connection instead, which drops this gateway’s Discord accounts for a few seconds: {accounts}. Its other platforms keep running."
+
+#. On the Add to a community page for an OpenClaw agent while it is being added. {device} is the Mac it runs on; {crew} the community’s name. Translate each branch.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "{step, select, checking {Checking on {device}…} server {Adding its bot to {crew} and making its channel…} other {Changing its setting on {device}…}}"
+msgstr "{step, select, checking {Checking on {device}…} server {Adding its bot to {crew} and making its channel…} other {Changing its setting on {device}…}}"
+
+#. On the Add to a community page for an OpenClaw agent, once OpenClaw checked the change without making it. {said} is what OpenClaw printed, in English.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "OpenClaw’s dry run: {said}"
+msgstr "OpenClaw’s dry run: {said}"
+
+#. On the Add to a community page for an OpenClaw agent, once OpenClaw made the change. {said} is what OpenClaw printed, in English.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "OpenClaw: {said}"
+msgstr "OpenClaw: {said}"
+
+#. On the Add to a community page for an OpenClaw agent when its gateway’s reload mode (off, restart, …) would restart it or leave the change waiting. {mode} is the mode’s name in OpenClaw; keep it as it is.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Stopped before anything was sent: this gateway’s reload mode is {mode}, under which OpenClaw restarts it to apply a change, or waits for a restart. SoloCrew doesn’t restart a gateway."
+msgstr "Stopped before anything was sent: this gateway’s reload mode is {mode}, under which OpenClaw restarts it to apply a change, or waits for a restart. SoloCrew doesn’t restart a gateway."
+
+#. On the Add to a community page for an OpenClaw agent when its OpenClaw settings would change more than adding the community, so nothing is changed. {account} is its OpenClaw Discord account’s ID; {crew} the community’s name; {said} what OpenClaw said, in English. OpenClaw is the name of an agent program, and a gateway the program that runs its agents. Translate each branch.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "{found, select, no_entry {OpenClaw’s Discord account {account} has no settings of its own: it takes them all from the ones its gateway’s Discord accounts share, and SoloCrew doesn’t change those.} shared {OpenClaw’s Discord account {account} answers in the communities its gateway’s Discord accounts share. A list of its own would replace them, so SoloCrew doesn’t add one.} open {OpenClaw’s Discord account {account} answers in every community it is in. Listing {crew} would stop it answering in the others, so SoloCrew doesn’t.} disabled {OpenClaw’s Discord account {account} doesn’t answer in communities: its group policy is disabled.} existing {OpenClaw already has settings for {crew} for its Discord account {account}, which SoloCrew leaves as they are.} other {Couldn’t read OpenClaw’s settings for its Discord account {account}: {said}}}"
+msgstr "{found, select, no_entry {OpenClaw’s Discord account {account} has no settings of its own: it takes them all from the ones its gateway’s Discord accounts share, and SoloCrew doesn’t change those.} shared {OpenClaw’s Discord account {account} answers in the communities its gateway’s Discord accounts share. A list of its own would replace them, so SoloCrew doesn’t add one.} open {OpenClaw’s Discord account {account} answers in every community it is in. Listing {crew} would stop it answering in the others, so SoloCrew doesn’t.} disabled {OpenClaw’s Discord account {account} doesn’t answer in communities: its group policy is disabled.} existing {OpenClaw already has settings for {crew} for its Discord account {account}, which SoloCrew leaves as they are.} other {Couldn’t read OpenClaw’s settings for its Discord account {account}: {said}}}"
+
+#. On the Add to a community page for an OpenClaw agent when the server wouldn’t accept the agent’s name for its channel, for example because it is too long. {name} is the agent’s name; {crew} the community’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Its channel is named after it, and this server can’t name a channel {name} in {crew}."
+msgstr "Its channel is named after it, and this server can’t name a channel {name} in {crew}."
+
+#. On the Add to a community page for an OpenClaw agent when a step on its Mac stopped. {device} is that Mac; {said} what OpenClaw or the Mac said, in English. Translate each branch.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "{step, select, device {Couldn’t reach {device}} gateway {OpenClaw’s command didn’t run on {device}} reload_mode {Couldn’t read the gateway’s reload mode} dry_run {OpenClaw’s dry run of the change failed} write {OpenClaw didn’t make the change} apply {OpenClaw saved the change, but its gateway has to restart to apply it, which SoloCrew doesn’t do. Restart it, then try again} read_back {The setting read back doesn’t hold the community} other {It stopped}}: {said}"
+msgstr "{step, select, device {Couldn’t reach {device}} gateway {OpenClaw’s command didn’t run on {device}} reload_mode {Couldn’t read the gateway’s reload mode} dry_run {OpenClaw’s dry run of the change failed} write {OpenClaw didn’t make the change} apply {OpenClaw saved the change, but its gateway has to restart to apply it, which SoloCrew doesn’t do. Restart it, then try again} read_back {The setting read back doesn’t hold the community} other {It stopped}}: {said}"
+
+#. After the reason a check on the Mac stopped, on the Add to a community page for an OpenClaw agent. {device} is that Mac.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Nothing was sent to the server, and nothing changed on {device}. Trying again checks again."
+msgstr "Nothing was sent to the server, and nothing changed on {device}. Trying again checks again."
+
+#. On the Add to a community page for an OpenClaw agent when a server step failed. {crew} is the community’s name; {error} the server’s reason.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Stopped while adding its bot to {crew} or making its channel: {error} Trying again continues where it stopped."
+msgstr "Stopped while adding its bot to {crew} or making its channel: {error} Trying again continues where it stopped."
+
+#. On the Add to a community page for an OpenClaw agent once it was added. {name} is the agent’s name; {crew} the community’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "{name} is in {crew}. It answers you in its own channel."
+msgstr "{name} is in {crew}. It answers you in its own channel."
+
+#. Button on the Add to a community page for an OpenClaw agent. {crew} is the chosen community’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Add to {crew}"
+msgstr "Add to {crew}"
+
+#. On the Add to a community page for an OpenClaw agent while another agent is being added to a community.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "SoloCrew is adding another agent to a community; this one waits for it."
+msgstr "SoloCrew is adding another agent to a community; this one waits for it."
+
 #. placeholder {0}: guild.member_count
 #: src/features/discovery/discovery/DiscoveryGuildCard.tsx
 msgid "{0, plural, one {# member} other {# members}}"

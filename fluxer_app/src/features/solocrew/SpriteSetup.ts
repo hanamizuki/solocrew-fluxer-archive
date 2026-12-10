@@ -799,8 +799,11 @@ export function recorder<U extends SoloCrewSpriteUpdate | SoloCrewAgentUpdate, R
 type BotPlan = {
 	/** The bot application's name. */
 	readonly name: string;
-	/** The bot's username, which the server makes it with, and which every try gives it again. */
-	readonly username: string;
+	/**
+	 * The bot's username, which the server makes it with, and which every try gives it again. null for a bot
+	 * SoloCrew didn't make (a claimed OpenClaw agent's), whose username is its owner's and stays as it is.
+	 */
+	readonly username: string | null;
 	/** Whether the user typed it, which keeps it (newBots) until a try finishes the setup. */
 	readonly usernameTyped?: boolean;
 	readonly community: SpriteCommunity;
@@ -846,7 +849,7 @@ export async function setUpBot<R extends BotRecord>(
 	const refuse =
 		(botMade: boolean) =>
 		(error: unknown): never => {
-			throw refusesUsername(error)
+			throw refusesUsername(error) && plan.username !== null
 				? new UsernameRefused(error, plan.username, !botMade && failureCode(error) === APIErrorCodes.CONTENT_BLOCKED)
 				: error;
 		};
@@ -860,6 +863,7 @@ export async function setUpBot<R extends BotRecord>(
 	if (recorded.channelId !== null && !recorded.hasToken) newBots.mark(key, true);
 	let record = recorded;
 	if (record.applicationId === null || !record.hasToken) {
+		if (plan.username === null) throw new Error('The setup has no bot to make');
 		// Made with the username asked for, so what the server would make of the name doesn't matter.
 		const application = await post<{id: string; bot?: {id: string; token?: string}}>(Endpoints.OAUTH_APPLICATIONS, {
 			name: plan.name,
@@ -896,7 +900,8 @@ export async function setUpBot<R extends BotRecord>(
 		// Its username on every try, so a retry after any failure ends as the first try does, with the username
 		// the form shows then. Given here, before the channel or newBots' release makes the record look set up,
 		// so a try that stops at it is continued; the server keeps a username the bot has already as it is,
-		// without counting a change.
+		// without counting a change. A bot SoloCrew didn't make keeps its own.
+		if (plan.username === null) return;
 		await patch(Endpoints.OAUTH_APPLICATION_BOT_PROFILE(applicationId), {username: plan.username}).catch(refuse(true));
 	};
 	// A recorded channel is kept whatever the chat mode says now: the Mac app refuses a mode of the

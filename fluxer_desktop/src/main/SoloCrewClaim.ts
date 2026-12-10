@@ -7,9 +7,11 @@
 // (SoloCrewRemote), asks `launchctl list <label>` and runs one fixed JavaScript for Automation program,
 // which reads plists, env files and configs with Foundation alone (never Apple events, which would ask
 // for automation permission) and prints only the fields a scan returns, so no token and no other
-// environment value leaves that Mac. It never runs openclaw, hermes or node: their CLIs write while they
+// environment value leaves that Mac. A scan never runs openclaw, hermes or node: their CLIs write while they
 // read a config, and take seconds to start. Claiming records an agent in this Mac's config.json, from a
-// scan the app makes again itself, and nothing on its Mac changes.
+// scan the app makes again itself, and nothing on its Mac changes. Adding a claimed OpenClaw agent whose bot
+// is on this server to a crew (joinCrewOnDevice) is the one change made there: one setting, written with
+// OpenClaw's own CLI, run with its gateway's own command line, never by editing its config here.
 
 import {randomUUID} from 'node:crypto';
 import net from 'node:net';
@@ -31,6 +33,8 @@ import {askDevice, askHere, DEVICE_SETTING, type DeviceSetting} from '@electron/
 import {
 	type SoloCrewClaimedAgent,
 	type SoloCrewClaimPick,
+	type SoloCrewClaimUpdate,
+	type SoloCrewCrewJoin,
 	type SoloCrewDevice,
 	type SoloCrewDeviceRecord,
 	type SoloCrewGateway,
@@ -294,17 +298,40 @@ const JXA = String.raw`function run(argv) {
 			.filter((binding) => record(binding).type !== 'acp')
 			.map((binding) => {
 				const match = record(record(binding).match);
+				const peer = has(match, 'peer') && match.peer !== null && match.peer !== undefined ? record(match.peer) : null;
 				return {
 					agent: agentId(record(binding).agentId),
 					channel: string(match.channel).toLowerCase(),
 					account: string(match.accountId) === '*' ? '*' : accountId(match.accountId),
 					scoped:
-						(has(match, 'peer') && match.peer !== null) ||
+						peer !== null ||
 						string(match.guildId) !== '' ||
 						string(match.teamId) !== '' ||
 						(Array.isArray(match.roles) && match.roles.length > 0),
+					// One for every channel or group chat (peer ID *), which OpenClaw tries before the account's.
+					everyChannel:
+						peer !== null &&
+						string(peer.id) === '*' &&
+						['group', 'channel'].includes(string(peer.kind).toLowerCase()) &&
+						string(match.guildId) === '' &&
+						string(match.teamId) === '' &&
+						!(Array.isArray(match.roles) && match.roles.length > 0),
 				};
 			});
+		// The agent OpenClaw routes a message in a community no binding names to, on a channel's account: the
+		// first binding for every channel or group chat, then the first for the account alone, then the first
+		// for every account, each of this account or every one ('*'), else the owner (its route tiers after a
+		// peer's, a guild's and a team's, which name another community or chat).
+		const newGuildAgent = (channel, account) => {
+			const mine = routes.filter(
+				(route) => route.channel === channel && (route.account === accountId(account) || route.account === '*'),
+			);
+			const route =
+				mine.find((each) => each.everyChannel) ||
+				mine.find((each) => !each.scoped && each.account !== '*') ||
+				mine.find((each) => !each.scoped);
+			return route ? route.agent : owner;
+		};
 		const accountsOf = (channel) => {
 			// A channel the config doesn't have has no accounts.
 			if (!has(channels, channel)) return [];
@@ -326,13 +353,27 @@ const JXA = String.raw`function run(argv) {
 			const accounts = record(shared.accounts);
 			const own = has(accounts, account) ? record(accounts[account]) : null;
 			const id = own !== null && typeof own.applicationId === 'string' ? own.applicationId : shared.applicationId;
+			const named = typeof id === 'string' && /^[0-9]{1,20}$/.test(id) ? id : null;
+			// A token of this server's, <application ID>.<secret>, names its application: an application ID
+			// the config names beside another's token is wrong, and one it doesn't name is the token's. The
+			// token as OpenClaw takes it: the account's own key, else the channel's, else, for the default
+			// account, DISCORD_BOT_TOKEN, a 'Bot ' prefix dropped. Only the ID is kept; a reference or a
+			// file isn't read, and a token so given leaves the config's ID as it is.
+			const plain = (value) => (typeof value === 'string' ? value.trim().replace(/^Bot\s+/i, '') : '');
+			let token = '';
+			if (own !== null && has(own, 'token')) token = plain(own.token);
+			else if (isSet(shared.token)) token = plain(shared.token);
+			else if (account === 'default') token = plain(fromEnv('DISCORD_BOT_TOKEN'));
+			const tokenApp = /^([0-9]{1,20})\.[^.\s]+$/.exec(token);
+			let applicationId = named;
+			if (tokenApp !== null) applicationId = named === null || named === tokenApp[1] ? tokenApp[1] : null;
 			return {
 				platform: channel,
 				account,
 				on: accountsOf(channel).includes(account) && shared.enabled !== false && (own === null || own.enabled !== false),
 				state: null,
 				error: null,
-				applicationId: channel === 'discord' && typeof id === 'string' && /^[0-9]{1,20}$/.test(id) ? id : null,
+				applicationId: channel === 'discord' ? applicationId : null,
 			};
 		};
 		const platformsOf = (id) => {
@@ -354,9 +395,16 @@ const JXA = String.raw`function run(argv) {
 					for (const account of accountsOf(channel)) if (!bound(channel, account)) pairs.push([channel, account]);
 				}
 			}
-			// Each channel and account once, where it is first named.
+			// Each channel and account once, where it is first named. A Discord account says whether a community
+			// added to its own settings reaches this agent: it has settings of its own (an entry under accounts),
+			// and a community no binding names routes to it.
 			const unique = new Map(pairs.map(([channel, account]) => [channel + '\n' + account, [channel, account]]));
-			return [...unique.values()].map(([channel, account]) => platform(channel, account));
+			const ownEntry = (account) => has(record(record(channels.discord).accounts), account);
+			return [...unique.values()].map(([channel, account]) =>
+				channel === 'discord'
+					? {...platform(channel, account), newGuilds: ownEntry(account) && newGuildAgent(channel, account) === id}
+					: platform(channel, account),
+			);
 		};
 		// The owner's folder, without one of its own: OpenClaw's default workspace, <state folder>/workspace
 		// whichever way the state folder was found. Another entry without its own gets none: OpenClaw derives
@@ -552,6 +600,7 @@ function readPlatform(value: unknown, onServer: boolean): SoloCrewGatewayPlatfor
 		error: typeof error === 'string' && CODE.test(error) ? error : null,
 		onThisServer: onServer && platform === 'discord',
 		applicationId: isSnowflake(applicationId) ? applicationId : null,
+		...(platform === 'discord' && typeof value.newGuilds === 'boolean' && {newGuilds: value.newGuilds}),
 	};
 }
 
@@ -713,4 +762,404 @@ export function withClaims(
 		if (!known) claimed.push({id: randomUUID(), ...draft, claimedAt});
 	}
 	return claimed;
+}
+
+/**
+ * A claimed agent with what adding it to a crew saves, held as an agent's bot is to its owner and server:
+ * each save names whose it is, which stays once recorded, so the Mac app never records a result under
+ * another account, and a crew is recorded only with the account and bot it is for. Once its channel is
+ * made, its crew, account and bot stay: that channel's overwrite and the setting are theirs. One that is in
+ * its crew takes no other.
+ */
+export function withClaimUpdate(record: SoloCrewClaimedAgent, update: SoloCrewClaimUpdate): SoloCrewClaimedAgent {
+	if (record.harness !== 'openclaw') throw new Error('Only an OpenClaw agent can be added to a crew yet');
+	if (record.joined === true) throw new Error('This agent is in its crew already');
+	if (update.ownerId === undefined || update.apiUrl === undefined) {
+		throw new Error('A save for adding the agent to a crew names its owner and server');
+	}
+	const changes = (key: keyof SoloCrewClaimUpdate) =>
+		update[key] !== undefined && record[key] !== undefined && update[key] !== record[key];
+	if (changes('ownerId') || changes('apiUrl')) {
+		throw new Error('This agent is being added to a crew by another account or on another server');
+	}
+	if (record.channelId !== undefined && (['guildId', 'channelId', 'account', 'botId'] as const).some(changes)) {
+		throw new Error('This agent’s channel is made, so its crew, Discord account and bot stay');
+	}
+	const saved = {...record, ...update};
+	const crew = saved.guildId !== undefined || saved.channelId !== undefined;
+	if (crew && (saved.account === undefined || saved.botId === undefined)) {
+		throw new Error('A crew is saved only with the agent’s Discord account and bot');
+	}
+	return saved;
+}
+
+/** How long the device step may take: OpenClaw's CLI starts node, up to three times, for each of its reads. */
+const JOIN_TIMEOUT_MS = 300_000;
+/**
+ * A channel the dry run names before the server has made it: OpenClaw's validation doesn't depend on the
+ * IDs.
+ */
+const STAND_IN = '0';
+/** The longest text of OpenClaw's kept for one step: its last few lines. */
+const MAX_SAID_LENGTH = 1_000;
+
+/** The device step's values, from a record alone: never anything the window sends. */
+export interface CrewChange {
+	readonly label: string;
+	/** OpenClaw's paths for the account's settings, its allowed crews and this crew among them. */
+	readonly account: string;
+	readonly guilds: string;
+	readonly entry: string;
+	/** The crew's setting, keyed by its ID, as standard JSON: merged into the account's allowed crews. */
+	readonly value: string;
+	readonly ownerId: string;
+	readonly channelId: string;
+}
+
+/**
+ * The record's crew in its OpenClaw account's allowed crews, where only its owner is listened to, the bot
+ * answers every message in its own channel and, in the crew's other channels (`*`, as a crew with a channel
+ * list answers in no other), when mentioned. Its values are what reading config.json checked: the label,
+ * the account (isGatewayAccount, so a quoted bracket key holds it as it is) and snowflakes. A dry run names
+ * a stand-in for a channel the server hasn't made yet. The crew is merged in under the account's `guilds`
+ * keyed by its ID: a path segment of digits makes some OpenClaw builds create a list for a missing parent.
+ */
+export function crewChange(record: SoloCrewClaimedAgent, dryRun: boolean): CrewChange {
+	const {gateway: label, account, ownerId, guildId} = record;
+	const channelId = record.channelId ?? (dryRun ? STAND_IN : undefined);
+	if (record.harness !== 'openclaw' || !label.startsWith('ai.openclaw.')) {
+		throw new Error('Only an OpenClaw agent can be added to a crew yet');
+	}
+	if (account === undefined || ownerId === undefined) throw new Error('The agent’s Discord account isn’t saved yet');
+	if (guildId === undefined) throw new Error('The agent’s crew isn’t saved yet');
+	if (channelId === undefined) throw new Error('The agent’s channel isn’t made yet');
+	const setting = {
+		users: [ownerId],
+		requireMention: true,
+		channels: {[channelId]: {requireMention: false}, '*': {requireMention: true}},
+	};
+	const settings = `channels.discord.accounts["${account}"]`;
+	return {
+		label,
+		account: settings,
+		guilds: `${settings}.guilds`,
+		entry: `${settings}.guilds["${guildId}"]`,
+		value: JSON.stringify({[guildId]: setting}),
+		ownerId,
+		channelId,
+	};
+}
+
+/**
+ * The device step, as a device script ($1 the gateway's label, $2 `dry` or `real`, $3 to $5 the account's
+ * paths, $6 the value). The gateway's LaunchAgent is read again here, as the scan takes it: the first plist
+ * with that label whose ProgramArguments have the argument `gateway`, `<label>.plist` before the others, by
+ * name; refused when it names a `Program` (launchd would run that instead) or has, after `gateway`, an
+ * option OpenClaw reads as another profile's (`--profile`, `--dev`), whose state the CLI would then miss.
+ * Its ProgramArguments up to `gateway` are OpenClaw's own command line (for its env wrapper, `/bin/sh
+ * <wrapper> <env file> <node> <entry>`), run as launchd runs the gateway: with the plist's
+ * EnvironmentVariables and in its WorkingDirectory, else `/` (OpenClaw reads a `.env` there). Every read is
+ * OpenClaw's `config get`, before the dry run and again before the write:
+ * - the reload mode: only unset (OpenClaw's default, hybrid), hybrid or hot go on, under which OpenClaw
+ *   applies the account's crews without restarting the gateway;
+ * - the account's crews, which OpenClaw takes whole from its own settings when it has any (a shallow
+ *   merge), else from the ones its gateway's Discord accounts share, and where a list that isn't empty keeps
+ *   it from every crew it doesn't name: the change has to only add this crew, so an account with a list of
+ *   its own (added to), or with none anywhere and a group policy of allowlist (OpenClaw's default) goes on;
+ *   one without settings of its own (a new entry is a new account to OpenClaw), with the shared list, with
+ *   a group policy of open and no list, or of disabled, stops;
+ * - this crew's entry: written only when there is none, so the step never changes settings it didn't make,
+ *   and a try that wrote them and stopped finds them.
+ * Then the dry run, or the write and the read-back, which also follows a write that failed: OpenClaw may
+ * have applied one it reports failed. What each step printed, every line marked with `|` so none reads as a
+ * section or the end, comes back: in full for the reload mode, this crew's entry and the read-back (IDs
+ * only), the last lines for the dry run and the write, and only error output for the other reads, whose
+ * settings stay on that Mac; with its exit code, what stopped it (`found`), and whether the entry existed.
+ */
+const JOIN = String.raw`label=$1 kind=$2 acct=$3 guilds=$4 entry=$5 value=$6; set --
+# A signal (the Mac app's timeout, a dropped SSH session) ends the script at once and the CLI it waits for:
+# sh runs a trap only once a foreground command ends, so each runs in the background and is waited for.
+child=
+trap '[ -n "$child" ] && kill "$child" 2>/dev/null; exit 3' HUP INT TERM PIPE
+case $kind in dry | real) ;; *) echo "That isn’t a step SoloCrew takes" >&2; exit 3 ;; esac
+case $label in ai.openclaw.*) ;; *) echo "That isn’t an OpenClaw gateway" >&2; exit 3 ;; esac
+plutil=/usr/bin/plutil
+dir="$HOME/Library/LaunchAgents"
+plist= found=
+for f in "$dir/$label.plist" "$dir"/*.plist; do
+	[ -f "$f" ] && [ "$("$plutil" -extract Label raw -o - "$f" 2>/dev/null)" = "$label" ] || continue
+	set --
+	i=0 found=
+	while a=$("$plutil" -extract "ProgramArguments.$i" raw -expect string -n -o - "$f" 2>/dev/null && echo x); do
+		a=${'$'}{a%x}
+		if [ -n "$found" ]; then
+			case $a in --profile | --profile=* | --dev | --container | --container=*) found=other ;; esac
+		elif [ "$a" = gateway ]; then
+			found=gateway
+		else
+			set -- "$@" "$a"
+		fi
+		i=$((i + 1))
+	done
+	[ -n "$found" ] && { plist=$f; break; }
+done
+[ -n "$plist" ] && [ $# -gt 0 ] || { echo "Its LaunchAgent doesn’t run an OpenClaw gateway any more" >&2; exit 3; }
+if [ "$found" != gateway ] || "$plutil" -extract Program raw -o - "$plist" >/dev/null 2>&1; then
+	echo "Its LaunchAgent runs the gateway in a way SoloCrew doesn’t follow" >&2; exit 3
+fi
+keys=$("$plutil" -extract EnvironmentVariables raw -expect dictionary -o - "$plist" 2>/dev/null)
+wd=$("$plutil" -extract WorkingDirectory raw -expect string -o - "$plist" 2>/dev/null) && [ -d "$wd" ] || wd=/
+# The environment goes to the CLI through env(1), never into this shell, whose own variables a plist's
+# could otherwise replace; colours and OpenClaw's notes off after the plist's, which env applies first.
+cli() (
+	set -- NO_COLOR=1 FORCE_COLOR=0 OPENCLAW_SUPPRESS_NOTES=1 "$@"
+	while IFS= read -r k; do
+		case $k in '' | [0-9]* | *[!A-Za-z0-9_]*) continue ;; esac
+		v=$("$plutil" -extract "EnvironmentVariables.$k" raw -expect string -n -o - "$plist" 2>/dev/null && echo x) || continue
+		set -- "$k=${'$'}{v%x}" "$@"
+	done <<EOF
+$keys
+EOF
+	cd "$wd" || exit 1
+	exec /usr/bin/env "$@"
+)
+answers=$(mktemp -d /tmp/solocrew-join.XXXXXX) || { echo "Couldn’t make a folder for OpenClaw’s answers" >&2; exit 3; }
+trap 'rm -rf "$answers"' EXIT
+run() {
+	step=$1; shift
+	"$@" >"$answers/$step.out" 2>"$answers/$step.err" </dev/null &
+	child=$!
+	wait "$child"
+	echo $? >"$answers/$step.code"
+	child=
+}
+# Whether a step's config get found its path set (0), unset (1, in any OpenClaw's words) or failed (2).
+got() {
+	[ "$(cat "$answers/$1.code")" = 0 ] && return 0
+	grep -q -F -e 'valid but unset:' -e 'Config path not found:' "$answers/$1.out" "$answers/$1.err" && return 1
+	return 2
+}
+word() { sed -n 's/^[[:space:]]*"\([A-Za-z]*\)"[[:space:]]*$/\1/p' "$answers/$1.out" | tail -n 1; }
+empty() { [ "$(tr -d '[:space:]' <"$answers/$1.out")" = '{}' ]; }
+show() { section "$1"; sed 's/^/|/' "$answers/$1.out"; }
+report() {
+	[ -f "$answers/reload.code" ] && show reload
+	[ -f "$answers/entry.code" ] && show entry
+	[ -f "$answers/read.code" ] && show read
+	for step in check write; do
+		[ -f "$answers/$step.code" ] && { section "$step"; sed 's/^/|/' "$answers/$step.out" | tail -n 200; }
+	done
+	# A read that failed, whatever it is: its output is then OpenClaw's error, not settings.
+	[ -n "$failed" ] && show "$failed"
+	for step in reload own account shared policy root entry check write read; do
+		[ -f "$answers/$step.code" ] && { section "$step-error"; sed 's/^/|/' "$answers/$step.err" | tail -n 5; }
+	done
+	section values
+	say mode "$mode"
+	say found "$found"
+	say failed "$failed"
+	say existed "$existed"
+	for step in reload own account shared policy root entry check write read; do
+		[ -f "$answers/$step.code" ] && say "$step" "$(cat "$answers/$step.code")"
+	done
+}
+# Stops before any change: what it found, or the read OpenClaw failed.
+stop() { found=$1 failed=$2; report; finish; }
+mode= found= failed= existed= listed=
+run reload cli "$@" config get gateway.reload.mode --json
+got reload
+case $? in 0) mode=$(word reload) ;; 1) mode=unset ;; esac
+case $mode in unset | hybrid | hot) ;; *) report; finish ;; esac
+run own cli "$@" config get "$guilds" --json
+got own
+case $? in
+	0)
+		if empty own; then :
+		elif grep -q '^[[:space:]]*"[^"]*":' "$answers/own.out"; then listed=1
+		else stop unreadable own
+		fi
+		;;
+	1)
+		run account cli "$@" config get "$acct" --json
+		got account
+		case $? in 1) stop no-entry ;; 2) stop unreadable account ;; esac
+		run shared cli "$@" config get channels.discord.guilds --json
+		got shared
+		case $? in 0) empty shared || stop shared ;; 2) stop unreadable shared ;; esac
+		;;
+	*) stop unreadable own ;;
+esac
+run policy cli "$@" config get "$acct.groupPolicy" --json
+got policy
+case $? in
+	0) policy=$(word policy) ;;
+	1)
+		run root cli "$@" config get channels.discord.groupPolicy --json
+		got root
+		case $? in 0) policy=$(word root) ;; 1) policy=allowlist ;; *) stop unreadable root ;; esac
+		;;
+	*) stop unreadable policy ;;
+esac
+case $policy in
+	allowlist) ;;
+	open) [ -n "$listed" ] || stop open ;;
+	disabled) stop disabled ;;
+	*) stop unreadable policy ;;
+esac
+run entry cli "$@" config get "$entry" --json
+got entry
+case $? in 0) existed=1 ;; 1) ;; *) stop unreadable entry ;; esac
+if [ "$kind" = dry ]; then
+	run check cli "$@" config set "$guilds" "$value" --strict-json --merge --dry-run
+else
+	[ -n "$existed" ] || run write cli "$@" config set "$guilds" "$value" --strict-json --merge
+	run read cli "$@" config get "$entry" --json
+fi
+report
+finish`;
+
+type Answer = {
+	readonly sections: ReadonlyMap<string, string>;
+	readonly values: ReadonlyMap<string, ReadonlyArray<string>>;
+};
+
+/**
+ * What OpenClaw printed: marks, colours and control characters off, anything shaped like a bot token or
+ * another secret masked (a validation error can quote a value), its last five non-empty lines.
+ */
+function said(text: string): string {
+	const lines = text
+		.split('\n')
+		.map((line) =>
+			line
+				.replace(/^\|/, '')
+				// biome-ignore lint/suspicious/noControlCharactersInRegex: the terminal escapes OpenClaw may colour with.
+				.replace(/\u001b\[[0-9;?]*[ -/]*[@-~]/g, '')
+				// biome-ignore lint/suspicious/noControlCharactersInRegex: control characters never reach the page.
+				.replace(/[\u0000-\u001f\u007f-\u009f]/g, '')
+				// This server's (<application ID>.<secret>) and Discord's (three parts) bot tokens, and other long
+				// secrets: an ID or a config path is never one such run.
+				.replace(/\b([0-9]{1,20})\.[A-Za-z0-9_-]{16,}\b/g, '$1.…')
+				.replace(/[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{20,}/g, '…')
+				.replace(/[A-Za-z0-9_+=-]{32,}/g, '…')
+				.trim(),
+		)
+		.filter((line) => line !== '');
+	return lines.slice(-5).join('\n').slice(-MAX_SAID_LENGTH);
+}
+
+/** What a step printed in `section` (said). */
+function saidIn(answer: Answer, section: string): string {
+	return said(answer.sections.get(section) ?? '');
+}
+
+/** The JSON a step printed: all of it, else from its first line that starts an object. */
+function printedJson(text: string): unknown {
+	const lines = text.split('\n');
+	for (const from of [0, lines.findIndex((line) => line.startsWith('{'))]) {
+		if (from < 0) continue;
+		try {
+			return JSON.parse(lines.slice(from).join('\n'));
+		} catch {}
+	}
+	return undefined;
+}
+
+type Stopped = Extract<SoloCrewCrewJoin, {outcome: 'stopped'}>;
+
+/** Why the change wouldn't only add the crew, as the script says it. */
+const FOUND = ['no-entry', 'shared', 'open', 'disabled'];
+
+/** What the device step's answer (JOIN) comes to, every word OpenClaw's own. */
+export function readJoin(answer: Answer, change: CrewChange, dryRun: boolean): SoloCrewCrewJoin {
+	const value = (key: string) => answer.values.get(key)?.[0] ?? '';
+	const code = (step: string) => answer.values.get(step)?.[0];
+	const printed = (step: string) => (answer.sections.get(step) ?? '').replace(/^\|/gm, '');
+	// Why a step failed: its error output, else what it printed (OpenClaw's JSON error's message, from
+	// `--json`), else its exit code.
+	const why = (step: string) => {
+		const failure = printedJson(printed(step));
+		const message = isRecord(failure) && isRecord(failure.error) ? failure.error.message : undefined;
+		return (
+			saidIn(answer, `${step}-error`) ||
+			(typeof message === 'string' ? said(message) : '') ||
+			saidIn(answer, step) ||
+			`OpenClaw’s command exited with ${code(step) ?? '?'}`
+		);
+	};
+	const stopped = (step: Stopped['step'], said: string, found: string | null = null): Stopped => ({
+		outcome: 'stopped',
+		step,
+		found,
+		said,
+	});
+	const mode = value('mode');
+	if (!['unset', 'hybrid', 'hot'].includes(mode)) {
+		// A mode OpenClaw named that the change isn't made under, or none it could read.
+		return code('reload') === '0' && mode !== ''
+			? stopped('reload-mode', saidIn(answer, 'reload'), mode)
+			: stopped('reload-mode', why('reload'));
+	}
+	const found = value('found');
+	if (FOUND.includes(found)) return stopped('account', '', found);
+	if (found !== '') return stopped('account', why(value('failed')));
+	// The crew holds the owner and the channel, as the write gives them.
+	const holds = (step: string) => {
+		const read = printedJson(printed(step));
+		return (
+			isRecord(read) &&
+			Array.isArray(read.users) &&
+			read.users.map(String).includes(change.ownerId) &&
+			isRecord(read.channels) &&
+			isRecord(read.channels[change.channelId])
+		);
+	};
+	const existed = value('existed') === '1';
+	if (dryRun) {
+		// Settings for the crew it didn't write: an earlier try's hold its channel, which a dry run before the
+		// channel is made can't name.
+		if (existed && !holds('entry')) return stopped('account', '', 'existing');
+		return code('check') === '0'
+			? {outcome: 'checked', said: saidIn(answer, 'check')}
+			: stopped('dry-run', why('check'));
+	}
+	// No write when the crew's entry was there already; a write that failed may still have been applied.
+	const wrote = code('write');
+	const failed = wrote !== undefined && wrote !== '0';
+	if (code('read') !== '0') return failed ? stopped('write', why('write')) : stopped('read-back', why('read'));
+	if (holds('read')) {
+		// Written, but not applied until the gateway restarts, which SoloCrew doesn't do.
+		if (wrote === '0' && printed('write').includes('Restart the gateway to apply')) {
+			return stopped('apply', saidIn(answer, 'write'));
+		}
+		// Its words, else the error output of a write it reported failed.
+		return {
+			outcome: 'joined',
+			said: wrote === undefined ? '' : saidIn(answer, 'write') || saidIn(answer, 'write-error'),
+		};
+	}
+	if (existed) return stopped('account', '', 'existing');
+	return failed ? stopped('write', why('write')) : stopped('read-back', saidIn(answer, 'read'));
+}
+
+/**
+ * The device step on this Mac (`device` null) or a paired device, as every device script runs there: checks,
+ * and unless `dryRun` writes and reads back, the crew in its OpenClaw account's allowed crews (JOIN).
+ */
+export async function joinCrewOnDevice(
+	tools: DeviceTools,
+	paths: SoloCrewPaths,
+	device: SoloCrewDeviceRecord | null,
+	change: CrewChange,
+	dryRun: boolean,
+): Promise<SoloCrewCrewJoin> {
+	const values = [change.label, dryRun ? 'dry' : 'real', change.account, change.guilds, change.entry, change.value];
+	const answer =
+		device === null
+			? await askHere(JOIN, values, JOIN_TIMEOUT_MS)
+			: await askDevice(tools, paths, device, JOIN, values, JOIN_TIMEOUT_MS);
+	if (!answer.ok) {
+		return {outcome: 'stopped', step: answer.unreachable ? 'device' : 'gateway', found: null, said: answer.reason};
+	}
+	return readJoin(answer, change, dryRun);
 }

@@ -9,9 +9,18 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {createChildLogger} from '@electron/common/Logger';
+import {readExactPlainRecord} from '@electron/common/PlainRecord';
 import {requirePrivilegedRendererDocumentSender} from '@electron/main/PrivilegedRendererDocuments';
 import {chatModeInstructions, stewardInstructions} from '@electron/main/SoloCrewChatModes';
-import {claimsFromScan, readPicks, scanAgents, withClaims} from '@electron/main/SoloCrewClaim';
+import {
+	claimsFromScan,
+	crewChange,
+	joinCrewOnDevice,
+	readPicks,
+	scanAgents,
+	withClaims,
+	withClaimUpdate,
+} from '@electron/main/SoloCrewClaim';
 import {
 	applyBeforeStart,
 	applyHere,
@@ -59,6 +68,7 @@ import {
 	mergeDeviceSteward,
 	mergeSprite,
 	readAgentUpdate,
+	readClaimUpdate,
 	readDeviceStewardUpdate,
 	readSoloCrewConfig,
 	readSpriteToken,
@@ -1519,6 +1529,65 @@ function registerClaimHandlers(): void {
 		forgotten.push(record);
 		return currentState(paths);
 	});
+	// fork: adding a claimed OpenClaw agent to a crew. Each step's result is saved on its record, in the
+	// queue, before the next request (withClaimUpdate holds it to its owner and server).
+	handle(SOLOCREW_CHANNELS.saveClaim, async (_event, value, asked) => {
+		if (!isAgentId(value)) throw new Error('Invalid claimed agent');
+		const update = readClaimUpdate(asked);
+		if (update === null) throw invalidUpdate(asked, 'claimed agent');
+		const paths = soloCrewPaths();
+		const config = await readSoloCrewConfig(paths);
+		const claimed = config.claimed ?? [];
+		const record = claimed.find((each) => each.id === value);
+		if (record === undefined) throw new Error('Unknown claimed agent');
+		// The change is made on its Mac: one removed since can't take it.
+		deviceNamed(config, record.device);
+		const saved = withClaimUpdate(record, update);
+		await writeSoloCrewConfig(paths, {...config, claimed: claimed.map((each) => (each === record ? saved : each))});
+		return currentState(paths);
+	});
+	// The device step runs OpenClaw's CLI over SSH or here, which takes seconds to minutes: outside the queue,
+	// one at a time for each gateway, with values from the record alone (crewChange).
+	handle(
+		SOLOCREW_CHANNELS.joinCrewOnDevice,
+		async (_event, value, options) => {
+			if (!isAgentId(value)) throw new Error('Invalid claimed agent');
+			const asked = readExactPlainRecord({value: options, expectedKeys: ['dryRun']});
+			if (asked === null || typeof asked.dryRun !== 'boolean') throw new Error('Invalid options');
+			const {dryRun} = asked;
+			const paths = soloCrewPaths();
+			const first = (await readSoloCrewConfig(paths)).claimed?.find((each) => each.id === value);
+			if (first === undefined) throw new Error('Unknown claimed agent');
+			return inAgentOrder(`gateway:${first.device}\n${first.gateway}`, async () => {
+				// Read again once its turn comes: the agent, or its device, may have gone meanwhile.
+				const config = await readSoloCrewConfig(paths);
+				const record = config.claimed?.find((each) => each.id === value);
+				if (record === undefined) throw new Error('Unknown claimed agent');
+				const device = deviceNamed(config, record.device);
+				const change = crewChange(record, dryRun);
+				const joined = await joinCrewOnDevice(SYSTEM_OPENSSH, paths, device, change, dryRun);
+				if (joined.outcome !== 'joined') return joined;
+				// Recorded only while the record is still the one the step was made from.
+				await serialized(async () => {
+					const now = await readSoloCrewConfig(paths);
+					const records = now.claimed ?? [];
+					const same = records.find(
+						(each) =>
+							each.id === record.id &&
+							each.account === record.account &&
+							each.guildId === record.guildId &&
+							each.channelId === record.channelId &&
+							each.ownerId === record.ownerId,
+					);
+					if (same === undefined) return;
+					const marked = {...same, joined: true};
+					await writeSoloCrewConfig(paths, {...now, claimed: records.map((each) => (each === same ? marked : each))});
+				});
+				return joined;
+			});
+		},
+		false,
+	);
 }
 
 // Pairings and removals go one at a time, in an order of their own, since their SSH logins take

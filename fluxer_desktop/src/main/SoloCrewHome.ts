@@ -15,6 +15,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {writeFileAtomically} from '@electron/main/AtomicFile';
 import {
+	isGatewayAccount,
 	SOLOCREW_CHAT_MODES,
 	SOLOCREW_EFFORTS,
 	SOLOCREW_GATEWAY_HARNESSES,
@@ -22,6 +23,7 @@ import {
 	type SoloCrewAgentRecord,
 	type SoloCrewAgentUpdate,
 	type SoloCrewClaimedAgent,
+	type SoloCrewClaimUpdate,
 	type SoloCrewDeviceRecord,
 	type SoloCrewDeviceStewardRecord,
 	type SoloCrewDeviceStewardUpdate,
@@ -275,6 +277,22 @@ export function readAgentUpdate(value: unknown, claudeConfigs: ReadonlyArray<str
 	return readUpdate(value, AGENT_UPDATE_CHECKS, claudeConfigs) as SoloCrewAgentUpdate | null;
 }
 
+// fork: what adding a claimed OpenClaw agent to a crew saves, checked as an agent's bot fields are.
+const CLAIM_UPDATE_CHECKS: Readonly<Record<keyof SoloCrewClaimUpdate, Check>> = {
+	account: isGatewayAccount,
+	botId: isSnowflake,
+	guildId: isSnowflake,
+	channelId: isSnowflake,
+	ownerId: isSnowflake,
+	ownerName: isSpriteName,
+	apiUrl: isApiUrl,
+};
+
+/** A claimed agent's update, or null when any key is unknown or any value malformed. */
+export function readClaimUpdate(value: unknown): SoloCrewClaimUpdate | null {
+	return readUpdate(value, CLAIM_UPDATE_CHECKS, []) as SoloCrewClaimUpdate | null;
+}
+
 /** Checks the shape only, with the configs its device offers: the IPC handler checks the device. */
 export function readDeviceStewardUpdate(
 	value: unknown,
@@ -386,7 +404,31 @@ function readClaimedRecord(record: unknown): SoloCrewClaimedAgent | null {
 		return null;
 	}
 	if (typeof claimedAt !== 'string' || Number.isNaN(Date.parse(claimedAt))) return null;
-	return {id, device, harness, gateway, agent, name, mainFolder, home, claimedAt};
+	// What adding it to a crew saved, each field only when it validates.
+	const {account, botId, guildId, channelId, ownerId, ownerName, apiUrl} = record;
+	return {
+		id,
+		device,
+		harness,
+		gateway,
+		agent,
+		name,
+		mainFolder,
+		home,
+		claimedAt,
+		...(isGatewayAccount(account) && {account}),
+		...(isSnowflake(botId) && {botId}),
+		...(isSnowflake(guildId) && {guildId}),
+		...(isSnowflake(channelId) && {channelId}),
+		...(isSnowflake(ownerId) && {ownerId}),
+		...(isSpriteName(ownerName) && {ownerName}),
+		...(isApiUrl(apiUrl) && {apiUrl}),
+		// In its crew only with what that took: its account, bot, crew, channel and whose it is.
+		...(record.joined === true &&
+			isGatewayAccount(account) &&
+			[botId, guildId, channelId, ownerId].every(isSnowflake) &&
+			isApiUrl(apiUrl) && {joined: true}),
+	};
 }
 
 function readDeviceRecord(record: unknown): SoloCrewDeviceRecord | null {
