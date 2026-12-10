@@ -634,6 +634,35 @@ describe.skipIf(!MAC)('scanning for OpenClaw gateways', () => {
 		]);
 	});
 
+	it('compares account IDs as OpenClaw normalizes them, listing an account as the channel spells it', async () => {
+		const home = freshHome();
+		openclawGateway(home, 'ai.openclaw.gateway', {
+			agents: {entries: {writer: {default: true}, scout: {}}},
+			bindings: [
+				// Case and spaces around it don't count: these name desk, Ops and the channel's default account.
+				{agentId: 'scout', match: {channel: 'discord', accountId: ' DESK '}},
+				{agentId: 'scout', match: {channel: 'discord', accountId: 'ops'}},
+				{agentId: 'scout', match: {channel: 'discord', accountId: 'Default'}},
+				// One the channel doesn't have is still off.
+				{agentId: 'scout', match: {channel: 'discord', accountId: 'Gone'}},
+			],
+			channels: {discord: {token: 'x', accounts: {desk: {token: 'd'}, Ops: {token: 'o'}, idle: {token: 'i'}}}},
+		});
+		const found = await gateway('ai.openclaw.gateway');
+		expect(found?.agents.map((agent) => [agent.key, agent.platforms?.map((p) => [p.account, p.on])])).toEqual([
+			['writer', [['idle', true]]],
+			[
+				'scout',
+				[
+					['desk', true],
+					['Ops', true],
+					['default', true],
+					['gone', false],
+				],
+			],
+		]);
+	});
+
 	it('gives a channel with a tokenFile its default account, and Discord one for DISCORD_BOT_TOKEN where OpenClaw reads it', async () => {
 		const home = freshHome();
 		const discord = {channels: {discord: {}}};
@@ -863,7 +892,8 @@ describe.skipIf(!MAC)('scanning for Hermes gateways', () => {
 		// never the cwd.
 		hermesProfile(home, 'unmapped', docker('/workspace-old'), 'MESSAGING_CWD=/srv/project\n');
 		// A list at its key's indent, as PyYAML writes one, its items quoted or not, a comment after one, and
-		// Windows line endings. A named volume (no host path) and an item of four parts aren't volumes.
+		// Windows line endings. A named volume that doesn't hold the cwd, and an item of four parts, which is
+		// no volume, change nothing.
 		hermesProfile(
 			home,
 			'indentless',
@@ -872,7 +902,7 @@ describe.skipIf(!MAC)('scanning for Hermes gateways', () => {
 				'  backend: docker',
 				'  docker_volumes:',
 				'  - "/srv/My Agent/:/workspace/:rw" # its folder',
-				'  - gogcache:/workspace/sub',
+				'  - gogcache:/workspace/cache',
 				"  - '/srv/wrong:/workspace/sub:rw:x'",
 				'  cwd: /workspace/sub',
 				'',
@@ -884,6 +914,19 @@ describe.skipIf(!MAC)('scanning for Hermes gateways', () => {
 			'flow',
 			'terminal:\n  backend: docker\n  cwd: /workspace\n  docker_volumes: [/srv/agent:/workspace]\n',
 			'MESSAGING_CWD=/srv/project\n',
+		);
+		// A named volume (a host side that isn't an absolute path) inside a bind mount hides it there: what it
+		// holds is in Docker's storage, no folder on this Mac. An item that is only a container path is none:
+		// Hermes skips an item without a colon.
+		hermesProfile(
+			home,
+			'named',
+			'terminal:\n  backend: docker\n  cwd: /workspace/sub/x\n  docker_volumes:\n    - /srv/agent:/workspace\n    - cache:/workspace/sub\n',
+		);
+		hermesProfile(
+			home,
+			'colonless',
+			'terminal:\n  backend: docker\n  cwd: /workspace/tmp/x\n  docker_volumes:\n    - /srv/agent:/workspace\n    - /workspace/tmp\n',
 		);
 		// A trailing slash is no part of the folder, nor does a host side of / double one.
 		hermesProfile(
@@ -931,12 +974,14 @@ describe.skipIf(!MAC)('scanning for Hermes gateways', () => {
 		hermesProfile(home, 'ssh', 'terminal:\n  backend: ssh\n  cwd: /srv/remote\n');
 		const folders = Object.fromEntries((await gateways()).map((each) => [each.label, each.agents[0]?.mainFolder]));
 		expect(folders).toEqual({
+			'ai.hermes.gateway-colonless': '/srv/agent/tmp/x',
 			'ai.hermes.gateway-env': path.join(home, 'agent', 'env'),
 			'ai.hermes.gateway-first': '/srv/agent',
 			'ai.hermes.gateway-flow': null,
 			'ai.hermes.gateway-host-path': null,
 			'ai.hermes.gateway-indentless': '/srv/My Agent/sub',
 			'ai.hermes.gateway-inner-first': '/srv/gog/x',
+			'ai.hermes.gateway-named': null,
 			'ai.hermes.gateway-nested': '/srv/gog/x',
 			'ai.hermes.gateway-quoted-keys': '/srv/agent/q',
 			'ai.hermes.gateway-relative': null,

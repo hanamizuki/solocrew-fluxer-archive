@@ -1418,7 +1418,10 @@ settings API do this; the Agents tab's list for it comes later.
 - Its platforms: each of `bindings` whose `agentId` is the agent's, normalized the same way, names a
   channel (`match.channel`, in lowercase) and an account (`match.accountId`; `default` when absent,
   every account of the channel for `*`); an ACP binding (`type: "acp"`), which OpenClaw doesn't
-  route by, names none. The owner also has every account of every channel that no unscoped binding
+  route by, names none. Account IDs compare as OpenClaw normalizes them, the way it normalizes agent
+  IDs but `default` when nothing is left (so case and spaces around one don't count), and an account
+  a binding names is listed as its channel spells it, or by its normalized ID when the channel
+  doesn't have it. The owner also has every account of every channel that no unscoped binding
   names, whatever agent the binding is for, even one the roster doesn't have. A binding scoped to a
   peer, a guild, a team or roles (a `match.peer` that isn't null, a `match.guildId` or
   `match.teamId` that isn't empty, or a `match.roles` list that isn't empty) gets its agent only
@@ -1468,9 +1471,11 @@ settings API do this; the Agents tab's list for it comes later.
   With the mount off, Hermes drops a cwd under `/Users/` or `/home/`: none. Any other cwd is a path
   in the container, and the main folder is where it is on the Mac: the host side of the
   `terminal.docker_volumes` item holding it, the one with the longest container path, followed by
-  the rest of the cwd; none without such an item. An item is `host:container` or
-  `host:container:mode`, both paths absolute (a leading `~/` of the host being the home folder) and
-  read as the cwd is; the list is a block list, its `- ` items at its key's indent (as PyYAML writes
+  the rest of the cwd; none without such an item, or when that item is a named volume (a host side
+  that isn't an absolute path), which Docker keeps in its own storage and which hides any bind mount
+  around it. An item is `host:container` or `host:container:mode`, its container path absolute, both
+  read as the cwd is (a leading `~/` of the host being the home folder); one without a colon, which
+  Hermes skips, is none; the list is a block list, its `- ` items at its key's indent (as PyYAML writes
   them) or deeper (as Hermes writes them), each read as a value, and a flow-style list (`[a, b]`)
   reads as none. Any other backend (`ssh`, `modal`, `singularity`, `daytona`, …) works elsewhere:
   none. Its platforms are those in the home's `gateway_state.json`, the status file a running Hermes

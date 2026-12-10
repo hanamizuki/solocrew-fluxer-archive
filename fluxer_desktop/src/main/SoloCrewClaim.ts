@@ -73,13 +73,17 @@ const JXA = String.raw`function run(argv) {
 	const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 	const record = (value) => (isObject(value) ? value : {});
 	const string = (value) => (typeof value === 'string' ? value.trim() : '');
-	// An agent ID as OpenClaw normalizes one: trimmed, lowercase, any other run of characters made '-',
-	// 64 at most, main when nothing is left.
-	const agentId = (value) => {
+	// An ID as OpenClaw normalizes an agent's or an account's: trimmed, lowercase, any other run of characters
+	// made '-', 64 at most; when nothing is left, main for an agent and default for an account.
+	// ponytail: OpenClaw also takes an account ID of __proto__, prototype or constructor for default, which
+	// no account is named; add it when one is.
+	const normalId = (value, none) => {
 		const id = string(value).toLowerCase();
 		if (/^[a-z0-9][a-z0-9_-]{0,63}$/.test(id)) return id;
-		return id.replace(/[^a-z0-9_-]+/g, '-').replace(/^-+/, '').replace(/-+$/, '').slice(0, 64) || 'main';
+		return id.replace(/[^a-z0-9_-]+/g, '-').replace(/^-+/, '').replace(/-+$/, '').slice(0, 64) || none;
 	};
+	const agentId = (value) => normalId(value, 'main');
+	const accountId = (value) => normalId(value, 'default');
 	// OpenClaw follows $include at any depth, so a config with one anywhere isn't all there.
 	const includes = (value) =>
 		value !== null && typeof value === 'object' && (has(value, '$include') || Object.keys(value).some((key) => includes(value[key])));
@@ -181,7 +185,8 @@ const JXA = String.raw`function run(argv) {
 	// Hermes mounts at /workspace a cwd it takes for a host path, one under /Users/ or /home/ or an existing
 	// folder whose path doesn't start with /workspace or /root: that folder. Without it, Hermes drops a cwd
 	// under /Users/ or /home/. Any other is a path in the container: the host side of the volume holding it,
-	// the innermost one.
+	// the innermost one, none when that one is a named volume (its host side no absolute path), which Docker
+	// keeps in its own storage.
 	// ponytail: with the mount on and no cwd at all, Hermes works in the folder it runs in, which isn't read
 	// here: none.
 	const dockerFolder = (cwd, settings, dotenv) => {
@@ -198,15 +203,18 @@ const JXA = String.raw`function run(argv) {
 		if (user) return null;
 		let volume = null;
 		for (const item of settings.volumes) {
-			// host:container or host:container:mode, both absolute.
+			// host:container or host:container:mode, the container path absolute. Hermes skips an item without a
+			// colon, so none is an anonymous volume.
 			const parts = item.split(':');
-			const host = userPath(parts[0]);
-			if ((parts.length !== 2 && parts.length !== 3) || !host.startsWith('/') || !parts[1].startsWith('/')) continue;
+			if ((parts.length !== 2 && parts.length !== 3) || !parts[1].startsWith('/')) continue;
 			const container = normal(parts[1]);
 			const holds = folder === container || folder.startsWith(container + '/');
-			if (holds && (volume === null || container.length > volume.container.length)) volume = {host, container};
+			if (holds && (volume === null || container.length > volume.container.length)) {
+				volume = {host: userPath(parts[0]), container};
+			}
 		}
-		return volume === null ? null : normal(volume.host + folder.slice(volume.container.length));
+		if (volume === null || !volume.host.startsWith('/')) return null;
+		return normal(volume.host + folder.slice(volume.container.length));
 	};
 
 	const openclaw = (job) => {
@@ -267,8 +275,9 @@ const JXA = String.raw`function run(argv) {
 		else if (listed.length === 1) owner = agentId(listed[0].id);
 		const channels = record(settings.channels);
 		// The bindings OpenClaw routes by (an ACP one, type acp, routes nothing): the agent each points at, and
-		// the channel and account it names (none for the default account, * for every one). One scoped to a
-		// peer, guild, team or roles gets its agent only some of the account's messages, the owner the rest.
+		// the channel and account it names (none for the default account, * for every one), the account's ID
+		// normalized. One scoped to a peer, guild, team or roles gets its agent only some of the account's
+		// messages, the owner the rest.
 		const routes = (Array.isArray(settings.bindings) ? settings.bindings : [])
 			.filter((binding) => record(binding).type !== 'acp')
 			.map((binding) => {
@@ -276,7 +285,7 @@ const JXA = String.raw`function run(argv) {
 				return {
 					agent: agentId(record(binding).agentId),
 					channel: string(match.channel).toLowerCase(),
-					account: string(match.accountId) || 'default',
+					account: string(match.accountId) === '*' ? '*' : accountId(match.accountId),
 					scoped:
 						(has(match, 'peer') && match.peer !== null) ||
 						string(match.guildId) !== '' ||
@@ -296,7 +305,8 @@ const JXA = String.raw`function run(argv) {
 		// Whether an unscoped binding names a channel's account, whatever agent it points at.
 		const bound = (channel, account) =>
 			routes.some(
-				(route) => !route.scoped && route.channel === channel && (route.account === account || route.account === '*'),
+				(route) =>
+					!route.scoped && route.channel === channel && (route.account === accountId(account) || route.account === '*'),
 			);
 		// An account inherits its channel's settings, as OpenClaw merges them; one that isn't there is off.
 		const platform = (channel, account) => {
@@ -317,7 +327,11 @@ const JXA = String.raw`function run(argv) {
 			const pairs = [];
 			for (const {agent, channel, account} of routes) {
 				if (agent !== id || channel === '') continue;
-				for (const each of account === '*' ? accountsOf(channel) : [account]) pairs.push([channel, each]);
+				const accounts = accountsOf(channel);
+				// Every account for *; else the one named, as the channel spells it, or by its ID when the channel
+				// doesn't have it.
+				if (account === '*') for (const each of accounts) pairs.push([channel, each]);
+				else pairs.push([channel, accounts.find((each) => accountId(each) === account) || account]);
 			}
 			// The owner gets every account no unscoped binding names too: without bindings, every account of every
 			// channel.
