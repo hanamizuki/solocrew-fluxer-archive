@@ -514,6 +514,19 @@ export function DeviceField({
 }
 
 /**
+ * The crews an agent's bot can be added to by the signed-in user, `ownerId`: those passing canAddAgent.
+ * Setting the bot's nickname also takes outranking it, and the server makes the bot's role the lowest: the
+ * owner always does, anyone else with a role of their own. A claimed agent's crew is offered the same way.
+ */
+export function addableCrews(ownerId: string | null): Array<Guild> {
+	return Guilds.getGuilds().filter(
+		(guild) =>
+			canAddAgent(Permission.getGuildPermissions(guild.id) ?? 0n) &&
+			(guild.ownerId === ownerId || (GuildMembers.getMember(guild.id, ownerId)?.roles.size ?? 0) > 0),
+	);
+}
+
+/**
  * The crew field: the crews the caller offers, which pass canAddAgent, or why there is none, naming the
  * permissions canAddAgent asks for.
  */
@@ -691,13 +704,7 @@ const NewAgentForm = observer(({desktop, onStartOver}: {desktop: SoloCrewDesktop
 	const ownerId = Authentication.currentUserId;
 	const account = ownerId === null ? null : {ownerId, apiUrl: currentApiUrl()};
 	const agents = state?.agents ?? [];
-	// Setting the bot's nickname also takes outranking it, and the server makes the bot's role the
-	// lowest: the owner always does, anyone else with a role of their own.
-	const crews = Guilds.getGuilds().filter(
-		(guild) =>
-			canAddAgent(Permission.getGuildPermissions(guild.id) ?? 0n) &&
-			(guild.ownerId === ownerId || (GuildMembers.getMember(guild.id, ownerId)?.roles.size ?? 0) > 0),
-	);
+	const crews = addableCrews(ownerId);
 	const claudeConfigs = useClaudeConfigs(desktop, state, settings.device);
 	// fork: an agent through OpenAB has its platform's config, which OpenAbConfigChoice lists and checks.
 	const claude = !isOpenAbHarness(settings.harness);

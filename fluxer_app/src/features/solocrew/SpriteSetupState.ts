@@ -9,6 +9,7 @@ import {
 	type AgentSetupRequest,
 	describeSetupError,
 	isSetUp,
+	type SetupUpdate,
 	type SpritePatch,
 	type SpritePost,
 	SpriteSaveError,
@@ -24,7 +25,7 @@ import type {
 import {makeAutoObservable, runInAction} from 'mobx';
 
 /** One setup's progress: whether it runs, why it last stopped, and what the Mac app has yet to save. */
-export class SetupState<U extends SoloCrewSpriteUpdate | SoloCrewAgentUpdate> {
+export class SetupState<U extends SetupUpdate> {
 	running = false;
 	/** Why the last try stopped, as thrown, or null; a form may say some failures under their field. */
 	failure: unknown = null;
@@ -70,13 +71,17 @@ export class SetupState<U extends SoloCrewSpriteUpdate | SoloCrewAgentUpdate> {
 	}
 }
 
-type Account = Pick<AgentSetupRequest, 'ownerId' | 'apiUrl'>;
+/** An account and server: a setup's, or the one signed in, when there may be none (ownerId null). */
+type Account = {readonly ownerId: string | null; readonly apiUrl: string};
 
 /**
- * Whether the agent, or a Steward on a device, was saved by this account on this server: another's
- * would be refused.
+ * Whether the agent, a Steward on a device or a claimed agent was saved by this account on this server:
+ * another's would be refused.
  */
-export function isOf(record: Pick<SoloCrewAgent, 'ownerId' | 'apiUrl'>, account: Account): boolean {
+export function isOf(
+	record: {readonly ownerId?: string | null; readonly apiUrl?: string | null},
+	account: Account,
+): boolean {
 	return record.ownerId === account.ownerId && record.apiUrl === account.apiUrl;
 }
 

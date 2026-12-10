@@ -29,6 +29,7 @@ import {
 	type SoloCrewAgentModel,
 	type SoloCrewAgentUpdate,
 	type SoloCrewChatMode,
+	type SoloCrewClaimUpdate,
 	type SoloCrewDesktopAPI,
 	type SoloCrewDevice,
 	type SoloCrewDeviceReach,
@@ -295,15 +296,18 @@ function refusesUsername(error: unknown): error is HttpError {
 	);
 }
 
+/** What a setup saves after a server call: the Steward's, an agent's, or a claimed agent's adding it to a crew. */
+export type SetupUpdate = SoloCrewSpriteUpdate | SoloCrewAgentUpdate | SoloCrewClaimUpdate;
+
 /**
  * The Mac app couldn't record something. When it was a server call's result, `update` holds it, with
  * the owner and server it belongs to, and retrying sends it again first.
  */
 export class SpriteSaveError extends Error {
-	readonly update: SoloCrewSpriteUpdate | SoloCrewAgentUpdate | undefined;
+	readonly update: SetupUpdate | undefined;
 
 	/** `action` says what failed, as in "Could not save the Steward on this Mac". */
-	constructor(update: SoloCrewSpriteUpdate | SoloCrewAgentUpdate | undefined, cause: unknown, action: string) {
+	constructor(update: SetupUpdate | undefined, cause: unknown, action: string) {
 		super(`Could not ${action} on this Mac: ${errorReason(cause)}.`, {cause});
 		this.name = 'SpriteSaveError';
 		this.update = update;
@@ -815,7 +819,7 @@ export function strandsBot(
 }
 
 /** `save`, with a failure as a SpriteSaveError; `keep`: the update holds a server result, to send again. */
-export function recorder<U extends SoloCrewSpriteUpdate | SoloCrewAgentUpdate, R>(
+export function recorder<U extends SetupUpdate, R>(
 	save: (update: U) => Promise<R>,
 	action: string,
 ): (update: U, keep: boolean) => Promise<R> {
@@ -831,8 +835,11 @@ export function recorder<U extends SoloCrewSpriteUpdate | SoloCrewAgentUpdate, R
 type BotPlan = {
 	/** The bot application's name. */
 	readonly name: string;
-	/** The bot's username, which the server makes it with, and which every try gives it again. */
-	readonly username: string;
+	/**
+	 * The bot's username, which the server makes it with, and which every try gives it again. null for a bot
+	 * SoloCrew didn't make (a claimed OpenClaw agent's), whose username is its owner's and stays as it is.
+	 */
+	readonly username: string | null;
 	/** Whether the user typed it, which keeps it (newBots) until a try finishes the setup. */
 	readonly usernameTyped?: boolean;
 	readonly community: SpriteCommunity;
@@ -878,7 +885,7 @@ export async function setUpBot<R extends BotRecord>(
 	const refuse =
 		(botMade: boolean) =>
 		(error: unknown): never => {
-			throw refusesUsername(error)
+			throw refusesUsername(error) && plan.username !== null
 				? new UsernameRefused(error, plan.username, !botMade && failureCode(error) === APIErrorCodes.CONTENT_BLOCKED)
 				: error;
 		};
@@ -892,6 +899,7 @@ export async function setUpBot<R extends BotRecord>(
 	if (recorded.channelId !== null && !recorded.hasToken) newBots.mark(key, true);
 	let record = recorded;
 	if (record.applicationId === null || !record.hasToken) {
+		if (plan.username === null) throw new Error('The setup has no bot to make');
 		// Made with the username asked for, so what the server would make of the name doesn't matter.
 		const application = await post<{id: string; bot?: {id: string; token?: string}}>(Endpoints.OAUTH_APPLICATIONS, {
 			name: plan.name,
@@ -928,7 +936,8 @@ export async function setUpBot<R extends BotRecord>(
 		// Its username on every try, so a retry after any failure ends as the first try does, with the username
 		// the form shows then. Given here, before the channel or newBots' release makes the record look set up,
 		// so a try that stops at it is continued; the server keeps a username the bot has already as it is,
-		// without counting a change.
+		// without counting a change. A bot SoloCrew didn't make keeps its own.
+		if (plan.username === null) return;
 		await patch(Endpoints.OAUTH_APPLICATION_BOT_PROFILE(applicationId), {username: plan.username}).catch(refuse(true));
 	};
 	// A recorded channel is kept whatever the chat mode says now: the Mac app refuses a mode of the

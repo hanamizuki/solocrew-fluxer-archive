@@ -10,6 +10,7 @@ import {
 	type SoloCrewApplyOptions,
 	type SoloCrewCheck,
 	type SoloCrewClaimPick,
+	type SoloCrewClaimUpdate,
 	type SoloCrewConfigApplied,
 	type SoloCrewConfigCheck,
 	type SoloCrewConfigName,
@@ -20,6 +21,7 @@ import {
 	type SoloCrewConnectorLogin,
 	type SoloCrewConnectorLoginStatus,
 	type SoloCrewConnectors,
+	type SoloCrewCrewJoin,
 	type SoloCrewDesktopAPI,
 	type SoloCrewDevice,
 	type SoloCrewDeviceCheck,
@@ -128,6 +130,9 @@ export function createSoloCrewPreloadAPI(
 			claimAgents: (device: SoloCrewDevice, picks: ReadonlyArray<SoloCrewClaimPick>) =>
 				state(SOLOCREW_CHANNELS.claimAgents, device, picks),
 			unclaimAgent: (id: string) => state(SOLOCREW_CHANNELS.unclaimAgent, id),
+			saveClaim: (id: string, update: SoloCrewClaimUpdate) => state(SOLOCREW_CHANNELS.saveClaim, id, update),
+			joinCrewOnDevice: (id: string, options: {readonly dryRun: boolean}) =>
+				renderer.invoke(SOLOCREW_CHANNELS.joinCrewOnDevice, id, options) as Promise<SoloCrewCrewJoin>,
 			installGit: () => renderer.invoke(SOLOCREW_CHANNELS.installGit) as Promise<void>,
 			deviceGit: (device: string) => renderer.invoke(SOLOCREW_CHANNELS.deviceGit, device) as Promise<SoloCrewGit>,
 			deviceSleep: (device: string) =>

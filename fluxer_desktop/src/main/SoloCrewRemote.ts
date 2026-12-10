@@ -1176,7 +1176,7 @@ export async function askHere(
 		unreachable: false,
 		problem: null,
 		outOfReach: null,
-		reason: result.code === null ? NO_ANSWER : said || 'The scan stopped before its end',
+		reason: result.code === null ? NO_ANSWER : said || 'The script stopped before its end',
 	};
 }
 

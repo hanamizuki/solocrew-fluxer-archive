@@ -28,6 +28,12 @@
 	line-height: 1.4;
 }
 
+/* What a program or a device printed, as a description or a problem: its lines kept, a long word wrapped. */
+.said {
+	white-space: pre-line;
+	overflow-wrap: anywhere;
+}
+
 .row {
 	display: flex;
 	align-items: center;

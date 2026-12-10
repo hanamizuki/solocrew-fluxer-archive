@@ -2074,6 +2074,136 @@ msgstr "{name} 在它的 Mac 上會保持原樣，只會刪掉 SoloCrew 對它�
 msgid "Couldn’t remove {name} from SoloCrew: {reason}"
 msgstr "無法把 {name} 從 SoloCrew 移除：{reason}"
 
+#. Button under an OpenClaw agent on the Agents tab of SoloCrew settings, and the page it opens, that adds the agent’s bot, already on this server, to one of the user’s communities with a channel of its own.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Add to a community"
+msgstr "加進社群"
+
+#. Under an OpenClaw agent on the Agents tab once it was added to a community, before the button that opens its channel. {crew} is the community’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "In {crew}"
+msgstr "在 {crew}"
+
+#. Under an OpenClaw agent on the Agents tab when another account, or the same one on another server, added it, or is adding it, to a community. {owner} is that account’s name; {server} the server’s address. Translate both branches.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "{joined, select, true {{owner} added it to a community on {server}.} other {{owner} on {server} is adding it to a community.}}"
+msgstr "{joined, select, true {{owner} 已在 {server} 把它加進社群。} other {{owner} 正在 {server} 把它加進社群。}}"
+
+#. Body of the confirmation before SoloCrew forgets an OpenClaw agent it added, or began adding, to a community. {name} is the agent’s name; {crew} the community’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "{name} stays as it is on its Mac. Its bot stays in {crew}, and so does what SoloCrew changed in its OpenClaw settings; to take the bot out, remove it in the community’s own settings. Only SoloCrew’s record of it goes."
+msgstr "{name} 在它的 Mac 上會保持原樣。它的機器人會留在 {crew}，SoloCrew 改過的 OpenClaw 設定也會保留；要讓機器人離開，請到該社群自己的設定裡移除它。只會刪掉 SoloCrew 對它的紀錄。"
+
+#. At the top of the Add to a community page for an OpenClaw agent. {name} is the agent’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Adding {name} to a community gives it a channel of its own there, where it answers you, as an agent you create does."
+msgstr "把 {name} 加進社群後，它會在那裡有自己的頻道，像你建立的 Agent 一樣在頻道裡回覆你。"
+
+#. Explains the community field of the Add to a community page for an OpenClaw agent.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Choose the community its bot joins. Only communities where you can create an agent are listed."
+msgstr "選擇它的機器人要加入的社群。只會列出你能在其中建立 Agent 的社群。"
+
+#. On the Add to a community page for an OpenClaw agent, when a try already made its channel. {crew} is the community’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Its channel is in {crew} already, so it stays in that community."
+msgstr "它的頻道已經建在 {crew}，所以會留在那個社群。"
+
+#. On the Add to a community page for an OpenClaw agent. {bot} is its bot’s name as the server has it; {id} the bot’s ID.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Its bot on this server: {bot}, ID {id}"
+msgstr "它在這個伺服器上的機器人：{bot}，ID {id}"
+
+#. On the Add to a community page for an OpenClaw agent, when the server lets only the bot’s owner add it, either before trying or when a try was refused for it.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Only its bot’s owner can add it to a community: another account made the bot, and it isn’t public."
+msgstr "只有它的機器人的擁有者能把它加進社群：機器人是別的帳號建立的，而且沒有公開。"
+
+#. On the Add to a community page for an OpenClaw agent, when reading its bot from the server failed, next to a Try again button. {reason} is the server’s reason.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Couldn’t read its bot on this server: {reason}"
+msgstr "無法讀取它在這個伺服器上的機器人：{reason}"
+
+#. Heading above what adding an OpenClaw agent to a community does, before anything is sent.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "What happens"
+msgstr "會發生什麼事"
+
+#. Under “What happens” on the Add to a community page for an OpenClaw agent. {crew} is the community’s name; {name} the agent’s name, which its channel is named after.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "On this server: its bot joins {crew} with the permissions SoloCrew gives its agents, and a text channel named {name} is made there, which its bot can read and write in, as for an agent you create."
+msgstr "在這個伺服器上：它的機器人會以 SoloCrew 給 Agent 的權限加入 {crew}，並在那裡建立名為 {name} 的文字頻道，機器人可以在其中讀寫，跟你建立的 Agent 一樣。"
+
+#. Under “What happens” on the Add to a community page for an OpenClaw agent. {device} is the Mac it runs on; {account} its OpenClaw Discord account’s ID; {crew} the community’s name. OpenClaw is the name of an agent program, hybrid and hot names of its reload modes; keep them as they are.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "On {device}: OpenClaw’s Discord account {account} gets {crew} among the communities it answers in. There it listens only to you, answers every message in its own channel and, in the community’s other channels, answers when mentioned. SoloCrew changes that one setting with OpenClaw’s own command, only when the gateway’s reload mode applies it without a restart (hybrid, its default, or hot), when it adds this community and changes nothing else the account does, and only after OpenClaw’s dry run of it passes."
+msgstr "在 {device} 上：OpenClaw 的 Discord 帳號 {account} 會把 {crew} 加進它回覆的社群。它在那裡只聽你的話，在自己的頻道裡回覆每則訊息，在社群的其他頻道裡則要被提及才回覆。SoloCrew 用 OpenClaw 自己的指令改這一項設定，只在 gateway 的重新載入模式不必重啟就能套用時（預設的 hybrid，或 hot）、這項變更只加進這個社群而不改動這個帳號的其他行為時才改，而且要先通過 OpenClaw 對它的試跑。"
+
+#. Under “What happens” on the Add to a community page for an OpenClaw agent. {accounts} lists the gateway’s Discord accounts, each with the agents it serves in parentheses. A gateway is the program that runs the agents.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Current OpenClaw applies it at once, without reconnecting or restarting. An older one may reload its Discord connection instead, which drops this gateway’s Discord accounts for a few seconds: {accounts}. Its other platforms keep running."
+msgstr "新版的 OpenClaw 會立刻套用，不會重新連線或重啟。舊版可能改成重新載入它的 Discord 連線，這個 gateway 的 Discord 帳號會斷線幾秒：{accounts}。它的其他平台照常運作。"
+
+#. On the Add to a community page for an OpenClaw agent while it is being added. {device} is the Mac it runs on; {crew} the community’s name. Translate each branch.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "{step, select, checking {Checking on {device}…} server {Adding its bot to {crew} and making its channel…} other {Changing its setting on {device}…}}"
+msgstr "{step, select, checking {正在 {device} 上檢查…} server {正在把它的機器人加進 {crew} 並建立它的頻道…} other {正在 {device} 上更改它的設定…}}"
+
+#. On the Add to a community page for an OpenClaw agent, once OpenClaw checked the change without making it. {said} is what OpenClaw printed, in English.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "OpenClaw’s dry run: {said}"
+msgstr "OpenClaw 試跑的結果：{said}"
+
+#. On the Add to a community page for an OpenClaw agent, once OpenClaw made the change. {said} is what OpenClaw printed, in English.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "OpenClaw: {said}"
+msgstr "OpenClaw：{said}"
+
+#. On the Add to a community page for an OpenClaw agent when its gateway’s reload mode (off, restart, …) would restart it or leave the change waiting. {mode} is the mode’s name in OpenClaw; keep it as it is.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "This gateway’s reload mode is {mode}, under which OpenClaw restarts it to apply a change, or waits for a restart. SoloCrew doesn’t restart a gateway."
+msgstr "這個 gateway 的重新載入模式是 {mode}，在這個模式下 OpenClaw 會重啟它來套用變更，或要等到重啟才套用。SoloCrew 不會重啟 gateway。"
+
+#. On the Add to a community page for an OpenClaw agent when its OpenClaw settings would change more than adding the community, when the account isn’t as the page read it any more, when another agent answers in the community, when OpenClaw’s command line on its Mac uses another settings file than the one SoloCrew read, or when its gateway’s OpenClaw is too old to add the setting safely, so nothing is changed. {account} is its OpenClaw Discord account’s ID; {crew} the community’s name; {said} what OpenClaw said, in English. “*” is OpenClaw’s entry for every community, and config set --expect-current-absent its command; keep them as they are. OpenClaw is the name of an agent program, a gateway the program that runs its agents, and a binding its rule for which agent gets an account’s messages. Translate each branch.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "{found, select, no_entry {OpenClaw’s Discord account {account} has no settings of its own: it takes them all from the ones its gateway’s Discord accounts share, and SoloCrew doesn’t change those.} keyed {OpenClaw’s Discord account {account} lists communities by name or with “*”, which may cover {crew} already, so SoloCrew doesn’t add another.} shared {OpenClaw’s Discord account {account} answers in the communities its gateway’s Discord accounts share. A list of its own would replace them, so SoloCrew doesn’t add one.} open {OpenClaw’s Discord account {account} answers in every community it is in. Listing {crew} would stop it answering in the others, so SoloCrew doesn’t.} disabled {OpenClaw’s Discord account {account} doesn’t answer in communities: its group policy is disabled.} existing {OpenClaw already has settings for {crew} for its Discord account {account}, which SoloCrew leaves as they are.} changed {OpenClaw’s Discord account {account} has changed since this page read it: its bot, its server, or the agent a new community reaches. Go back and open this page again.} bound {On Discord account {account}, a binding sends messages in {crew} to another agent, so this agent wouldn’t answer there. Choose another community.} elsewhere {OpenClaw’s command line on this agent’s Mac uses another settings file than the one SoloCrew read for this gateway, so SoloCrew changes nothing.} old {This gateway’s OpenClaw can’t add a setting only where there is none yet (config set --expect-current-absent), which SoloCrew needs so that it never replaces settings. Newer versions of OpenClaw have it.} other {Couldn’t read OpenClaw’s settings for its Discord account {account}: {said}}}"
+msgstr "{found, select, no_entry {OpenClaw 的 Discord 帳號 {account} 沒有自己的設定，全部沿用這個 gateway 各 Discord 帳號共用的設定，而 SoloCrew 不改共用的設定。} keyed {OpenClaw 的 Discord 帳號 {account} 用名稱或「*」列出社群，可能已經涵蓋 {crew}，所以 SoloCrew 不再另加。} shared {OpenClaw 的 Discord 帳號 {account} 回覆的是這個 gateway 各 Discord 帳號共用的社群。替它另設一份清單會取代共用的那份，所以 SoloCrew 不加。} open {OpenClaw 的 Discord 帳號 {account} 會在它所在的每個社群回覆。把 {crew} 列進清單會讓它不再回覆其他社群，所以 SoloCrew 不這麼做。} disabled {OpenClaw 的 Discord 帳號 {account} 不在社群裡回覆：它的 group policy 是 disabled。} existing {OpenClaw 已經有 {crew} 給 Discord 帳號 {account} 的設定，SoloCrew 不去動它。} changed {OpenClaw 的 Discord 帳號 {account} 在這個頁面讀取之後有了變動：它的機器人、它的伺服器，或新社群的訊息會交給哪個 Agent。請返回，再重新打開這個頁面。} bound {在 Discord 帳號 {account} 上，有一條 binding 把 {crew} 裡的訊息交給另一個 Agent，所以這個 Agent 不會在那裡回覆。請改選其他社群。} elsewhere {這個 Agent 所在的 Mac 上，OpenClaw 的命令列用的是另一個設定檔，不是 SoloCrew 為這個 gateway 讀的那一個，所以 SoloCrew 什麼都不改。} old {這個 gateway 的 OpenClaw 無法只在還沒有設定的地方加上設定（config set --expect-current-absent），而 SoloCrew 需要這一點，才不會取代任何設定。較新版本的 OpenClaw 有這個功能。} other {讀不到 OpenClaw 給 Discord 帳號 {account} 的設定：{said}}}"
+
+#. On the Add to a community page for an OpenClaw agent when the server wouldn’t accept the agent’s name for its channel, for example because it is too long. {name} is the agent’s name; {crew} the community’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Its channel is named after it, and this server can’t name a channel {name} in {crew}."
+msgstr "它的頻道以它的名字命名，但這台伺服器無法在 {crew} 裡把頻道取名為 {name}。"
+
+#. On the Add to a community page for an OpenClaw agent when a step on its Mac stopped. {device} is that Mac; {said} what OpenClaw or the Mac said, in English. Translate each branch.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "{step, select, device {Couldn’t reach {device}} gateway {OpenClaw’s command didn’t run on {device}} reload_mode {Couldn’t read the gateway’s reload mode} dry_run {OpenClaw’s dry run of the change failed} write {OpenClaw didn’t make the change} apply {OpenClaw saved the change, but its gateway has to restart to apply it, which SoloCrew doesn’t do. Restart it, then try again} read_back {The setting read back doesn’t hold the community} other {It stopped}}: {said}"
+msgstr "{step, select, device {無法連到 {device}} gateway {OpenClaw 的指令沒有在 {device} 上執行} reload_mode {讀不到 gateway 的重新載入模式} dry_run {OpenClaw 試跑這項變更失敗} write {OpenClaw 沒有完成這項變更} apply {OpenClaw 已存下這項變更，但 gateway 要重啟才會套用，而 SoloCrew 不會重啟 gateway。請自行重啟後再試一次} read_back {讀回的設定裡沒有這個社群} other {停下了}}：{said}"
+
+#. After the reason a check on the Mac stopped, on the Add to a community page for an OpenClaw agent. {device} is that Mac.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Nothing was sent to the server, and nothing changed on {device}. Trying again checks again."
+msgstr "沒有送出任何東西到伺服器，{device} 上也沒有任何變更。再試一次會重新檢查。"
+
+#. On the Add to a community page for an OpenClaw agent when a server step failed. {crew} is the community’s name; {error} the server’s reason.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Stopped while adding its bot to {crew} or making its channel: {error} Trying again continues where it stopped."
+msgstr "把它的機器人加進 {crew} 或建立它的頻道時中斷：{error} 再試一次會從中斷的地方繼續。"
+
+#. On the Add to a community page for an OpenClaw agent once it was added. {name} is the agent’s name; {crew} the community’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "{name} is in {crew}. It answers you in its own channel."
+msgstr "{name} 已經在 {crew}，它會在自己的頻道裡回覆你。"
+
+#. Button on the Add to a community page for an OpenClaw agent. {crew} is the chosen community’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Add to {crew}"
+msgstr "加進 {crew}"
+
+#. On the Add to a community page for an OpenClaw agent while another agent is being added to a community.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "SoloCrew is adding another agent to a community; this one waits for it."
+msgstr "SoloCrew 正在把另一個 Agent 加進社群，這個要等它完成。"
+
 #. placeholder {0}: guild.member_count
 #: src/features/discovery/discovery/DiscoveryGuildCard.tsx
 msgid "{0, plural, one {# member} other {# members}}"

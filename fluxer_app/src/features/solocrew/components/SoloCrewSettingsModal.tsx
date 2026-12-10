@@ -26,7 +26,14 @@ import {makePersistent} from '@app/features/platform/utils/MobXPersistence';
 // ponytail: CreateAgentForm, DeviceStewardForm and ClaimedAgents import this file's shared parts too, and
 // DeviceStewardForm CreateAgentForm's. None uses another's exports before render (nothing at the top
 // level of a module), so the cycles are safe; move the shared parts to a file of their own if that changes.
-import {AddExistingAgents, ClaimedAgents, recordsSettled} from '@app/features/solocrew/components/ClaimedAgents';
+import {crewJoin} from '@app/features/solocrew/AgentClaims';
+import {
+	AddExistingAgents,
+	ClaimedAgents,
+	type CrewJoinTarget,
+	JoinCrewPage,
+	recordsSettled,
+} from '@app/features/solocrew/components/ClaimedAgents';
 import {Command} from '@app/features/solocrew/components/Command';
 import {ConfigNameOffers, ConfigsPage, trackCreation} from '@app/features/solocrew/components/Configs';
 import {
@@ -232,8 +239,15 @@ const DEVICE_STEWARD_PROBLEMS: Readonly<Record<SoloCrewProblem, MessageDescripto
 	'window-taken': M.DEVICE_STEWARD_PROBLEM_WINDOW_TAKEN_DESCRIPTOR,
 };
 
-/** The account and server the Steward, an agent or a Steward on a device was set up for, as the user knows them. */
-function ownerAndServer(record: SoloCrewSprite | SoloCrewAgent | SoloCrewDeviceSteward): {
+/**
+ * The account and server the Steward, an agent or a Steward on a device was set up for, or a claimed agent is
+ * added to a crew for, as the user knows them.
+ */
+export function ownerAndServer(record: {
+	readonly apiUrl?: string | null;
+	readonly ownerName?: string | null;
+	readonly ownerId?: string | null;
+}): {
 	owner: string;
 	server: string;
 } {
@@ -1589,8 +1603,8 @@ interface AgentsPageProps extends PageProps {
 
 /**
  * The Agents tab: the agents made with Create an Agent, then the OpenClaw and Hermes agents SoloCrew was
- * told about (ClaimedAgents), and Add existing agents. An agent's edit, or Add existing agents' page,
- * takes the tab's place.
+ * told about (ClaimedAgents), and Add existing agents. An agent's edit, Add existing agents' page or a
+ * claimed agent's Add to a community page takes the tab's place.
  */
 const AgentsPage = observer(({desktop, state, onState, onAgent}: AgentsPageProps) => {
 	const {i18n} = useLingui();
@@ -1600,6 +1614,9 @@ const AgentsPage = observer(({desktop, state, onState, onAgent}: AgentsPageProps
 	const [opening, setOpening] = useState(0);
 	// Add existing agents' page, in the tab's place.
 	const [claiming, setClaiming] = useState(false);
+	// A claimed agent's Add to a community page, in the tab's place, while the agent is still claimed.
+	const [joining, setJoining] = useState<CrewJoinTarget | null>(null);
+	const joined = joining === null ? undefined : state.claimed.find((record) => record.id === joining.id);
 	// What that save couldn't change, for the form opened anew; an edit opened from the list starts clean.
 	const [handed, setHanded] = useState<BotNameProblems | null>(null);
 	const account = currentAccount();
@@ -1629,6 +1646,17 @@ const AgentsPage = observer(({desktop, state, onState, onAgent}: AgentsPageProps
 					onBack: () => setEditing(null),
 				}}
 				data-flx="solocrew.solo-crew-settings-modal.agents-page.agent-form"
+			/>
+		);
+	}
+	if (joining !== null && joined !== undefined) {
+		return (
+			<JoinCrewPage
+				desktop={desktop}
+				record={joined}
+				target={joining}
+				onBack={() => setJoining(null)}
+				data-flx="solocrew.solo-crew-settings-modal.agents-page.join-crew-page"
 			/>
 		);
 	}
@@ -1678,6 +1706,7 @@ const AgentsPage = observer(({desktop, state, onState, onAgent}: AgentsPageProps
 					desktop={desktop}
 					claimed={state.claimed}
 					onState={onState}
+					onJoin={setJoining}
 					data-flx="solocrew.solo-crew-settings-modal.agents-page.claimed-agents"
 				/>
 			)}
@@ -2045,15 +2074,16 @@ export const SoloCrewSettingsModal = observer(({desktop}: {desktop: SoloCrewDesk
 	const creatingAgent = agentSetup.setup.running;
 	const movingAgent = forumConversion.running;
 	const addingSteward = deviceStewardSetup.setup.running;
-	// Read again whenever a setup or a move to a forum starts or ends, even one started from an earlier
-	// window. A window opened while a claim or a removal from an earlier one is under way reads the state
-	// once it has ended, as the Devices list reads the devices after a removal: the Devices tab doesn't
-	// wait, and the other tabs show their spinner meanwhile.
+	const joiningCrew = crewJoin.setup.running;
+	// Read again whenever a setup, a move to a forum or adding a claimed agent to a community starts or
+	// ends, even one started from an earlier window. A window opened while a claim or a removal from an
+	// earlier one is under way reads the state once it has ended, as the Devices list reads the devices
+	// after a removal: the Devices tab doesn't wait, and the other tabs show their spinner meanwhile.
 	useEffect(() => {
 		void recordsSettled()
 			.then(() => desktop.state())
 			.then(setState, () => undefined);
-	}, [desktop, settingUp, creatingAgent, movingAgent, addingSteward]);
+	}, [desktop, settingUp, creatingAgent, movingAgent, addingSteward, joiningCrew]);
 	let page: React.ReactNode = <Spinner data-flx="solocrew.solo-crew-settings-modal.spinner" />;
 	// The devices come from their own call, so their tab doesn't wait for the settings.
 	if (tab === 'devices') {
