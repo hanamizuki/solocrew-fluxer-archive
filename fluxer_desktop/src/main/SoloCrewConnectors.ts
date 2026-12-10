@@ -239,10 +239,10 @@ interface List {
 }
 
 /**
- * A list file's text read leniently, null for no file: an entry that breaks the rules, or has a name another
- * has before it (ignoring case), is skipped and said; fields the app doesn't know are kept. Null when it
- * isn't a list SoloCrew can read (not JSON, say, a later version's, or one without its `connectors`), which
- * no change writes over.
+ * A list file's text read leniently, null for no file: an entry that breaks the rules, or has a name an entry
+ * before it has (ignoring case, that one skipped or not), is skipped and said; fields the app doesn't know are
+ * kept. Null when it isn't a list SoloCrew can read (not JSON, say, a later version's, or one without its
+ * `connectors`), which no change writes over.
  */
 export function readList(text: string | null): List | null {
 	if (text === null) return {connectors: [], problems: [], held: [], raw: {version: 1}, entries: []};
@@ -260,15 +260,22 @@ export function readList(text: string | null): List | null {
 	const connectors: Array<Connector> = [];
 	const problems: Array<string> = [];
 	const held: Array<string> = [];
+	// The first entry by a name keeps it, one skipped too: a later one never replaces it, nor its hold.
+	const seen = new Set<string>();
 	for (const [index, entry] of entries.entries()) {
+		const name =
+			isPlainRecord(entry) && typeof entry.name === 'string' && CONNECTOR_NAME.test(entry.name) ? entry.name : null;
+		if (name !== null && seen.has(fold(name))) {
+			problems.push(`Connector ${index + 1}: another has the name ${name}`);
+			continue;
+		}
+		if (name !== null) seen.add(fold(name));
 		const connector = readConnector(entry);
-		if (typeof connector === 'string') {
+		if (typeof connector !== 'string') connectors.push(connector);
+		else {
 			problems.push(`Connector ${index + 1}: ${connector}`);
-			if (isPlainRecord(entry) && typeof entry.name === 'string' && CONNECTOR_NAME.test(entry.name))
-				held.push(entry.name);
-		} else if (connectors.some((other) => fold(other.name) === fold(connector.name))) {
-			problems.push(`Connector ${index + 1}: another has the name ${connector.name}`);
-		} else connectors.push(connector);
+			if (name !== null) held.push(name);
+		}
 	}
 	return {connectors, problems, held, raw, entries};
 }
@@ -283,8 +290,9 @@ function listFile(soloCrewFolder: string, name: string): string {
 
 /**
  * A name's list in this Mac's SoloCrew folder, and the text read (null while it is missing). Only nothing there
- * is no list: one that isn't a file, or a link whose target is missing now, is a list SoloCrew can't read, so
- * an apply never takes it for one emptied.
+ * (its folder missing too) is no list: one that isn't a file, a link whose target is missing now, or a path
+ * that can't be followed (configs/<name> a file, say), is a list SoloCrew can't read, so an apply never takes
+ * it for one emptied.
  */
 async function readListFile(
 	soloCrewFolder: string,
@@ -296,7 +304,7 @@ async function readListFile(
 		text === null &&
 		(await fs.lstat(file).then(
 			() => true,
-			() => false,
+			(error: unknown) => (error as NodeJS.ErrnoException).code !== 'ENOENT',
 		));
 	if (text === undefined || there) return {list: null, revision: null};
 	return {list: readList(text), revision: text};
@@ -661,12 +669,13 @@ function statusOf(text: string): SoloCrewConnectorStatus {
 /**
  * The servers in what `claude mcp list` printed (Claude Code 2.1.341): one line each, `<name>: <target> -
  * <status>`, before its diagnostics. An http server's target is `<url> (HTTP)`, an sse one's `<url> (SSE)`,
- * a claude.ai connector's its address, a program's its command and arguments. A reason never shows `held`
- * (cleanReason's).
+ * a claude.ai connector's its address, a program's its command and arguments. `held` (secretsOf', the keys
+ * claude was given) goes out of all of it first, so a key claude filled into an address or a command never
+ * reaches a host or a reason.
  */
 export function parseMcpList(stdout: string, held: ReadonlyArray<string> = []): Array<ListedServer> {
 	const servers: Array<ListedServer> = [];
-	for (const line of stripEscapes(stdout).split('\n')) {
+	for (const line of masked(stripEscapes(stdout), held).split('\n')) {
 		if (line.startsWith('MCP config diagnostics')) break;
 		const known = SERVER_LINE.exec(line.trimEnd());
 		const match = known ?? OTHER_LINE.exec(line.trimEnd());
@@ -685,7 +694,7 @@ export function parseMcpList(stdout: string, held: ReadonlyArray<string> = []): 
 			// A program's command's file name; one whose path has a space shows its first part.
 			host: url === null ? path.basename(target.split(' ')[0] ?? '') : originOf(url),
 			status,
-			reason: status === 'failed' ? cleanReason(reason ?? '', held) || null : null,
+			reason: status === 'failed' ? cleanReason(reason ?? '') || null : null,
 		});
 	}
 	return servers;
@@ -782,18 +791,34 @@ async function neutralFolder(paths: SoloCrewPaths): Promise<string> {
 type Mcp = (args: ReadonlyArray<string>, timeoutMs?: number) => Promise<RunResult>;
 
 /**
- * `claude mcp …` for a config of this Mac, as the app's other claude calls run it, with `keys` (its connectors'
- * keys, for a reading) in its environment too; null without claude.
+ * `env` with connectors' keys as an agent's start sets them (SoloCrewSprite's launch): each of `names` unset,
+ * then those this Mac holds (`keys`, keysHere') set, so a variable the app inherited never stands in for a key
+ * the store lacks.
+ */
+function withKeys(
+	env: NodeJS.ProcessEnv,
+	names: ReadonlyArray<string>,
+	keys: Readonly<Record<string, string>>,
+): NodeJS.ProcessEnv {
+	const cleared = {...env};
+	for (const name of names) delete cleared[name];
+	return {...cleared, ...keys};
+}
+
+/**
+ * `claude mcp …` for a config of this Mac, as the app's other claude calls run it, with its connectors' keys
+ * (`names`, those held in `keys`, for a reading) as withKeys sets them; null without claude.
  */
 async function mcpHere(
 	paths: SoloCrewPaths,
 	config: string,
+	names: ReadonlyArray<string> = [],
 	keys: Readonly<Record<string, string>> = {},
 ): Promise<Mcp | null> {
 	const toolchain = await recentToolchain();
 	const claude = toolchain.tools.claude;
 	if (claude === null) return null;
-	const env = {...toolEnvironment(toolchain, config, paths.binDir), ...keys};
+	const env = withKeys(toolEnvironment(toolchain, config, paths.binDir), names, keys);
 	const cwd = await neutralFolder(paths);
 	return (args, timeoutMs = 30_000) => run(claude, ['mcp', ...args], env, timeoutMs, cwd);
 }
@@ -892,8 +917,9 @@ async function writeConnectorsHere(soloCrewFolder: string, folder: string, name:
 			const result = await mcp(args);
 			// An add that failed or timed out may still have landed (claude killed after it wrote): one there with
 			// the add's fingerprint is the app's, the step done. Not one claude refused as there already: the user
-			// added it meanwhile, so it is theirs, however like the app's it is.
-			const refusedAsThere = `${result.stderr}\n${result.stdout}`.includes(`MCP server ${step.name} already exists`);
+			// added it meanwhile, so it is theirs, however like the app's it is. claude says so with the server's
+			// name or without it (`MCP server already exists in user config`, Claude Code 2.1.341).
+			const refusedAsThere = /MCP server (?:\S+ )?already exists/.test(`${result.stderr}\n${result.stdout}`);
 			const landed =
 				step.op === 'add' &&
 				result.code !== 0 &&
@@ -945,7 +971,7 @@ export async function connectorsHere(
 			// isn't one that failed. Never logged, nor shown in a reason.
 			const names = (await connectorStartKeys(soloCrewFolder, managed)).map((pair) => pair.key);
 			const keys = await keysHere(paths, names);
-			const mcp = await mcpHere(paths, folder, keys);
+			const mcp = await mcpHere(paths, folder, names, keys);
 			if (mcp === null) return {outcome: 'failed', reason: 'Claude Code isn’t installed on this Mac'};
 			const result = await mcp(['list'], LIST_MS);
 			const held = secretsOf(keys);
@@ -2006,8 +2032,8 @@ function begin(
 }
 
 /**
- * A sign-in to `server` of a config here, as the app's other claude calls run claude, with the keys this Mac
- * holds of `keys` (its connectors', connectorStartKeys) in its environment: never logged.
+ * A sign-in to `server` of a config here, as the app's other claude calls run claude, with `keys` (its
+ * connectors', connectorStartKeys) as withKeys sets them: never logged.
  */
 export async function startLoginHere(
 	paths: SoloCrewPaths,
@@ -2029,7 +2055,7 @@ export async function startLoginHere(
 	return begin(
 		`${THIS_MAC}\n${config}`,
 		false,
-		() => spawn('/bin/sh', ['-s'], {env: {...scriptEnv, ...held}, stdio: 'pipe'}),
+		() => spawn('/bin/sh', ['-s'], {env: withKeys(scriptEnv, keys, held), stdio: 'pipe'}),
 		(nonce) => [config, server, nonce, claude, env.PATH ?? '', neutral, '', '', '', config],
 		secretsOf(held),
 	);

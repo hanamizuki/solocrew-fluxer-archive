@@ -529,6 +529,13 @@ describe('the list', () => {
 		expect(read?.held).toEqual(['plain', 'leak', 'nocommand', 'socket']);
 		expect(read?.raw.owner).toBe('kept');
 		expect(read?.entries).toEqual(entries);
+		// The first entry by a name keeps it, skipped or not: a later one by it never replaces it, nor its hold.
+		const broken = {...SENTRY, headers: {Authorization: 'Bearer literal'}};
+		expect(readList(JSON.stringify({connectors: [broken, {...SENTRY, name: 'Sentry'}]}))).toMatchObject({
+			connectors: [],
+			held: ['sentry'],
+			problems: [expect.stringMatching(/^Connector 1: sentry: /), 'Connector 2: another has the name Sentry'],
+		});
 		expect(readList(null)?.connectors).toEqual([]);
 		expect(readList('{"connectors": ')).toBeNull();
 		expect(readList('{"connectors": {}}')).toBeNull();
@@ -710,6 +717,12 @@ describe('reading claude mcp list', () => {
 			'Key … or … refused',
 		);
 		expect(cleanReason(`${'x '.repeat(148)}pass-word-42`, ['pass-word-42'])).not.toContain('pass');
+		// A key claude filled into an address or a command never reaches a host either.
+		const filled = [
+			'tenant: https://the-tenant-value.example.com/mcp (HTTP) - ✔ Connected',
+			'tool: the-tenant-value-mcp --x - ✔ Connected',
+		].join('\n');
+		expect(parseMcpList(filled, ['the-tenant-value']).map((server) => server.host)).toEqual(['', '…-mcp']);
 		expect(stripEscapes('\u001b]8;;https://a.example.com\u0007text\u001b]8;;\u0007 \u001b[94mblue\u001b[39m\r')).toBe(
 			'text blue',
 		);
@@ -803,9 +816,22 @@ describe('writing connectors into a config this Mac manages', () => {
 		expect(callsOf(folder)).toEqual([]);
 		expect(serversOf(folder).sentry).toEqual(written);
 		expect(recordOf(folder)).toEqual(['figma', 'sentry']);
+		// A later entry by its name is the one skipped: it never replaces the server the first one holds.
+		list('builder', [
+			FIGMA,
+			{...SENTRY, headers: {Authorization: 'Bearer literal'}},
+			{...SENTRY, url: 'https://eu.sentry.example.com/mcp'},
+		]);
+		await applyConnectorsHere(soloCrew, folder, 'builder');
+		expect(callsOf(folder)).toEqual([]);
+		expect(serversOf(folder).sentry).toEqual(written);
+		expect(recordOf(folder)).toEqual(['figma', 'sentry']);
 		await expect(connectorsHere(paths, soloCrew, folder, 'builder')).resolves.toMatchObject({
 			servers: expect.arrayContaining([expect.objectContaining({name: 'sentry', source: 'solocrew'})]),
-			problems: [expect.stringContaining('sentry: the header Authorization holds a value of its own')],
+			problems: [
+				expect.stringContaining('sentry: the header Authorization holds a value of its own'),
+				'Connector 3: another has the name sentry',
+			],
 		});
 		list('builder', [FIGMA]);
 		await applyConnectorsHere(soloCrew, folder, 'builder');
@@ -929,22 +955,27 @@ describe('writing connectors into a config this Mac manages', () => {
 		expect(callsOf(folder).map((call) => call.args.slice(1, 5))).toEqual([['add-json', '-s', 'user', 'sentry']]);
 	});
 
-	it('never takes a server claude refused as there already for the app’s, however like it it is', async () => {
-		list('builder', [FIGMA, SENTRY]);
-		const folder = config('builder');
-		// While figma is added, the user adds sentry by hand, just as the app would write it.
-		const same = {type: 'http', url: SENTRY.url, headers: SENTRY.headers};
-		writeFileSync(path.join(folder, 'test-mcp-meanwhile.json'), JSON.stringify({figma: {sentry: same}}));
-		await expect(applyConnectorsHere(soloCrew, folder, 'builder')).rejects.toThrow(
-			'sentry: MCP server sentry already exists in user config',
-		);
-		expect(recordOf(folder)).toEqual(['figma']);
-		// The user's: taken off the list, it stays.
-		rmSync(path.join(folder, 'test-mcp-meanwhile.json'));
-		list('builder', [FIGMA]);
-		await applyConnectorsHere(soloCrew, folder, 'builder');
-		expect(serversOf(folder).sentry).toEqual(same);
-	});
+	it.each([
+		['naming it', false, 'sentry: MCP server sentry already exists in user config'],
+		['without its name', true, 'sentry: MCP server already exists in user config'],
+	])(
+		'never takes a server claude refused as there already, %s, for the app’s, however like it it is',
+		async (_, unnamed, said) => {
+			list('builder', [FIGMA, SENTRY]);
+			const folder = config('builder');
+			writeFileSync(path.join(folder, 'test-mcp-unnamed-exists.json'), JSON.stringify(unnamed));
+			// While figma is added, the user adds sentry by hand, just as the app would write it.
+			const same = {type: 'http', url: SENTRY.url, headers: SENTRY.headers};
+			writeFileSync(path.join(folder, 'test-mcp-meanwhile.json'), JSON.stringify({figma: {sentry: same}}));
+			await expect(applyConnectorsHere(soloCrew, folder, 'builder')).rejects.toThrow(said);
+			expect(recordOf(folder)).toEqual(['figma']);
+			// The user's: taken off the list, it stays.
+			rmSync(path.join(folder, 'test-mcp-meanwhile.json'));
+			list('builder', [FIGMA]);
+			await applyConnectorsHere(soloCrew, folder, 'builder');
+			expect(serversOf(folder).sentry).toEqual(same);
+		},
+	);
 
 	// A volume that ignores case (macOS's own, as a rule) spells one folder either way.
 	it.skipIf(!existsSync(root.toUpperCase()))('takes one turn for a config folder however it is spelled', async () => {
@@ -990,6 +1021,10 @@ describe('writing connectors into a config this Mac manages', () => {
 		rmSync(file);
 		symlinkSync(path.join(root, 'gone-for-now.json'), file);
 		rmSync(path.join(folder, 'test-mcp-calls.jsonl'));
+		await expect(applyConnectorsHere(soloCrew, folder, 'builder')).rejects.toThrow(/isn’t a list SoloCrew can read/);
+		// Nor one whose path can't be followed: configs/builder a file, not a folder.
+		rmSync(path.dirname(file), {recursive: true});
+		writeFileSync(path.dirname(file), 'not a folder');
 		await expect(applyConnectorsHere(soloCrew, folder, 'builder')).rejects.toThrow(/isn’t a list SoloCrew can read/);
 		expect(Object.keys(serversOf(folder))).toEqual(['figma']);
 		expect(recordOf(folder)).toEqual(['figma']);
@@ -1061,10 +1096,16 @@ describe('reading a config’s connectors on this Mac', () => {
 			path.join(folder, 'test-mcp-status.json'),
 			JSON.stringify({sentry: '✘ Failed to connect — HTTP 401: the-sentry-value was refused'}),
 		);
-		await expect(connectorsHere(paths, soloCrew, folder, 'builder')).resolves.toMatchObject({
-			outcome: 'listed',
-			servers: [expect.objectContaining({name: 'sentry', status: 'failed', reason: 'HTTP 401: … was refused'})],
-		});
+		// One the app inherited, which the store lacks: an agent's start unsets it, and so does the reading.
+		vi.stubEnv('FIGMA_TOKEN', 'the-inherited-value');
+		try {
+			await expect(connectorsHere(paths, soloCrew, folder, 'builder')).resolves.toMatchObject({
+				outcome: 'listed',
+				servers: [expect.objectContaining({name: 'sentry', status: 'failed', reason: 'HTTP 401: … was refused'})],
+			});
+		} finally {
+			vi.unstubAllEnvs();
+		}
 		expect(readFileSync(path.join(folder, 'test-mcp-env-seen.jsonl'), 'utf8')).toBe(
 			`${JSON.stringify({SENTRY_TOKEN: true, FIGMA_TOKEN: false})}\n`,
 		);
@@ -1380,7 +1421,11 @@ describe.skipIf(!MAC)('signing in on this Mac', () => {
 			path.join(folder, 'test-login.json'),
 			JSON.stringify({fail: 'The server said the-sentry-value is wrong'}),
 		);
-		const started = await startLoginHere(paths, folder, 'figma', ['SENTRY_TOKEN', 'FIGMA_TOKEN']);
+		// One the app inherited, which the store lacks, is unset, as an agent's start unsets it.
+		vi.stubEnv('FIGMA_TOKEN', 'the-inherited-value');
+		const started = await startLoginHere(paths, folder, 'figma', ['SENTRY_TOKEN', 'FIGMA_TOKEN']).finally(() =>
+			vi.unstubAllEnvs(),
+		);
 		expect(readFileSync(path.join(folder, 'test-mcp-env-seen.jsonl'), 'utf8')).toBe(
 			`${JSON.stringify({SENTRY_TOKEN: true, FIGMA_TOKEN: false})}\n`,
 		);

@@ -2779,14 +2779,16 @@ as Figma lets only known clients like Claude Code sign in. Only Claude Code's us
   or a program's arg that looks like it holds a secret outside its keys is refused the same way: a password
   in an address, a UUID, or a run of 20 or more letters and digits with both (an API key, a token in a
   path); a heuristic, which a short password or a token without digits passes. The file is read
-  leniently: an entry that breaks a rule, or takes a name an earlier one has, is skipped and reported (a
+  leniently: an entry that breaks a rule, or takes a name an earlier one has (that one skipped or not:
+  the first entry by a name keeps it), is skipped and reported (a
   server the app wrote for an entry that breaks a rule stays as it is, and recorded, until the entry is
   fixed or taken away, its name compared ignoring case), and fields the app doesn't know, in an entry or around the list, are kept when it writes the file again. A
   file that isn't a list SoloCrew can read (not JSON, say, one whose `version` isn't 1, one without its
   `connectors` array, which is never read as an empty list, one that isn't a regular file, which is
-  never waited on, or one that is there but can't be read, a link whose target is missing now, say) stops
-  every change of it, and an apply of its name, which reports it; only nothing at all at its path, or
-  `"connectors": []`, is an empty list. It is written beside itself
+  never waited on, or one that is there but can't be read, a link whose target is missing now, or a path
+  that can't be followed, `configs/<name>` a file, say) stops
+  every change of it, and an apply of its name, which reports it; only nothing at all at its path (its
+  folder missing too), or `"connectors": []`, is an empty list. It is written beside itself
   and moved over itself, 0644 with `configs/` and `configs/<name>/` made 0755 as needed, only while it is
   what was read.
 - The catalog (`SoloCrewConnectorCatalog.ts`, shared by the main process and the window): the vendors' own
@@ -2818,7 +2820,8 @@ as Figma lets only known clients like Claude Code sign in. Only Claude Code's us
   worked takes its name away, an add puts its fingerprint in before it runs and takes it out again when
   it fails (the fingerprint keeps it from claiming a server of the user's by that name; on this Mac an
   add claude says failed, or that timed out, whose server is there after all with that fingerprint, as
-  claude may die after it wrote, is the app's and done, but never one claude refused as there already,
+  claude may die after it wrote, is the app's and done, but never one claude refused as there already
+  (`MCP server <name> already exists…`, or without the name, `MCP server already exists in user config`),
   which the user added meanwhile and is theirs however like the app's it is; a device's script can't tell,
   so there such a server is left the user's), and runs only
   once that record is saved (a record that can't be written, in a folder it may not write in say, adds
@@ -2864,13 +2867,16 @@ as Figma lets only known clients like Claude Code sign in. Only Claude Code's us
 - Reading (`connectors(device, config)`), for one config a Mac offers, managed or not, from `claude mcp
   list` run as above (90 seconds at most), with the keys its connectors need that Mac holds in the key
   store (see Keys) in claude's environment, as an agent's start has them, so a server that works with its
-  key isn't reported as failing (on a device each is read from its file there, never through a link, never
+  key isn't reported as failing (on this Mac each of those variables is unset first, as a start unsets
+  it, so one the app inherited never stands in for a key the store lacks; on a device each is read from its file there, never through a link, never
   printed, and only for that very managed folder there, never a link by a managed config's name): `listed`, with each server Claude Code sees there, its `name`,
   its `source` (`solocrew`: the app's, as above, in the list or taken off it and not yet removed there;
   `user`: a user-scope server of the user's own; `plugin`, with the plugin's name; `claude.ai`), its
   `transport`, its `host` (an http or sse
   server's scheme and host alone, a program's command's file name alone: a whole address can hold a token,
-  as one claude.ai connector's path does) and its `status` (`connected`, `needs-sign-in`, `failed` with the
+  as one claude.ai connector's path does; the key values taken out of a reason below go out of all of
+  claude's output before it is read, so a key claude filled into an address or a command never reaches a
+  host either) and its `status` (`connected`, `needs-sign-in`, `failed` with the
   reason, any address, anything after a `?` or `#`, what looks like a secret (a UUID, or a run of 20 or
   more letters and digits with both), and the value of each key its connectors need that this Mac holds
   (this Mac holds every key the user set, and a device copies of them; those of 6 bytes or more, so a

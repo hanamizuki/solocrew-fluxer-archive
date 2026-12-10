@@ -7,6 +7,7 @@
 // the config folder. Files in the config folder steer it: test-mcp-status.json (a server's status line by
 // name), test-mcp-extra.json (more lines for `list`, as plugin and claude.ai servers print), test-mcp-refuse.json
 // (names `add-json` refuses), test-mcp-land-then-fail.json (names `add-json` writes, then fails for),
+// test-mcp-unnamed-exists.json (true: `add-json` refuses a name that is there without naming it),
 // test-mcp-refuse-remove.json (names `remove` refuses), test-mcp-env.json
 // (variables whose presence `list` and `login` note in test-mcp-env-seen.jsonl, never their values), test-mcp-meanwhile.json (what the user changes while a step runs, by the
 // step's server: `{"a": {"b": {…}}}` sets b once a's step is done, null takes b away) and test-login.json (the
@@ -90,7 +91,9 @@ function mcp(args) {
 	if (command === 'add-json') {
 		const [, , name, json] = rest;
 		if (servers[name] !== undefined) {
-			process.stderr.write(`MCP server ${name} already exists in user config\n`);
+			// Claude Code says it with the name or, test-mcp-unnamed-exists.json being true, without.
+			const unnamed = read(path.join(config, 'test-mcp-unnamed-exists.json'), false) === true;
+			process.stderr.write(`MCP server ${unnamed ? '' : `${name} `}already exists in user config\n`);
 			process.exit(1);
 		}
 		if (read(path.join(config, 'test-mcp-refuse.json'), []).includes(name)) {
