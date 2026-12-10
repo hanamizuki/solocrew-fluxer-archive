@@ -143,8 +143,9 @@ function harnessFolder(soloCrewFolder: string, platform: SoloCrewPlatform): stri
 }
 
 /**
- * What a managed config's skill link leads to: relative, so the same link is right on every Mac and in git,
- * from the platform's skills folder back up to the SoloCrew folder (four levels, six for Antigravity's).
+ * What a managed config's skill link leads to: relative, so the same link is right on every Mac (and in git
+ * for Claude's configs, the only ones the SoloCrew folder's history tracks), from the platform's skills folder
+ * back up to the SoloCrew folder (four levels, six for Antigravity's).
  */
 export function skillLink(name: string, skill: string, platform: SoloCrewPlatform = 'claude'): string {
 	const up = '../'.repeat(3 + PLATFORMS[platform].skills.split('/').length);
@@ -428,17 +429,28 @@ export function planConfig(
 	return {instructions, skills, adopt, changes};
 }
 
-/** Who uses a config on a Mac: this Mac's Steward (`local`), and the agents and the Steward recorded there with it. */
-export function usersOf(config: SoloCrewConfig, device: string, folder: string): Array<SoloCrewConfigUser> {
+/**
+ * Who uses a config on a Mac: this Mac's Steward (`local`), and the agents and the Steward recorded there with it.
+ * fork: of `platform`'s: a Claude config's run Claude Code; another platform's are the agents through OpenAB of
+ * that harness. So a folder two platforms list (harness/codex/<name> chosen as a Claude config, say) has each of
+ * its users under its own platform's entry only.
+ */
+export function usersOf(
+	config: SoloCrewConfig,
+	device: string,
+	folder: string,
+	platform: SoloCrewPlatform = 'claude',
+): Array<SoloCrewConfigUser> {
 	const users: Array<SoloCrewConfigUser> = [];
-	if (device === THIS_MAC && config.sprite?.claudeConfig === folder) {
+	const claude = platform === 'claude';
+	if (claude && device === THIS_MAC && config.sprite?.claudeConfig === folder) {
 		users.push({kind: 'steward', id: THIS_MAC, name: config.sprite.name});
 	}
 	for (const agent of config.agents) {
-		if (agent.device === device && agent.claudeConfig === folder)
+		if (agent.device === device && agent.harness === platform && agent.claudeConfig === folder)
 			users.push({kind: 'agent', id: agent.id, name: agent.name});
 	}
-	for (const steward of config.stewards ?? []) {
+	for (const steward of claude ? (config.stewards ?? []) : []) {
 		if (steward.device === device && steward.claudeConfig === folder) {
 			users.push({kind: 'steward', id: steward.id, name: steward.name});
 		}
@@ -462,7 +474,8 @@ function entryOf(
 		exists,
 		instructions: plan?.instructions ?? null,
 		skills: plan?.skills ?? null,
-		usedBy: usersOf(config, device, folder),
+		// Each user under its own platform's entry (usersOf).
+		usedBy: usersOf(config, device, folder, platform),
 	};
 }
 
@@ -1228,12 +1241,13 @@ const NEW_ENOUGH = String.raw`new_enough() {
 }`;
 
 /**
- * A Codex, Grok or Antigravity config's check on a device, for a config it offers (list_platform's): an
- * existing folder of ~/SoloCrew/harness/<platform>/, or the platform's own folder in the home. Where the CLI is, then, only while
- * the folder is there (the CLI would make it, or fail), what it says run with the folder's environment (the
- * values after the third, each KEY=value) and nothing on standard input: `--version`, then the status
- * command, for agy only when that `--version` exited 0 and said its least version or a later one, as
- * versionOf and asksStatus decide here. Each answer is in base64, its exit code a value.
+ * A Codex, Grok or Antigravity config's check on a device, for a config it offers, spelled as list_platform
+ * says it: an existing folder of ~/SoloCrew/harness/<platform>/, or the platform's own folder in the home.
+ * Where the CLI is, then, only while the folder is there (the CLI would make it, or fail), what it says run
+ * with the folder's environment (the values after the third, each KEY=value) and nothing on standard input:
+ * `--version`, then the status command, for agy only when that `--version` exited 0 and said its least
+ * version or a later one, as versionOf and asksStatus decide here. Each answer is in base64, its exit code
+ * a value.
  */
 function checkScript(platform: OtherPlatform): string {
 	const row = PLATFORMS[platform];
@@ -1241,8 +1255,13 @@ function checkScript(platform: OtherPlatform): string {
 	return `config=$1 probe=$2 brew_dirs=$3; shift 3
 h="$HOME/SoloCrew/harness/${platform}"
 known=0
-case $config in "$h"/*/* | "$h"/.* | *[[:cntrl:]]*) ;; "$h"/?*) [ -d "$config" ] && known=1 ;; esac
 [ "$config" = "$HOME/${row.defaultHome}" ] && [ -d "$config" ] && known=1
+# Only a folder list_platform says, spelled as it says it: on a volume that ignores case, $h/writer isn't Writer.
+for d in "$h"/*/; do
+	d=${'$'}{d%/}
+	case $d in *[[:cntrl:]]*) continue ;; esac
+	[ "$d" = "$config" ] && [ -d "$d" ] && known=1
+done
 section values
 [ $known = 1 ] || { say unknown 1; finish; }
 ${FIND_CLI}

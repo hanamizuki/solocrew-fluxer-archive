@@ -136,12 +136,13 @@ export const GROK_CONFIG_FILE = 'config.toml';
 
 /**
  * Grok's compatibility with Claude Code and Cursor turned off: every cell of `[compat.claude]` and
- * `[compat.cursor]` in Grok's configuration docs, each on by default, so a Grok config doesn't read the
- * account's ~/.claude and ~/.cursor skills, rules, instructions, MCP servers and hooks. Grok adds sections
- * of its own to the file later.
+ * `[compat.cursor]` in Grok's configuration docs, each on by default, with which Grok reads the account's
+ * ~/.claude and ~/.cursor skills, rules, instructions, MCP servers and hooks. With them off, Grok 1.0.46
+ * still reads the Claude Code plugins in ~/.claude/plugins and the skills nested in ~/.claude/skills/synced,
+ * which no cell turns off. Grok adds sections of its own to the file later.
  */
-export const GROK_CONFIG = `# SoloCrew: this config doesn't read the account's Claude Code and Cursor skills, rules, instructions,
-# MCP servers or hooks.
+export const GROK_CONFIG = `# SoloCrew: this file turns off Grok's compatibility with Claude Code and Cursor
+# ([compat.claude] and [compat.cursor]).
 [compat.claude]
 skills = false
 rules = false
@@ -210,7 +211,8 @@ function readSignedIn(platform: OtherPlatform, {code, output}: CliAnswer): boole
 		case 'grok': {
 			// grok 1.0.46, exit 0 either way: `You are not authenticated.` or `You are logged in with …`, then
 			// the models. Signed in by other means (`You are using XAI_API_KEY.`, a deployment key) isn't the
-			// folder's sign-in.
+			// folder's sign-in. Any other exit, or none in time, isn't an answer, whatever it printed first.
+			if (code !== 0) return null;
 			const said = output.split('\n').find((line) => line.startsWith('You are '));
 			if (said === 'You are not authenticated.') return false;
 			return said?.startsWith('You are logged in with') === true ? true : null;

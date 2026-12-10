@@ -2187,9 +2187,11 @@ and writes the instructions and skills into each config the app manages.
   the instructions that imports another file (`@path`) names it from the config folder, where the file is
   written.
 - Skills: each skill whose source is on that Mac gets `<skills folder>/<skill>`, a relative link back to
-  `configs/<name>/skills/<skill>` in the SoloCrew folder, right on every Mac and in git:
+  `configs/<name>/skills/<skill>` in the SoloCrew folder, right on every Mac:
   `../../../../configs/<name>/skills/<skill>` from `skills/`, `../../../../../../configs/<name>/skills/<skill>`
-  from Antigravity's `.gemini/config/skills/`. It is made when nothing is at that name (a name in another
+  from Antigravity's `.gemini/config/skills/`. The sources sync with the SoloCrew folder, and so do a Claude
+  config's links, which the folder's history tracks; Codex's, Grok's and Antigravity's config folders aren't
+  in it, so each Mac's apply makes their links again. A link is made when nothing is at that name (a name in another
   case counting, as the volume compares them), and left as it is when it is that link. Anything else there
   (a folder, a file, another link) is left and listed as `conflict`. The app removes only its own links,
   with exactly that target, whose source is gone on that Mac, never one at a name Claude Code keeps for
@@ -2258,9 +2260,11 @@ and writes the instructions and skills into each config the app manages.
     `instructions`: `current`, `stale` (the app would write something else now), `edited` or `none` (no
     file and nothing to write), `skills`, each `linked`, `missing`, `not-here` or `conflict`, and `usedBy`:
     this Mac's Steward, the agents and the Stewards on devices recorded with that device and config, each
-    with its kind, ID and name (an agent through OpenAB under its platform's config). Or `unreachable` or `failed`,
-    with ssh's or the script's last line. Sign-in isn't in it: the window asks `check` per Claude config
-    and `checkConfig` per other one, as the forms do.
+    with its kind, ID and name: on a Claude config the Steward, the Claude Code agents and the Stewards on
+    devices, on another platform's config the agents through OpenAB of that platform, so a folder two
+    platforms list has each of its users under its own platform only. Or `unreachable` or `failed`, with
+    ssh's or the script's last line. Sign-in isn't in it: the window asks `check` per Claude config, as the
+    forms do, and `checkConfig` per other one, which an agent's form calls and the Configs tab doesn't yet.
   - `configNames()`: every name the app knows (the managed configs on this Mac, every platform's, so not
     a link in `harness/<platform>/` that leads elsewhere, the folders in `configs/` and the names recorded
     for the Steward, agents and Stewards on devices), once

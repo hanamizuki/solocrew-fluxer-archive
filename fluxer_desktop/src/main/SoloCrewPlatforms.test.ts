@@ -59,13 +59,17 @@ const runs = path.join(root, 'cli-runs.log');
 const agyVersion = path.join(root, 'agy-version');
 // With a space, which the sign-in command quotes.
 const soloCrew = path.join(root, 'Work Folder', 'SoloCrew');
-fake.searchPath = `${bin}:/usr/bin:/bin`;
+// The scratch bin folder alone, so a CLI in the system's folders is never found: the fakes run any system tool
+// by its path.
+fake.searchPath = bin;
 // Homebrew's real folders stay out: the CLIs are only where the test puts them.
 const SETTING = {...DEVICE_SETTING, brewDirs: ''};
 const paths = soloCrewPaths({SOLOCREW_HOME: path.join(root, '.solocrew')}, home);
 
 afterAll(() => {
-	process.env.HOME = realHome;
+	// Set to undefined, it would be the text "undefined".
+	if (realHome === undefined) delete process.env.HOME;
+	else process.env.HOME = realHome;
 	rmSync(root, {recursive: true, force: true});
 });
 
@@ -115,7 +119,7 @@ const AGY = [
 	`printf 'agy\\t%s\\t%s\\t%s\\t%s\\n' "$*" "$HOME" "\${AGY_CLI_FORCE_FILE_TOKEN_STORAGE-unset}" "\${AGY_CLI_DISABLE_AUTO_UPDATE-unset}" >> '${runs}'`,
 	'[ "$AGY_CLI_FORCE_FILE_TOKEN_STORAGE" = true ] && [ "$AGY_CLI_DISABLE_AUTO_UPDATE" = true ] || exit 99',
 	'case "$*" in',
-	`\t--version) cat '${agyVersion}' 2>/dev/null || echo 1.5.28 ;;`,
+	`\t--version) /bin/cat '${agyVersion}' 2>/dev/null || echo 1.5.28 ;;`,
 	"\t'login --status')",
 	'\t\t[ -f "$HOME/.gemini/test-signed-in" ] && exit 0',
 	'\t\techo "Error: not signed in; run \'agy login\' to sign in" >&2; exit 1 ;;',
@@ -256,13 +260,14 @@ describe('reading what a CLI says', () => {
 		}
 	});
 
-	it('tells Grok signed in and signed out by what it says first, whatever its exit, anything else unknown', () => {
+	it('tells Grok signed in and signed out by what it says first when it exits 0, anything else unknown', () => {
 		const version = said(0, 'grok 1.0.46 (2765805b9442)\n');
+		const loggedIn = `You are logged in with a Grok account.\n${MODELS}`;
 		expect(readCheck('grok', version, said(0, `You are not authenticated.\n${MODELS}`))).toMatchObject({
 			signedIn: false,
 			problem: null,
 		});
-		expect(readCheck('grok', version, said(0, `You are logged in with a Grok account.\n${MODELS}`))).toMatchObject({
+		expect(readCheck('grok', version, said(0, loggedIn))).toMatchObject({
 			version: '1.0.46',
 			signedIn: true,
 			problem: null,
@@ -273,6 +278,10 @@ describe('reading what a CLI says', () => {
 				signedIn: null,
 				problem: 'unknown',
 			});
+		}
+		// Cut short (no exit code) or failed, it gave no answer, whatever it printed first.
+		for (const code of [null, 1]) {
+			expect(readCheck('grok', version, said(code, loggedIn))).toMatchObject({signedIn: null, problem: 'unknown'});
 		}
 	});
 
@@ -348,7 +357,7 @@ describe('checking a config on this Mac', () => {
 			// For Terminal: the sign-in with the folder's environment and the PATH Codex, a node script, needs.
 			expect(words(checked.loginCommand)).toEqual([
 				'/usr/bin/env',
-				`PATH=${bin}:/usr/bin:/bin:${path.join(home, '.local', 'bin')}`,
+				`PATH=${bin}:${path.join(home, '.local', 'bin')}`,
 				`CODEX_HOME=${folder}`,
 				codex,
 				'login',

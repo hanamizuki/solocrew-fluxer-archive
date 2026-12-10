@@ -2609,7 +2609,15 @@ describe.skipIf(!MAC)('Codex, Grok and Antigravity configs on a device', () => {
 		mkdirSync(harness('grok', 'builder'), {recursive: true});
 		const elsewhere = path.join(deviceHome(), 'elsewhere');
 		mkdirSync(elsewhere);
-		for (const folder of [inner, elsewhere, harness('codex', 'later'), harness('grok', 'builder')]) {
+		// The folder the device offers is Writer: writer isn't it, also on a volume that ignores case.
+		mkdirSync(harness('codex', 'Writer'));
+		for (const folder of [
+			inner,
+			elsewhere,
+			harness('codex', 'later'),
+			harness('grok', 'builder'),
+			harness('codex', 'writer'),
+		]) {
 			await expect(checkConfig(fake.tools, paths, device, 'codex', folder, SETTING)).rejects.toThrow('Unknown config');
 		}
 		expect(cliRuns(path.join(world, 'cli-runs.log'))).toEqual([]);
