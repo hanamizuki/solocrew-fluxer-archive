@@ -18,8 +18,11 @@
 # login keychain. Run it in a desktop session or a tmux whose login keychain is
 # unlocked: codesign fails over a plain SSH session with errSecInternalComponent.
 #
-# This repository is public, so where to stage comes from a private env file,
+# This repository is public, so our server and where to stage come from a private env file,
 # FLUXER_FORK_ENV (default ~/Agents/references/fluxer-fork.env). It must define:
+#   FLUXER_PUBLIC_URL    our instance's https origin, without a trailing slash; a new profile
+#                        opens on it (also with --no-stage)
+# and to stage:
 #   FLUXER_DESKTOP_DIR   the staging folder on this Mac, relative to the home folder
 #   FLUXER_DESKTOP_SSH   user@host the other Mac reaches this Mac at over ssh
 set -euo pipefail
@@ -32,10 +35,11 @@ elif [[ -n "${1:-}" ]]; then
   echo "usage: fork/desktop-mac.sh [--no-stage]" >&2
   exit 64
 fi
+env_file="${FLUXER_FORK_ENV:-$HOME/Agents/references/fluxer-fork.env}"
+# shellcheck source=/dev/null
+source "$env_file"
+: "${FLUXER_PUBLIC_URL:?set it in $env_file}"
 if ((stage)); then
-  env_file="${FLUXER_FORK_ENV:-$HOME/Agents/references/fluxer-fork.env}"
-  # shellcheck source=/dev/null
-  source "$env_file"
   : "${FLUXER_DESKTOP_DIR:?set it in $env_file}" "${FLUXER_DESKTOP_SSH:?set it in $env_file}"
 fi
 
@@ -56,7 +60,13 @@ export BUILD_CHANNEL=stable NODE_ENV=production
 # Turns off upstream's updater, which would otherwise download upstream's web app over
 # ours (fluxer_desktop/PACKAGING.md), and keeps the data in its own folder (SoloCrew).
 export FLUXER_OFFLINE=1
-export SOLOCREW_SOURCE_URL="https://github.com/hanamizuki/solocrew-fluxer/tree/$(git rev-parse HEAD)"
+# The app links to this revision, and its About panel and client information show the
+# short commit, the link's end.
+sha="$(git rev-parse HEAD)"
+export SOLOCREW_SOURCE_URL="https://github.com/hanamizuki/solocrew-fluxer/tree/$sha"
+# A new profile opens on our server, and the sign-in instance picker suggests it.
+# <origin>/api is the API address our instance announces, as fork/ios-ota.sh gives the phone.
+export SOLOCREW_INSTANCE_URL="${FLUXER_PUBLIC_URL%/}/api"
 
 pnpm install --frozen-lockfile --filter 'fluxer_desktop...' --filter 'fluxer_app...'
 rm -rf fluxer_desktop/dist-electron
@@ -65,7 +75,7 @@ pnpm --filter fluxer_desktop package:dir
 name='SoloCrew'
 app="$(echo fluxer_desktop/dist-electron/mac*/"$name.app")"
 codesign --verify --deep --strict "$app"
-echo "==> $app: $(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Contents/Info.plist") $BUILD_VERSION"
+echo "==> $app: $(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Contents/Info.plist") $BUILD_VERSION (${sha:0:7})"
 plist="$app/Contents/Info.plist"
 for pair in 'CFBundleIdentifier tw.hanamizuki.solocrew.desktop' 'CFBundleExecutable SoloCrew' 'CFBundleURLTypes:0:CFBundleURLSchemes:0 solocrew'; do
   read -r key expected <<<"$pair"
@@ -124,3 +134,4 @@ EOF
 
 echo "==> staged in ~/$FLUXER_DESKTOP_DIR; install it on the other Mac with:"
 echo "    ssh $FLUXER_DESKTOP_SSH cat $FLUXER_DESKTOP_DIR/solocrew/install.sh | bash"
+echo "==> SoloCrew $BUILD_VERSION (${sha:0:7})"

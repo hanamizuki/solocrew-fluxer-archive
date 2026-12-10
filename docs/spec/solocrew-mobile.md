@@ -10,8 +10,12 @@ screen uses the monogram as the app's mark.
 
 A build from `fork/ios-ota.sh` opens on our server: a fresh install shows its
 sign-in, signing out of the last account goes back to it, and the instance
-picker's reset button, labelled "Reset to SoloCrew", returns to it. Fluxer's
-hosted instance can still be reached by typing its address.
+picker's reset button, labelled "Reset to SoloCrew", returns to it, as does an
+empty instance field. The field suggests our server, written as one types it,
+where upstream's placeholder and help text suggest fluxer.com, in every
+language. Fluxer's hosted instance can still be reached by typing its address.
+A build without `FLUXER_BASE_URL` opens on Fluxer's hosted instance and suggests
+it, as upstream.
 
 Inside the app the product name and brand images come from the instance's
 branding (`product_name`, `theme_color` and the uploaded images). Without

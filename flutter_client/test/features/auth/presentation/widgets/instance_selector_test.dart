@@ -200,7 +200,9 @@ void main() {
               _officialState(
                 recentInstances: <RecentInstance>[
                   RecentInstance(
-                    domain: 'chat.example.com',
+                    // fork: not the build's default instance, which the
+                    // placeholder shows in a run with the define below.
+                    domain: 'recent.example.com',
                     name: 'Chat',
                     lastUsed: used,
                   ),
@@ -226,7 +228,7 @@ void main() {
     expect(find.text(testL10n.instanceConnect), findsOneWidget);
     expect(find.text(testL10n.recentInstances), findsOneWidget);
     expect(find.text('Chat'), findsOneWidget);
-    expect(find.text('chat.example.com'), findsOneWidget);
+    expect(find.text('recent.example.com'), findsOneWidget);
 
     final TextFormField field = tester.widget(find.byType(TextFormField));
     expect(field.controller?.text, InstanceConstants.defaultInstanceInputUrl);

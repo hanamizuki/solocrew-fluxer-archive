@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import {IS_DEV} from '@app/features/platform/types/Env';
+import {IS_DEV, SOLOCREW_INSTANCE_URL} from '@app/features/platform/types/Env';
 import type {
 	DesktopKnownInstanceRecord,
 	DesktopKnownInstanceStorageAPI,
@@ -82,20 +82,31 @@ function instanceDomainOrigin(domain: string): string | null {
 	}
 }
 
+// fork: outside a development build, the picker's pinned row is the instance our build opens on
+// (SOLOCREW_INSTANCE_URL, fork/desktop-mac.sh). It is keyed as that instance's snapshot is and has no name of
+// its own, so once the app has reached the instance the row shows its product name and icon, as a recent
+// instance's row does.
 export function resolveLocalDevelopmentInstance(knownInstances: ReadonlyArray<InstanceInfo>): InstanceInfo | null {
-	const url = globalThis.window?.electron?.localDevelopmentInstanceUrl;
+	const developmentUrl = globalThis.window?.electron?.localDevelopmentInstanceUrl;
+	const url = developmentUrl ?? SOLOCREW_INSTANCE_URL;
 	if (url == null) {
 		return null;
 	}
+	const ours = developmentUrl == null;
 	const domain = normalizeInstanceDomain(url);
 	const origin = instanceDomainOrigin(url);
-	if (domain == null || origin == null) {
+	const instanceKey = ours ? normalizeInstanceEndpoint(url, InstanceEndpointKind.API) : LOCAL_DEVELOPMENT_INSTANCE_KEY;
+	if (domain == null || origin == null || instanceKey == null) {
 		return null;
 	}
-	if (knownInstances.some((instance) => instanceDomainOrigin(instance.domain) === origin)) {
+	if (
+		knownInstances.some(
+			(instance) => instanceDomainOrigin(instance.domain) === origin || instance.instanceKey === instanceKey,
+		)
+	) {
 		return null;
 	}
-	return {instanceKey: LOCAL_DEVELOPMENT_INSTANCE_KEY, domain, name: new URL(origin).host, lastUsed: 0};
+	return {instanceKey, domain, name: ours ? null : new URL(origin).host, lastUsed: 0};
 }
 
 function getDesktopKnownInstanceAPI(): DesktopKnownInstanceStorageAPI | null {

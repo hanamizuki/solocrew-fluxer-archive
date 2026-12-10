@@ -215,7 +215,9 @@ async function restoreRememberedRuntimePlanAt(
 }
 
 export function desktopRuntimeInitialInput(): string | null {
-	return getLaunchInstanceEndpointOverride();
+	// fork: without the development override, sign-in opens on the instance the build was made for
+	// (SOLOCREW_INSTANCE_URL, our server in builds from fork/desktop-mac.sh); a build without one asks, as upstream.
+	return getLaunchInstanceEndpointOverride() ?? (process.env.SOLOCREW_INSTANCE_URL || null);
 }
 
 async function fetchRuntimePlan(

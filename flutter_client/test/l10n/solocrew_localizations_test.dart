@@ -5,6 +5,8 @@ import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fluxer_app/core/instance/instance_constants.dart';
+import 'package:fluxer_app/core/instance/instance_endpoint_normalizer.dart';
 import 'package:fluxer_app/l10n/fluxer_localizations_delegates.dart';
 import 'package:fluxer_app/l10n/generated/fluxer_localizations.dart';
 import 'package:fluxer_app/l10n/solocrew_localizations.dart';
@@ -160,6 +162,37 @@ void main() {
           message.value(branded, 'Acme').replaceAll('Acme', 'Fluxer Community'),
           reason: '$locale ${message.key}',
         );
+      }
+    }
+  });
+
+  // Also run with --dart-define=FLUXER_BASE_URL=https://chat.example.com/api,
+  // like a build from fork/ios-ota.sh, which opens on that instance.
+  test('the instance field suggests the default instance, as one types it', () {
+    final String? input = buildDefaultInstanceInput;
+    expect(
+      input,
+      InstanceConstants.buildDefaultApiBaseUrl.isEmpty
+          ? isNull
+          : 'chat.example.com',
+    );
+    for (final Locale locale in FluxerLocalizations.supportedLocales) {
+      final FluxerLocalizations upstream = lookupFluxerLocalizations(locale);
+      final FluxerLocalizations branded = lookupSoloCrewLocalizations(locale);
+      for (final _Message message in <_Message>[
+        (FluxerLocalizations l) => l.instanceUrlPlaceholder,
+        (FluxerLocalizations l) => l.instanceUrlHelper,
+      ]) {
+        if (input == null) {
+          expect(message(branded), message(upstream), reason: '$locale');
+        } else {
+          expect(message(branded), contains(input), reason: '$locale');
+          expect(
+            message(branded),
+            isNot(contains('fluxer.com')),
+            reason: '$locale',
+          );
+        }
       }
     }
   });
