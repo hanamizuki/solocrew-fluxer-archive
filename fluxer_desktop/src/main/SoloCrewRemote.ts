@@ -1755,9 +1755,14 @@ const KEY_DIR = 'd="$HOME/.solocrew/data/keys"';
 
 // Which of the keys named (each one isKeyName takes, so a plain file name) are there: a file, links followed,
 // as the window script tells one. No keys folder holds none; one the account can't search fails, since there
-// a key it holds would look missing and setKey would skip that Mac, which then keeps the old value.
+// a key it holds would look missing and setKey would skip that Mac, which then keeps the old value. So does
+// one inside a ~/.solocrew or data folder the account can't search, where -e can't see the keys folder at
+// all: each is checked from the top down, so the first that can't be searched fails before a -e below it can
+// mislead.
 const KEYS_ON = `${KEY_DIR}
-[ ! -e "$d" ] || { [ -d "$d" ] && [ -x "$d" ]; } || { echo "Couldn’t read the keys folder" >&2; exit 3; }
+for a in "$HOME/.solocrew" "$HOME/.solocrew/data" "$d"; do
+	[ ! -e "$a" ] || { [ -d "$a" ] && [ -x "$a" ]; } || { echo "Couldn’t read the keys folder" >&2; exit 3; }
+done
 section values
 for k in "$@"; do [ -f "$d/$k" ] && say set "$k"; done
 finish`;

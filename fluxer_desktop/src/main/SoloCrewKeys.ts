@@ -104,13 +104,25 @@ export async function removeKeyHere(paths: SoloCrewPaths, key: string): Promise<
 	await fs.rm(keyFile(paths, key), {force: true});
 }
 
-/** Key `key`'s bytes as this Mac keeps them, for copying to a device; null while this Mac doesn't hold it. */
+/**
+ * Key `key`'s bytes as this Mac keeps them, for copying to a device; null while this Mac doesn't hold it. As
+ * keysOnHere tells, a key is a file of that name, links followed: a folder or a named pipe there isn't one.
+ */
 export async function readKeyHere(paths: SoloCrewPaths, key: string): Promise<Buffer | null> {
+	// Opened without waiting, and read only when it is a file: opening a named pipe waits for something to write
+	// to it, and a device start reads its keys in the turn every key change and keyed start waits for.
+	// O_NONBLOCK changes nothing for a file's reads.
+	const handle = await fs
+		.open(keyFile(paths, key), fs.constants.O_RDONLY | fs.constants.O_NONBLOCK)
+		.catch((error: NodeJS.ErrnoException) => {
+			if (error.code === 'ENOENT') return null;
+			throw error;
+		});
+	if (handle === null) return null;
 	try {
-		return await fs.readFile(keyFile(paths, key));
-	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
-		throw error;
+		return (await handle.stat()).isFile() ? await handle.readFile() : null;
+	} finally {
+		await handle.close();
 	}
 }
 

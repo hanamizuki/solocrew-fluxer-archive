@@ -2153,10 +2153,12 @@ when it starts. A vendor can issue a key again: when every Mac is lost, the user
   state as soon as it makes the call, whatever comes back. `removeKey(key)` removes the key from this Mac and
   from every paired Mac that answers, each Mac's outcome `removed`, `unreachable` or `failed`, this Mac's
   first; the paired Macs are asked even when this Mac can't remove its file, so none that answers keeps the
-  key. Refusing a key still in use is up to the code that uses it. `keysOn(device, keys)` says, for those
-  names (100 at most), whether that Mac (`local` or a paired device) holds each (`set`, `missing`), or that
-  it is `unreachable` or `failed`, with ssh's or the script's last line. A device without a keys folder holds
-  none; one whose keys folder its account can't search is `failed` rather than missing every key, so
+  key. A key this Mac couldn't remove is still one of its keys: a start on a paired Mac that needs it copies
+  it there again, until it is removed here too. Refusing a key still in use is up to the code that uses it.
+  `keysOn(device, keys)` says, for those names (100 at most), whether that Mac (`local` or a paired device)
+  holds each (`set`, `missing`), or that it is `unreachable` or `failed`, with ssh's or the script's last
+  line. A device without a keys folder holds none; one whose account can't search its keys folder, or a
+  folder on the way there (`~/.solocrew`, its `data`), is `failed` rather than missing every key, so
   `setKey` answers `failed` there instead of skipping a Mac that may hold the old value. Setting and removing
   keys go one call at a time, outside the shared queue, and a start on a device copies its keys in the same
   turns, so neither an old value nor a key removed meanwhile comes back there.

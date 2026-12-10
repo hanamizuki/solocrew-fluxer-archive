@@ -2742,20 +2742,24 @@ describe.skipIf(!MAC)('keys on devices', () => {
 	// Root searches any folder, whatever its mode.
 	it.skipIf(AS_ROOT)('answers failed for a Mac whose keys folder its account can’t search, not missing', async () => {
 		const [studio] = await pair(STUDIO);
-		// The studio holds the key, where the new value must go: a folder it can't look in isn't one without it.
+		// The studio holds the key, where the new value must go: a folder it can't look in isn't one without it,
+		// nor is one in a ~/.solocrew/data it can't look in, where the keys folder itself looks missing.
 		mkdirSync(keysThere(STUDIO), {recursive: true});
 		writeFileSync(path.join(keysThere(STUDIO), 'EXAMPLE_KEY'), 'old value');
-		chmodSync(keysThere(STUDIO), 0o000);
-		try {
-			const failed = {outcome: 'failed', reason: 'Couldn’t read the keys folder'};
-			await expect(call(SOLOCREW_CHANNELS.setKey, 'EXAMPLE_KEY', VALUE)).resolves.toEqual([
-				{device: 'local', outcome: 'set', reason: null},
-				{device: studio.id, ...failed},
-			]);
-			await expect(call(SOLOCREW_CHANNELS.keysOn, studio.id, ['EXAMPLE_KEY'])).resolves.toEqual(failed);
-			expect(leaked()).toBe(false);
-		} finally {
-			chmodSync(keysThere(STUDIO), 0o700);
+		for (const folder of [keysThere(STUDIO), path.dirname(keysThere(STUDIO))]) {
+			const before = mode(folder);
+			chmodSync(folder, 0o000);
+			try {
+				const failed = {outcome: 'failed', reason: 'Couldn’t read the keys folder'};
+				await expect(call(SOLOCREW_CHANNELS.setKey, 'EXAMPLE_KEY', VALUE)).resolves.toEqual([
+					{device: 'local', outcome: 'set', reason: null},
+					{device: studio.id, ...failed},
+				]);
+				await expect(call(SOLOCREW_CHANNELS.keysOn, studio.id, ['EXAMPLE_KEY'])).resolves.toEqual(failed);
+				expect(leaked()).toBe(false);
+			} finally {
+				chmodSync(folder, before);
+			}
 		}
 	});
 

@@ -3,6 +3,7 @@
 // fork: the key store on this Mac and the pairs a start gets. Every folder is a scratch one: never the real
 // ~/.solocrew.
 
+import {execFileSync} from 'node:child_process';
 import {
 	existsSync,
 	linkSync,
@@ -162,6 +163,13 @@ describe('this Mac’s keys', () => {
 		await removeKeyHere(paths, 'SECOND_KEY');
 		expect(existsSync(file('SECOND_KEY'))).toBe(false);
 		await expect(keysHere(soloCrewPaths({SOLOCREW_HOME: path.join(root, 'none yet')}))).resolves.toEqual([]);
+	});
+
+	it('reads no key from a named pipe or a folder by its name, without waiting for a writer', async () => {
+		// Opening a pipe nothing writes to would wait until the test's time runs out.
+		execFileSync('mkfifo', [file('PIPE_KEY')]);
+		await expect(readKeyHere(paths, 'PIPE_KEY')).resolves.toBeNull();
+		await expect(readKeyHere(paths, 'FOLDER')).resolves.toBeNull();
 	});
 });
 
