@@ -11,25 +11,16 @@ import {isJsonRecord} from '@app/api/utils/JsonBoundaryUtils';
 import {createMiddleware} from 'hono/factory';
 
 // The server has no burst (super) reactions, so every reaction is a normal one.
-function addDiscordReactionFields(value: unknown): void {
-	if (Array.isArray(value)) {
-		for (const item of value) addDiscordReactionFields(item);
-		return;
+function addDiscordReactionFields(key: string, value: unknown): unknown {
+	if (key !== 'reactions' || !Array.isArray(value)) return value;
+	for (const reaction of value) {
+		if (!isJsonRecord(reaction) || typeof reaction.count !== 'number') continue;
+		reaction.count_details ??= {burst: 0, normal: reaction.count};
+		reaction.me ??= false;
+		reaction.me_burst ??= false;
+		reaction.burst_colors ??= [];
 	}
-	if (!isJsonRecord(value)) return;
-	for (const [key, child] of Object.entries(value)) {
-		if (key !== 'reactions' || !Array.isArray(child)) {
-			addDiscordReactionFields(child);
-			continue;
-		}
-		for (const reaction of child) {
-			if (!isJsonRecord(reaction) || typeof reaction.count !== 'number') continue;
-			reaction.count_details ??= {burst: 0, normal: reaction.count};
-			reaction.me ??= false;
-			reaction.me_burst ??= false;
-			reaction.burst_colors ??= [];
-		}
-	}
+	return value;
 }
 
 export const DiscordReactionFieldsMiddleware = createMiddleware<HonoEnv>(async (ctx, next) => {
@@ -44,10 +35,9 @@ export const DiscordReactionFieldsMiddleware = createMiddleware<HonoEnv>(async (
 	if (!text.includes('"reactions":[')) return;
 	let body: unknown;
 	try {
-		body = JSON.parse(text);
+		body = JSON.parse(text, addDiscordReactionFields);
 	} catch {
 		return;
 	}
-	addDiscordReactionFields(body);
 	ctx.res = new Response(JSON.stringify(body), res);
 });

@@ -197,13 +197,7 @@ pub fn discord_message(body: RawJson, event: String, version: Int) -> RawJson {
       // A thread's starter message refers to its source message, reactions and all.
       raw_json.field(body, "referenced_message")
       |> result.try(discord_reactions)
-      |> result.try(fn(referenced) {
-        raw_json.replace_field(
-          body,
-          key: "referenced_message",
-          value: referenced,
-        )
-      })
+      |> result.try(raw_json.replace_field(body, "referenced_message", _))
       |> result.unwrap(body)
     }
     _, _ -> body

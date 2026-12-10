@@ -114,6 +114,9 @@ These need changes on the bot's side, or aren't on this server:
   under `/v1` and `/v10` alike, and in Guild Stickers Update. So Serenity's
   `get_guild_stickers` fails on a guild with stickers, and Serenity drops Guild Stickers
   Update, keeping the stickers from the last Guild Create.
+- On the gateway, the reactions in a thread starter's `referenced_message` carry `me` for the
+  member who started the thread, in every session, so a bot can't tell from them whether it
+  reacted; reading the message over HTTP under `/v10` answers for the bot.
 - An embed refers to a file attached to the same message by the file's name as the server
   stores it, after its filename rules: runs of dots become one dot, whitespace and slashes
   become `_`, and characters such as `<>:"|?*` are dropped. An `attachment://` reference
