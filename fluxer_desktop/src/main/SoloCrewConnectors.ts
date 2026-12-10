@@ -575,13 +575,18 @@ export function stripEscapes(text: string): string {
 	return text.replace(ESCAPES, '');
 }
 
+/** `text` with each of `held` (secretsOf') taken out, the longest first, so a key that holds another goes whole. */
+const masked = (text: string, held: ReadonlyArray<string>) =>
+	[...held].sort((a, b) => b.length - a.length).reduce((line, value) => line.split(value).join('…'), text);
+
 /**
- * A line of claude's for the window or a log: any address, anything after a `?` or `#`, and what looks like a
- * secret (looksSecret's runs and UUIDs) taken out, 300 characters at most.
+ * A line of claude's for the window or a log: each of `held` (secretsOf', keys the line may echo), any
+ * address, anything after a `?` or `#`, and what looks like a secret (looksSecret's runs and UUIDs) taken
+ * out, 300 characters at most. The keys go first, as claude printed them, so the cut never leaves part of one.
  */
-export function cleanReason(text: string): string {
+export function cleanReason(text: string, held: ReadonlyArray<string> = []): string {
 	return (
-		stripEscapes(text)
+		masked(stripEscapes(text), held)
 			.replace(/\b[a-z][a-z0-9+.-]*:\/\/\S*/gi, '…')
 			.replace(/[?#].*/s, '')
 			// What looksSecret calls a secret, as a server's error may echo the token it was given.
@@ -600,7 +605,25 @@ const lastLine = (text: string) =>
 		.filter((line) => line !== '')
 		.at(-1) ?? '';
 
-const said = (result: RunResult) => cleanReason(lastLine(result.stderr) || lastLine(result.stdout));
+const said = (result: RunResult, held: ReadonlyArray<string> = []) =>
+	cleanReason(lastLine(result.stderr) || lastLine(result.stdout), held);
+
+/** The keys this Mac holds of `keys` (readKeyHere: this Mac holds every key the user set), by name. Never logged. */
+async function keysHere(paths: SoloCrewPaths, keys: ReadonlyArray<string>): Promise<Record<string, string>> {
+	const held: Record<string, string> = {};
+	for (const key of keys) {
+		const value = await readKeyHere(paths, key);
+		if (value !== null) held[key] = value.toString('utf8');
+	}
+	return held;
+}
+
+/**
+ * What a reason the window gets never shows of keys' values (keysHere'), as a server's error may echo the key
+ * it was given: each of 6 bytes or more, so a short one doesn't take ordinary words out.
+ */
+const secretsOf = (keys: Readonly<Record<string, string>>) =>
+	Object.values(keys).filter((value) => Buffer.byteLength(value) >= 6);
 
 /** A server as `claude mcp list` prints it. Its whole target, which can hold a token, never leaves this module. */
 export interface ListedServer {
@@ -629,9 +652,10 @@ function statusOf(text: string): SoloCrewConnectorStatus {
 /**
  * The servers in what `claude mcp list` printed (Claude Code 2.1.341): one line each, `<name>: <target> -
  * <status>`, before its diagnostics. An http server's target is `<url> (HTTP)`, an sse one's `<url> (SSE)`,
- * a claude.ai connector's its address, a program's its command and arguments.
+ * a claude.ai connector's its address, a program's its command and arguments. A reason never shows `held`
+ * (cleanReason's).
  */
-export function parseMcpList(stdout: string): Array<ListedServer> {
+export function parseMcpList(stdout: string, held: ReadonlyArray<string> = []): Array<ListedServer> {
 	const servers: Array<ListedServer> = [];
 	for (const line of stripEscapes(stdout).split('\n')) {
 		if (line.startsWith('MCP config diagnostics')) break;
@@ -652,7 +676,7 @@ export function parseMcpList(stdout: string): Array<ListedServer> {
 			// A program's command's file name; one whose path has a space shows its first part.
 			host: url === null ? path.basename(target.split(' ')[0] ?? '') : originOf(url),
 			status,
-			reason: status === 'failed' ? cleanReason(reason ?? '') || null : null,
+			reason: status === 'failed' ? cleanReason(reason ?? '', held) || null : null,
 		});
 	}
 	return servers;
@@ -903,17 +927,15 @@ export async function connectorsHere(
 		let listed: Array<ListedServer> = [];
 		if (await isDirectory(folder)) {
 			// With the keys its connectors need, as an agent's start has them: a server that works with its key
-			// isn't one that failed. Never logged.
-			const keys: Record<string, string> = {};
-			for (const {env, key} of await connectorStartKeys(soloCrewFolder, managed)) {
-				const value = await readKeyHere(paths, key);
-				if (value !== null) keys[env] = value.toString('utf8');
-			}
+			// isn't one that failed. Never logged, nor shown in a reason.
+			const names = (await connectorStartKeys(soloCrewFolder, managed)).map((pair) => pair.key);
+			const keys = await keysHere(paths, names);
 			const mcp = await mcpHere(paths, folder, keys);
 			if (mcp === null) return {outcome: 'failed', reason: 'Claude Code isn’t installed on this Mac'};
 			const result = await mcp(['list'], LIST_MS);
-			if (result.code !== 0) return {outcome: 'failed', reason: said(result) || 'claude mcp list failed'};
-			listed = parseMcpList(result.stdout);
+			const held = secretsOf(keys);
+			if (result.code !== 0) return {outcome: 'failed', reason: said(result, held) || 'claude mcp list failed'};
+			listed = parseMcpList(result.stdout, held);
 		}
 		const record = managed === null ? new Map() : await recordHere(path.join(folder, CONNECTOR_RECORD));
 		const servers = managed === null ? {} : await serversHere(folder);
@@ -938,17 +960,18 @@ const MCP = `mcp() {
 
 // $config's record and Claude's state file (state_path's), for index $1: in the values pass ($pass) whether
 // each is there and what it is, in the texts pass each in base64. The state file is read only when $want is
-// 1 or the record is there. Each is read only while it is a file, never through a link at the record.
+// 1 or anything is at the record's path. Each is read only while it is a file, never through a link at the
+// record.
 const FILES = `files() {
 	r="$config/${CONNECTOR_RECORD}" w=$want
-	[ -f "$r" ] && [ ! -L "$r" ] && w=1
+	{ [ -e "$r" ] || [ -L "$r" ]; } && w=1
 	[ "$w" = 1 ] || return 0
 	state_path
 	if [ "$pass" = values ]; then
-		# One it can't read is said so: never taken for no record, which a write would put in its place.
-		if [ -f "$r" ] && [ ! -L "$r" ]; then
-			if [ -r "$r" ]; then say "record:$1" 1; else say "record:$1" unreadable; fi
-		fi
+		# Anything there but a file it can read (a link, a folder, one it may not read) is said so: never taken
+		# for no record, which would make the app's servers the user's and a write put one in its place.
+		if [ -f "$r" ] && [ ! -L "$r" ] && [ -r "$r" ]; then say "record:$1" 1
+		elif [ -e "$r" ] || [ -L "$r" ]; then say "record:$1" unreadable; fi
 		if [ ! -e "$state" ] && [ ! -L "$state" ]; then say "state:$1" missing
 		elif [ -f "$s" ] && [ ! -L "$s" ]; then say "state:$1" file
 		else say "state:$1" other; fi
@@ -1048,8 +1071,9 @@ finish`;
 // One config's servers (`claude mcp list` in the neutral folder, in base64, with its status), for one the
 // device offers or one of its agents uses (the values after the fourth); whether it is a config the app
 // manages there (harness/claude/<name>, that very folder or not there yet), and for one, its files. claude
-// lists them with the keys its connectors need ($keys, their names), from the key store's files there, as an
-// agent's start has them: never printed.
+// lists a managed one with the keys its connectors need ($keys, their names), from the key store's files
+// there, as an agent's start has them: never printed, and never for another config, a link by a managed
+// config's name among them.
 const LIST_CONNECTORS = `config=$1 probe=$2 brew_dirs=$3 keys=$4; shift 4
 h="$HOME/SoloCrew/harness/claude" root="$HOME/SoloCrew"
 ${KNOWN_CONFIG}
@@ -1074,7 +1098,7 @@ if [ -n "$claude" ] && [ -d "$config" ]; then
 	# Every server's whole address is in it: it goes however the script ends.
 	trap 'rm -f "$o"' EXIT
 	trap 'exit 3' HUP PIPE TERM
-	for k in $keys; do
+	[ "$want" = 1 ] && for k in $keys; do
 		f="$HOME/.solocrew/data/keys/$k"
 		[ -f "$f" ] && [ ! -L "$f" ] && v=$(cat "$f") && export "$k=$v"
 	done
@@ -1092,8 +1116,8 @@ const decoded = (answer: Answered, section: string) =>
 	Buffer.from(answer.sections.get(section) ?? '', 'base64').toString('utf8');
 
 /**
- * A config's record and servers there as FILES said them: `record` null when it is there but can't be read,
- * `servers` null when its state file can't be read.
+ * A config's record and servers there as FILES said them: `record` null when anything but a file it can read
+ * is at its path (a link, say), `servers` null when its state file can't be read.
  */
 function filesThere(
 	answer: Answered,
@@ -1141,7 +1165,11 @@ export function applyConnectorsOnDevice(
 		let reason: string | null = null;
 		const lists: Array<NamedList> = [];
 		for (const name of names) {
-			const {list} = await readListFile(soloCrewFolder, name);
+			// A list that can't be read (one it may not open, say) is that name's failure alone: the rest apply.
+			const {list} = await readListFile(soloCrewFolder, name).catch((error: unknown) => {
+				logger.warn('Couldn’t read a config’s connectors', {config: name, reason: errorMessage(error)});
+				return {list: null};
+			});
 			if (list === null) reason ??= `${name}: ${unreadable(name)}`;
 			else if (list.connectors.length > 0 || recorded.has(name) || gaveRecord.has(recordKey(device, name))) {
 				lists.push({name, ...list});
@@ -1219,22 +1247,26 @@ export async function connectorsOnDevice(
 	recorded: ReadonlyArray<string>,
 ): Promise<SoloCrewConnectors> {
 	const keys = (await connectorStartKeys(soloCrewFolder, managedNameThere(folder))).map((pair) => pair.key);
+	// The device holds copies of this Mac's keys: what this Mac holds is what a reason never shows.
+	const held = secretsOf(await keysHere(paths, keys));
 	const values = [folder, PROBE_SCRIPT, DEVICE_SETTING.brewDirs, keys.join(' '), ...recorded];
 	const answer = await askDevice(tools, paths, device, LIST_CONNECTORS, values, LIST_MS);
-	if (!answer.ok) return {outcome: answer.unreachable ? 'unreachable' : 'failed', reason: answer.reason};
+	if (!answer.ok) {
+		return {outcome: answer.unreachable ? 'unreachable' : 'failed', reason: masked(answer.reason, held)};
+	}
 	if (answer.values.has('unknown')) throw new Error('Unknown Claude config');
 	if (firstOf(answer, 'claude') === '')
 		return {outcome: 'failed', reason: `Claude Code isn’t installed on ${device.name}`};
 	const output = decoded(answer, 'list');
 	if (answer.values.has('listed') && firstOf(answer, 'listed') !== '0') {
-		return {outcome: 'failed', reason: cleanReason(lastLine(output)) || 'claude mcp list failed'};
+		return {outcome: 'failed', reason: cleanReason(lastLine(output), held) || 'claude mcp list failed'};
 	}
 	const managed = firstOf(answer, 'managed');
 	const name = isConfigName(managed) ? managed : null;
 	const {record, servers} = name === null ? {record: new Map<string, string>(), servers: {}} : filesThere(answer, 0);
 	if (record === null) return {outcome: 'failed', reason: 'Its record can’t be read'};
 	if (servers === null) return {outcome: 'failed', reason: 'Its Claude state file can’t be read'};
-	const listed = parseMcpList(output);
+	const listed = parseMcpList(output, held);
 	return connectorsFrom(device.id, folder, soloCrewFolder, name, listed, record, servers);
 }
 
@@ -1273,7 +1305,11 @@ async function changeList(
 	return {outcome: 'saved', applied: await apply(name)};
 }
 
-const hasName = (list: List, name: string) => list.connectors.some((other) => fold(other.name) === fold(name));
+/** Whether a list file's entry, one the list takes or one it skips, has the name `name` (ignoring case). */
+const isNamed = (entry: unknown, name: string): entry is {readonly name: string} =>
+	isPlainRecord(entry) && typeof entry.name === 'string' && fold(entry.name) === fold(name);
+// An entry skipped (for breaking a rule) has its name still: a second entry by it is never added.
+const hasName = (list: List, name: string) => list.entries.some((entry) => isNamed(entry, name));
 
 /** Claude Code's entry for a server (as mcpServers or a pasted JSON holds it) as a list's entry, or why not. */
 function fromClaudeEntry(name: string, entry: unknown): Record<string, unknown> | string {
@@ -1368,7 +1404,9 @@ export function shellWords(line: string): Array<string> | null {
 /**
  * One `claude mcp add [options] <name> <commandOrUrl> [args…]` line, read as Claude Code reads it, as a
  * list's entry, or why not: -t/--transport, -e/--env KEY=value, -H/--header "Name: value", -s/--scope
- * (ignored: the app writes user scope), and -- before a program and its own flags.
+ * (ignored: the app writes user scope), and -- before a program and its own flags. -e and -H, given their
+ * value as the next word, take each word after it up to the next option or --, as Claude Code 2.1.341's do,
+ * each refused unless it is KEY=value or "Name: value": `-e A=1 one -- npx x` gives one as a variable.
  */
 function fromAddLine(text: string): Record<string, unknown> | string {
 	const words = shellWords(text);
@@ -1380,12 +1418,33 @@ function fromAddLine(text: string): Record<string, unknown> | string {
 	const headers: Array<[string, string]> = [];
 	const positional: Array<string> = [];
 	let rest: Array<string> = [];
+	// What -e and -H take, or why not.
+	const variable = (pair: string) => {
+		const split = pair.indexOf('=');
+		if (split < 1) return `${pair.slice(0, 100) || '-e'} isn’t KEY=value`;
+		env.push([pair.slice(0, split), pair.slice(split + 1)]);
+		return null;
+	};
+	const header = (line: string) => {
+		const split = line.indexOf(':');
+		if (split < 1) return `${line.slice(0, 100) || '-H'} isn’t "Name: value"`;
+		headers.push([line.slice(0, split).trim(), line.slice(split + 1).trim()]);
+		return null;
+	};
+	// The -e or -H whose words are still being taken.
+	let taking: typeof variable | null = null;
 	for (let at = 3; at < words.length; at += 1) {
 		const word = words[at];
 		if (word === '--') {
 			rest = words.slice(at + 1);
 			break;
 		}
+		if (taking !== null && !word.startsWith('-')) {
+			const refused = taking(word);
+			if (refused !== null) return refused;
+			continue;
+		}
+		taking = null;
 		const equals = word.startsWith('--') ? word.indexOf('=') : -1;
 		const flag = equals === -1 ? word : word.slice(0, equals);
 		const value = () => (equals === -1 ? words[(at += 1)] : word.slice(equals + 1));
@@ -1395,16 +1454,12 @@ function fromAddLine(text: string): Record<string, unknown> | string {
 				return `${transport || 'That'} isn’t a transport Claude Code takes`;
 		} else if (flag === '-s' || flag === '--scope') {
 			value();
-		} else if (flag === '-e' || flag === '--env') {
-			const pair = value() ?? '';
-			const split = pair.indexOf('=');
-			if (split < 1) return `${pair.slice(0, 100) || '-e'} isn’t KEY=value`;
-			env.push([pair.slice(0, split), pair.slice(split + 1)]);
-		} else if (flag === '-H' || flag === '--header') {
-			const header = value() ?? '';
-			const split = header.indexOf(':');
-			if (split < 1) return `${header.slice(0, 100) || '-H'} isn’t "Name: value"`;
-			headers.push([header.slice(0, split).trim(), header.slice(split + 1).trim()]);
+		} else if (flag === '-e' || flag === '--env' || flag === '-H' || flag === '--header') {
+			const take = flag === '-e' || flag === '--env' ? variable : header;
+			const refused = take(value() ?? '');
+			if (refused !== null) return refused;
+			// --env=A=1 is one value, as Claude Code takes it.
+			if (equals === -1) taking = take;
 		} else if (word.startsWith('-')) {
 			return `SoloCrew doesn’t take ${flag.replace(/=.*/s, '').slice(0, 40)} in a claude mcp add line`;
 		} else {
@@ -1547,10 +1602,8 @@ export function removeConnector(
 			name,
 			(list) => {
 				// Among the file's entries, so one skipped for breaking a rule (its server held as it is) can go too.
-				const named = (entry: unknown) =>
-					isPlainRecord(entry) && typeof entry.name === 'string' && fold(entry.name) === fold(connector);
-				return list.entries.some(named)
-					? list.entries.filter((entry) => !named(entry))
+				return hasName(list, connector)
+					? list.entries.filter((entry) => !isNamed(entry, connector))
 					: 'That connector isn’t in the list';
 			},
 			apply,
@@ -1579,8 +1632,9 @@ export type AdoptFrom =
 /**
  * "Let SoloCrew manage it": a server of the user's own in a managed config, copied into its name's list as
  * it is, then recorded as the app's on that Mac, with the fingerprint of what is there, then applied. Refused
- * for a value of its own (synced with the list, it would be a secret in git) and for a name the list has with
- * another server; with this very server (adopted before, its record not written then) it is recorded now.
+ * for a value of its own (synced with the list, it would be a secret in git) and for a name an entry of the
+ * list has (one the list skips too) with another server; with this very server (adopted before, its record
+ * not written then) it is recorded now.
  */
 export async function adoptConnector(
 	soloCrewFolder: string,
@@ -1641,13 +1695,13 @@ export async function adoptConnector(
 			name,
 			(list) => {
 				const same = list.connectors.find((other) => fold(other.name) === fold(server));
-				if (same === undefined) {
-					return overBudget([...list.connectors, connector]) ? TOO_MANY_KEYS : [...list.entries, connector];
-				}
 				// This very server, by its very name (another case is another server to Claude Code), adopted
 				// before and its record not written then: recorded now.
-				const again = same.name === server && canonical(claudeForm(same)) === form;
-				return again ? list.entries : `The list has ${same.name} already`;
+				if (same !== undefined && same.name === server && canonical(claudeForm(same)) === form) return list.entries;
+				// Any other entry by that name, one the list skips too.
+				const taken = list.entries.find((entry) => isNamed(entry, server));
+				if (isNamed(taken, server)) return `The list has ${taken.name} already`;
+				return overBudget([...list.connectors, connector]) ? TOO_MANY_KEYS : [...list.entries, connector];
 			},
 			apply,
 			() => recordThere(fingerprintOf(servers[server])),
@@ -1706,12 +1760,13 @@ export function isCallback(url: URL, authorization: Authorization): boolean {
 // claude prints passes for it. claude's terminal reads without the line discipline's limit (-icanon), or a
 // redirect line of over 1024 bytes would wait there for good. With the keys its config's connectors need, as
 // an agent's start has them (an address can name its tenant with one): on this Mac in the environment it is
-// given, on a device from the key store's files there ($keys, their names), never printed. Values: the config,
+// given, on a device from the key store's files there ($keys, their names), never printed, and only for that
+// very managed folder there (PRELUDE's inside: a link by a managed config's name gets none). Values: the config,
 // the server, the nonce, then on this Mac its claude, PATH and neutral folder (empty on a device, which finds
 // them as its other scripts do), the tool search's, the keys' names, and the configs its agents use.
 const LOGIN = String.raw`config=$1 name=$2 nonce=$3 claude=$4 search=$5 d=$6 probe=$7 brew_dirs=$8 keys=$9; shift 9
 {
-	h="$HOME/SoloCrew/harness/claude"
+	h="$HOME/SoloCrew/harness/claude" root="$HOME/SoloCrew"
 	${KNOWN_CONFIG}
 	[ $known = 1 ] || { echo 'Unknown Claude config' >&2; exit 3; }
 	[ -d "$config" ] || { echo 'That Claude config isn’t there yet' >&2; exit 3; }
@@ -1719,7 +1774,8 @@ const LOGIN = String.raw`config=$1 name=$2 nonce=$3 claude=$4 search=$5 d=$6 pro
 		search=$(tools_path); claude=$(find_tool claude) || { echo 'Claude Code isn’t installed there' >&2; exit 3; }
 	fi
 	[ -n "$d" ] || { ${NEUTRAL}; }
-	for k in $keys; do
+	# inside sets r, f and kept, all set again before they are read.
+	inside "$config" && [ "$kept" = "$config" ] && for k in $keys; do
 		f="$HOME/.solocrew/data/keys/$k"
 		[ -f "$f" ] && [ ! -L "$f" ] && v=$(cat "$f") && export "$k=$v"
 	done
@@ -1840,9 +1896,16 @@ async function listenFor(login: Login, authorization: Authorization): Promise<bo
 
 /**
  * Starts a sign-in: its script on `child`'s standard input, kept open; answers once claude says where to sign
- * in. On a device (`remote`) this Mac listens for the browser's redirect, to hand it on.
+ * in. On a device (`remote`) this Mac listens for the browser's redirect, to hand it on. Why it failed never
+ * shows `held` (secretsOf', the keys it was given).
  */
-function begin(key: string, remote: boolean, start: () => ChildProcess, values: (nonce: string) => Array<string>) {
+function begin(
+	key: string,
+	remote: boolean,
+	start: () => ChildProcess,
+	values: (nonce: string) => Array<string>,
+	held: ReadonlyArray<string>,
+) {
 	if ([...logins.values()].some((login) => login.key === key && login.status.state === 'waiting')) {
 		return Promise.reject(new Error('A sign-in for this config is under way; cancel it first'));
 	}
@@ -1899,7 +1962,7 @@ function begin(key: string, remote: boolean, start: () => ChildProcess, values: 
 				clearTimeout(waited);
 				const code = Number(ended[1]);
 				if (code === 0 && login.authorization !== null) end(login, 'signed-in', null);
-				else fail(cleanReason(lastLine(output.slice(0, ended.index))) || `claude ended with ${code}`);
+				else fail(cleanReason(lastLine(output.slice(0, ended.index)), held) || `claude ended with ${code}`);
 			}
 		});
 		child.stderr?.setEncoding('utf8');
@@ -1910,7 +1973,7 @@ function begin(key: string, remote: boolean, start: () => ChildProcess, values: 
 		child.on('close', () => {
 			clearTimeout(waited);
 			output = '';
-			fail(cleanReason(lastLine(errors)) || 'The sign-in ended before Claude Code finished it');
+			fail(cleanReason(lastLine(errors), held) || 'The sign-in ended before Claude Code finished it');
 		});
 	});
 }
@@ -1935,15 +1998,13 @@ export async function startLoginHere(
 	const scriptEnv: NodeJS.ProcessEnv = Object.fromEntries(
 		Object.entries(env).filter(([key]) => !key.startsWith('BASH_FUNC_') && !shell.includes(key)),
 	);
-	for (const key of keys) {
-		const value = await readKeyHere(paths, key);
-		if (value !== null) scriptEnv[key] = value.toString('utf8');
-	}
+	const held = await keysHere(paths, keys);
 	return begin(
 		`${THIS_MAC}\n${config}`,
 		false,
-		() => spawn('/bin/sh', ['-s'], {env: scriptEnv, stdio: 'pipe'}),
+		() => spawn('/bin/sh', ['-s'], {env: {...scriptEnv, ...held}, stdio: 'pipe'}),
 		(nonce) => [config, server, nonce, claude, env.PATH ?? '', neutral, '', '', '', config],
+		secretsOf(held),
 	);
 }
 
@@ -1951,7 +2012,7 @@ export async function startLoginHere(
  * A sign-in to `server` of a config on a device, over a long ssh. `recorded`: its agents' configs there;
  * `keys`: its connectors' keys (connectorStartKeys), exported there from the key store's files the device holds.
  */
-export function startLoginOnDevice(
+export async function startLoginOnDevice(
 	tools: DeviceTools,
 	paths: SoloCrewPaths,
 	device: SoloCrewDeviceRecord,
@@ -1963,11 +2024,14 @@ export function startLoginOnDevice(
 	// Minutes long: a connection that dropped ends it within a minute, rather than when the sign-in expires.
 	const alive = ['-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=4'];
 	const args = [...alive, ...sshArgs(paths, device, {key: deviceKey(paths, device.id)}, DEVICE_SHELL)];
+	// The device holds copies of this Mac's keys: what this Mac holds is what a reason never shows.
+	const held = secretsOf(await keysHere(paths, keys));
 	return begin(
 		`${device.id}\n${config}`,
 		true,
 		() => spawn(tools.ssh, args, {stdio: 'pipe'}),
 		(nonce) => [config, server, nonce, '', '', '', PROBE_SCRIPT, DEVICE_SETTING.brewDirs, keys.join(' '), ...recorded],
+		held,
 	);
 }
 

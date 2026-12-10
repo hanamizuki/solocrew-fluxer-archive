@@ -2820,7 +2820,8 @@ as Figma lets only known clients like Claude Code sign in. Only Claude Code's us
   add claude says failed, or that timed out, whose server is there after all with that fingerprint, as
   claude may die after it wrote, is the app's and done; a device's script can't tell, so there such a
   server is left the user's), and runs only
-  once that record is saved (a record that can't be written, a folder in its place say, adds nothing),
+  once that record is saved (a record that can't be written, in a folder it may not write in say, adds
+  nothing),
   and what couldn't be removed stays the app's, its replacement not added over it (that would fail as a
   duplicate and take its fingerprint away), so the next apply tries again. On this Mac a server is looked at again just before it is removed: one the user changed
   meanwhile is theirs, left there (with any replacement of it) and taken off the record; a device's script
@@ -2831,43 +2832,48 @@ as Figma lets only known clients like Claude Code sign in. Only Claude Code's us
   `~/.solocrew/data/connector-check/` (0700), never an agent's folder: Claude Code doesn't trust it, so it
   starts no server's program to check it. Nothing runs, and nothing beyond the list and the record is
   read, for a name without connectors where the app wrote none. On a device the configs' read script says
-  which managed configs have a record there, and this Mac remembers the ones it gave one (that read comes
+  which managed configs have anything at the record's path there, and this Mac remembers the ones it gave one (that read comes
   before the device's turn, so an apply there just before it isn't missed; another Mac's still can be,
   until its next apply), so such a name costs no other SSH; for the rest one fixed
   script reads each record and state file, this Mac decides with the same code, and a second makes the
   changes and writes the records, with names, JSON and fingerprints only as its values; a record left
   empty is taken away, and a config whose record is a link, or that isn't that very folder of the SoloCrew
   folder there any more when the second script runs, is left as it is, none of its steps run (the apply
-  fails, saying so). A record there that can't be read is never taken for none (a write would then put one
-  without the app's servers in its place): this Mac plans nothing for that config, and the apply, a
-  reading and an adoption fail, saying so. Only a config that is that very folder of the SoloCrew folder
+  fails, saying so). A record there that can't be read, which anything at its path but a file the script
+  may read is (a link, a folder), is never taken for none (the app's servers would then be the user's, and a
+  write would put a record without them in its place): this Mac plans nothing for that config, even one
+  whose list is emptied, and the apply, a reading and an adoption fail, saying so. Only a config that is that very folder of the SoloCrew folder
   there is read at all.
   On this Mac too a record that is a link, or not a file, is never read or written through: the apply, a
   reading and an adoption fail, saying so, before claude runs. A config's writes take
   turns in this Mac: this Mac's by the config folder, a device's by the device (the lists read in that
-  turn too, so an apply that waited writes them as they are then), and an adoption reads the record again
+  turn too, so an apply that waited writes them as they are then; one that can't be read fails its name
+  alone), and an adoption reads the record again
   in its turn before it adds to it.
 - Keys at a start: an agent's start, or a Steward's, this Mac's or a device's, gets the keys its config's
   connectors need from the key store (see Keys), each in the variable of its name, where Claude Code reads
   `${NAME}`: those of the list of the config name the app manages (on this Mac, a config that is that very
-  folder of the SoloCrew folder's `harness/claude/`, links resolved and its name compared ignoring case, so
-  a folder a volume that ignores case spells otherwise is that config and a link by its name to another
-  folder isn't; on a device, by the path's shape), and only the variables a start may hand a key in, a
+  folder of the SoloCrew folder's `harness/claude/`, never a link, its name compared ignoring case, so a
+  folder a volume that ignores case spells otherwise is that config, and a link by its name isn't, not even
+  one to that config spelled otherwise on a volume that minds case; on a device, by the path's shape), and only the variables a start may hand a key in, a
   connector's `${HOME}` being the start's own. A sign-in gets its keys the same way. A list that can't be
   read gives none, and so does one whose keys are more than a start takes (1 KB of `NAME=NAME` pairs, see
   Keys), which the reading reports among what of the list was skipped; a start never fails for it.
 - Reading (`connectors(device, config)`), for one config a Mac offers, managed or not, from `claude mcp
   list` run as above (90 seconds at most), with the keys its connectors need that Mac holds in the key
   store (see Keys) in claude's environment, as an agent's start has them, so a server that works with its
-  key isn't reported as failing (on a device each is read from its file there, never through a link, and
-  never printed): `listed`, with each server Claude Code sees there, its `name`,
+  key isn't reported as failing (on a device each is read from its file there, never through a link, never
+  printed, and only for that very managed folder there, never a link by a managed config's name): `listed`, with each server Claude Code sees there, its `name`,
   its `source` (`solocrew`: the app's, as above, in the list or taken off it and not yet removed there;
   `user`: a user-scope server of the user's own; `plugin`, with the plugin's name; `claude.ai`), its
   `transport`, its `host` (an http or sse
   server's scheme and host alone, a program's command's file name alone: a whole address can hold a token,
   as one claude.ai connector's path does) and its `status` (`connected`, `needs-sign-in`, `failed` with the
-  reason, any address, anything after a `?` or `#`, and what looks like a secret (a UUID, or a run of 20
-  or more letters and digits with both) taken out, 300 characters at most, `not-checked` or
+  reason, any address, anything after a `?` or `#`, what looks like a secret (a UUID, or a run of 20 or
+  more letters and digits with both), and the value of each key its connectors need that this Mac holds
+  (this Mac holds every key the user set, and a device copies of them; those of 6 bytes or more, so a
+  short one takes no ordinary word out), as a server's error may echo the key it was given, taken out, 300
+  characters at most, `not-checked` or
   `pending-approval`; a status SoloCrew doesn't know is `failed`, with it as the reason); for a managed
   config, the list's connectors with their state there, `written`,
   `conflict` or `missing` (not written yet, or written as the list had it before: an apply writes it), and
@@ -2877,12 +2883,14 @@ as Figma lets only known clients like Claude Code sign in. Only Claude Code's us
   never run: an `https` address (an http server named after its host unless a name is given); a JSON server
   entry in Claude Code's `mcpServers` form, `{"name": {…}}`, `{"mcpServers": {"name": {…}}}` (one server)
   or a bare entry with a name (one whose `type`, `url` or `command` is text: a server can be named `type`);
-  or one `claude mcp add …` line, with `-t`/`--transport`, `-e KEY=value`,
-  `-H "Name: value"`, `-s` (ignored), `--` before a program and its own flags, and shell quotes, backslashes
+  or one `claude mcp add …` line, with `-t`/`--transport`, `-e KEY=value…`,
+  `-H "Name: value"…` (each, given its value as the next word, takes every word after it up to the next
+  option or `--`, as Claude Code's do, each refused unless it is `KEY=value` or `Name: value`, so
+  `-e A=1 one -- npx x` is refused, as Claude Code refuses it), `-s` (ignored), `--` before a program and its own flags, and shell quotes, backslashes
   and line continuations, anything else (another option, a substitution, a second command, on that line or
   a later one: only blank lines and comments may follow) refused. A
-  setting the list doesn't keep (an `oauth`, say) is refused rather than lost. Refused too: a name the list
-  has, ignoring case; an address that a config of that name, in this SoloCrew folder on this Mac or a
+  setting the list doesn't keep (an `oauth`, say) is refused rather than lost. Refused too: a name an entry
+  of the list has, ignoring case, one the list skips for breaking a rule too; an address that a config of that name, in this SoloCrew folder on this Mac or a
   device still paired, reaches already from a plugin or claude.ai, as the app last read it, a trailing `/`
   ignored; a value of its own in a header or variable; and one whose keys would make the list's more than a
   start takes (1 KB of `NAME=NAME` pairs). Then the
@@ -2892,8 +2900,8 @@ as Figma lets only known clients like Claude Code sign in. Only Claude Code's us
   each config it reaches, and one it can't reach loses it at its next apply. `adoptConnector(device,
   config, server)`, "Let SoloCrew manage it", copies a `user` server of a managed config into the list as it
   is, then records it there as the app's, with the fingerprint of what is there, then applies the name;
-  refused for a value of its own (synced with the list, it would be a secret in git), for a name the list
-  has with another server, or by that name in another case (another server to Claude Code), for keys that
+  refused for a value of its own (synced with the list, it would be a secret in git), for a name an entry
+  of the list has (one it skips too) with another server, or by that name in another case (another server to Claude Code), for keys that
   would make the list's more than a start takes, and for a server the app manages there already. With this very server by its very name in the list already
   (adopted before, its record not written then) it is recorded now; a record that can't be
   written answers `refused`, saying so, the list keeping the server, and adopting it again records it. On
@@ -2907,7 +2915,7 @@ as Figma lets only known clients like Claude Code sign in. Only Claude Code's us
   (an address can name its tenant with one; never printed or logged): on this Mac with `/bin/sh` reading a
   fixed script (without the app's exported shell functions and shell settings), on a device as a fixed
   script over a long SSH (which notices a dropped connection within a minute), the keys exported there from
-  the key store's files, never through a link. What comes
+  the key store's files, never through a link, and only for that very managed folder there. What comes
   on its standard input after the script goes to claude, through a pipe (`script` refuses a socket, and a
   FIFO is one on macOS), and nothing else in the script, or the shell, ever reads it; when it ends, claude
   is ended, and so it is after 10 minutes there whatever happens to the connection (the script's shell
@@ -2927,7 +2935,7 @@ as Figma lets only known clients like Claude Code sign in. Only Claude Code's us
   after authorizing; `pasteConnectorLogin(loginId, url)` writes it after the same checks (`http`, that port,
   `/callback`, that state, no control character). `connectorLoginStatus(loginId)` says `waiting`,
   `signed-in` (claude ended well; the window then reads the connectors again), `failed` (claude's last
-  line, cleaned as a reason is, or ssh's), `cancelled` or `expired` (10 minutes);
+  line, cleaned as a reason is, the keys it was given taken out too, or ssh's), `cancelled` or `expired` (10 minutes);
   `cancelConnectorLogin(loginId)` ends it. When a sign-in ends, its listeners close, its input ends and its
   process is killed if it lingers; 10 minutes later it is forgotten.
 - Never logged: a sign-in's address (its `state` and `code_challenge`), the redirect that comes back (its

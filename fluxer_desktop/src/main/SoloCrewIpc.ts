@@ -1740,7 +1740,7 @@ function registerConnectorHandlers(): void {
 	addStartKeys(async (start) => {
 		try {
 			const config = await readSoloCrewConfig(soloCrewPaths());
-			// This Mac's managed config itself (a case alias of its folder is it; a link to another config isn't);
+			// This Mac's managed config itself (a case alias of its folder is it; a link never is);
 			// a device's by its path's shape.
 			// ponytail: a link there by a managed config's name gets that name's keys; telling would cost an SSH
 			// round trip per start.

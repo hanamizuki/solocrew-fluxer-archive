@@ -597,15 +597,17 @@ export async function changeHere(changes: ReadonlyArray<ConfigChange>): Promise<
 
 /**
  * The name of the Claude config this Mac manages in `folder`, or null for one it doesn't: that very folder of
- * the SoloCrew folder's harness/claude/, links resolved (a link to another config, or out of the SoloCrew
- * folder, isn't it), its name compared ignoring case, as a volume that ignores case may spell the folder
- * otherwise than the path a config records; one not there yet is, as managedHere says. Writes keep
- * managedHere's exact check.
+ * the SoloCrew folder's harness/claude/, never a link (to another config, to that one spelled otherwise on a
+ * volume that minds case, or out of the SoloCrew folder), its name compared ignoring case, as a volume that
+ * ignores case may spell the folder otherwise than the path a config records; one not there yet is, as
+ * managedHere says. Writes keep managedHere's exact check.
  */
 export async function managedConfigName(config: SoloCrewConfig, folder: string): Promise<string | null> {
 	const shaped = managedName(config.workspace, folder);
 	if (shaped === null) return null;
-	if ((await fs.lstat(folder).catch(() => null)) === null) return shaped;
+	const stats = await fs.lstat(folder).catch(() => null);
+	if (stats === null) return shaped;
+	if (stats.isSymbolicLink()) return null;
 	const inside = await folderInside(config.workspace, folder);
 	const own = path.join(harnessFolder(config.workspace, 'claude'), shaped);
 	return inside !== null && fold(inside) === fold(own) ? shaped : null;
@@ -750,9 +752,9 @@ for p in ${SOLOCREW_PLATFORMS.join(' ')}; do
 		[ -n "$c" ] || c=$(now "$f")
 		case $c in missing | other | elsewhere) say "$p:$n" "$c" ;; *) say "$p:$n" "$c$tab$(stat -f %Lp "$f")" ;; esac
 		own "$d" "$s" && say linkable "$p:$n"
-		# fork: whether the app wrote connectors into a Claude config there, so a name without a list costs no
-		# other read.
-		[ "$p" = claude ] && [ -f "$d/${CONNECTOR_RECORD}" ] && say connectors "$n"
+		# fork: whether anything is at the connectors' record of a Claude config there (one the app wrote, or a
+		# link or folder the connectors' read says it can't read), so a name without a list costs no other read.
+		[ "$p" = claude ] && { [ -e "$d/${CONNECTOR_RECORD}" ] || [ -L "$d/${CONNECTOR_RECORD}" ]; } && say connectors "$n"
 	done
 done
 seen=

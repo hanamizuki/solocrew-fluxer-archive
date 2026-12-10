@@ -286,6 +286,22 @@ describe('reading what is added', () => {
 			command: 'npx',
 			args: ['some mcp', 'two words', "it's"],
 		});
+		// -e and -H take each word after their value up to the next option or --, as Claude Code's do.
+		expect(parsed(`claude mcp add two -e 'A_KEY=${key('A_KEY')}' 'B_KEY=${key('B_KEY')}' -- /bin/echo hi`)).toEqual({
+			name: 'two',
+			transport: 'stdio',
+			command: '/bin/echo',
+			args: ['hi'],
+			env: {A_KEY: key('A_KEY'), B_KEY: key('B_KEY')},
+		});
+		expect(
+			parsed(`claude mcp add -t http four https://example.com/mcp -H "X-A: ${key('A_KEY')}" "X-B: ${key('B_KEY')}"`),
+		).toEqual({
+			name: 'four',
+			transport: 'http',
+			url: 'https://example.com/mcp',
+			headers: {'X-A': key('A_KEY'), 'X-B': key('B_KEY')},
+		});
 	});
 
 	it('refuses a line that is anything else', () => {
@@ -302,6 +318,13 @@ describe('reading what is added', () => {
 		expect(parsed('claude mcp add --transport ws x wss://x.example.com')).toMatch(/isn’t a transport/);
 		expect(parsed('claude mcp add -- npx -y some-mcp')).toMatch(/needs a name/);
 		expect(parsed('claude mcp add files npx -y some-mcp')).toMatch(/doesn’t take -y/);
+		// The name taken as one more variable or header, which Claude Code refuses too.
+		expect(parsed(`claude mcp add -e 'A_KEY=${key('A_KEY')}' 'B_KEY=${key('B_KEY')}' one -- /bin/echo hi`)).toBe(
+			'one isn’t KEY=value',
+		);
+		expect(
+			parsed(`claude mcp add -t http -H "X-A: ${key('A_KEY')}" "X-B: ${key('B_KEY')}" five https://example.com/mcp`),
+		).toBe('five isn’t "Name: value"');
 		expect(parsed('claude mcp add plugin:x https://x.example.com')).toMatch(/needs a name of 1 to 64/);
 		expect(parsed('rm -rf ~')).toMatch(/Give an https address/);
 		expect(shellWords('a \'b c\' "d\\"e" f\\ g # h')).toEqual(['a', 'b c', 'd"e', 'f g']);
@@ -675,6 +698,11 @@ describe('reading claude mcp list', () => {
 		expect(cleanReason('internationalization failed')).toBe('internationalization failed');
 		expect(cleanReason('\u001b[31mred\u001b[39m\r\n')).toBe('red');
 		expect(cleanReason('x'.repeat(400))).toHaveLength(300);
+		// The keys it was given, the longest first, and before the cut, which would leave part of one.
+		expect(cleanReason('Key pass-word-42 or pass-word-42-long refused', ['pass-word-42', 'pass-word-42-long'])).toBe(
+			'Key … or … refused',
+		);
+		expect(cleanReason(`${'x '.repeat(148)}pass-word-42`, ['pass-word-42'])).not.toContain('pass');
 		expect(stripEscapes('\u001b]8;;https://a.example.com\u0007text\u001b]8;;\u0007 \u001b[94mblue\u001b[39m\r')).toBe(
 			'text blue',
 		);
@@ -981,12 +1009,20 @@ describe('the keys a start gets', () => {
 });
 
 describe('reading a config’s connectors on this Mac', () => {
-	it('lists them with the keys this Mac holds for its connectors, as an agent’s start has them', async () => {
+	it('lists them with the keys this Mac holds for its connectors, as an agent’s start has them, never showing one', async () => {
 		list('builder', [SENTRY, {...FIGMA, headers: {Authorization: `Bearer ${key('FIGMA_TOKEN')}`}}]);
-		const folder = config('builder');
+		const folder = config('builder', {sentry: {type: 'http', url: SENTRY.url, headers: SENTRY.headers}});
 		await setKeyHere(paths, 'SENTRY_TOKEN', 'the-sentry-value');
 		writeFileSync(path.join(folder, 'test-mcp-env.json'), JSON.stringify(['SENTRY_TOKEN', 'FIGMA_TOKEN']));
-		await expect(connectorsHere(paths, soloCrew, folder, 'builder')).resolves.toMatchObject({outcome: 'listed'});
+		// A server's error that echoes the key it was given.
+		writeFileSync(
+			path.join(folder, 'test-mcp-status.json'),
+			JSON.stringify({sentry: '✘ Failed to connect — HTTP 401: the-sentry-value was refused'}),
+		);
+		await expect(connectorsHere(paths, soloCrew, folder, 'builder')).resolves.toMatchObject({
+			outcome: 'listed',
+			servers: [expect.objectContaining({name: 'sentry', status: 'failed', reason: 'HTTP 401: … was refused'})],
+		});
 		expect(readFileSync(path.join(folder, 'test-mcp-env-seen.jsonl'), 'utf8')).toBe(
 			`${JSON.stringify({SENTRY_TOKEN: true, FIGMA_TOKEN: false})}\n`,
 		);
@@ -1165,6 +1201,24 @@ describe('changing a list', () => {
 		});
 	});
 
+	it('adds or adopts nothing by a name an entry the list skips has', async () => {
+		// Skipped for its literal header, it has its name still: a second entry by it would be another server.
+		const leak = {name: 'Figma', transport: 'http', url: FIGMA.url, headers: {Authorization: 'Bearer abc123'}};
+		list('builder', [leak]);
+		await expect(addConnector(soloCrew, 'builder', {catalog: 'figma'}, apply, HERE)).resolves.toEqual({
+			outcome: 'refused',
+			reason: 'The list has figma already',
+		});
+		const folder = config('builder', {figma: {type: 'http', url: FIGMA.url}});
+		await expect(adoptConnector(soloCrew, {device: null, folder, name: 'builder'}, 'figma', apply)).resolves.toEqual({
+			outcome: 'refused',
+			reason: 'The list has Figma already',
+		});
+		expect(listed('builder').connectors).toEqual([leak]);
+		expect(existsSync(path.join(folder, '.solocrew-connectors.json'))).toBe(false);
+		expect(applied).toEqual([]);
+	});
+
 	it('removes an entry the list skips for breaking a rule, by its name in any case', async () => {
 		const leak = {name: 'Leak', transport: 'http', url: SENTRY.url, headers: {Authorization: 'Bearer abc123'}};
 		list('builder', [FIGMA, leak]);
@@ -1275,23 +1329,22 @@ describe.skipIf(!MAC)('signing in on this Mac', () => {
 	const ended = (id: string) =>
 		vi.waitFor(() => expect(loginStatus(id).state).not.toBe('waiting'), {timeout: 10_000, interval: 100});
 
-	it('signs in with the keys this Mac holds for its config’s connectors, never logging them', async () => {
+	it('signs in with the keys this Mac holds for its config’s connectors, never logging or showing them', async () => {
 		const folder = config('builder');
 		await setKeyHere(paths, 'SENTRY_TOKEN', 'the-sentry-value');
 		writeFileSync(path.join(folder, 'test-mcp-env.json'), JSON.stringify(['SENTRY_TOKEN', 'FIGMA_TOKEN']));
+		// The server refuses the code, its error echoing the key.
+		writeFileSync(
+			path.join(folder, 'test-login.json'),
+			JSON.stringify({fail: 'The server said the-sentry-value is wrong'}),
+		);
 		const started = await startLoginHere(paths, folder, 'figma', ['SENTRY_TOKEN', 'FIGMA_TOKEN']);
 		expect(readFileSync(path.join(folder, 'test-mcp-env-seen.jsonl'), 'utf8')).toBe(
 			`${JSON.stringify({SENTRY_TOKEN: true, FIGMA_TOKEN: false})}\n`,
 		);
-		const pid = Number(readFileSync(path.join(folder, 'test-login.pid'), 'utf8'));
-		cancelLogin(started.loginId);
-		await vi.waitFor(
-			() =>
-				expect(() => {
-					process.kill(pid, 0);
-				}).toThrow(),
-			{timeout: 10_000, interval: 100},
-		);
+		pasteLogin(started.loginId, 'http://localhost:45555/callback?code=the-code&state=state-1');
+		await ended(started.loginId);
+		expect(loginStatus(started.loginId)).toEqual({state: 'failed', reason: 'The server said … is wrong'});
 		expect(fake.logs.join('\n')).not.toContain('the-sentry-value');
 	});
 

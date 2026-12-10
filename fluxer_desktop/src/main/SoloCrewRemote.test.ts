@@ -52,7 +52,7 @@ import {
 import {deviceKey, makeDeviceKey, NO_ANSWER} from '@electron/main/SoloCrewDevices';
 import {fsmonitorDaemon, GIT_RULES, gitEnvironment} from '@electron/main/SoloCrewGit';
 import {readSoloCrewConfig, type SoloCrewConfig, soloCrewPaths, writeSoloCrewConfig} from '@electron/main/SoloCrewHome';
-import {addStartKeys, type KeyPair} from '@electron/main/SoloCrewKeys';
+import {addStartKeys, type KeyPair, setKeyHere} from '@electron/main/SoloCrewKeys';
 import {GROK_CONFIG} from '@electron/main/SoloCrewPlatforms';
 import {BOT_TOKEN_MARKER, FLUXER_ENDPOINT_MARKER} from '@electron/main/SoloCrewPluginPatch';
 import {
@@ -3529,19 +3529,30 @@ describe.skipIf(!MAC)('connectors on a device', () => {
 		list('builder', []);
 		await applyOnDevice(fake.tools, paths, device, config, named('builder'));
 		expect(serversThere(folder)).toEqual({figma: theirs});
-		// A record that is a link is never written through, and nothing is changed there that it couldn't record.
+		// A record that is a link is never read or written through: never taken for no record either, so the
+		// config is refused, even once its list is emptied, and its listing fails.
 		const elsewhere = path.join(deviceHome(), 'elsewhere.json');
 		writeFileSync(elsewhere, 'theirs');
 		symlinkSync(elsewhere, recordFile(folder));
 		list('builder', [SENTRY]);
 		rmSync(path.join(folder, 'test-mcp-calls.jsonl'), {force: true});
-		await expect(applyOnDevice(fake.tools, paths, device, config, named('builder'))).resolves.toMatchObject({
-			outcome: 'failed',
-			reason: 'builder: Its record is a link',
-		});
+		const refused = {outcome: 'failed', reason: 'builder: its record can’t be read'};
+		await expect(applyOnDevice(fake.tools, paths, device, config, named('builder'))).resolves.toMatchObject(refused);
+		list('builder', []);
+		await expect(applyOnDevice(fake.tools, paths, device, config, named('builder'))).resolves.toMatchObject(refused);
 		expect(readFileSync(elsewhere, 'utf8')).toBe('theirs');
 		expect(callsThere(folder)).toEqual([]);
 		expect(serversThere(folder)).toEqual({figma: theirs});
+		await expect(connectorsOnDevice(fake.tools, paths, device, here(), folder, [])).resolves.toEqual({
+			outcome: 'failed',
+			reason: 'Its record can’t be read',
+		});
+		// Nor is one whose target is gone, or a folder.
+		rmSync(elsewhere);
+		await expect(applyOnDevice(fake.tools, paths, device, config, named('builder'))).resolves.toMatchObject(refused);
+		rmSync(recordFile(folder));
+		mkdirSync(recordFile(folder));
+		await expect(applyOnDevice(fake.tools, paths, device, config, named('builder'))).resolves.toMatchObject(refused);
 	});
 
 	it('writes nothing for a config that isn’t that very managed folder any more, nor runs claude there', async () => {
@@ -3619,13 +3630,46 @@ describe.skipIf(!MAC)('connectors on a device', () => {
 		const config = await paired(device);
 		list('builder', [FIGMA]);
 		const folder = configThere('builder');
-		mkdirSync(recordFile(folder));
-		await expect(applyOnDevice(fake.tools, paths, device, config, named('builder'))).resolves.toMatchObject({
-			outcome: 'failed',
-			reason: 'builder: Couldn’t write its record',
-		});
+		// A folder it may not write in.
+		chmodSync(folder, 0o555);
+		try {
+			await expect(applyOnDevice(fake.tools, paths, device, config, named('builder'))).resolves.toMatchObject({
+				outcome: 'failed',
+				reason: 'builder: Couldn’t write its record',
+			});
+		} finally {
+			chmodSync(folder, 0o755);
+		}
 		expect(callsThere(folder)).toEqual([]);
 		expect(serversThere(folder)).toEqual({});
+	});
+
+	it('applies the other names there when one name’s list can’t be read', async () => {
+		const device = setDevice();
+		await paired(device);
+		list('builder', [FIGMA]);
+		list('writer', [FIGMA]);
+		configThere('builder');
+		const writer = configThere('writer');
+		const file = path.join(here(), 'configs', 'builder', 'connectors.json');
+		chmodSync(file, 0o000);
+		try {
+			await expect(
+				applyConnectorsOnDevice(
+					fake.tools,
+					paths,
+					device,
+					here(),
+					path.dirname(writer),
+					['builder', 'writer'],
+					new Set(),
+				),
+			).resolves.toBe('builder: configs/builder/connectors.json isn’t a list SoloCrew can read');
+		} finally {
+			chmodSync(file, 0o644);
+		}
+		expect(Object.keys(serversThere(writer))).toEqual(['figma']);
+		expect(serversThere(harness('builder'))).toEqual({});
 	});
 
 	it('changes nothing there for a config whose record can’t be read, and says so', async () => {
@@ -3678,22 +3722,42 @@ describe.skipIf(!MAC)('connectors on a device', () => {
 		expect(sshCalls()).toHaveLength(0);
 	});
 
-	it('lists a config there with the keys that Mac holds for its connectors, never through a link', async () => {
-		const device = setDevice();
-		await paired(device);
-		list('builder', [SENTRY, {...FIGMA, headers: {Authorization: `Bearer ${key('FIGMA_TOKEN')}`}}]);
-		const folder = configThere('builder');
+	/** That device's key store, with SENTRY_TOKEN, and FIGMA_TOKEN a link; this Mac holds SENTRY_TOKEN too. */
+	async function storeKeys(): Promise<void> {
 		const keys = path.join(deviceHome(), '.solocrew', 'data', 'keys');
 		mkdirSync(keys, {recursive: true, mode: 0o700});
 		writeFileSync(path.join(keys, 'SENTRY_TOKEN'), 'the-sentry-value', {mode: 0o600});
 		writeFileSync(path.join(deviceHome(), 'elsewhere'), 'the-figma-value');
 		symlinkSync(path.join(deviceHome(), 'elsewhere'), path.join(keys, 'FIGMA_TOKEN'));
+		await setKeyHere(paths, 'SENTRY_TOKEN', 'the-sentry-value');
+	}
+	const seen = (...lines: Array<Record<string, boolean>>) => lines.map((line) => `${JSON.stringify(line)}\n`).join('');
+
+	it('lists a config there with the keys that Mac holds for its connectors, never through a link, never showing one', async () => {
+		const device = setDevice();
+		await paired(device);
+		list('builder', [SENTRY, {...FIGMA, headers: {Authorization: `Bearer ${key('FIGMA_TOKEN')}`}}]);
+		const folder = configThere('builder', {sentry: {type: 'http', url: SENTRY.url, headers: SENTRY.headers}});
+		await storeKeys();
 		writeFileSync(path.join(folder, 'test-mcp-env.json'), JSON.stringify(['SENTRY_TOKEN', 'FIGMA_TOKEN']));
+		// A server's error that echoes the key it was given.
+		writeFileSync(
+			path.join(folder, 'test-mcp-status.json'),
+			JSON.stringify({sentry: '✘ Failed to connect — HTTP 401: the-sentry-value was refused'}),
+		);
 		await expect(connectorsOnDevice(fake.tools, paths, device, here(), folder, [])).resolves.toMatchObject({
 			outcome: 'listed',
+			servers: [expect.objectContaining({name: 'sentry', status: 'failed', reason: 'HTTP 401: … was refused'})],
+		});
+		// A link there by a managed config's name, to another config, gets none of its name's keys.
+		list('linked', [SENTRY]);
+		symlinkSync(folder, harness('linked'));
+		await expect(connectorsOnDevice(fake.tools, paths, device, here(), harness('linked'), [])).resolves.toMatchObject({
+			outcome: 'listed',
+			connectors: null,
 		});
 		expect(readFileSync(path.join(folder, 'test-mcp-env-seen.jsonl'), 'utf8')).toBe(
-			`${JSON.stringify({SENTRY_TOKEN: true, FIGMA_TOKEN: false})}\n`,
+			seen({SENTRY_TOKEN: true, FIGMA_TOKEN: false}, {SENTRY_TOKEN: false, FIGMA_TOKEN: false}),
 		);
 		expect(fake.logs.join('\n')).not.toMatch(/the-sentry-value|the-figma-value/);
 	});
@@ -3825,20 +3889,21 @@ describe.skipIf(!MAC)('connectors on a device', () => {
 		await paired(device);
 		const linear = {type: 'http', url: 'https://mcp.linear.app/mcp'};
 		const folder = configThere('builder', {linear});
-		// Its record can't be written: the adoption says so, and the list keeps the server.
-		const elsewhere = path.join(deviceHome(), 'elsewhere.json');
-		writeFileSync(elsewhere, 'theirs');
-		symlinkSync(elsewhere, recordFile(folder));
+		// Its record can't be written (a folder it may not write in): the adoption says so, and the list keeps the
+		// server.
 		const adopt = () => call(SOLOCREW_CHANNELS.adoptConnector, {device: device.id, config: folder, server: 'linear'});
-		await expect(adopt()).resolves.toEqual({
-			outcome: 'refused',
-			reason: 'Couldn’t record it as SoloCrew’s there: its record couldn’t be written; try again',
-		});
+		chmodSync(folder, 0o555);
+		try {
+			await expect(adopt()).resolves.toEqual({
+				outcome: 'refused',
+				reason: 'Couldn’t record it as SoloCrew’s there: its record couldn’t be written; try again',
+			});
+		} finally {
+			chmodSync(folder, 0o755);
+		}
 		const listed = () => JSON.parse(readFileSync(path.join(here(), 'configs', 'builder', 'connectors.json'), 'utf8'));
 		expect(listed().connectors).toEqual([{name: 'linear', transport: 'http', url: linear.url}]);
-		expect(readFileSync(elsewhere, 'utf8')).toBe('theirs');
 		// Once it can, adopting it again records it.
-		rmSync(recordFile(folder));
 		await expect(adopt()).resolves.toMatchObject({outcome: 'saved'});
 		expect(recordThere(folder)).toEqual(['linear']);
 		expect(listed().connectors).toHaveLength(1);
@@ -3885,33 +3950,34 @@ describe.skipIf(!MAC)('connectors on a device', () => {
 		expect(sshCalls().at(-1)?.argv).toEqual(expect.arrayContaining(['ServerAliveInterval=15']));
 	});
 
-	it('signs in there with the keys that device holds for its config’s connectors, never through a link', async () => {
+	it('signs in there with the keys that device holds for its config’s connectors, never through a link, never showing one', async () => {
 		const device = setDevice();
 		await paired(device);
 		const folder = configThere('builder');
-		const keys = path.join(deviceHome(), '.solocrew', 'data', 'keys');
-		mkdirSync(keys, {recursive: true, mode: 0o700});
-		writeFileSync(path.join(keys, 'SENTRY_TOKEN'), 'the-sentry-value', {mode: 0o600});
-		writeFileSync(path.join(deviceHome(), 'elsewhere'), 'the-figma-value');
-		symlinkSync(path.join(deviceHome(), 'elsewhere'), path.join(keys, 'FIGMA_TOKEN'));
+		await storeKeys();
 		writeFileSync(path.join(folder, 'test-mcp-env.json'), JSON.stringify(['SENTRY_TOKEN', 'FIGMA_TOKEN']));
-		writeFileSync(path.join(folder, 'test-login.json'), JSON.stringify({port: await freePort()}));
-		fake.logs.length = 0;
-		const started = await startLoginOnDevice(
-			fake.tools,
-			paths,
-			device,
-			folder,
-			'figma',
-			[],
-			['SENTRY_TOKEN', 'FIGMA_TOKEN'],
+		// The server refuses the code, its error echoing the key.
+		const port = await freePort();
+		writeFileSync(
+			path.join(folder, 'test-login.json'),
+			JSON.stringify({port, fail: 'The server said the-sentry-value is wrong'}),
 		);
+		fake.logs.length = 0;
+		const signIn = (config: string) =>
+			startLoginOnDevice(fake.tools, paths, device, config, 'figma', [], ['SENTRY_TOKEN', 'FIGMA_TOKEN']);
+		const started = await signIn(folder);
+		pasteLogin(started.loginId, `http://localhost:${port}/callback?code=the-code&state=state-1`);
+		await ended(started.loginId);
+		expect(loginStatus(started.loginId)).toEqual({state: 'failed', reason: 'The server said … is wrong'});
+		// A link there by a managed config's name, to another config, gets none of them.
+		symlinkSync(folder, harness('linked'));
+		const linked = await signIn(harness('linked'));
 		expect(readFileSync(path.join(folder, 'test-mcp-env-seen.jsonl'), 'utf8')).toBe(
-			`${JSON.stringify({SENTRY_TOKEN: true, FIGMA_TOKEN: false})}\n`,
+			seen({SENTRY_TOKEN: true, FIGMA_TOKEN: false}, {SENTRY_TOKEN: false, FIGMA_TOKEN: false}),
 		);
 		// Cancelled, claude there ends too, before the test's folders go.
 		const pid = Number(readFileSync(path.join(folder, 'test-login.pid'), 'utf8'));
-		cancelLogin(started.loginId);
+		cancelLogin(linked.loginId);
 		await vi.waitFor(
 			() =>
 				expect(() => {
