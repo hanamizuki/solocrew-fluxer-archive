@@ -113,7 +113,7 @@ import {
 	tmuxTarget,
 	type WindowOwner,
 } from '@electron/main/SoloCrewSprite';
-import {connectWorkspace, githubAccount, readSync, startSync} from '@electron/main/SoloCrewSync';
+import {connectWorkspace, disconnectHistory, githubAccount, readSync, startSync} from '@electron/main/SoloCrewSync';
 import {
 	isConfigName,
 	isFolderPath,
@@ -1205,6 +1205,8 @@ export function registerSoloCrewHandlers(): void {
 	);
 	handle(SOLOCREW_CHANNELS.state, () => currentState(soloCrewPaths()));
 	handle(SOLOCREW_CHANNELS.chooseWorkspace, async (event) => {
+		// fork: the folder a connect is pushing stays until it ends.
+		if (connecting > 0) throw new Error('The SoloCrew folder is being connected to GitHub; change it once that ends');
 		const paths = soloCrewPaths();
 		const config = await readSoloCrewConfig(paths);
 		const workspace = await chooseFolder(event, {
@@ -1230,9 +1232,11 @@ export function registerSoloCrewHandlers(): void {
 					};
 				}),
 			);
-			// fork: another folder has a history of its own, which isn't connected to GitHub.
+			// fork: another folder has a history of its own, which isn't connected to GitHub; until it has
+			// one (git refuses one with a .git of its own, say), the job doesn't push this one's anywhere.
 			const {workspaceRemote, ...rest} = config;
 			const same = await sameFolder(config.workspace, workspace).catch(() => false);
+			if (!same) await disconnectHistory(paths);
 			await writeSoloCrewConfig(paths, {
 				...rest,
 				...(same && workspaceRemote !== undefined && {workspaceRemote}),
@@ -1745,6 +1749,29 @@ function writeDevices(
 	});
 }
 
+// fork: connects under way, while which the SoloCrew folder isn't changed.
+let connecting = 0;
+
+/** One connect of the SoloCrew folder to GitHub (SoloCrewSync), each step saved for the folder it began with. */
+async function connectOnce(repository: unknown): Promise<SoloCrewConnect> {
+	const paths = soloCrewPaths();
+	const config = await readSoloCrewConfig(paths);
+	// Its history and the sync's script first: the connect ends with a run of it.
+	const git = await serialized(() => ensureWorkspace(paths, config));
+	if (git.state !== 'repository') {
+		return {outcome: 'failed', reason: git.state === 'failed' ? git.reason : 'git isn’t installed on this Mac'};
+	}
+	const save = (remote: SoloCrewWorkspaceRemote) =>
+		serialized(async () => {
+			const now = await readSoloCrewConfig(paths);
+			if (!(await sameFolder(now.workspace, config.workspace).catch(() => false))) {
+				throw new Error('The SoloCrew folder changed meanwhile; connect it again');
+			}
+			await writeSoloCrewConfig(paths, {...now, workspaceRemote: remote});
+		});
+	return connectWorkspace(paths, repository, config.workspaceRemote ?? null, save, config.devices ?? []);
+}
+
 // fork: the SoloCrew folder's GitHub connection. The sign-in and the status are read as they are; a
 // connect goes in the devices' order, since a device's pairing will want the remote it makes, and saves
 // each step in the shared queue, refused once the SoloCrew folder changed since it began.
@@ -1763,22 +1790,12 @@ function registerSyncHandlers(): void {
 		SOLOCREW_CHANNELS.connectWorkspace,
 		(_event, repository) =>
 			inAgentOrder(DEVICES, async (): Promise<SoloCrewConnect> => {
-				const paths = soloCrewPaths();
-				const config = await readSoloCrewConfig(paths);
-				// Its history and the sync's script first: the connect ends with a run of it.
-				const git = await serialized(() => ensureWorkspace(paths, config));
-				if (git.state !== 'repository') {
-					return {outcome: 'failed', reason: git.state === 'failed' ? git.reason : 'git isn’t installed on this Mac'};
+				connecting += 1;
+				try {
+					return await connectOnce(repository);
+				} finally {
+					connecting -= 1;
 				}
-				const save = (remote: SoloCrewWorkspaceRemote) =>
-					serialized(async () => {
-						const now = await readSoloCrewConfig(paths);
-						if (!(await sameFolder(now.workspace, config.workspace).catch(() => false))) {
-							throw new Error('The SoloCrew folder changed meanwhile; connect it again');
-						}
-						await writeSoloCrewConfig(paths, {...now, workspaceRemote: remote});
-					});
-				return connectWorkspace(paths, repository, config.workspaceRemote ?? null, save, config.devices ?? []);
 			}),
 		false,
 	);

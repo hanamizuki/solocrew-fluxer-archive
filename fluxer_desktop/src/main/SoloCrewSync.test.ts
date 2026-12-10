@@ -28,6 +28,7 @@ import {type SoloCrewPaths, soloCrewPaths} from '@electron/main/SoloCrewHome';
 import {
 	configExcludes,
 	connectWorkspace,
+	disconnectHistory,
 	githubAccount,
 	machineName,
 	SYNC_LABEL,
@@ -339,8 +340,12 @@ describe.skipIf(GIT === undefined)('what the sync leaves out', () => {
 					path.join(folder, 'harness', 'claude', 'steward'),
 					path.join(os.homedir(), '.claude'),
 					path.join(folder, 'workspace', 'missing'),
+					// Inside another config's skills/, which the allowlist takes in whole: left out, all of it.
+					path.join(folder, 'harness', 'claude', 'steward', 'skills', 'inner'),
 				]),
-			).resolves.toBe('/workspace/missing/\n/workspace/odd \\[one\\]\\*/\n');
+			).resolves.toBe('/harness/claude/steward/skills/inner/\n/workspace/missing/\n/workspace/odd \\[one\\]\\*/\n');
+			// One that is the folder itself would be all through it: refused.
+			await expect(configExcludes(folder, [folder])).rejects.toThrow(/is the SoloCrew folder itself/);
 		},
 		SLOW,
 	);
@@ -563,6 +568,34 @@ describe.skipIf(GIT === undefined)('syncing with the other Macs', () => {
 			expect(pushed.filter((name) => name.endsWith('.env'))).toEqual([]);
 			expect(status(mac).leftOut.rule).toEqual(['.env', 'sub/.env']);
 			expect(existsSync(path.join(mac.folder, 'sub', '.env'))).toBe(true);
+		},
+		SLOW,
+	);
+
+	it(
+		'takes another Mac’s rename by case as a rename, and never stages a repository of its own a .gitignore lets in',
+		async () => {
+			const {mac, remote, other} = await connected('case');
+			write(path.join(mac.folder, 'notes.md'), 'notes\n');
+			expect(sync(mac)).toBe(0);
+			git(other, 'pull', '-q', '--rebase');
+			git(other, 'mv', 'notes.md', 'Notes.md');
+			git(other, 'commit', '-q', '-m', 'other: renamed by case');
+			git(other, 'push', '-q', 'origin', 'main');
+			expect(sync(mac)).toBe(0);
+			expect(mac.history('ls-files')).toContain('Notes.md');
+			expect(readdirSync(mac.folder)).toContain('Notes.md');
+			expect(mac.history('rev-parse', 'HEAD')).toBe(git(remote, 'rev-parse', 'main'));
+			// A clone with no commit yet, which a tracked rule lets in: still left out, and the sync goes on.
+			write(path.join(mac.folder, 'tools', 'lib', 'x.txt'), 'x\n');
+			git(path.join(mac.folder, 'tools', 'lib'), 'init', '-q');
+			write(
+				path.join(mac.folder, '.gitignore'),
+				`${readFileSync(path.join(mac.folder, '.gitignore'), 'utf8')}!tools/lib/\n`,
+			);
+			expect(sync(mac)).toBe(0);
+			expect(git(remote, 'ls-tree', '-r', 'main')).not.toContain('tools/lib');
+			expect(status(mac).leftOut.repository).toEqual(['tools/lib/']);
 		},
 		SLOW,
 	);
@@ -1130,7 +1163,7 @@ describe.skipIf(GIT === undefined)('connecting the SoloCrew folder to GitHub', (
 	it(
 		'continues where a try stopped',
 		async () => {
-			const {github, connect, saved, recorded} = await connecting('resume', {
+			const {github, mac, connect, saved, recorded} = await connecting('resume', {
 				fail: {'repos/someone/solocrew-workspace/keys': 'Resource not accessible'},
 			});
 			await expect(connect()).resolves.toEqual({outcome: 'failed', reason: 'GitHub: Resource not accessible'});
@@ -1147,13 +1180,35 @@ describe.skipIf(GIT === undefined)('connecting the SoloCrew folder to GitHub', (
 			expect(saved.map((remote) => remote.state)).toEqual(['repository', 'key', 'connected']);
 			expect(github.read().calls.filter((call) => call.includes('user/repos'))).toHaveLength(1);
 			expect(Object.keys(github.read().repos)).toEqual(['someone/solocrew-workspace']);
-			// Deleted on GitHub since: made again, under the name it had.
+			// Deleted on GitHub since: made again, under the name it had, and pushed into, though nothing changed here.
 			github.change((world) => {
 				world.repos = {};
 			});
+			rmSync(github.remote, {recursive: true, force: true});
+			git(path.dirname(github.remote), 'init', '-q', '--bare', '--initial-branch=main', github.remote);
 			await expect(connect()).resolves.toEqual({outcome: 'connected'});
 			expect(Object.keys(github.read().repos)).toEqual(['someone/solocrew-workspace']);
 			expect(github.read().calls.filter((call) => call.includes('user/repos'))).toHaveLength(2);
+			expect(git(github.remote, 'rev-parse', 'main')).toBe(mac.history('rev-parse', 'HEAD'));
+		},
+		SLOW,
+	);
+
+	it(
+		'takes the remote off the history when another folder is chosen, so its job pushes no more',
+		async () => {
+			const {github, mac, connect} = await connecting('disconnect');
+			await expect(connect()).resolves.toEqual({outcome: 'connected'});
+			await disconnectHistory(mac.paths, mac.setting);
+			for (const key of ['remote.origin.url', 'remote.origin.fetch', 'branch.main.merge', 'core.sshCommand']) {
+				expect(() => mac.history('config', '--get', key)).toThrow();
+			}
+			const pushed = git(github.remote, 'rev-parse', 'main');
+			write(path.join(mac.folder, 'later.md'), 'here only\n');
+			expect(sync(mac)).toBe(0);
+			expect(git(github.remote, 'rev-parse', 'main')).toBe(pushed);
+			// Again, with nothing left to take off: nothing fails.
+			await expect(disconnectHistory(mac.paths, mac.setting)).resolves.toBeUndefined();
 		},
 		SLOW,
 	);

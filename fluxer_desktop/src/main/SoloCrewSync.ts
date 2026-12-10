@@ -112,19 +112,25 @@ export async function machineName(
 }
 
 /**
- * The info/exclude lines for the Claude configs the app knows that sit in `folder` outside harness/claude/
- * (a config a user added in workspace/, say): the whole folder, so its conversations and sign-ins never go
- * in. Anchored, with git's wildcards escaped; one per config, by its real path.
+ * The info/exclude lines for the Claude configs the app knows that sit in `folder` other than right in
+ * harness/claude/ (a config a user added in workspace/, say, or inside another config's skills/): the whole
+ * folder, so its conversations and sign-ins never go in. Anchored, with git's wildcards escaped; one per
+ * config, by its real path. A config that is the folder itself is refused: its sign-in and conversations
+ * would be all through the folder.
  */
 export async function configExcludes(folder: string, configs: ReadonlyArray<string>): Promise<string> {
 	const real = await fs.realpath(folder);
 	const lines = new Set<string>();
 	for (const config of configs) {
-		const inside = relativeInside(real, await fs.realpath(config).catch(() => config));
+		const target = await fs.realpath(config).catch(() => config);
+		if (path.relative(real, target) === '')
+			throw new Error('A Claude config SoloCrew knows is the SoloCrew folder itself');
+		const inside = relativeInside(real, target);
 		if (inside === null) continue;
 		const relative = inside.split(path.sep).join('/');
-		// harness/claude/ is tracked by allowlist already (GIT_RULES).
-		if (relative === 'harness/claude' || relative.startsWith('harness/claude/')) continue;
+		// One right in harness/claude/ is tracked by allowlist already (GIT_RULES): only its instructions,
+		// settings and skills go in.
+		if (/^harness\/claude\/[^/]+$/.test(relative)) continue;
 		lines.add(`/${relative.replace(/[[\]\\*?]/g, '\\$&')}/`);
 	}
 	return [...lines]
@@ -526,7 +532,8 @@ done
 # can be. Offline, this Mac still commits.
 fetched=
 if [ -n "$(g config --get remote.origin.url)" ]; then
-	if g fetch -q --no-tags origin 2> "$t.fetch"; then fetched=1; else fetched=0; turned_away "$t.fetch"; fi
+	# --prune: a repository deleted on GitHub and made again leaves no main of the old one behind here.
+	if g fetch -q --no-tags --prune origin 2> "$t.fetch"; then fetched=1; else fetched=0; turned_away "$t.fetch"; fi
 fi
 
 # 1. Leave out what mustn't go in: what the rules leave out (.gitignore files), the lines above SoloCrew's
@@ -567,9 +574,11 @@ xargs -0 /bin/sh "$self" "$home" settings < "$t.settings" > "$t.secret"
 } > "$t.exclude"
 mkdir -p "$dir/info" && { cmp -s "$t.exclude" "$dir/info/exclude" || mv -f "$t.exclude" "$dir/info/exclude"; } ||
 	fail 'Couldn’t write the history’s info/exclude'
-# A tracked .gitignore's negation (!name) still lets one of those in: out of the commit by pathspec too.
+# A tracked .gitignore's negation (!name) still lets one of those in (a kept file, a repository of its
+# own): out of the commit by pathspec too.
+cat "$t.rule" "$t.repository" > "$t.keepers"
 : > "$t.loose"
-[ ! -s "$t.rule" ] || not_ignored "$t.rule" > "$t.loose"
+[ ! -s "$t.keepers" ] || not_ignored "$t.keepers" > "$t.loose"
 
 # 2. Commit the rest. What stays at its last committed version (a big or secret file, a config's folder)
 # stays out even when something else staged it, and so do the names no info/exclude line can hold; what
@@ -645,6 +654,7 @@ if [ "$new" != "$old" ]; then
 	# committed version (above), holds the merge back, and this Mac's commits wait, until one of them is
 	# renamed. One list of the paths the merge adds, joined with one of what is here untracked or left out.
 	g diff-tree -r -z --no-renames --name-only --diff-filter=A "$old" "$new" > "$t.added"
+	g diff-tree -r -z --no-renames --name-only --diff-filter=D "$old" "$new" > "$t.deleted"
 	xargs -0 /bin/sh "$self" "$home" lined < "$t.added" > "$t.inway"
 	xargs -0 /bin/sh "$self" "$home" deepest < "$t.added" > "$t.deep"
 	# What this Mac's commit has at each of those (a tracked folder or file git replaces itself), and which
@@ -652,18 +662,22 @@ if [ "$new" != "$old" ]; then
 	awk 'NR % 3 == 2' "$t.deep" | sed "s|^|$old:|" | g cat-file --batch-check='%(objecttype)' > "$t.types"
 	awk 'NR % 3 == 1 { k = $0 } NR % 3 == 2 && k == "D"' "$t.deep" | sort -u | tr '\n' '\0' |
 		g check-ignore --no-index -z --stdin | tr '\0' '\n' > "$t.ruled"
+	# A path the merge deletes that differs from an added one only by case is that file renamed (a disk
+	# that doesn't tell case apart finds the one for the other): it isn't in the way.
+	tr '\0' '\n' < "$t.deleted" > "$t.gone"
 	awk '
 		FILENAME == ARGV[1] { ruled[$0] = 1; next }
 		FILENAME == ARGV[2] { type[++n] = $0; next }
+		FILENAME == ARGV[3] { gone[tolower($0)] = 1; next }
 		{
 			r = (FNR - 1) % 3
 			if (r == 0) k = $0
 			else if (r == 1) q = $0
 			else {
 				t = type[++i]
-				if ((k == "X" && t != "tree") || (k == "F" && t != "blob") || (k == "D" && (q in ruled) && t != "tree")) printf "%s%c", $0, 0
+				if ((k == "X" && t != "tree" && !(tolower($0) in gone)) || (k == "F" && t != "blob") || (k == "D" && (q in ruled) && t != "tree")) printf "%s%c", $0, 0
 			}
-		}' "$t.ruled" "$t.types" "$t.deep" >> "$t.inway"
+		}' "$t.ruled" "$t.types" "$t.gone" "$t.deep" >> "$t.inway"
 	: > "$t.heldkept"
 	[ ! -s "$t.keep" ] || xargs -0 "$git" -c core.fsmonitor=false --git-dir="$dir" --work-tree=. diff-tree -r -z --no-renames --name-only "$old" "$new" -- < "$t.keep" > "$t.heldkept"
 	[ ! -s "$t.inway" ] && [ ! -s "$t.heldkept" ] || fail 'The other Macs have files where this Mac keeps its own; this Mac’s changes wait until one of them is renamed'
@@ -695,14 +709,15 @@ if [ "$new" != "$old" ]; then
 	# edited since this run's commit (an agent writing), or an untracked file is in its way: the next round
 	# commits the edit and tries again. (One that stops after writing the folder, a branch's lock left over
 	# say, leaves the next round to commit what it wrote; the keep list is finished all the same.)
-	g diff-tree -r -z --no-renames --name-only --diff-filter=D "$old" "$new" > "$t.deleted"
 	g checkout --no-overwrite-ignore -q -B main "$new" 2> "$t.err" || fail "$(err)"
 	# What it didn't write all the same (a file locked meanwhile, a full disk): back to this Mac's commit,
 	# with those files as they are, so no later commit takes them for this Mac's change.
 	xargs -0 /bin/sh "$self" "$home" spec ':(literal,top)' < "$t.changes" > "$t.changespec"
 	: > "$t.unwritten"
 	[ ! -s "$t.changespec" ] || xargs -0 "$git" -c core.fsmonitor=false --git-dir="$dir" --work-tree=. diff --name-only -z -- < "$t.changespec" > "$t.unwritten"
-	xargs -0 /bin/sh "$self" "$home" stayed < "$t.deleted" >> "$t.unwritten"
+	# (A deleted path renamed only by case is there as the new one.)
+	tr '\0' '\n' < "$t.added" | awk 'FILENAME == ARGV[1] { came[tolower($0)] = 1; next } !(tolower($0) in came) { printf "%s%c", $0, 0 }' - "$t.gone" |
+		xargs -0 /bin/sh "$self" "$home" stayed >> "$t.unwritten"
 	if [ -s "$t.unwritten" ]; then
 		xargs -0 "$git" --git-dir="$dir" --work-tree=. update-index --force-remove -- < "$t.unwritten"
 		xargs -0 "$git" --git-dir="$dir" ls-tree -r -z "$old" -- < "$t.unwritten" | g update-index -z --index-info
@@ -787,7 +802,12 @@ export async function startSync(
 	// A history made without a template has no info/ yet.
 	const info = path.join(paths.home, HISTORY, 'info');
 	await fs.mkdir(info, {recursive: true, mode: 0o700});
-	await writeIfChanged(path.join(info, CONFIG_EXCLUDE), await configExcludes(folder, configs), 0o600);
+	const excludes = await configExcludes(folder, configs).catch(async (error: unknown) => {
+		// Without its list the sync stops at its first check, so nothing of that config goes in.
+		await fs.rm(path.join(info, CONFIG_EXCLUDE), {force: true});
+		throw error;
+	});
+	await writeIfChanged(path.join(info, CONFIG_EXCLUDE), excludes, 0o600);
 	// The folder's built-in rules, which the sync puts in info/exclude: a tracked .gitignore another Mac
 	// changes can't take them away.
 	await writeIfChanged(path.join(info, BUILT_IN_RULES), GIT_RULES, 0o600);
@@ -808,6 +828,25 @@ export async function startSync(
 		loaded = await launchctl('bootstrap', domain, plist);
 	}
 	if (loaded.code !== 0) throw new Error(lastLine(loaded.stderr) || 'launchctl couldn’t load the sync');
+}
+
+/**
+ * Takes the GitHub remote off the folder's history, when another SoloCrew folder is chosen: that one gets a
+ * history of its own, and until it has, the job doesn't push this one's anywhere.
+ */
+export async function disconnectHistory(paths: SoloCrewPaths, setting: SyncSetting = syncSetting()): Promise<void> {
+	const git = await setting.git();
+	if (git === null) return;
+	const history = path.join(paths.home, HISTORY);
+	// Each may be absent already, which git config says with a failure that changes nothing.
+	for (const step of [
+		['--remove-section', 'remote.origin'],
+		['--unset', 'branch.main.remote'],
+		['--unset', 'branch.main.merge'],
+		['--unset', 'core.sshCommand'],
+	]) {
+		await run(git, [...ONE_OFF, `--git-dir=${history}`, 'config', ...step], gitEnvironment(), 15_000);
+	}
 }
 
 /** Runs the sync once now, waiting a minute at most for the folder's lock. */

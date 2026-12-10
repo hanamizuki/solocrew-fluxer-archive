@@ -49,7 +49,7 @@ import {
 	startSprite,
 	stopSprite,
 } from '@electron/main/SoloCrewSprite';
-import {connectWorkspace, startSync} from '@electron/main/SoloCrewSync';
+import {connectWorkspace, disconnectHistory, startSync} from '@electron/main/SoloCrewSync';
 import {
 	SOLOCREW_CHANNELS,
 	type SoloCrewAgent,
@@ -149,6 +149,7 @@ vi.mock('@electron/main/SoloCrewSync', async (importOriginal) => ({
 	startSync: vi.fn(async () => undefined),
 	githubAccount: vi.fn(async () => ({state: 'signed-out'})),
 	connectWorkspace: vi.fn(),
+	disconnectHistory: vi.fn(async () => undefined),
 }));
 
 // The pairs the code that hands keys to starts would give, and the starts it was told of: no pair but in the
@@ -264,11 +265,27 @@ describe('registerSoloCrewHandlers', () => {
 			outcome: 'connected',
 		});
 		expect((await readSoloCrewConfig(soloCrewPaths())).workspaceRemote).toEqual({...remote, state: 'connected'});
-		// Another folder's history has no remote.
+		// The folder isn't changed while a connect runs.
+		let release: () => void = () => {};
+		vi.mocked(connectWorkspace).mockImplementationOnce(
+			() =>
+				new Promise((resolve) => {
+					release = () => resolve({outcome: 'connected'});
+				}),
+		);
+		const calls = vi.mocked(connectWorkspace).mock.calls.length;
+		const running = handlers.get(SOLOCREW_CHANNELS.connectWorkspace)?.({trusted: true});
+		await vi.waitFor(() => expect(connectWorkspace).toHaveBeenCalledTimes(calls + 1));
+		await expect(handlers.get(SOLOCREW_CHANNELS.chooseWorkspace)?.({trusted: true})).rejects.toThrow(/being connected/);
+		release();
+		await running;
+		// Another folder's history has no remote, and this one's history loses its own, so its job pushes no more.
+		vi.mocked(disconnectHistory).mockClear();
 		const picked = path.join(home, 'Picked', 'Synced');
 		vi.mocked(dialog.showOpenDialog).mockResolvedValueOnce({canceled: false, filePaths: [picked]});
 		await handlers.get(SOLOCREW_CHANNELS.chooseWorkspace)?.({trusted: true});
 		expect((await readSoloCrewConfig(soloCrewPaths())).workspaceRemote).toBeUndefined();
+		expect(disconnectHistory).toHaveBeenCalledWith(soloCrewPaths());
 		await writeSoloCrewConfig(soloCrewPaths(), {workspace: WORKSPACE, claudeConfigs: [], sprite: null, agents: []});
 	});
 

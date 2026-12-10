@@ -54,10 +54,13 @@ const HELD: ReadonlyArray<readonly [keyof SoloCrewSyncHeld, MessageDescriptor]> 
 	['locked', M.SYNC_HELD_LOCKED_DESCRIPTOR],
 ];
 
+// The job runs every minute: read again as often, while the view shows.
+const REREAD_MS = 60_000;
+
 /**
- * Where the SoloCrew folder syncs to and what its sync last did, read when the view shows, on `reload`,
- * and again whenever a connect ends: null until the first read answers, `failed` while it couldn't be.
- * Call it in an observer, which a connect's end then renders again.
+ * Where the SoloCrew folder syncs to and what its sync last did, read when the view shows, every minute
+ * while it does, on `reload`, and again whenever a connect ends: null until the first read answers,
+ * `failed` while it couldn't be. Call it in an observer, which a connect's end then renders again.
  */
 export function useWorkspaceSync(desktop: SoloCrewDesktopAPI): {
 	readonly sync: SoloCrewWorkspaceSync | null;
@@ -83,6 +86,10 @@ export function useWorkspaceSync(desktop: SoloCrewDesktopAPI): {
 			latest = false;
 		};
 	}, [desktop, reads, connecting]);
+	useEffect(() => {
+		const timer = setInterval(() => setReads((count) => count + 1), REREAD_MS);
+		return () => clearInterval(timer);
+	}, []);
 	return {sync, failed, reload: () => setReads((count) => count + 1)};
 }
 
