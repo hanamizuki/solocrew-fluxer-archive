@@ -80,8 +80,11 @@ A shape that would change a type, rename or remove something for a client that c
 with `v=1` goes only to sessions that asked for `v=10`, and over HTTP only to requests under
 `/v10`:
 
-- In a bot's Guild Create and Guild Stickers Update, each sticker's `tags` is one
-  comma-separated string, as Discord sends it, where Fluxer sends a list.
+- Each sticker's `tags` is one comma-separated string, as Discord sends it, where Fluxer
+  sends a list: in a bot's Guild Create and Guild Stickers Update, and under `/v10` in every
+  guild sticker the HTTP API returns: the stickers listed, created, bulk created, cloned and
+  edited, and those of the guild `GET /guilds/{guild_id}` returns to a member or a visitor.
+  Requests still take the tags as a list.
 - Ready's `version` and `v` are `10`.
 - Each reaction on a message carries `count_details`, with `burst` `0` and `normal` its
   `count`, `me`, `false` when the requester hasn't reacted with it, where Fluxer leaves `me`
@@ -111,11 +114,12 @@ These need changes on the bot's side, or aren't on this server:
   `premium_tier`.
 - Serenity drops Guild Update, which has no `roles`, so its cache keeps the old guild
   settings until the next Guild Create. It drops events it can't read without a warning.
-- A sticker's `tags` is one comma-separated string only in the Guild Create and Guild
-  Stickers Update of a bot that connected with `v=10`. Everywhere else it is a list, as it
-  was before these changes: over HTTP, where stickers are listed, created and edited and in
-  `/guilds/{guild_id}`, under `/v1` and `/v10` alike. So Serenity's `get_guild_stickers`
-  fails on a guild with stickers.
+- A sticker's `tags` is a list under `/v1` and without a prefix. A library can't create a
+  sticker: the server takes JSON with the tags as a list and the image as base64, where
+  Discord takes a multipart form with the tags as one string and the image as a file. An
+  edit also takes the tags as a list, and always `name`: one that sends the tags as a string
+  or leaves out `name` gets 400, and one that sends only `name` clears the sticker's
+  description and tags. No route reads a single sticker, so a library can't fetch one.
 - On the gateway, the reactions in a thread starter's `referenced_message` carry `me` for the
   member who started the thread, in every session, so a bot can't tell from them whether it
   reacted; reading the message over HTTP under `/v10` answers for the bot.
