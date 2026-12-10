@@ -417,7 +417,9 @@ through Claude's official Discord channel plugin.
   it unsets `env`, whatever the tmux server or a startup file set, and, while
   `$SOLOCREW_KEY_DIR/<key>` is a file, exports `env` with the file's content (unsetting and
   exporting with `command`, so a name the shell keeps read-only can't end the script whichever shell
-  `/bin/sh` is, and reading with `/bin/cat`, never a `cat` on PATH).
+  `/bin/sh` is, and reading with `/bin/cat`, never a `cat` on PATH). An export that fails prints
+  nothing: one of a name the shell reads as a number (dash's `OPTIND`, zsh's `SECONDS`) would print
+  the value, or part of it, among the window's last lines.
   The values reach the script in variables of its own set by tmux, never
   inside it (the extra folders in one, separated by tabs, which the app doesn't accept in
   a folder path, and read with globbing off), and it works whatever the login shell is (sh,
@@ -2154,12 +2156,16 @@ when it starts. A vendor can issue a key again: when every Mac is lost, the user
   join those of the sources added before it, each pair once. None is added yet, so every start has none and
   runs as before. `env` is 1 to 128 capital letters, digits and `_`, not starting with a digit, and never one
   the window script manages itself (`CLAUDE_CONFIG_DIR`, `DISCORD_STATE_DIR`, `DISCORD_BOT_TOKEN`,
-  `DISCORD_ACCESS_MODE`, `CLAUDE_CODE_EFFORT_LEVEL`, anything starting with `SOLOCREW_` or
+  `DISCORD_ACCESS_MODE`, `CLAUDE_CODE_EFFORT_LEVEL`, `IFS`, anything starting with `SOLOCREW_` or
   `CLAUDE_CODE_PLUGIN_`), nor `PATH`, `HOME`, `SHELL`, `USER`, `LOGNAME`, `TMPDIR`, `TMUX`, `TERM`, `LANG`,
-  `NODE_OPTIONS`, `ENV` or `ZDOTDIR`, nor anything starting with `BUN_`, `BASH_`, `TMUX_`, `DYLD_`, `LC_` or
-  `GIT_`: those would change how the shell, tmux, git, bun or the plugin run (`ENV`, `ZDOTDIR` and `BASH_ENV`
-  name files a shell reads as it starts, `BUN_OPTIONS` adds flags to every bun run, `TMUX_TMPDIR` moves the
-  tmux server an agent's own tmux commands reach). An `ANTHROPIC_` variable is allowed, for the code that
+  `NODE_OPTIONS`, `ENV`, `ZDOTDIR`, `SHELLOPTS`, `BASHOPTS`, `CLAUDE_ENV_FILE` or `CLAUDE_CODE_SHELL_PREFIX`,
+  nor anything starting with `BUN_`, `BASH_`, `TMUX_`, `DYLD_`, `LC_` or `GIT_`: those would change how the
+  shell, tmux, git, bun, Claude Code or the plugin run (`ENV`, `ZDOTDIR` and `BASH_ENV` name files a shell
+  reads as it starts, `SHELLOPTS` and `BASHOPTS` options every bash an agent runs turns on, which only bash
+  as `/bin/sh` keeps read-only, `CLAUDE_ENV_FILE` a script Claude Code runs before each Bash command,
+  `CLAUDE_CODE_SHELL_PREFIX` a command it wraps each in, the plugin's server's start included, `BUN_OPTIONS`
+  adds flags to every bun run, `TMUX_TMPDIR` moves the tmux server an agent's own tmux commands reach). An
+  `ANTHROPIC_` variable is allowed, for the code that
   means to set one. A pair outside these rules, one variable given two keys (the window would keep whichever
   came last, or none), or pairs longer together than 4 KB, which one tmux command couldn't hold with the
   window's other values, are a source's mistake: they fail the start, with a reason that repeats neither the
@@ -2170,7 +2176,7 @@ when it starts. A vendor can issue a key again: when every Mac is lost, the user
   hold is logged by name, and the agent starts without it.
 - Devices: before a start on a device opens its window, once the checks there pass (none when it runs
   already), the keys its pairs name are copied there from this Mac where missing, with the script that writes
-  a key; one this Mac doesn't hold either is logged by name, and the agent starts without it. The device's autostart entry records the pairs, by name, with the window's other values, so an
+  a key; one this Mac doesn't hold either, or can't read, is logged by name, and the agent starts without it. The device's autostart entry records the pairs, by name, with the window's other values, so an
   agent that starts at login gets its keys the same way. Removing a device leaves its keys there, as it
   leaves its bot tokens.
 - Never written elsewhere: a key's value never goes into git, a log, `config.json`, the SoloCrew folder or a
@@ -2196,4 +2202,6 @@ isn't read. A Hermes docker terminal with the mount on and no cwd at all works i
 runs in, which a scan doesn't know: it has no main folder. Keys are kept as typed, not encrypted, and
 nothing in the window sets them yet. A device that can't be reached when a key is replaced keeps the old
 value until the key is set again, and one that can't be reached when a key is removed keeps the key, which
-its agents still get at login; an agent that runs has the values it started with until it starts again.
+its agents there still get, at login and at every start from this Mac (a start copies only the keys a
+device is missing), until the key is removed again while that device can be reached; an agent that runs
+has the values it started with until it starts again.

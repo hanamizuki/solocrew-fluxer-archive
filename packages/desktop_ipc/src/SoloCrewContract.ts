@@ -640,8 +640,9 @@ export const MAX_KEY_BYTES = 8192;
 export function isKeyValue(value: unknown): value is string {
 	if (typeof value !== 'string' || value === '' || /[\0\n\r]/.test(value)) return false;
 	const bytes = new TextEncoder().encode(value);
-	// A lone surrogate has no UTF-8 form: it would be kept as U+FFFD, not as typed.
-	return bytes.length <= MAX_KEY_BYTES && new TextDecoder().decode(bytes) === value;
+	// A lone surrogate has no UTF-8 form: it would be kept as U+FFFD, not as typed. ignoreBOM keeps a leading
+	// U+FEFF, which TextDecoder otherwise drops, so a value that starts with one still reads back as typed.
+	return bytes.length <= MAX_KEY_BYTES && new TextDecoder('utf-8', {ignoreBOM: true}).decode(bytes) === value;
 }
 
 /** A key on one Mac: `set`, that Mac holds it; `missing`, it doesn't. */

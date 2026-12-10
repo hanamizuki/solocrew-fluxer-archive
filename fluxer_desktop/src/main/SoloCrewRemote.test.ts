@@ -2717,6 +2717,27 @@ describe.skipIf(!MAC)('keys on devices', () => {
 		expect(existsSync(there)).toBe(false);
 	});
 
+	it('answers failed for a Mac where the key can’t be written, without the value, leaving nothing beside it', async () => {
+		const [studio] = await pair(STUDIO);
+		// The studio holds the key, so a new value goes there, but its file can't be replaced: macOS's
+		// immutable flag (uchg) refuses the move over it, after the value is in a temporary file beside it.
+		mkdirSync(keysThere(STUDIO), {recursive: true});
+		const there = path.join(keysThere(STUDIO), 'EXAMPLE_KEY');
+		writeFileSync(there, 'old value');
+		execFileSync('/usr/bin/chflags', ['uchg', there]);
+		try {
+			await expect(call(SOLOCREW_CHANNELS.setKey, 'EXAMPLE_KEY', VALUE)).resolves.toEqual([
+				{device: 'local', outcome: 'set', reason: null},
+				{device: studio.id, outcome: 'failed', reason: 'Couldn’t write the key EXAMPLE_KEY'},
+			]);
+			expect(readFileSync(there, 'utf8')).toBe('old value');
+			expect(readdirSync(keysThere(STUDIO))).toEqual(['EXAMPLE_KEY']);
+			expect(leaked()).toBe(false);
+		} finally {
+			execFileSync('/usr/bin/chflags', ['nouchg', there]);
+		}
+	});
+
 	it('refuses a name or value it doesn’t take before anything is written, without repeating the value', async () => {
 		await pair(STUDIO);
 		for (const [key, value] of [
@@ -2759,10 +2780,15 @@ describe.skipIf(!MAC)('keys on devices', () => {
 				{outcome: 'set'},
 				{outcome: 'missing'},
 			]);
+			// HELD_KEY the device holds already, with another value than this Mac's: only missing keys are copied.
+			writeFileSync(path.join(paths.keysDir, 'HELD_KEY'), 'this Mac’s value');
+			mkdirSync(keysThere(STUDIO), {recursive: true});
+			writeFileSync(path.join(keysThere(STUDIO), 'HELD_KEY'), 'the device’s value');
 			fake.logs.length = 0;
 			startPairs = [
 				{env: 'EXAMPLE_TOKEN', key: 'EXAMPLE_KEY'},
 				{env: 'GONE_TOKEN', key: 'ABSENT_KEY'},
+				{env: 'HELD_TOKEN', key: 'HELD_KEY'},
 			];
 			try {
 				await expect(call(SOLOCREW_CHANNELS.startDeviceSteward, saved.id)).resolves.toMatchObject({
@@ -2775,13 +2801,14 @@ describe.skipIf(!MAC)('keys on devices', () => {
 			const there = path.join(keysThere(STUDIO), 'EXAMPLE_KEY');
 			expect(readFileSync(there, 'utf8')).toBe(VALUE);
 			expect(mode(there)).toBe(0o600);
+			expect(readFileSync(path.join(keysThere(STUDIO), 'HELD_KEY'), 'utf8')).toBe('the device’s value');
 			const [run] = await claudeRuns();
 			expect(run.env).toMatchObject({EXAMPLE_TOKEN: VALUE, GONE_TOKEN: null});
 			// The key neither Mac holds is logged by name; the value is in no log, no ssh argument and no entry.
 			expect(fake.logs.some((line) => line.includes('ABSENT_KEY'))).toBe(true);
 			expect(leaked()).toBe(false);
 			const entry = readFileSync(path.join(home, '.solocrew', 'autostart', saved.id), 'utf8');
-			expect(entry).toContain('SOLOCREW_KEYS=EXAMPLE_TOKEN=EXAMPLE_KEY GONE_TOKEN=ABSENT_KEY');
+			expect(entry).toContain('SOLOCREW_KEYS=EXAMPLE_TOKEN=EXAMPLE_KEY GONE_TOKEN=ABSENT_KEY HELD_TOKEN=HELD_KEY');
 			expect(entry).toContain(`SOLOCREW_KEY_DIR=${keysThere(STUDIO)}`);
 			expect(entry).not.toContain(VALUE);
 			expect(entry).not.toContain(ENCODED);

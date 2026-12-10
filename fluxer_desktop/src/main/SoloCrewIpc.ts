@@ -1503,6 +1503,8 @@ function registerConfigHandlers(): void {
 
 // fork: keys are set and removed one call at a time, and copied to a device for a start in the same turns
 // (windowsOf), so a value or a removal never lands on a Mac out of order.
+// ponytail: one turn for every Mac, so a key change waiting on a device that can't be reached (5 s to connect,
+// up to 30 s when it hangs) holds up the key copies of starts on other devices; turns per device if that matters.
 const KEYS = Symbol('keys');
 const KEY_NAME_RULE = 'A key’s name is 1 to 64 capital letters, digits and _, starting with a letter';
 

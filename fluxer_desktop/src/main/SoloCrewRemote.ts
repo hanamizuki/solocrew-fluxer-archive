@@ -336,9 +336,11 @@ status_sections() {
 change_windows() {
 	mkdir -p "$HOME/.solocrew/autostart" && ${CHANGE_WINDOWS} "$@"
 }
+# Writes $3 as $1, mode $2: into a temporary file beside it, then moved over it. -h, so a link there to a
+# folder is replaced rather than the file moved into that folder while put says it wrote $1.
 put() {
 	t=$(mktemp "$1.XXXXXX") || return 1
-	printf '%s' "$3" > "$t" && chmod "$2" "$t" && mv -f "$t" "$1" && return 0
+	printf '%s' "$3" > "$t" && chmod "$2" "$t" && mv -fh "$t" "$1" && return 0
 	rm -f "$t"; return 1
 }
 copy_lines() {
@@ -1756,16 +1758,13 @@ section values
 for k in "$@"; do [ -f "$d/$k" ] && say set "$k"; done
 finish`;
 
-// Keys written there, a name and its value in base64 for each, as setKey writes one and a start copies one:
-// each value goes into a temporary file in the keys folder (mktemp makes it 0600), which is then moved over the
-// key's file, never into a folder a link there leads to (mv -h). A value is never printed, nor in a program's
-// arguments: printf is the shell's own, and base64 reads it on its standard input.
+// Keys written there with put, a name and its value in base64 for each, as setKey writes one and a start
+// copies one. A value is never printed, nor in a program's arguments: printf is the shell's own, base64 reads
+// it on its standard input and put is a shell function. A value has no newline or NUL, so $(…) keeps it whole.
 const PUT_KEYS = `${KEY_DIR}
 mkdir -p "$d" && chmod 700 "$d" || exit 3
 while [ $# -gt 1 ]; do
-	t=$(mktemp "$d/.$1.XXXXXX") || exit 3
-	printf '%s' "$2" | /usr/bin/base64 -D > "$t" && chmod 600 "$t" && mv -fh "$t" "$d/$1" ||
-		{ rm -f "$t"; echo "Couldn’t write the key $1" >&2; exit 3; }
+	v=$(printf '%s' "$2" | /usr/bin/base64 -D) && put "$d/$1" 600 "$v" || { echo "Couldn’t write the key $1" >&2; exit 3; }
 	shift 2
 done
 finish`;
@@ -1824,8 +1823,8 @@ export async function removeKeyOnDevice(
 
 /**
  * Before a start there: each of `keys` the device lacks, copied from this Mac, with the script setKey writes
- * one with. One that neither Mac holds is logged by name, and the agent starts without it. Nothing here fails
- * the start, which says itself when it can't reach the device.
+ * one with. One that neither Mac holds, or that this Mac can't read, is logged by name, and the agent starts
+ * without it. Nothing here fails the start, which says itself when it can't reach the device.
  */
 export async function copyKeysTo(
 	tools: DeviceTools,
@@ -1839,13 +1838,14 @@ export async function copyKeysTo(
 		return;
 	}
 	const missing = on.keys.flatMap((each) => (each.state === 'missing' ? [each.key] : []));
-	const held = await Promise.all(missing.map((key) => readKeyHere(paths, key)));
-	const lacking = missing.filter((_key, at) => held[at] === null);
+	// A key this Mac can't read (an unreadable file, a folder by its name) counts as one it doesn't hold: the
+	// start goes on without it.
+	const read = await Promise.all(
+		missing.map(async (key) => ({key, value: await readKeyHere(paths, key).catch(() => null)})),
+	);
+	const lacking = read.flatMap(({key, value}) => (value === null ? [key] : []));
 	if (lacking.length > 0) logger.warn('Starting without keys neither this Mac nor the device holds', {keys: lacking});
-	const copies = missing.flatMap((key, at) => {
-		const value = held[at];
-		return value == null ? [] : [key, value.toString('base64')];
-	});
+	const copies = read.flatMap(({key, value}) => (value === null ? [] : [key, value.toString('base64')]));
 	if (copies.length === 0) return;
 	const put = await askDevice(tools, paths, device, PUT_KEYS, copies);
 	if (!put.ok) logger.warn('Could not copy a start’s keys to its device', {reason: put.reason});

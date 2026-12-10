@@ -16,7 +16,7 @@ import {errorMessage} from '@electron/common/ErrorMessage';
 import {createChildLogger} from '@electron/common/Logger';
 import {fsyncDirectory, renameWithRetry, writeFileAtomically} from '@electron/main/AtomicFile';
 import {isDirectory, type SoloCrewPaths, writeSpriteAccess, writeSpriteEnv} from '@electron/main/SoloCrewHome';
-import {type KeyPair, keysOnHere} from '@electron/main/SoloCrewKeys';
+import {type KeyPair, keysOnHere, keysVariable} from '@electron/main/SoloCrewKeys';
 import {patchDiscordPluginSource} from '@electron/main/SoloCrewPluginPatch';
 import type {
 	SoloCrewAgentRecord,
@@ -77,9 +77,11 @@ const LAUNCH_SCRIPT = [
 	// unset, whatever the tmux server or a startup file set, then exported with the content of the keys
 	// folder's file named key while there is one. `command` keeps a name the shell holds read-only (bash's UID,
 	// zsh's LINENO) from ending the script, whichever shell /bin/sh is, and cat is /bin/cat, never a cat on
-	// PATH. tmux expands no format in a window's command.
+	// PATH. An export that fails says nothing: a name the shell reads as a number (dash's OPTIND, zsh's
+	// SECONDS) would print the value, or part of it, in the window's last lines. tmux expands no format in a
+	// window's command.
 	// biome-ignore lint/suspicious/noTemplateCurlyInString: a shell script, not a template
-	'set -f; for pair in $SOLOCREW_KEYS; do command unset "${pair%%=*}"; [ -f "$SOLOCREW_KEY_DIR/${pair#*=}" ] && command export "${pair%%=*}=$(/bin/cat "$SOLOCREW_KEY_DIR/${pair#*=}")"; done; set +f',
+	'set -f; for pair in $SOLOCREW_KEYS; do command unset "${pair%%=*}"; [ -f "$SOLOCREW_KEY_DIR/${pair#*=}" ] && command export "${pair%%=*}=$(/bin/cat "$SOLOCREW_KEY_DIR/${pair#*=}")" 2>/dev/null; done; set +f',
 	// tmux opens the window in the home folder when its folder is gone, and a startup file may cd
 	// elsewhere: claude runs in its own folder or not at all.
 	'cd "$SOLOCREW_WORKSPACE" || exit 1',
@@ -240,7 +242,7 @@ export function windowArgs(launch: SpriteLaunch, homedir: string = os.homedir())
 		SOLOCREW_INSTRUCTIONS: launch.instructions,
 		// fork: likewise even when empty, the keys folder and the start's pairs: names, never a value.
 		SOLOCREW_KEY_DIR: launch.keyDir,
-		SOLOCREW_KEYS: launch.keys.map(({env, key}) => `${env}=${key}`).join(' '),
+		SOLOCREW_KEYS: keysVariable(launch.keys),
 	};
 	return [
 		'-P',

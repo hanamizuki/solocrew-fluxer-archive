@@ -29,9 +29,11 @@ import {
 } from '@electron/main/SoloCrewHome';
 import {addStartKeys, type KeyPair, type KeyStart} from '@electron/main/SoloCrewKeys';
 import {
+	copyKeysTo,
 	deviceAgentStatus,
 	deviceClaudeConfigs,
 	holdOnDevice,
+	removeKeyOnDevice,
 	repositoryOnDevice,
 	restoreOnDevice,
 	startOnDevice,
@@ -114,9 +116,11 @@ vi.mock('@electron/main/SoloCrewSprite', async (importOriginal) => ({
 // What a device answers over SSH, which SoloCrewRemote's own tests run for real: here only the calls.
 vi.mock('@electron/main/SoloCrewRemote', async (importOriginal) => ({
 	...(await importOriginal<typeof import('@electron/main/SoloCrewRemote')>()),
+	copyKeysTo: vi.fn(),
 	deviceAgentStatus: vi.fn(),
 	deviceClaudeConfigs: vi.fn(),
 	holdOnDevice: vi.fn(),
+	removeKeyOnDevice: vi.fn(),
 	repositoryOnDevice: vi.fn(),
 	restoreOnDevice: vi.fn(),
 	startOnDevice: vi.fn(),
@@ -1508,6 +1512,49 @@ describe('Stewards on devices', () => {
 		await expect(call(SOLOCREW_CHANNELS.startDeviceSteward, steward.id)).resolves.toEqual(running);
 		expect(keyStarts.at(-1)).toEqual({id: steward.id, device: STUDIO.id, claudeConfig: THERE});
 		expect(vi.mocked(startOnDevice).mock.lastCall?.[4]).not.toHaveProperty('keys');
+	});
+
+	it('copies a start’s keys to its device in turn with a key being removed, so the removal comes after', async () => {
+		const steward = await readySteward();
+		startPairs = [{env: 'EXAMPLE_TOKEN', key: 'EXAMPLE_KEY'}];
+		try {
+			await expect(call(SOLOCREW_CHANNELS.startDeviceSteward, steward.id)).resolves.toEqual(running);
+		} finally {
+			startPairs = [];
+		}
+		// The copy the start makes there once its checks pass, still going when the key is removed.
+		const copyKeys = vi.mocked(startOnDevice).mock.lastCall?.[4].copyKeys;
+		let copied: () => void = () => {};
+		vi.mocked(copyKeysTo)
+			.mockReset()
+			.mockImplementationOnce(
+				() =>
+					new Promise<void>((resolve) => {
+						copied = resolve;
+					}),
+			);
+		vi.mocked(removeKeyOnDevice)
+			.mockReset()
+			.mockImplementation(async (_tools, _paths, on) => ({device: on.id, outcome: 'removed', reason: null}));
+		try {
+			const copying = copyKeys?.();
+			await vi.waitFor(() =>
+				expect(copyKeysTo).toHaveBeenCalledWith(expect.anything(), expect.anything(), STUDIO, ['EXAMPLE_KEY']),
+			);
+			const removing = call(SOLOCREW_CHANNELS.removeKey, 'EXAMPLE_KEY');
+			await new Promise((resolve) => setTimeout(resolve, 20));
+			expect(removeKeyOnDevice).not.toHaveBeenCalled();
+			copied();
+			await copying;
+			await expect(removing).resolves.toEqual([
+				{device: 'local', outcome: 'removed', reason: null},
+				{device: STUDIO.id, outcome: 'removed', reason: null},
+				{device: MINI.id, outcome: 'removed', reason: null},
+			]);
+		} finally {
+			// A copy still held must not keep the keys' turn from the tests after it.
+			copied();
+		}
 	});
 
 	it('makes a paired device’s SoloCrew folder’s history when asked, and says whether it is there', async () => {

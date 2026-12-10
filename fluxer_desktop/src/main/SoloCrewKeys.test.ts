@@ -58,7 +58,15 @@ describe('the rules', () => {
 	});
 
 	it('takes a value of 1 to 8,192 bytes of UTF-8, without a NUL or a line break', () => {
-		for (const value of ['x', ' spaces kept ', `"q" 'q' $HOME \`x\` \\ ;*`, '金鑰', 'é'.repeat(MAX_KEY_BYTES / 2)]) {
+		// A leading byte order mark is UTF-8 too, kept as typed.
+		for (const value of [
+			'x',
+			' spaces kept ',
+			`"q" 'q' $HOME \`x\` \\ ;*`,
+			'金鑰',
+			'\uFEFFsk',
+			'é'.repeat(MAX_KEY_BYTES / 2),
+		]) {
 			expect(isKeyValue(value)).toBe(true);
 		}
 		const refused = ['', 'a\nb', 'trailing\n', 'a\rb', 'a\0b', 'x'.repeat(MAX_KEY_BYTES + 1), '\uD800', 'a\uDC00b', 7];
@@ -77,6 +85,11 @@ describe('the rules', () => {
 			'DISCORD_BOT_TOKEN',
 			'DISCORD_ACCESS_MODE',
 			'CLAUDE_CODE_EFFORT_LEVEL',
+			'IFS',
+			'SHELLOPTS',
+			'BASHOPTS',
+			'CLAUDE_ENV_FILE',
+			'CLAUDE_CODE_SHELL_PREFIX',
 			'SOLOCREW_BOT_TOKEN',
 			'SOLOCREW_KEYS',
 			'CLAUDE_CODE_PLUGIN_DIRS',

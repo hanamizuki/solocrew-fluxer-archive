@@ -20,15 +20,27 @@ export interface KeyPair {
 	readonly key: string;
 }
 
+/** SOLOCREW_KEYS as the window gets it: each pair as `env=key`, separated by spaces. */
+export const keysVariable = (pairs: ReadonlyArray<KeyPair>): string =>
+	pairs.map(({env, key}) => `${env}=${key}`).join(' ');
+
 const ENV_NAME = /^[A-Z_][A-Z0-9_]{0,127}$/;
-// The window script's own variables, and those that would change how the shell, tmux, node or the plugin
-// run; ENV and ZDOTDIR name the files a shell reads as it starts.
+// The window script's own variables (IFS among them, which it sets and unsets), and those that would change
+// how the shell, tmux, node, Claude Code or the plugin run: ENV and ZDOTDIR name the files a shell reads as it
+// starts; SHELLOPTS and BASHOPTS, options every bash an agent runs turns on (only bash keeps them read-only,
+// so a /bin/sh that is dash or zsh would export them); CLAUDE_ENV_FILE, a script Claude Code runs before each
+// Bash command; CLAUDE_CODE_SHELL_PREFIX, a command it wraps each in, the plugin's server's start included.
 const REFUSED_ENV = new Set([
 	'CLAUDE_CONFIG_DIR',
 	'DISCORD_STATE_DIR',
 	'DISCORD_BOT_TOKEN',
 	'DISCORD_ACCESS_MODE',
 	'CLAUDE_CODE_EFFORT_LEVEL',
+	'IFS',
+	'SHELLOPTS',
+	'BASHOPTS',
+	'CLAUDE_ENV_FILE',
+	'CLAUDE_CODE_SHELL_PREFIX',
 	'PATH',
 	'HOME',
 	'SHELL',
@@ -160,7 +172,7 @@ export async function startKeys(start: KeyStart): Promise<Array<KeyPair>> {
 			throw new Error('A start’s keys give one environment variable two keys');
 		if (same === undefined) pairs.push({env, key});
 	}
-	if (Buffer.byteLength(pairs.map(({env, key}) => `${env}=${key}`).join(' ')) > MAX_PAIRS_BYTES) {
+	if (Buffer.byteLength(keysVariable(pairs)) > MAX_PAIRS_BYTES) {
 		throw new Error('A start’s keys are too many for its window, 4 KB of names at most');
 	}
 	return pairs;
