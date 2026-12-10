@@ -477,17 +477,21 @@ else
 fi
 finish`;
 
+// Whether $config is a config the device offers, or one of its agents uses (the script's remaining values):
+// known=1. $h is ~/SoloCrew/harness/claude.
+export const KNOWN_CONFIG = `known=0
+for c in "$@"; do [ "$c" = "$config" ] && known=1; done
+[ "$config" = "$h/steward" ] && known=1
+[ "$config" = "$HOME/.claude" ] && [ -d "$config" ] && known=1
+case $config in "$h"/*/* | "$h"/.*) ;; "$h"/?*) [ -d "$config" ] && known=1 ;; esac`;
+
 // A config's check, for one the device offers or one of its agents uses (the values after the fifth).
 // claude would make a config folder that isn't there yet, so it is asked only about one that is. It also
 // says whether git is there, which nothing waits for, and what an agent on a model provider needs there:
 // LM Studio, and the managed settings.
 const CHECK = `config=$1 probe=$2 brew_dirs=$3 xcode_select=$4 managed=$5; shift 5
 h="$HOME/SoloCrew/harness/claude"
-known=0
-for c in "$@"; do [ "$c" = "$config" ] && known=1; done
-[ "$config" = "$h/steward" ] && known=1
-[ "$config" = "$HOME/.claude" ] && [ -d "$config" ] && known=1
-case $config in "$h"/*/* | "$h"/.*) ;; "$h"/?*) [ -d "$config" ] && known=1 ;; esac
+${KNOWN_CONFIG}
 section values
 [ $known = 1 ] || { say unknown 1; finish; }
 say home "$HOME"
@@ -1035,11 +1039,17 @@ export const LAUNCH_AGENT_PLIST = `<?xml version="1.0" encoding="UTF-8"?>
 </plist>
 `;
 
-/** The script ssh hands /bin/sh: the values as its arguments, then the body as one block. */
-export function deviceScript(body: string, values: ReadonlyArray<string>): string {
+/**
+ * The script ssh hands /bin/sh: the values as its arguments, then the body as one block. With `keepInput`
+ * (fork: a connector's sign-in), what comes on standard input after the script is the body's: it gives its
+ * other commands /dev/null, reads that input to its end with one program and then ends the shell, so none of
+ * it is ever run as a command. Not by copying the shell's standard input (`exec 3<&0`): bash 3.2, reading its
+ * script from there, shares its buffer with the copy, and closing or reading the copy can crash it.
+ */
+export function deviceScript(body: string, values: ReadonlyArray<string>, keepInput = false): string {
 	// bash reads the whole block before it runs any of it, and the block reads nothing from standard
 	// input, so no command in it can take the rest of the script.
-	return `set -- ${values.map(shellWord).join(' ')}\n{\n${PRELUDE}\n${body}\n} </dev/null\n`;
+	return `set -- ${values.map(shellWord).join(' ')}\n{\n${PRELUDE}\n${body}\n}${keepInput ? '' : ' </dev/null'}\n`;
 }
 
 interface Answer {

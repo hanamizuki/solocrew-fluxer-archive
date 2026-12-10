@@ -11,7 +11,8 @@
 // changed since the app wrote it, stays as it is unless the user asks for SoloCrew's. On this Mac the app
 // reads and writes the files itself; on a device a fixed script reads them, this Mac decides with the same
 // code, and a second fixed script makes the changes, each only while what it changes is as it was read. A
-// Codex, Grok or Antigravity config is also checked here (checkConfig): Claude's keep their own check.
+// Codex, Grok or Antigravity config is also checked here (checkConfig): Claude's keep their own check. Applying a
+// Claude config also writes its name's connectors into it (SoloCrewConnectors).
 
 import {createHash, randomBytes} from 'node:crypto';
 import fs, {type FileHandle} from 'node:fs/promises';
@@ -20,6 +21,7 @@ import path from 'node:path';
 import {errorMessage} from '@electron/common/ErrorMessage';
 import {createChildLogger} from '@electron/common/Logger';
 import {readExactPlainRecord} from '@electron/common/PlainRecord';
+import {applyConnectorsHere, applyConnectorsOnDevice, CONNECTOR_RECORD} from '@electron/main/SoloCrewConnectors';
 import type {DeviceTools} from '@electron/main/SoloCrewDevices';
 import {
 	folderInside,
@@ -153,7 +155,11 @@ export function skillLink(name: string, skill: string, platform: SoloCrewPlatfor
 }
 
 /** The name of a config the app may manage: a folder of `soloCrewFolder`'s harness/<platform>/ named as configs are. */
-function managedName(soloCrewFolder: string, folder: string, platform: SoloCrewPlatform = 'claude'): string | null {
+export function managedName(
+	soloCrewFolder: string,
+	folder: string,
+	platform: SoloCrewPlatform = 'claude',
+): string | null {
 	const name = path.basename(folder);
 	return path.dirname(folder) === harnessFolder(soloCrewFolder, platform) && isConfigName(name) ? name : null;
 }
@@ -593,6 +599,12 @@ export async function changeHere(changes: ReadonlyArray<ConfigChange>): Promise<
 	}
 }
 
+/** The name of the Claude config this Mac manages in `folder`, or null for one it doesn't. */
+export async function managedConfigName(config: SoloCrewConfig, folder: string): Promise<string | null> {
+	const shaped = managedName(config.workspace, folder);
+	return shaped !== null && (await managedHere(config.workspace, folder, shaped, 'claude')) ? shaped : null;
+}
+
 async function entryHere(
 	config: SoloCrewConfig,
 	platform: SoloCrewPlatform,
@@ -664,6 +676,8 @@ export function applyHere(
 						adoptedOne ||= plan.adopt !== null && adopted;
 						await changeHere(adopted ? plan.changes : plan.changes.filter(isSkillChange));
 						configs.push(await entryHere(config, platform, folder));
+						// fork: a Claude config's connectors too, one more step of applying it (SoloCrewConnectors).
+						if (platform === 'claude') await applyConnectorsHere(soloCrew, folder, name);
 					} catch (error) {
 						reason ??= `${label(platform, name)}: ${errorMessage(error)}`;
 					}
@@ -730,6 +744,9 @@ for p in ${SOLOCREW_PLATFORMS.join(' ')}; do
 		[ -n "$c" ] || c=$(now "$f")
 		case $c in missing | other | elsewhere) say "$p:$n" "$c" ;; *) say "$p:$n" "$c$tab$(stat -f %Lp "$f")" ;; esac
 		own "$d" "$s" && say linkable "$p:$n"
+		# fork: whether the app wrote connectors into a Claude config there, so a name without a list costs no
+		# other read.
+		[ "$p" = claude ] && [ -f "$d/${CONNECTOR_RECORD}" ] && say connectors "$n"
 	done
 done
 seen=
@@ -954,7 +971,13 @@ export async function applyOnDevice(
 				.filter(({key}) => after.values.has(key))
 				.map(({platform, folder}) => entryThere(config, device, after, platform, folder)),
 		);
-		return {device: device.id, outcome: 'applied', reason: null, configs};
+		// fork: the Claude configs' connectors too, one more step of applying a Claude config (SoloCrewConnectors).
+		const claude = managed.filter(({platform, key}) => platform === 'claude' && after.values.has(key));
+		const recorded = new Set(after.values.get('connectors') ?? []);
+		const harness = harnessFolder(there, 'claude');
+		const names = claude.map(({name}) => name);
+		const unwritten = await applyConnectorsOnDevice(tools, paths, device, config.workspace, harness, names, recorded);
+		return {device: device.id, outcome: unwritten === null ? 'applied' : 'failed', reason: unwritten, configs};
 	} catch (error) {
 		return failed(errorMessage(error));
 	}

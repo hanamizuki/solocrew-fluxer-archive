@@ -15,6 +15,11 @@ import {
 	type SoloCrewConfigName,
 	type SoloCrewConfigs,
 	type SoloCrewConnect,
+	type SoloCrewConnectorChange,
+	type SoloCrewConnectorInput,
+	type SoloCrewConnectorLogin,
+	type SoloCrewConnectorLoginStatus,
+	type SoloCrewConnectors,
 	type SoloCrewDesktopAPI,
 	type SoloCrewDevice,
 	type SoloCrewDeviceCheck,
@@ -60,6 +65,10 @@ export function createSoloCrewPreloadAPI(
 		renderer.invoke(channel, ...args) as Promise<SoloCrewState>;
 	const status = (channel: string, ...args: Array<unknown>) =>
 		renderer.invoke(channel, ...args) as Promise<SoloCrewStatus>;
+	const change = (channel: string, ...args: Array<unknown>) =>
+		renderer.invoke(channel, ...args) as Promise<SoloCrewConnectorChange>;
+	const login = (channel: string, ...args: Array<unknown>) =>
+		renderer.invoke(channel, ...args) as Promise<SoloCrewConnectorLoginStatus>;
 	return Object.freeze({
 		soloCrew: Object.freeze<SoloCrewDesktopAPI>({
 			state: () => state(SOLOCREW_CHANNELS.state),
@@ -149,6 +158,25 @@ export function createSoloCrewPreloadAPI(
 			workspaceSync: () => renderer.invoke(SOLOCREW_CHANNELS.workspaceSync) as Promise<SoloCrewWorkspaceSync>,
 			connectWorkspace: (repository?: string) =>
 				renderer.invoke(SOLOCREW_CHANNELS.connectWorkspace, repository) as Promise<SoloCrewConnect>,
+			connectors: (device: SoloCrewDevice, config: string) =>
+				renderer.invoke(SOLOCREW_CHANNELS.connectors, device, config) as Promise<SoloCrewConnectors>,
+			addConnector: (name: string, input: SoloCrewConnectorInput) =>
+				change(SOLOCREW_CHANNELS.addConnector, name, input),
+			removeConnector: (name: string, connector: string) => change(SOLOCREW_CHANNELS.removeConnector, name, connector),
+			// Three values in one: the main process takes two after the event.
+			adoptConnector: (device: SoloCrewDevice, config: string, server: string) =>
+				change(SOLOCREW_CHANNELS.adoptConnector, {device, config, server}),
+			startConnectorLogin: (device: SoloCrewDevice, config: string, server: string) =>
+				renderer.invoke(SOLOCREW_CHANNELS.startConnectorLogin, {
+					device,
+					config,
+					server,
+				}) as Promise<SoloCrewConnectorLogin>,
+			openConnectorLogin: (loginId: string) =>
+				renderer.invoke(SOLOCREW_CHANNELS.openConnectorLogin, loginId) as Promise<void>,
+			pasteConnectorLogin: (loginId: string, url: string) => login(SOLOCREW_CHANNELS.pasteConnectorLogin, loginId, url),
+			connectorLoginStatus: (loginId: string) => login(SOLOCREW_CHANNELS.connectorLoginStatus, loginId),
+			cancelConnectorLogin: (loginId: string) => login(SOLOCREW_CHANNELS.cancelConnectorLogin, loginId),
 		}),
 	});
 }

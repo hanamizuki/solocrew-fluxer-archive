@@ -38,6 +38,17 @@ import {
 	everyConfig,
 	named,
 } from '@electron/main/SoloCrewConfigs';
+import {
+	applyConnectorsOnDevice,
+	cancelLogin,
+	connectorsOnDevice,
+	fingerprintOf,
+	loginStatus,
+	pasteLogin,
+	startLoginOnDevice,
+	WRITE_CONNECTORS,
+	writeValues,
+} from '@electron/main/SoloCrewConnectors';
 import {deviceKey, makeDeviceKey, NO_ANSWER} from '@electron/main/SoloCrewDevices';
 import {fsmonitorDaemon, GIT_RULES, gitEnvironment} from '@electron/main/SoloCrewGit';
 import {readSoloCrewConfig, type SoloCrewConfig, soloCrewPaths, writeSoloCrewConfig} from '@electron/main/SoloCrewHome';
@@ -71,7 +82,7 @@ import {
 	stopOnDevice,
 	WINDOWS,
 } from '@electron/main/SoloCrewRemote';
-import {agentWindow, LMSTUDIO_STEP, type SpriteStart} from '@electron/main/SoloCrewSprite';
+import {agentWindow, LMSTUDIO_STEP, PROBE_SCRIPT, type SpriteStart} from '@electron/main/SoloCrewSprite';
 import {
 	outOfReachOf,
 	SOLOCREW_CHANNELS,
@@ -273,6 +284,11 @@ const FAKE_CLAUDE = String.raw`
 const fs = require('node:fs');
 const path = require('node:path');
 const args = process.argv.slice(2);
+// claude mcp, for connectors: the fake the connector tests share, which records its runs in the config.
+if (args[0] === 'mcp') {
+	require(${JSON.stringify(path.join(__dirname, '__fixtures__', 'fake-claude-mcp.cjs'))})(args);
+	return;
+}
 const home = process.env.HOME;
 const config = process.env.CLAUDE_CONFIG_DIR ?? path.join(home, '.claude');
 const plugins = path.join(config, 'plugins');
@@ -605,7 +621,8 @@ function jsonLines<T>(name: string): Array<T> {
 		: [];
 }
 
-const sshCalls = () => jsonLines<{host: string; command: string; passwordInEnvironment: boolean}>('ssh.jsonl');
+const sshCalls = () =>
+	jsonLines<{host: string; command: string; argv: Array<string>; passwordInEnvironment: boolean}>('ssh.jsonl');
 
 /** How the fake claude on the device was started, once it has been. */
 async function claudeRuns(count = 1): Promise<Array<{args: Array<string>; cwd: string; env: Record<string, string>}>> {
@@ -739,6 +756,18 @@ describe.skipIf(!MAC)('values reach a device as they are', () => {
 		const script = `${deviceScript('if read -r line; then printf "took:%s" "$line"; else printf nothing; fi', [])}printf ,after\n`;
 		const ran = spawnSync('/bin/sh', ['-s'], {input: script});
 		expect([ran.stdout.toString(), ran.stderr.toString(), ran.status]).toEqual(['nothing,after', '', 0]);
+	});
+
+	it('with its input kept, leaves what comes after the script to the one reader the body gives it', () => {
+		// As a connector's sign-in reads it: one program to its end, its other commands given /dev/null.
+		const home = mkdtempSync(path.join(root, 'kept-'));
+		const body = '{ read -r nothing; } </dev/null; sed -n "1s/^/took:/p"';
+		const ran = spawnSync('/bin/sh', ['-s'], {
+			input: `${deviceScript(body, [], true)}first line\ntouch "$HOME/pwned"\n`,
+			env: {HOME: home, PATH: '/usr/bin:/bin'},
+		});
+		expect(ran.stdout.toString()).toContain('took:first line');
+		expect(existsSync(path.join(home, 'pwned'))).toBe(false);
 	});
 
 	it('keeps the window change in single quotes for the login script', () => {
@@ -3352,6 +3381,570 @@ describe.skipIf(!MAC)('Codex, Grok and Antigravity configs on a device', () => {
 		]);
 		expect(answer).toMatchObject({ok: false, reason: expect.stringContaining('Couldn’t change')});
 		expect(readdirSync(other)).toEqual([]);
+	});
+});
+
+describe.skipIf(!MAC)('connectors on a device', () => {
+	const harness = (name: string) => path.join(deviceHome(), 'SoloCrew', 'harness', 'claude', name);
+	const here = () => path.join(root, 'user', 'SoloCrew');
+	const key = (name: string) => `\${${name}}`;
+	const FIGMA = {name: 'figma', transport: 'http', url: 'https://mcp.figma.com/mcp', catalog: 'figma'};
+	const SENTRY = {
+		name: 'sentry',
+		transport: 'http',
+		url: 'https://mcp.sentry.dev/mcp',
+		headers: {Authorization: `Bearer ${key('SENTRY_TOKEN')}`},
+	};
+
+	function list(name: string, connectors: Array<unknown>): void {
+		const file = path.join(here(), 'configs', name, 'connectors.json');
+		mkdirSync(path.dirname(file), {recursive: true});
+		writeFileSync(file, JSON.stringify({version: 1, connectors}));
+	}
+
+	/** A managed config there with these servers of the user's own in its Claude state file. */
+	function configThere(name: string, servers: Record<string, unknown> = {}): string {
+		mkdirSync(harness(name), {recursive: true});
+		writeFileSync(path.join(harness(name), '.claude.json'), JSON.stringify({mcpServers: servers}));
+		return harness(name);
+	}
+
+	async function paired(device: SoloCrewDeviceRecord): Promise<SoloCrewConfig> {
+		rmSync(here(), {recursive: true, force: true});
+		const config: SoloCrewConfig = {workspace: here(), claudeConfigs: [], sprite: null, agents: [], devices: [device]};
+		await writeSoloCrewConfig(paths, config);
+		return config;
+	}
+
+	const serversThere = (folder: string) =>
+		JSON.parse(readFileSync(path.join(folder, '.claude.json'), 'utf8')).mcpServers as Record<string, unknown>;
+	const recordFile = (folder: string) => path.join(folder, '.solocrew-connectors.json');
+	// The names a config's record there says the app wrote, in order.
+	const recordThere = (folder: string) =>
+		Object.keys(JSON.parse(readFileSync(recordFile(folder), 'utf8')).written).sort();
+	const callsThere = (folder: string): Array<{args: Array<string>; cwd: string; config: string | null}> => {
+		const file = path.join(folder, 'test-mcp-calls.jsonl');
+		return existsSync(file)
+			? readFileSync(file, 'utf8')
+					.trim()
+					.split('\n')
+					.map((line) => JSON.parse(line))
+			: [];
+	};
+
+	// The names in the record there as each add or removal found it (null: no record).
+	const recordsSeen = (folder: string): Array<{name: string; written: Array<string> | null}> =>
+		readFileSync(path.join(folder, 'test-mcp-records.jsonl'), 'utf8')
+			.trim()
+			.split('\n')
+			.map((line) => JSON.parse(line))
+			.map(({name, record}) => ({name, written: record === null ? null : Object.keys(record.written).sort()}));
+
+	it('writes the list there with claude in an empty folder of its own, records it, and leaves the user’s own', async () => {
+		const device = setDevice();
+		const config = await paired(device);
+		list('builder', [FIGMA, SENTRY, {name: 'notion', transport: 'http', url: 'https://mcp.notion.com/mcp'}]);
+		const theirs = {type: 'http', url: 'https://notion.example.com/theirs'};
+		const folder = configThere('builder', {notion: theirs});
+		const applied = await applyOnDevice(fake.tools, paths, device, config, named('builder'));
+		expect(applied).toMatchObject({device: device.id, outcome: 'applied', reason: null});
+		expect(serversThere(folder)).toEqual({
+			notion: theirs,
+			figma: {type: 'http', url: FIGMA.url},
+			sentry: {type: 'http', url: SENTRY.url, headers: SENTRY.headers},
+		});
+		// Each with the fingerprint of what was written, as this Mac's records are.
+		expect(JSON.parse(readFileSync(recordFile(folder), 'utf8'))).toEqual({
+			version: 1,
+			written: {
+				figma: fingerprintOf({type: 'http', url: FIGMA.url}),
+				sentry: fingerprintOf({type: 'http', url: SENTRY.url, headers: SENTRY.headers}),
+			},
+		});
+		const neutral = path.join(deviceHome(), '.solocrew', 'data', 'connector-check');
+		expect(statSync(neutral).mode & 0o777).toBe(0o700);
+		expect(callsThere(folder)).toEqual(
+			['figma', 'sentry'].map((name) => ({
+				args: ['mcp', 'add-json', '-s', 'user', name, expect.any(String)],
+				cwd: realpathSync(neutral),
+				config: folder,
+			})),
+		);
+		// Recorded there around every step, an add before it runs, as each found it: a script cut short leaves
+		// nothing unrecorded.
+		expect(recordsSeen(folder)).toEqual([
+			{name: 'figma', written: ['figma']},
+			{name: 'sentry', written: ['figma', 'sentry']},
+		]);
+		// The JSON went as one value of the fixed script, ${NAME} left for Claude Code.
+		expect(sshCalls().every((ssh) => ssh.command === DEVICE_SHELL)).toBe(true);
+		expect(readFileSync(path.join(folder, '.claude.json'), 'utf8')).toContain(key('SENTRY_TOKEN'));
+		// The list changed: sentry's address replaced, figma taken off; the user's notion stays.
+		list('builder', [{...SENTRY, url: 'https://eu.sentry.example.com/mcp'}]);
+		rmSync(path.join(folder, 'test-mcp-calls.jsonl'));
+		rmSync(path.join(folder, 'test-mcp-records.jsonl'));
+		await applyOnDevice(fake.tools, paths, device, config, named('builder'));
+		expect(callsThere(folder).map((call) => call.args.slice(1, 5))).toEqual([
+			['remove', '-s', 'user', 'figma'],
+			['remove', '-s', 'user', 'sentry'],
+			['add-json', '-s', 'user', 'sentry'],
+		]);
+		// A removal that worked takes its name away at once; the replacement's add records it again first.
+		expect(recordsSeen(folder)).toEqual([
+			{name: 'figma', written: ['figma', 'sentry']},
+			{name: 'sentry', written: ['sentry']},
+			{name: 'sentry', written: ['sentry']},
+		]);
+		expect(Object.keys(serversThere(folder)).sort()).toEqual(['notion', 'sentry']);
+		expect(recordThere(folder)).toEqual(['sentry']);
+		// Nothing to do: claude doesn't run, and nothing is written.
+		rmSync(path.join(folder, 'test-mcp-calls.jsonl'));
+		rmSync(path.join(world, 'ssh.jsonl'));
+		await applyOnDevice(fake.tools, paths, device, config, named('builder'));
+		expect(callsThere(folder)).toEqual([]);
+		expect(sshCalls()).toHaveLength(2);
+		// The list emptied: the app's server goes, and so does the record, so the name costs nothing again.
+		list('builder', []);
+		await applyOnDevice(fake.tools, paths, device, config, named('builder'));
+		expect(Object.keys(serversThere(folder))).toEqual(['notion']);
+		expect(existsSync(path.join(folder, '.solocrew-connectors.json'))).toBe(false);
+		rmSync(path.join(world, 'ssh.jsonl'));
+		await applyOnDevice(fake.tools, paths, device, config, named('builder'));
+		expect(sshCalls()).toHaveLength(1);
+	});
+
+	it('leaves a server there the app wrote and the user changed since, and never writes a record through a link', async () => {
+		const device = setDevice();
+		const config = await paired(device);
+		list('builder', [FIGMA]);
+		const folder = configThere('builder');
+		await applyOnDevice(fake.tools, paths, device, config, named('builder'));
+		const theirs = {type: 'http', url: 'https://figma.example.com/theirs'};
+		writeFileSync(path.join(folder, '.claude.json'), JSON.stringify({mcpServers: {figma: theirs}}));
+		rmSync(path.join(folder, 'test-mcp-calls.jsonl'));
+		await applyOnDevice(fake.tools, paths, device, config, named('builder'));
+		expect(callsThere(folder)).toEqual([]);
+		expect(serversThere(folder)).toEqual({figma: theirs});
+		expect(existsSync(recordFile(folder))).toBe(false);
+		list('builder', []);
+		await applyOnDevice(fake.tools, paths, device, config, named('builder'));
+		expect(serversThere(folder)).toEqual({figma: theirs});
+		// A record that is a link is never written through, and nothing is changed there that it couldn't record.
+		const elsewhere = path.join(deviceHome(), 'elsewhere.json');
+		writeFileSync(elsewhere, 'theirs');
+		symlinkSync(elsewhere, recordFile(folder));
+		list('builder', [SENTRY]);
+		rmSync(path.join(folder, 'test-mcp-calls.jsonl'), {force: true});
+		await expect(applyOnDevice(fake.tools, paths, device, config, named('builder'))).resolves.toMatchObject({
+			outcome: 'failed',
+			reason: 'builder: Its record is a link',
+		});
+		expect(readFileSync(elsewhere, 'utf8')).toBe('theirs');
+		expect(callsThere(folder)).toEqual([]);
+		expect(serversThere(folder)).toEqual({figma: theirs});
+	});
+
+	it('writes nothing for a config that isn’t that very managed folder any more, nor runs claude there', async () => {
+		const device = setDevice();
+		await paired(device);
+		// The managed folder became a link to a folder of the user's between the read and the write.
+		const elsewhere = path.join(deviceHome(), 'elsewhere');
+		mkdirSync(elsewhere, {recursive: true});
+		writeFileSync(path.join(elsewhere, '.claude.json'), JSON.stringify({mcpServers: {}}));
+		mkdirSync(path.dirname(harness('builder')), {recursive: true});
+		symlinkSync(elsewhere, harness('builder'));
+		const form = {type: 'http', url: FIGMA.url};
+		const add = {op: 'add', name: 'figma', json: JSON.stringify(form), fingerprint: fingerprintOf(form)} as const;
+		const values = [PROBE_SCRIPT, DEVICE_SETTING.brewDirs, ...writeValues(harness('builder'), new Map(), [add])];
+		const answer = await askDevice(fake.tools, paths, device, WRITE_CONNECTORS, values);
+		expect(answer.ok && answer.values.get('failed:0')).toEqual(['\tIt isn’t a config SoloCrew manages there']);
+		expect(callsThere(elsewhere)).toEqual([]);
+		expect(serversThere(elsewhere)).toEqual({});
+		expect(existsSync(recordFile(elsewhere))).toBe(false);
+	});
+
+	it('costs no other ssh for a name without a list where the app wrote nothing', async () => {
+		const device = setDevice();
+		const config = await paired(device);
+		configThere('builder', {linear: {type: 'http', url: 'https://mcp.linear.app/mcp'}});
+		await expect(applyOnDevice(fake.tools, paths, device, config, named('builder'))).resolves.toMatchObject({
+			outcome: 'applied',
+		});
+		expect(sshCalls()).toHaveLength(1);
+	});
+
+	it('says what claude refused there, without its address, and records only what was written', async () => {
+		const device = setDevice();
+		const config = await paired(device);
+		list('builder', [FIGMA, SENTRY]);
+		const folder = configThere('builder');
+		writeFileSync(path.join(folder, 'test-mcp-refuse.json'), JSON.stringify(['sentry']));
+		await expect(applyOnDevice(fake.tools, paths, device, config, named('builder'))).resolves.toMatchObject({
+			outcome: 'failed',
+			reason: 'builder: sentry: Couldn’t add sentry: refused by …',
+			configs: [expect.objectContaining({name: 'builder'})],
+		});
+		// Recorded while it ran, taken away once it failed.
+		expect(recordsSeen(folder).at(-1)).toEqual({name: 'sentry', written: ['figma', 'sentry']});
+		expect(recordThere(folder)).toEqual(['figma']);
+	});
+
+	it('keeps a server there claude couldn’t remove the app’s, adds no replacement over it, and tries again next time', async () => {
+		const device = setDevice();
+		const config = await paired(device);
+		list('builder', [SENTRY]);
+		const folder = configThere('builder');
+		await applyOnDevice(fake.tools, paths, device, config, named('builder'));
+		const old = serversThere(folder).sentry;
+		const fingerprint = () => JSON.parse(readFileSync(recordFile(folder), 'utf8')).written.sentry;
+		const recorded = fingerprint();
+		list('builder', [{...SENTRY, url: 'https://eu.sentry.example.com/mcp'}]);
+		writeFileSync(path.join(folder, 'test-mcp-refuse-remove.json'), JSON.stringify(['sentry']));
+		rmSync(path.join(folder, 'test-mcp-calls.jsonl'));
+		await expect(applyOnDevice(fake.tools, paths, device, config, named('builder'))).resolves.toMatchObject({
+			outcome: 'failed',
+			reason: 'builder: sentry: Couldn’t remove sentry: its config is locked',
+		});
+		expect(callsThere(folder).map((call) => call.args[1])).toEqual(['remove']);
+		expect(serversThere(folder).sentry).toEqual(old);
+		expect(fingerprint()).toBe(recorded);
+		// Once claude can, the next apply replaces it.
+		rmSync(path.join(folder, 'test-mcp-refuse-remove.json'));
+		await applyOnDevice(fake.tools, paths, device, config, named('builder'));
+		expect(serversThere(folder).sentry).toMatchObject({url: 'https://eu.sentry.example.com/mcp'});
+	});
+
+	it('adds nothing there whose record can’t be saved first', async () => {
+		const device = setDevice();
+		const config = await paired(device);
+		list('builder', [FIGMA]);
+		const folder = configThere('builder');
+		mkdirSync(recordFile(folder));
+		await expect(applyOnDevice(fake.tools, paths, device, config, named('builder'))).resolves.toMatchObject({
+			outcome: 'failed',
+			reason: 'builder: Couldn’t write its record',
+		});
+		expect(callsThere(folder)).toEqual([]);
+		expect(serversThere(folder)).toEqual({});
+	});
+
+	it('looks at a config this Mac gave a record even when an earlier read there says it has none', async () => {
+		const device = setDevice();
+		await paired(device);
+		list('builder', [FIGMA]);
+		const folder = configThere('builder');
+		const apply = () =>
+			applyConnectorsOnDevice(fake.tools, paths, device, here(), path.dirname(folder), ['builder'], new Set());
+		await expect(apply()).resolves.toBeNull();
+		expect(recordThere(folder)).toEqual(['figma']);
+		// A second apply whose read there came before the first one's record, the list emptied meanwhile.
+		list('builder', []);
+		await expect(apply()).resolves.toBeNull();
+		expect(serversThere(folder)).toEqual({});
+		expect(existsSync(recordFile(folder))).toBe(false);
+		// Its record gone, the name costs nothing again.
+		rmSync(path.join(world, 'ssh.jsonl'));
+		await apply();
+		expect(sshCalls()).toHaveLength(0);
+	});
+
+	it('lists a config there with the keys that Mac holds for its connectors, never through a link', async () => {
+		const device = setDevice();
+		await paired(device);
+		list('builder', [SENTRY, {...FIGMA, headers: {Authorization: `Bearer ${key('FIGMA_TOKEN')}`}}]);
+		const folder = configThere('builder');
+		const keys = path.join(deviceHome(), '.solocrew', 'data', 'keys');
+		mkdirSync(keys, {recursive: true, mode: 0o700});
+		writeFileSync(path.join(keys, 'SENTRY_TOKEN'), 'the-sentry-value', {mode: 0o600});
+		writeFileSync(path.join(deviceHome(), 'elsewhere'), 'the-figma-value');
+		symlinkSync(path.join(deviceHome(), 'elsewhere'), path.join(keys, 'FIGMA_TOKEN'));
+		writeFileSync(path.join(folder, 'test-mcp-env.json'), JSON.stringify(['SENTRY_TOKEN', 'FIGMA_TOKEN']));
+		await expect(connectorsOnDevice(fake.tools, paths, device, here(), folder, [])).resolves.toMatchObject({
+			outcome: 'listed',
+		});
+		expect(readFileSync(path.join(folder, 'test-mcp-env-seen.jsonl'), 'utf8')).toBe(
+			`${JSON.stringify({SENTRY_TOKEN: true, FIGMA_TOKEN: false})}\n`,
+		);
+		expect(fake.logs.join('\n')).not.toMatch(/the-sentry-value|the-figma-value/);
+	});
+
+	it('keeps a server there whose entry has since broken a rule, until the entry is fixed or taken away', async () => {
+		const device = setDevice();
+		const config = await paired(device);
+		list('builder', [FIGMA, SENTRY]);
+		const folder = configThere('builder');
+		await applyOnDevice(fake.tools, paths, device, config, named('builder'));
+		const written = serversThere(folder).sentry;
+		// A literal header: the entry is skipped, and its server stays as the app wrote it.
+		list('builder', [FIGMA, {...SENTRY, headers: {Authorization: 'Bearer literal'}}]);
+		rmSync(path.join(folder, 'test-mcp-calls.jsonl'));
+		await applyOnDevice(fake.tools, paths, device, config, named('builder'));
+		expect(callsThere(folder)).toEqual([]);
+		expect(serversThere(folder).sentry).toEqual(written);
+		expect(recordThere(folder)).toEqual(['figma', 'sentry']);
+		await expect(connectorsOnDevice(fake.tools, paths, device, here(), folder, [])).resolves.toMatchObject({
+			servers: expect.arrayContaining([expect.objectContaining({name: 'sentry', source: 'solocrew'})]),
+			problems: [expect.stringContaining('sentry: the header Authorization holds a value of its own')],
+		});
+		// Taken away, it goes.
+		list('builder', [FIGMA]);
+		await applyOnDevice(fake.tools, paths, device, config, named('builder'));
+		expect(Object.keys(serversThere(folder))).toEqual(['figma']);
+		expect(recordThere(folder)).toEqual(['figma']);
+	});
+
+	it('reads a config’s servers there for the window, hosts and states only', async () => {
+		const device = setDevice();
+		const config = await paired(device);
+		list('builder', [FIGMA, {name: 'notion', transport: 'http', url: 'https://mcp.notion.com/mcp'}]);
+		const folder = configThere('builder', {
+			notion: {type: 'http', url: 'https://mcp.notion.com/mcp?token=theirs-secret'},
+		});
+		await applyOnDevice(fake.tools, paths, device, config, named('builder'));
+		writeFileSync(path.join(folder, 'test-mcp-status.json'), JSON.stringify({figma: '✔ Connected'}));
+		writeFileSync(
+			path.join(folder, 'test-mcp-extra.json'),
+			JSON.stringify(['plugin:sentry:sentry: https://mcp.sentry.dev/mcp/secret-path (HTTP) - ✔ Connected']),
+		);
+		const read = await connectorsOnDevice(fake.tools, paths, device, here(), folder, []);
+		expect(read).toEqual({
+			outcome: 'listed',
+			servers: [
+				expect.objectContaining({name: 'notion', source: 'user', host: 'https://mcp.notion.com'}),
+				expect.objectContaining({name: 'figma', source: 'solocrew', status: 'connected'}),
+				expect.objectContaining({name: 'plugin:sentry:sentry', source: 'plugin', plugin: 'sentry'}),
+			],
+			connectors: [
+				expect.objectContaining({name: 'figma', state: 'written'}),
+				expect.objectContaining({name: 'notion', state: 'conflict'}),
+			],
+			problems: [],
+		});
+		expect(JSON.stringify(read)).not.toMatch(/secret|token/);
+		// ~/.claude there is listed with its servers alone, claude run without CLAUDE_CONFIG_DIR.
+		const own = path.join(deviceHome(), '.claude');
+		mkdirSync(own);
+		writeFileSync(
+			path.join(deviceHome(), '.claude.json'),
+			JSON.stringify({mcpServers: {linear: {type: 'http', url: 'https://mcp.linear.app/mcp'}}}),
+		);
+		await expect(connectorsOnDevice(fake.tools, paths, device, here(), own, [])).resolves.toMatchObject({
+			outcome: 'listed',
+			servers: [expect.objectContaining({name: 'linear', source: 'user'})],
+			connectors: null,
+		});
+		expect(callsThere(own).at(-1)).toMatchObject({args: ['mcp', 'list'], config: null});
+		await expect(connectorsOnDevice(fake.tools, paths, device, here(), '/Users/elsewhere/.claude', [])).rejects.toThrow(
+			'Unknown Claude config',
+		);
+		await expect(
+			connectorsOnDevice(fake.tools, paths, setDevice({offline: true}), here(), folder, []),
+		).resolves.toMatchObject({outcome: 'unreachable'});
+	});
+
+	it('adds, adopts and removes through the settings API, applying the name on the device each time', async () => {
+		const device = setDevice();
+		await paired(device);
+		const linear = {type: 'http', url: 'https://mcp.linear.app/mcp'};
+		const folder = configThere('builder', {linear});
+		const applied = expect.arrayContaining([expect.objectContaining({device: device.id, outcome: 'applied'})]);
+		await expect(call(SOLOCREW_CHANNELS.addConnector, 'builder', {catalog: 'figma'})).resolves.toEqual({
+			outcome: 'saved',
+			applied,
+		});
+		expect(Object.keys(serversThere(folder)).sort()).toEqual(['figma', 'linear']);
+		// "Let SoloCrew manage it": the user's own server, into the list as it is and recorded as the app's.
+		await expect(
+			call(SOLOCREW_CHANNELS.adoptConnector, {device: device.id, config: folder, server: 'linear'}),
+		).resolves.toMatchObject({outcome: 'saved', applied});
+		expect(recordThere(folder)).toEqual(['figma', 'linear']);
+		const listed = JSON.parse(readFileSync(path.join(here(), 'configs', 'builder', 'connectors.json'), 'utf8'));
+		expect(listed.connectors).toEqual([FIGMA, {name: 'linear', transport: 'http', url: linear.url}]);
+		await expect(call(SOLOCREW_CHANNELS.connectors, device.id, folder)).resolves.toMatchObject({
+			connectors: [
+				expect.objectContaining({name: 'figma', state: 'written'}),
+				expect.objectContaining({name: 'linear', state: 'written'}),
+			],
+		});
+		// It is the app's now: taken off the list, it goes from the config.
+		await expect(call(SOLOCREW_CHANNELS.removeConnector, 'builder', 'linear')).resolves.toMatchObject({
+			outcome: 'saved',
+		});
+		expect(Object.keys(serversThere(folder))).toEqual(['figma']);
+		await expect(
+			call(SOLOCREW_CHANNELS.adoptConnector, {device: device.id, config: harness('steward'), server: 'figma'}),
+		).resolves.toMatchObject({outcome: 'refused'});
+		rmSync(path.join(world, 'ssh.jsonl'));
+		await expect(
+			call(SOLOCREW_CHANNELS.adoptConnector, {device: device.id, config: '/Users/elsewhere/.claude', server: 'x'}),
+		).resolves.toEqual({outcome: 'refused', reason: 'SoloCrew doesn’t manage that config'});
+		expect(existsSync(path.join(world, 'ssh.jsonl'))).toBe(false);
+		await expect(call(SOLOCREW_CHANNELS.addConnector, 'not a name', {catalog: 'figma'})).rejects.toThrow(
+			'Invalid config name',
+		);
+		await expect(call(SOLOCREW_CHANNELS.adoptConnector, {device: device.id, config: folder})).rejects.toThrow(
+			'Invalid connector',
+		);
+		await expect(call(SOLOCREW_CHANNELS.connectors, 'local', '/Users/elsewhere/.claude')).rejects.toThrow(
+			'Unknown Claude config',
+		);
+	});
+
+	it('records an adopted server there once it can, the list kept meanwhile', async () => {
+		const device = setDevice();
+		await paired(device);
+		const linear = {type: 'http', url: 'https://mcp.linear.app/mcp'};
+		const folder = configThere('builder', {linear});
+		// Its record can't be written: the adoption says so, and the list keeps the server.
+		const elsewhere = path.join(deviceHome(), 'elsewhere.json');
+		writeFileSync(elsewhere, 'theirs');
+		symlinkSync(elsewhere, recordFile(folder));
+		const adopt = () => call(SOLOCREW_CHANNELS.adoptConnector, {device: device.id, config: folder, server: 'linear'});
+		await expect(adopt()).resolves.toEqual({
+			outcome: 'refused',
+			reason: 'Couldn’t record it as SoloCrew’s there: its record couldn’t be written; try again',
+		});
+		const listed = () => JSON.parse(readFileSync(path.join(here(), 'configs', 'builder', 'connectors.json'), 'utf8'));
+		expect(listed().connectors).toEqual([{name: 'linear', transport: 'http', url: linear.url}]);
+		expect(readFileSync(elsewhere, 'utf8')).toBe('theirs');
+		// Once it can, adopting it again records it.
+		rmSync(recordFile(folder));
+		await expect(adopt()).resolves.toMatchObject({outcome: 'saved'});
+		expect(recordThere(folder)).toEqual(['linear']);
+		expect(listed().connectors).toHaveLength(1);
+	});
+
+	const ended = (id: string) =>
+		vi.waitFor(() => expect(loginStatus(id).state).not.toBe('waiting'), {timeout: 10_000, interval: 100});
+
+	it('signs in there over ssh, handing on the browser’s redirect from this Mac’s port', async () => {
+		const device = setDevice();
+		await paired(device);
+		const folder = configThere('builder');
+		const port = await freePort();
+		writeFileSync(path.join(folder, 'test-login.json'), JSON.stringify({port, state: 'state-9'}));
+		fake.logs.length = 0;
+		const started = await startLoginOnDevice(fake.tools, paths, device, folder, 'figma', []);
+		expect(started).toEqual({
+			loginId: expect.any(String),
+			url: expect.stringContaining('state=state-9'),
+			port,
+			needsPaste: false,
+		});
+		const get = (target: string) => fetch(`http://127.0.0.1:${port}${target}`);
+		expect((await get('/elsewhere?state=state-9')).status).toBe(404);
+		expect((await get('/callback?code=c&state=state-8')).status).toBe(404);
+		const answered = await get('/callback?code=the-code&state=state-9');
+		expect([answered.status, answered.headers.get('cache-control')]).toEqual([200, 'no-store']);
+		expect(await answered.text()).toContain('You can close this tab');
+		await ended(started.loginId);
+		expect(loginStatus(started.loginId)).toEqual({state: 'signed-in', reason: null});
+		expect(readFileSync(path.join(folder, 'test-login-lines.txt'), 'utf8')).toBe(
+			`http://localhost:${port}/callback?code=the-code&state=state-9\n`,
+		);
+		expect(callsThere(folder)).toEqual([
+			{
+				args: ['mcp', 'login', 'figma', '--no-browser'],
+				cwd: realpathSync(path.join(deviceHome(), '.solocrew', 'data', 'connector-check')),
+				config: folder,
+			},
+		]);
+		// The port is free again, and nothing of the sign-in was logged.
+		await expect(get('/callback?code=again&state=state-9')).rejects.toThrow();
+		expect(fake.logs.join('\n')).not.toMatch(/state-9|the-code/);
+		expect(sshCalls().at(-1)?.argv).toEqual(expect.arrayContaining(['ServerAliveInterval=15']));
+	});
+
+	it('signs in there with the keys that device holds for its config’s connectors, never through a link', async () => {
+		const device = setDevice();
+		await paired(device);
+		const folder = configThere('builder');
+		const keys = path.join(deviceHome(), '.solocrew', 'data', 'keys');
+		mkdirSync(keys, {recursive: true, mode: 0o700});
+		writeFileSync(path.join(keys, 'SENTRY_TOKEN'), 'the-sentry-value', {mode: 0o600});
+		writeFileSync(path.join(deviceHome(), 'elsewhere'), 'the-figma-value');
+		symlinkSync(path.join(deviceHome(), 'elsewhere'), path.join(keys, 'FIGMA_TOKEN'));
+		writeFileSync(path.join(folder, 'test-mcp-env.json'), JSON.stringify(['SENTRY_TOKEN', 'FIGMA_TOKEN']));
+		writeFileSync(path.join(folder, 'test-login.json'), JSON.stringify({port: await freePort()}));
+		fake.logs.length = 0;
+		const started = await startLoginOnDevice(
+			fake.tools,
+			paths,
+			device,
+			folder,
+			'figma',
+			[],
+			['SENTRY_TOKEN', 'FIGMA_TOKEN'],
+		);
+		expect(readFileSync(path.join(folder, 'test-mcp-env-seen.jsonl'), 'utf8')).toBe(
+			`${JSON.stringify({SENTRY_TOKEN: true, FIGMA_TOKEN: false})}\n`,
+		);
+		// Cancelled, claude there ends too, before the test's folders go.
+		const pid = Number(readFileSync(path.join(folder, 'test-login.pid'), 'utf8'));
+		cancelLogin(started.loginId);
+		await vi.waitFor(
+			() =>
+				expect(() => {
+					process.kill(pid, 0);
+				}).toThrow(),
+			{timeout: 10_000, interval: 100},
+		);
+		expect(fake.logs.join('\n')).not.toMatch(/the-sentry-value|the-figma-value/);
+	});
+
+	it('answers a redirect that carries an error, or no code, as a sign-in that didn’t finish, and claude ends it', async () => {
+		const device = setDevice();
+		await paired(device);
+		const folder = configThere('builder');
+		const port = await freePort();
+		writeFileSync(path.join(folder, 'test-login.json'), JSON.stringify({port, state: 'state-9'}));
+		const started = await startLoginOnDevice(fake.tools, paths, device, folder, 'figma', []);
+		const answered = await fetch(`http://127.0.0.1:${port}/callback?error=access_denied&state=state-9`);
+		expect(answered.status).toBe(200);
+		const page = await answered.text();
+		expect(page).toContain('The sign-in didn’t finish');
+		expect(page).not.toContain('access_denied');
+		await ended(started.loginId);
+		expect(loginStatus(started.loginId)).toEqual({
+			state: 'failed',
+			reason: 'Couldn\'t complete authentication for "figma": the sign-in was declined.',
+		});
+	});
+
+	it('asks for the redirect to be pasted when this Mac’s port is taken, and ends claude there when cancelled', async () => {
+		const device = setDevice();
+		await paired(device);
+		const folder = configThere('builder');
+		const port = await freePort();
+		writeFileSync(path.join(folder, 'test-login.json'), JSON.stringify({port}));
+		const taken = net.createServer().listen(port, '127.0.0.1');
+		try {
+			const started = await startLoginOnDevice(fake.tools, paths, device, folder, 'figma', []);
+			expect(started).toMatchObject({port, needsPaste: true});
+			expect(() => pasteLogin(started.loginId, `http://localhost:${port}/callback?code=c&state=other`)).toThrow(
+				/isn’t the address/,
+			);
+			pasteLogin(started.loginId, `http://localhost:${port}/callback?code=pasted&state=state-1`);
+			await ended(started.loginId);
+			expect(loginStatus(started.loginId).state).toBe('signed-in');
+		} finally {
+			taken.close();
+		}
+		const again = await startLoginOnDevice(fake.tools, paths, device, folder, 'figma', []);
+		const pid = Number(readFileSync(path.join(folder, 'test-login.pid'), 'utf8'));
+		expect(cancelLogin(again.loginId).state).toBe('cancelled');
+		const alive = () => {
+			try {
+				process.kill(pid, 0);
+				return true;
+			} catch {
+				return false;
+			}
+		};
+		await vi.waitFor(() => expect(alive()).toBe(false), {timeout: 10_000, interval: 100});
+		await expect(
+			startLoginOnDevice(fake.tools, paths, device, '/Users/elsewhere/.claude', 'figma', []),
+		).rejects.toThrow('Unknown Claude config');
 	});
 });
 
