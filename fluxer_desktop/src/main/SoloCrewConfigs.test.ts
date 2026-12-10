@@ -756,6 +756,24 @@ describe('configs of other platforms', () => {
 		});
 	});
 
+	it.skipIf(!CASE_INSENSITIVE)('gives a folder made meanwhile in another case as the disk spells it', async () => {
+		const realMkdir = fsPromises.mkdir.bind(fsPromises);
+		const mkdirs = vi.spyOn(fsPromises, 'mkdir');
+		// Another New config makes Writer just before this one's mkdir of writer runs, which then makes nothing.
+		mkdirs.mockImplementation(((...args: Parameters<typeof realMkdir>) => {
+			if (args[0] === configOf('codex', 'writer')) mkdirSync(configOf('codex', 'Writer'), {recursive: true});
+			return realMkdir(...args);
+		}) as typeof realMkdir);
+		try {
+			await expect(newConfigHere(soloCrew, 'writer', 'codex')).resolves.toEqual({
+				outcome: 'exists',
+				config: configOf('codex', 'Writer'),
+			});
+		} finally {
+			mkdirs.mockRestore();
+		}
+	});
+
 	it('leaves a Grok config whose config.toml is there alone, writing nothing beside it', async () => {
 		mkdirSync(configOf('grok', 'writer'), {recursive: true});
 		writeFileSync(path.join(configOf('grok', 'writer'), 'config.toml'), '[marketplace]\nmine = true\n');

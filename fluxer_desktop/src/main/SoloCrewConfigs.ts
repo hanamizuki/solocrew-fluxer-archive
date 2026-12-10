@@ -1109,8 +1109,12 @@ export function saveInstructions(soloCrewFolder: string, save: PartSave): Promis
 /**
  * Makes harness/<platform>/<name> in this Mac's SoloCrew folder (0700, with its parents), unless a folder of
  * that name is there, spelled so or else in any case, which is then the one; never through a link or a file
- * on the way (harness/ or harness/<platform>/), which would make it in someone else's folder. A Grok config
- * the app manages gets GROK_CONFIG as its config.toml, unless something is there by that name.
+ * on the way (harness/ or harness/<platform>/), which would make it in someone else's folder. The folder it
+ * gives is spelled as the disk spells it, since the new config is applied by that exact path and listed by
+ * it: where case doesn't count, a folder made meanwhile in another case (Writer, for writer) leaves mkdir
+ * nothing to make, so the folder is looked for again after mkdir, and one found spelled otherwise than asked
+ * is the config, which then exists rather than was created. A Grok config the app manages gets GROK_CONFIG
+ * as its config.toml, unless something is there by that name.
  */
 export async function newConfigHere(
 	soloCrewFolder: string,
@@ -1121,11 +1125,16 @@ export async function newConfigHere(
 	| {readonly outcome: 'failed'; readonly reason: string}
 > {
 	// On a volume where case counts, Writer and writer are two folders: the one spelled as asked comes first.
-	const folders = await harnessFolders(soloCrewFolder, platform);
-	const there =
-		folders.find((folder) => path.basename(folder) === name) ??
-		folders.find((folder) => fold(path.basename(folder)) === fold(name));
-	const config = there ?? path.join(harnessFolder(soloCrewFolder, platform), name);
+	const folderNamed = async () => {
+		const folders = await harnessFolders(soloCrewFolder, platform);
+		return (
+			folders.find((folder) => path.basename(folder) === name) ??
+			folders.find((folder) => fold(path.basename(folder)) === fold(name))
+		);
+	};
+	const asked = path.join(harnessFolder(soloCrewFolder, platform), name);
+	const there = await folderNamed();
+	let config = there ?? asked;
 	try {
 		if (there === undefined) {
 			if (!(await ownPath(soloCrewFolder, path.join('harness', platform)))) {
@@ -1134,7 +1143,8 @@ export async function newConfigHere(
 					reason: `${harnessFolder(soloCrewFolder, platform)} isn’t a folder of the SoloCrew folder’s own`,
 				};
 			}
-			await fs.mkdir(config, {recursive: true, mode: 0o700});
+			await fs.mkdir(asked, {recursive: true, mode: 0o700});
+			config = (await folderNamed()) ?? asked;
 		}
 		const toml = path.join(config, GROK_CONFIG_FILE);
 		if (
@@ -1162,7 +1172,7 @@ export async function newConfigHere(
 				await fs.rm(temporary, {force: true});
 			}
 		}
-		return {outcome: there === undefined ? 'created' : 'exists', config};
+		return {outcome: there === undefined && config === asked ? 'created' : 'exists', config};
 	} catch (error) {
 		return {outcome: 'failed', reason: errorMessage(error)};
 	}
