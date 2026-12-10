@@ -153,7 +153,9 @@ for git: the Steward and agents run, here and on devices, whether it is there or
   the SoloCrew folder (`.solocrew-git-<random>`) and then moved in, `.gitignore` first and `.git`
   last, so a repository that appears there always has the rules as its first commit; every step
   after `git init` names that folder's `.git`, so none reaches a repository the SoloCrew folder is
-  in. A try removes only the folder it made; one cut short (the app quit midway) leaves it there.
+  in. When the `.gitignore` changed meanwhile, or a `.git` appeared, nothing is moved in and the tab
+  says so (the next try starts over from them). A try removes only the folder it made; one cut short
+  (the app quit midway) leaves it there.
   git runs without the account's own git settings (global and system), hooks or signing, with
   SHA-1 objects and plain refs, and these steps don't start the fsmonitor daemon. A folder that is
   the top of its own repository already is left exactly as it is; a folder inside another
@@ -174,12 +176,13 @@ for git: the Steward and agents run, here and on devices, whether it is there or
   `info/exclude` holds the rules, then `main` as its branch, without the account's own git settings.
   There is no `.gitignore` and no commit: the device's history starts when it joins the shared
   repository, which brings the tracked `.gitignore`. Run again, it changes nothing, so rules a
-  later build changes don't rewrite a device's exclude made earlier; a run that loses to another
-  one making it at the same moment says it is one. A `~/SoloCrew` that is, or holds, the home
-  folder (through a link, say) is never made one. Before `git init`, a login script an older app
-  left there (`~/.solocrew/start-agents.sh`) is replaced with this build's, which checks the
-  settings the repository brings in (see Agents on devices); when it can't be, the folder isn't
-  made a repository. It runs right after pairing (in the background; how it went is logged), at
+  later build changes don't rewrite a device's exclude made earlier; a run whose `git init` loses
+  to another one making it at the same moment says it is one, while a branch it couldn't set stays
+  a failure. A `~/SoloCrew` that is, or holds, the home folder (through a link, say) is never made
+  one. Each run first replaces a login script there (`~/.solocrew/start-agents.sh`) that isn't
+  this build's, repository or not, as this build's checks the settings a repository brings in (see
+  Agents on devices); while it can't be, the folder isn't made a repository. It runs right after
+  pairing (in the background; how it went is logged), at
   the start of every start of an agent or a Steward there, before the plugin is looked at (a start
   that can't make it one logs that and goes on), and when the Devices tab shows the device.
 - A device's check (Create an Agent, the form of a Steward on a device) says whether git is there,
@@ -212,7 +215,8 @@ for git: the Steward and agents run, here and on devices, whether it is there or
 - Trust, memory and approvals in a repository: Claude Code keys a folder's trust on the top of its
   repository (a linked worktree's main checkout), so a start trusts that folder, where an agent in
   `workspace/` would otherwise stop at the trust dialog once the SoloCrew folder is a repository,
-  as well as the main folder itself; on a device too, by the checkout the device found. Claude
+  as well as the main folder itself; on a device too, where the device finds a linked worktree's
+  main checkout the same way. Claude
   Code also keeps auto memory per repository (in each Claude config), and the Bash commands
   approved with "don't ask again" in the repository's own local settings: once the SoloCrew folder
   is one, the Steward and every agent in `workspace/` share those approvals, and the ones that use

@@ -310,6 +310,26 @@ describe.skipIf(GIT === undefined)('making the SoloCrew folder a repository', ()
 		expect(readFileSync(path.join(folder, '.solocrew-git-new', 'keep.md'), 'utf8')).toBe('mine\n');
 	});
 
+	it('keeps a .gitignore edited while the repository is made, and makes none that time', async () => {
+		const folder = folderFor('edited');
+		writeFileSync(path.join(folder, '.gitignore'), 'build/\n');
+		// Someone edits it while the commit runs.
+		const editing = path.join(root, 'git-while-editing');
+		executable(
+			editing,
+			`#!/bin/sh\ncase " $* " in *" commit "*) echo 'dist/' >> '${folder}/.gitignore' ;; esac\nexec '${gitPath}' "$@"\n`,
+		);
+		await expect(ensureRepository(folder, editing)).resolves.toEqual({
+			state: 'failed',
+			reason: 'The SoloCrew folder changed while it was being made a git repository; check again',
+		});
+		expect(readFileSync(path.join(folder, '.gitignore'), 'utf8')).toBe('build/\ndist/\n');
+		expect(readdirSync(folder)).toEqual(['.gitignore']);
+		// The next try starts over from it.
+		await expect(ensureRepository(folder, gitPath)).resolves.toEqual({state: 'repository'});
+		expect(readFileSync(path.join(folder, '.gitignore'), 'utf8')).toBe(`build/\ndist/\n\n${GIT_RULES}`);
+	});
+
 	it('never touches the repository the folder is in once its own is gone midway', async () => {
 		const parent = folderFor('outer');
 		git(parent, 'init', '-q', '--initial-branch=trunk');

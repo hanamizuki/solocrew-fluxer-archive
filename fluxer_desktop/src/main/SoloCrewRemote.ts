@@ -200,13 +200,16 @@ repo_top() { repo_t=$(plain_git "$repo_g" -C "$repo_d" rev-parse --show-toplevel
 # daemon has its macOS fixes, as SoloCrewGit's fsmonitorDaemon says) and whose info/exclude holds the
 # rules ($rules), so a repository made there never lacks them. No .gitignore and no commit: the device's
 # history starts when it joins the shared repository, which brings the tracked .gitignore. Never the
-# home folder or one holding it. A login script an older app left is replaced first ($boot): the
-# repository changes which settings claude reads in the folders in it, which that one doesn't check.
+# home folder or one holding it. First of all, a login script there that isn't this build's ($boot) is
+# replaced, whether or not there is a repository: one changes which settings claude reads in the
+# folders in it, which an older script doesn't check; none is made while that fails.
 # Sets git_state (repository, missing or failed) and git_reason; its other variables start with repo_.
 repository() {
-	git_state=failed git_reason=
+	git_state=failed git_reason= repo_b=
 	repo_d="$HOME/SoloCrew"
 	mkdir -p "$repo_d" 2>/dev/null
+	repo_l="$HOME/.solocrew/start-agents.sh"
+	[ -z "$boot" ] || [ ! -f "$repo_l" ] || printf '%s' "$boot" | cmp -s - "$repo_l" || put "$repo_l" 700 "$boot" || repo_b=1
 	repo_g=$(find_git) || { git_state=missing; return 0; }
 	repo_top && { git_state=repository; return 0; }
 	repo_r=$(cd -P "$repo_d" 2>/dev/null && /bin/pwd -P) && repo_h=$(cd -P "$HOME" 2>/dev/null && /bin/pwd -P) ||
@@ -217,10 +220,8 @@ repository() {
 	if [ -e "$repo_d/.git" ] || [ -L "$repo_d/.git" ]; then
 		git_reason="$repo_d/.git is there, but git doesn’t read it as a repository"; return 0
 	fi
-	if [ -n "$boot" ] && [ -f "$HOME/.solocrew/start-agents.sh" ] && ! put "$HOME/.solocrew/start-agents.sh" 700 "$boot"; then
-		git_reason='Couldn’t update the script that starts agents at login'; return 0
-	fi
-	repo_f=
+	[ -z "$repo_b" ] || { git_reason='Couldn’t update the script that starts agents at login'; return 0; }
+	repo_f= repo_i=
 	case $(plain_git "$repo_g" version --build-options 2>/dev/null) in
 		'git version 2.'4[89]*fsmonitor--daemon* | 'git version 2.'[5-9][0-9]*fsmonitor--daemon* | 'git version '[3-9]*fsmonitor--daemon*) repo_f=1 ;;
 	esac
@@ -228,11 +229,13 @@ repository() {
 	if mkdir "$repo_w/info" && printf '%s' "$rules" > "$repo_w/info/exclude" &&
 		{ printf '[core]\n\tuntrackedCache = true\n'; [ -z "$repo_f" ] || printf '\tfsmonitor = true\n'; } > "$repo_w/config"; then
 		# On main by symbolic-ref, which any git knows, rather than init's --initial-branch (2.28).
-		git_reason=$({ plain_git "$repo_g" -c init.defaultObjectFormat=sha1 -c init.defaultRefFormat=files init -q --template="$repo_w" "$repo_d" &&
-			plain_git "$repo_g" -C "$repo_d" symbolic-ref HEAD refs/heads/main; } 2>&1 >/dev/null) && git_state=repository git_reason=
+		git_reason=$(plain_git "$repo_g" -c init.defaultObjectFormat=sha1 -c init.defaultRefFormat=files init -q --template="$repo_w" "$repo_d" 2>&1 >/dev/null) &&
+			repo_i=1 && git_reason=$(plain_git "$repo_g" -C "$repo_d" symbolic-ref HEAD refs/heads/main 2>&1 >/dev/null) &&
+			git_state=repository git_reason=
 	fi
-	# Another run (pairing's, the Devices tab's, a start's) may have made it a moment before.
-	[ "$git_state" = repository ] || ! repo_top || git_state=repository git_reason=
+	# Another run (pairing's, the Devices tab's, a start's) may have made it a moment before, so this
+	# one's init lost; a branch this one couldn't set stays a failure.
+	[ -n "$repo_i" ] || ! repo_top || git_state=repository git_reason=
 	git_reason=$(printf '%s\n' "$git_reason" | tail -n 1)
 	rm -rf -- "${'$'}{repo_w:?}"
 }
@@ -562,8 +565,10 @@ finish`;
 
 // What a start needs to know before it changes anything: the window, the tools, the sign-in, bun, the
 // main folder, the plugin (from the main folder, as claude would load it there), every copy of it in
-// the config's cache, the main folder's checkout (where Claude Code keeps its trust and local settings)
-// and the folders of the copies it lists that are in that checkout too, the settings files whose \`env\`
+// the config's cache, the main folder's checkout (where Claude Code keeps its local settings) and the
+// folders of the copies it lists that are in that checkout too, where Claude Code keys its trust (the
+// checkout's main checkout, for a linked worktree whose gitdir leads back to it, as this Mac's start
+// finds it), the settings files whose \`env\`
 // reaches its sessions there (the config's, the Mac's managed settings, the main folder's own and its
 // checkout's), and Claude's state file (links followed, eight at most). A Steward's folder comes empty:
 // it runs in the SoloCrew folder there, made when missing, as this Mac makes its own, and said as
@@ -579,6 +584,16 @@ bun=$(find_tool bun) && "$bun" --version >/dev/null 2>&1 || bun=
 list=
 [ -n "$claude" ] && [ -d "$config" ] && [ -d "$main" ] && list=$(cd "$main" && claude_run plugin list --json 2>/dev/null)
 main_root=$(checkout "$main")
+main_of() (
+	w=$(sed -n 's/^gitdir: *//p' "$1/.git" 2>/dev/null) && [ -n "$w" ] || { printf '%s' "$1"; exit; }
+	case $w in /*) ;; *) w="$1/$w" ;; esac
+	b=$(cat "$w/gitdir" 2>/dev/null) && c=$(cat "$w/commondir" 2>/dev/null) || { printf '%s' "$1"; exit; }
+	case $b in /*) ;; *) b="$w/$b" ;; esac
+	case $c in /*) ;; *) c="$w/$c" ;; esac
+	[ "$b" -ef "$1/.git" ] && c=$(cd -P "$c" 2>/dev/null && /bin/pwd -P) || { printf '%s' "$1"; exit; }
+	case $c in */.git) c=${'$'}{c%/.git} ;; esac
+	printf '%s' "$c"
+)
 state_path
 section values
 say home "$HOME"
@@ -590,7 +605,7 @@ say tmux "$tmux"; say claude "$claude"; say bun "$bun"
 [ -d "$main" ] && say main "$(cd -P "$main" && pwd -P)"
 [ -d "$config" ] && say folder 1
 say git "$git_state"; say git_reason "$git_reason"
-say main_checkout "$main_root"
+say main_checkout "$(main_of "$main_root")"
 if [ -n "$list" ] && pl=$(mktemp); then
 	printf '%s' "$list" > "$pl"
 	i=0
@@ -1185,7 +1200,7 @@ async function prepareStateOnDevice(
 	realMain: string,
 	inspected: Answer,
 ): Promise<void> {
-	// The main folder and its checkout, where Claude Code keys trust; never the home folder itself.
+	// The main folder and its main checkout, where Claude Code keys trust; never the home folder itself.
 	const checkout = first(inspected, 'main_checkout').normalize('NFC') || null;
 	const trusted = trustedFolders(realMain, checkout, first(inspected, 'real_home').normalize('NFC'));
 	let read: Answer = inspected;

@@ -1011,6 +1011,16 @@ describe.skipIf(!MAC || GIT === undefined)('the SoloCrew folder on a device as a
 			`#!/bin/sh\ncase " $* " in *" init -q "*) '${GIT}' init -q "$HOME/SoloCrew"; echo "fatal: cannot copy 'config': File exists" >&2; exit 128 ;; esac\nexec '${GIT}' "$@"\n`,
 		);
 		await expect(repositoryOnDevice(fake.tools, paths, device, SETTING)).resolves.toEqual(repository);
+		// A branch it couldn't set, though, stays a failure.
+		const unset = setDevice({git: true});
+		executable(
+			path.join(deviceBin(), 'git'),
+			`#!/bin/sh\ncase " $* " in *" symbolic-ref "*) echo 'fatal: no branch today' >&2; exit 128 ;; esac\nexec '${GIT}' "$@"\n`,
+		);
+		await expect(repositoryOnDevice(fake.tools, paths, unset, SETTING)).resolves.toEqual({
+			state: 'failed',
+			reason: 'fatal: no branch today',
+		});
 	});
 
 	it('replaces a login script an older app left before it makes one, and makes none until it can', async () => {
@@ -1029,8 +1039,16 @@ describe.skipIf(!MAC || GIT === undefined)('the SoloCrew folder on a device as a
 		}
 		expect(existsSync(path.join(folder(), '.git'))).toBe(false);
 		await expect(repositoryOnDevice(fake.tools, paths, device, SETTING)).resolves.toEqual(repository);
-		expect(readFileSync(login, 'utf8')).toContain('checkout() (');
+		const current = readFileSync(login, 'utf8');
+		expect(current).toContain('checkout() (');
 		expect(statSync(login).mode & 0o777).toBe(0o700);
+		// Replaced with a repository there already too, and left alone while it is this build's.
+		writeFileSync(login, '#!/bin/sh\n# an older app’s\n');
+		await expect(repositoryOnDevice(fake.tools, paths, device, SETTING)).resolves.toEqual(repository);
+		expect(readFileSync(login, 'utf8')).toBe(current);
+		const written = statSync(login).ino;
+		await expect(repositoryOnDevice(fake.tools, paths, device, SETTING)).resolves.toEqual(repository);
+		expect(statSync(login).ino).toBe(written);
 		// None where there was none.
 		const fresh = setDevice({git: true});
 		await expect(repositoryOnDevice(fake.tools, paths, fresh, SETTING)).resolves.toEqual(repository);
@@ -1671,6 +1689,22 @@ describe.skipIf(!MAC || TMUX === undefined)('an agent on a device', () => {
 			mkdirSync(path.join(acme, '.git'));
 			await expect(start()).resolves.toMatchObject({problem: null});
 			expect(JSON.parse(readFileSync(installs, 'utf8'))).toEqual([{projectPath: acme, enabled: true}]);
+		});
+
+		it('trusts the main checkout of an agent’s folder in a linked worktree, where Claude Code keys its trust', async () => {
+			const soloCrew = path.join(deviceHome(), 'SoloCrew');
+			const worktree = path.join(soloCrew, 'workspace', 'acme-feature');
+			const {config, start} = agentInRepository([], worktree);
+			// A linked worktree of workspace/acme, as git makes one.
+			const repo = path.join(soloCrew, 'workspace', 'acme');
+			const linked = path.join(repo, '.git', 'worktrees', 'acme-feature');
+			mkdirSync(linked, {recursive: true});
+			writeFileSync(path.join(linked, 'commondir'), '../..\n');
+			writeFileSync(path.join(linked, 'gitdir'), `${path.join(worktree, '.git')}\n`);
+			writeFileSync(path.join(worktree, '.git'), `gitdir: ${linked}\n`);
+			await expect(start()).resolves.toMatchObject({problem: null});
+			const state = JSON.parse(readFileSync(path.join(config, '.claude.json'), 'utf8'));
+			expect(Object.keys(state.projects).sort()).toEqual([realpathSync(repo), realpathSync(worktree)].sort());
 		});
 
 		it('turns on another folder’s copy that is off in the agent’s, as claude turns it on for the whole repository', async () => {

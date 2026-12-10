@@ -127,6 +127,17 @@ const realPath = (folder: string) =>
 		(real) => real.normalize('NFC'),
 		() => null,
 	);
+const isThere = (file: string) =>
+	fs.lstat(file).then(
+		() => true,
+		() => false,
+	);
+/** A file's bytes, or null when it isn't there; any other error is thrown. */
+const bytesOf = (file: string) =>
+	fs.readFile(file).catch((error: NodeJS.ErrnoException) => {
+		if (error.code === 'ENOENT') return null;
+		throw error;
+	});
 
 /** The rules after a .gitignore that was there before, its bytes as they were, so the rules win where they differ. */
 function withRules(kept: Buffer | null): Buffer {
@@ -152,8 +163,8 @@ export function fsmonitorDaemon(built: string): boolean {
  * is left exactly as it is; a folder inside another repository gets its own. The repository is made in
  * a folder of this try's own inside it, then moved in, so one that appears there always has the rules
  * as its first commit. The home folder, and one holding it, is never made one, and a .gitignore that
- * isn't a plain file, or can't be read, is never replaced. Never throws: what went wrong is logged and
- * said.
+ * isn't a plain file, or can't be read, is never replaced, nor one changed while the repository was
+ * made. Never throws: what went wrong is logged and said.
  */
 export async function ensureRepository(folder: string, git: string, homedir = os.homedir()): Promise<SoloCrewGit> {
 	const failed = (reason: string, step: string): SoloCrewGit => {
@@ -176,12 +187,7 @@ export async function ensureRepository(folder: string, git: string, homedir = os
 	// Only the line end comes off: a folder's name may end with a space.
 	if (top.code === 0 && (await realPath(top.stdout.replace(/\n$/, ''))) === real) return {state: 'repository'};
 	// A .git git doesn't read as this folder's own (broken, or another account's) is left alone.
-	if (
-		await fs.lstat(path.join(folder, '.git')).then(
-			() => true,
-			() => false,
-		)
-	) {
+	if (await isThere(path.join(folder, '.git'))) {
 		const why = lastLine(top.stderr);
 		return failed(`The SoloCrew folder has a .git that git doesn’t read as its repository${why && `: ${why}`}`, 'git');
 	}
@@ -195,7 +201,7 @@ export async function ensureRepository(folder: string, git: string, homedir = os
 		if (before !== null && !before.isFile()) {
 			return failed('The SoloCrew folder’s .gitignore isn’t a plain file, which SoloCrew doesn’t replace', 'gitignore');
 		}
-		const kept = before === null ? null : await fs.readFile(ignore);
+		const kept = before === null ? null : await bytesOf(ignore);
 		// This try's own: another try, or another SoloCrew build's at the same moment, has its own.
 		// ponytail: a try cut short (the app quit midway) leaves its folder behind; remove stale ones at
 		// the next try if that ever shows up.
@@ -219,6 +225,13 @@ export async function ensureRepository(folder: string, git: string, homedir = os
 		for (const [index, step] of steps.entries()) {
 			const ran = await run(git, [...ONE_OFF, '-C', scratch, ...(index === 0 ? [] : own), ...step], env, 30_000);
 			if (ran.code !== 0) return failed(lastLine(ran.stderr) || `git ${step[0]} failed`, step[0]);
+		}
+		// What changed there meanwhile wins: a .gitignore someone edited, or a .git another try moved in.
+		// The next try starts over from it.
+		const now = await bytesOf(ignore);
+		const same = now === null || kept === null ? now === kept : now.equals(kept);
+		if (!same || (await isThere(path.join(folder, '.git')))) {
+			return failed('The SoloCrew folder changed while it was being made a git repository; check again', 'changed');
 		}
 		// The rules first: a repository moved in without them would leave sign-ins to the next git add.
 		await fs.rename(path.join(scratch, '.gitignore'), ignore);
