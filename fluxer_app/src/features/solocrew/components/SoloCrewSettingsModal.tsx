@@ -92,6 +92,8 @@ const STATUS_POLL_MS = 5000;
 // outside any account's, so a restart or signing out still finishes them; here, as the app's storage
 // doesn't load outside the app, where the setup's own modules are tested. Written at once, not after the
 // usual delay: a try marks one before the Mac app saves its new bot's token.
+// ponytail: the write is queued, not awaited, a server round trip before that token is saved, so a crash
+// in between loses the mark; keep the mark with the Mac app's record if that ever matters.
 void makePersistent(newBots, AppStorageKey.SOLOCREW_BOTS_TO_ADD, ['botsToAdd'], {
 	writeDelayMs: 0,
 });
