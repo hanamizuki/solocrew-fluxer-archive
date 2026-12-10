@@ -32,6 +32,7 @@ import {
 	spriteAccessText,
 	spriteEnvText,
 } from '@electron/main/SoloCrewHome';
+import {readKeyHere} from '@electron/main/SoloCrewKeys';
 import {BOT_TOKEN_MARKER, FLUXER_ENDPOINT_MARKER, patchDiscordPluginSource} from '@electron/main/SoloCrewPluginPatch';
 import {
 	AGENT_OPTION,
@@ -71,6 +72,8 @@ import type {
 	SoloCrewFolders,
 	SoloCrewGit,
 	SoloCrewHomebrewInstall,
+	SoloCrewKeyChange,
+	SoloCrewKeysOn,
 	SoloCrewNewConfig,
 	SoloCrewProblem,
 	SoloCrewStatus,
@@ -333,9 +336,13 @@ status_sections() {
 change_windows() {
 	mkdir -p "$HOME/.solocrew/autostart" && ${CHANGE_WINDOWS} "$@"
 }
+# Writes $3 as $1, mode $2: into a temporary file beside it, then moved over it. mv moves a file into a
+# folder at its target, so a folder at $1 fails the write rather than put saying it wrote $1, and -h has a
+# link there to a folder replaced.
 put() {
+	[ -L "$1" ] || [ ! -d "$1" ] || return 1
 	t=$(mktemp "$1.XXXXXX") || return 1
-	printf '%s' "$3" > "$t" && chmod "$2" "$t" && mv -f "$t" "$1" && return 0
+	printf '%s' "$3" > "$t" && chmod "$2" "$t" && mv -fh "$t" "$1" && return 0
 	rm -f "$t"; return 1
 }
 copy_lines() {
@@ -1420,6 +1427,8 @@ export async function startOnDevice(
 		if (patch.status === 'patched') patched.push(copy.path, copy.mode, copy.sum, patch.source);
 	}
 	await applyConfigFirst(start);
+	// The keys the window exports, there before it opens: copied from this Mac where missing.
+	await start.copyKeys?.();
 	await prepareStateOnDevice(tools, paths, device, claudeConfig, realMain, inspected);
 	const stateDir = `${home}/.solocrew/data/agents/${owner.value}`;
 	const window = tmuxArgument(owner.name.replaceAll('#', '##'));
@@ -1438,6 +1447,10 @@ export async function startOnDevice(
 			model: start.model,
 			effort: start.effort,
 			instructions: start.instructions,
+			// The device's own keys, copied there above where they were missing; their names go into the entry
+			// below with the window's other values, so a start at login exports them too.
+			keyDir: `${home}/.solocrew/data/keys`,
+			keys: start.keys ?? [],
 		},
 		home,
 	).map(tmuxArgument);
@@ -1735,4 +1748,120 @@ export async function devicePaths(
 		folders: new Set(answer.values.get('folder') ?? []),
 		unreadable: new Set(answer.values.get('unreadable') ?? []),
 	};
+}
+
+// fork: the device's keys (SoloCrewKeys), in its SoloCrew state folder, one file each, named after the key.
+const KEY_DIR = 'd="$HOME/.solocrew/data/keys"';
+
+// Which of the keys named (each one isKeyName takes, so a plain file name) are there: a file, links followed,
+// as the window script tells one. No keys folder holds none; one the account can't search fails, since there
+// a key it holds would look missing and setKey would skip that Mac, which then keeps the old value. So does
+// one inside a ~/.solocrew or data folder the account can't search, where -e can't see the keys folder at
+// all: each is checked from the top down, so the first that can't be searched fails before a -e below it can
+// mislead.
+const KEYS_ON = `${KEY_DIR}
+for a in "$HOME/.solocrew" "$HOME/.solocrew/data" "$d"; do
+	[ ! -e "$a" ] || { [ -d "$a" ] && [ -x "$a" ]; } || { echo "Couldn’t read the keys folder" >&2; exit 3; }
+done
+section values
+for k in "$@"; do [ -f "$d/$k" ] && say set "$k"; done
+finish`;
+
+// Keys written there with put, a name and its value in base64 for each, as setKey writes one and a start
+// copies one. A value is never printed, nor in a program's arguments: printf is the shell's own, base64 reads
+// it on its standard input and put is a shell function. A value has no newline or NUL, so $(…) keeps it whole.
+// A key that can't be written (a folder by its name, say) is said by name and the others are still written;
+// then the script fails.
+// ponytail: the app keeps stderr's last line, so of two keys that fail it names the last; one line naming
+// them all if that matters.
+const PUT_KEYS = `${KEY_DIR}
+mkdir -p "$d" && chmod 700 "$d" || exit 3
+bad=
+while [ $# -gt 1 ]; do
+	v=$(printf '%s' "$2" | /usr/bin/base64 -D) && put "$d/$1" 600 "$v" || { echo "Couldn’t write the key $1" >&2; bad=1; }
+	shift 2
+done
+[ -z "$bad" ] || exit 3
+finish`;
+
+const REMOVE_KEY = `${KEY_DIR}
+rm -f "$d/$1" || { echo "Couldn’t remove the key $1" >&2; exit 3; }
+finish`;
+
+/** What a key's write or removal on the device came to, as setKey and removeKey answer for each Mac. */
+function keyChange(device: SoloCrewDeviceRecord, answer: DeviceAnswer, done: 'set' | 'removed'): SoloCrewKeyChange {
+	if (answer.ok) return {device: device.id, outcome: done, reason: null};
+	return {device: device.id, outcome: answer.unreachable ? 'unreachable' : 'failed', reason: answer.reason};
+}
+
+/** Which of `keys` (isKeyName's) the device holds, or why it couldn't say. */
+export async function keysOnDevice(
+	tools: DeviceTools,
+	paths: SoloCrewPaths,
+	device: SoloCrewDeviceRecord,
+	keys: ReadonlyArray<string>,
+): Promise<SoloCrewKeysOn> {
+	const answer = await askDevice(tools, paths, device, KEYS_ON, keys);
+	if (!answer.ok) return {outcome: answer.unreachable ? 'unreachable' : 'failed', reason: answer.reason};
+	const set = new Set(answer.values.get('set') ?? []);
+	return {outcome: 'listed', keys: keys.map((key) => ({key, state: set.has(key) ? 'set' : 'missing'}))};
+}
+
+/**
+ * A new value for key `key`, sent to the device only while it holds that key, so a replaced key reaches the
+ * Macs that use it and no other: one that doesn't hold it is `missing`, and gets it with a start that needs
+ * it (copyKeysTo).
+ */
+export async function setKeyOnDevice(
+	tools: DeviceTools,
+	paths: SoloCrewPaths,
+	device: SoloCrewDeviceRecord,
+	key: string,
+	value: string,
+): Promise<SoloCrewKeyChange> {
+	const on = await keysOnDevice(tools, paths, device, [key]);
+	if (on.outcome !== 'listed') return {device: device.id, outcome: on.outcome, reason: on.reason};
+	if (on.keys[0]?.state !== 'set') return {device: device.id, outcome: 'missing', reason: null};
+	const values = [key, Buffer.from(value).toString('base64')];
+	return keyChange(device, await askDevice(tools, paths, device, PUT_KEYS, values), 'set');
+}
+
+/** Takes key `key` off the device. */
+export async function removeKeyOnDevice(
+	tools: DeviceTools,
+	paths: SoloCrewPaths,
+	device: SoloCrewDeviceRecord,
+	key: string,
+): Promise<SoloCrewKeyChange> {
+	return keyChange(device, await askDevice(tools, paths, device, REMOVE_KEY, [key]), 'removed');
+}
+
+/**
+ * Before a start there: each of `keys` the device lacks, copied from this Mac, with the script setKey writes
+ * one with. One that neither Mac holds, or that this Mac can't read, is logged by name, and the agent starts
+ * without it. Nothing here fails the start, which says itself when it can't reach the device.
+ */
+export async function copyKeysTo(
+	tools: DeviceTools,
+	paths: SoloCrewPaths,
+	device: SoloCrewDeviceRecord,
+	keys: ReadonlyArray<string>,
+): Promise<void> {
+	const on = await keysOnDevice(tools, paths, device, [...new Set(keys)]);
+	if (on.outcome !== 'listed') {
+		logger.warn('Could not ask a device which of a start’s keys it holds', {outcome: on.outcome, reason: on.reason});
+		return;
+	}
+	const missing = on.keys.flatMap((each) => (each.state === 'missing' ? [each.key] : []));
+	// A key this Mac can't read (an unreadable file, a folder by its name) counts as one it doesn't hold: the
+	// start goes on without it.
+	const read = await Promise.all(
+		missing.map(async (key) => ({key, value: await readKeyHere(paths, key).catch(() => null)})),
+	);
+	const lacking = read.flatMap(({key, value}) => (value === null ? [key] : []));
+	if (lacking.length > 0) logger.warn('Starting without keys neither this Mac nor the device holds', {keys: lacking});
+	const copies = read.flatMap(({key, value}) => (value === null ? [] : [key, value.toString('base64')]));
+	if (copies.length === 0) return;
+	const put = await askDevice(tools, paths, device, PUT_KEYS, copies);
+	if (!put.ok) logger.warn('Could not copy a start’s keys to its device', {reason: put.reason});
 }

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import {execFileSync} from 'node:child_process';
+import {execFileSync, spawnSync} from 'node:child_process';
 import {
 	chmodSync,
 	existsSync,
@@ -18,6 +18,7 @@ import fsPromises from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {agentStateDir, type SoloCrewPaths, soloCrewPaths} from '@electron/main/SoloCrewHome';
+import {isKeyEnv} from '@electron/main/SoloCrewKeys';
 import {
 	agentWindow,
 	attachCommand,
@@ -63,14 +64,17 @@ interface FakeReply {
 const fake = vi.hoisted(() => ({
 	calls: [] as Array<FakeCall>,
 	warnings: [] as Array<string>,
+	// Each warning with what it was logged with, as the log holds it.
+	logged: [] as Array<string>,
 	reply: (_call: FakeCall): FakeReply | Promise<FakeReply> => ({code: 99}),
 }));
 
 vi.mock('@electron/common/Logger', () => ({
 	createChildLogger: () => ({
 		info() {},
-		warn(message: string) {
+		warn(message: string, meta?: unknown) {
 			fake.warnings.push(message);
+			fake.logged.push(`${message} ${JSON.stringify(meta ?? null)}`);
 		},
 	}),
 }));
@@ -117,7 +121,11 @@ const launch = {
 	model: null,
 	effort: null,
 	instructions: '',
+	keyDir: '/Users/someone/.solocrew/data/keys',
+	keys: [],
 };
+// The script the window hands /bin/sh: what WINDOW_SCRIPT quotes.
+const LAUNCH_SCRIPT = WINDOW_SCRIPT.slice(WINDOW_SCRIPT.indexOf("'") + 1, WINDOW_SCRIPT.lastIndexOf("'"));
 
 describe('tmux target', () => {
 	it('uses the default socket and the solocrew session unless told otherwise', () => {
@@ -177,6 +185,11 @@ describe('spriteWindowArgs', () => {
 			'SOLOCREW_EFFORT=',
 			'-e',
 			'SOLOCREW_INSTRUCTIONS=',
+			// Nor any key, though the folder is always named.
+			'-e',
+			'SOLOCREW_KEY_DIR=/Users/someone/.solocrew/data/keys',
+			'-e',
+			'SOLOCREW_KEYS=',
 			'--',
 			'/bin/zsh',
 			'-l',
@@ -196,6 +209,16 @@ describe('spriteWindowArgs', () => {
 		expect(args).toContain('SOLOCREW_MODEL=sonnet');
 		expect(args).toContain('SOLOCREW_EFFORT=high');
 		expect(args).toContain(`SOLOCREW_INSTRUCTIONS=${instructions}`);
+	});
+
+	it('hands the window the start’s keys by name only, each pair as env=key', () => {
+		const keys = [
+			{env: 'ANTHROPIC_AUTH_TOKEN', key: 'KIMI_API_KEY'},
+			{env: 'SENTRY_TOKEN', key: 'SENTRY_TOKEN'},
+		];
+		const args = spriteWindowArgs({socket: null, session: 'solocrew'}, {...launch, keys}, false);
+		expect(args).toContain('SOLOCREW_KEYS=ANTHROPIC_AUTH_TOKEN=KIMI_API_KEY SENTRY_TOKEN=SENTRY_TOKEN');
+		expect(args).toContain('SOLOCREW_KEY_DIR=/Users/someone/.solocrew/data/keys');
 	});
 
 	it('adds a window to an existing session', () => {
@@ -230,7 +253,18 @@ describe('spriteWindowArgs', () => {
 
 	it('keeps every value out of the shell script', () => {
 		expect(WINDOW_SCRIPT).not.toContain(launch.claudeConfig);
-		expect(WINDOW_SCRIPT.slice(WINDOW_SCRIPT.indexOf("'") + 1, WINDOW_SCRIPT.lastIndexOf("'"))).not.toMatch(/['\\]/);
+		expect(LAUNCH_SCRIPT).not.toMatch(/['\\]/);
+	});
+
+	it('hands no key in a variable the window script sets or unsets itself', () => {
+		const own = [
+			...[...WINDOW_SCRIPT.matchAll(/unset ([A-Z_ ]+);/g)].flatMap((match) => match[1].split(' ')),
+			...[...WINDOW_SCRIPT.matchAll(/export ([A-Z_]+)=/g)].map((match) => match[1]),
+			// cd sets both, in every shell /bin/sh may be.
+			...(/\bcd /.test(WINDOW_SCRIPT) ? ['PWD', 'OLDPWD'] : []),
+		];
+		expect(own).toEqual(expect.arrayContaining(['CLAUDE_CODE_EFFORT_LEVEL', 'IFS']));
+		for (const name of own) expect(isKeyEnv(name), name).toBe(false);
 	});
 
 	it('shows a login command that quotes the config folder', () => {
@@ -503,6 +537,152 @@ describe('the window script, in every login shell', () => {
 			expect(claudeFolder(shell, main)).toBe(realpathSync(main));
 			expect(claudeFolder(shell, path.join(scratch, 'gone'))).toBeNull();
 		});
+	}
+
+	// Stands in for claude and writes down its whole environment.
+	const dumps = path.join(scratch, 'dumps');
+	mkdirSync(dumps);
+	writeFileSync(path.join(dumps, 'claude'), '#!/bin/sh\n/usr/bin/env > "$SOLOCREW_TEST_OUT"\n');
+	chmodSync(path.join(dumps, 'claude'), 0o755);
+	// A key's file as SoloCrew keeps it: what a shell would read, a character of three bytes and a space at
+	// the end, no newline.
+	const keyDir = path.join(scratch, 'keys');
+	mkdirSync(keyDir);
+	const VALUE = `sk-"live" it's $HOME \`x\` \\ ; * 小 `;
+	writeFileSync(path.join(keyDir, 'EXAMPLE_KEY'), VALUE);
+
+	/** claude's whole environment, as the claude in dumps writes it down, with `keys` as the start's pairs. */
+	function environment(shell: string, keys: string): Map<string, string> {
+		const output = launchWith(shell, {
+			...agentValues,
+			PATH: `${dumps}:/usr/bin:/bin`,
+			// What the tmux server or a startup file left: a variable a key goes in, one whose key isn't
+			// there, and one no pair names.
+			EXAMPLE_TOKEN: 'inherited',
+			GONE_TOKEN: 'inherited',
+			OTHER_TOKEN: 'inherited',
+			SOLOCREW_KEY_DIR: keyDir,
+			SOLOCREW_KEYS: keys,
+		});
+		return new Map(
+			lines(output)
+				.filter((line) => line.includes('='))
+				.map((line) => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]),
+		);
+	}
+
+	for (const shell of shells.filter((candidate) => existsSync(candidate))) {
+		it(`${path.basename(shell)}: exports each key from its file, unsets one whose file isn’t there, and changes nothing else`, () => {
+			const without = environment(shell, '');
+			const keyed = environment(shell, 'EXAMPLE_TOKEN=EXAMPLE_KEY GONE_TOKEN=ABSENT_KEY ALSO_TOKEN=EXAMPLE_KEY');
+			expect(keyed.get('EXAMPLE_TOKEN')).toBe(VALUE);
+			expect(keyed.get('ALSO_TOKEN')).toBe(VALUE);
+			expect(keyed.has('GONE_TOKEN')).toBe(false);
+			expect([without.get('EXAMPLE_TOKEN'), without.get('GONE_TOKEN')]).toEqual(['inherited', 'inherited']);
+			// Everything else as it was, the variable no pair names included.
+			for (const name of ['EXAMPLE_TOKEN', 'GONE_TOKEN', 'ALSO_TOKEN', 'SOLOCREW_KEYS']) {
+				without.delete(name);
+				keyed.delete(name);
+			}
+			expect(keyed.get('OTHER_TOKEN')).toBe('inherited');
+			expect(keyed).toEqual(without);
+		});
+	}
+
+	// The script as /bin/sh runs it, in each shell /bin/sh may be on a Mac (bash, dash or zsh, as
+	// /private/var/select/sh says): zsh acts as sh when started under that name.
+	const asSh = [
+		{file: '/bin/sh', argv0: 'sh'},
+		{file: '/bin/dash', argv0: 'dash'},
+		{file: '/bin/zsh', argv0: 'sh'},
+	].filter(({file}) => existsSync(file));
+
+	for (const {file, argv0} of asSh) {
+		it(`${path.basename(file)} as ${argv0}: still starts claude with its keys when a pair names a variable the shell keeps read-only`, () => {
+			const out = path.join(scratch, `${path.basename(file)}-${argv0}-read-only.txt`);
+			rmSync(out, {force: true});
+			// bash keeps UID and PPID read-only, zsh PPID, LINENO and HISTCMD: unsetting or setting one must not end
+			// the script before claude runs. dash reads OPTIND as a number, and zsh SECONDS: the export that fails
+			// must not print the value either, which the window's last lines would show.
+			const keys =
+				'UID=EXAMPLE_KEY PPID=EXAMPLE_KEY LINENO=EXAMPLE_KEY HISTCMD=ABSENT_KEY OPTIND=EXAMPLE_KEY SECONDS=EXAMPLE_KEY EXAMPLE_TOKEN=EXAMPLE_KEY';
+			const ran = spawnSync(file, ['-c', LAUNCH_SCRIPT], {
+				argv0,
+				env: {
+					PATH: `${dumps}:/usr/bin:/bin`,
+					HOME: scratch,
+					SOLOCREW_TEST_OUT: out,
+					SOLOCREW_WORKSPACE: scratch,
+					...agentValues,
+					SOLOCREW_KEY_DIR: keyDir,
+					SOLOCREW_KEYS: keys,
+				},
+			});
+			expect(ran.status).toBe(0);
+			expect(readFileSync(out, 'utf8').split('\n')).toContain(`EXAMPLE_TOKEN=${VALUE}`);
+			// Neither the value nor a piece of it, as zsh quotes one, in what the shell said.
+			for (const piece of [VALUE, 'sk-', 'live', "it's", '$HO', '小'])
+				expect(ran.stderr.toString()).not.toContain(piece);
+		});
+	}
+
+	/** The script as `file` runs it as /bin/sh, with `values` over an agent's: what it said, and claude's environment. */
+	function asShWindow(file: string, argv0: string, values: Record<string, string>) {
+		const out = path.join(scratch, `${path.basename(file)}-${argv0}-window.txt`);
+		rmSync(out, {force: true});
+		const ran = spawnSync(file, ['-c', LAUNCH_SCRIPT], {
+			argv0,
+			env: {
+				PATH: `${dumps}:/usr/bin:/bin`,
+				HOME: scratch,
+				SOLOCREW_TEST_OUT: out,
+				SOLOCREW_WORKSPACE: scratch,
+				...agentValues,
+				SOLOCREW_KEY_DIR: keyDir,
+				...values,
+			},
+		});
+		return {status: ran.status, stderr: ran.stderr.toString(), env: readFileSync(out, 'utf8').split('\n')};
+	}
+
+	for (const {file, argv0} of asSh) {
+		it(`${path.basename(file)} as ${argv0}: traces no key and exports no variable of its own, whatever SHELLOPTS turns on`, () => {
+			// bash as /bin/sh turns on the options SHELLOPTS names in its environment: xtrace would print the export
+			// with the value, allexport would export the variable the value is read into, and so would the export
+			// of one by that name the environment gave.
+			const window = asShWindow(file, argv0, {
+				SHELLOPTS: 'xtrace:allexport',
+				solocrew_value: 'inherited',
+				SOLOCREW_KEYS: 'EXAMPLE_TOKEN=EXAMPLE_KEY',
+			});
+			expect(window.status).toBe(0);
+			for (const piece of [VALUE, 'sk-', 'live', "it's", '$HO', '小']) expect(window.stderr).not.toContain(piece);
+			expect(window.env).toContain(`EXAMPLE_TOKEN=${VALUE}`);
+			expect(window.env.filter((line) => line.startsWith('solocrew_value='))).toEqual([]);
+		});
+	}
+
+	for (const {file, argv0} of asSh) {
+		// Root reads any file, whatever its mode.
+		it.skipIf(process.getuid?.() === 0)(
+			`${path.basename(file)} as ${argv0}: leaves a key’s variable unset, not empty, when its file can’t be read`,
+			() => {
+				const locked = path.join(keyDir, 'LOCKED_KEY');
+				writeFileSync(locked, VALUE);
+				chmodSync(locked, 0o000);
+				try {
+					const window = asShWindow(file, argv0, {
+						LOCKED_TOKEN: 'inherited',
+						SOLOCREW_KEYS: 'LOCKED_TOKEN=LOCKED_KEY EXAMPLE_TOKEN=EXAMPLE_KEY',
+					});
+					expect(window.status).toBe(0);
+					expect(window.env.filter((line) => line.startsWith('LOCKED_TOKEN='))).toEqual([]);
+					expect(window.env).toContain(`EXAMPLE_TOKEN=${VALUE}`);
+				} finally {
+					chmodSync(locked, 0o600);
+				}
+			},
+		);
 	}
 });
 
@@ -792,6 +972,7 @@ describe('checking and starting the Steward, with every command answered by the 
 		root = mkdtempSync(path.join(os.tmpdir(), 'solocrew-start-'));
 		fake.calls.length = 0;
 		fake.warnings.length = 0;
+		fake.logged.length = 0;
 	});
 	afterEach(() => {
 		if (arch) Object.defineProperty(process, 'arch', arch);
@@ -1096,6 +1277,29 @@ describe('checking and starting the Steward, with every command answered by the 
 		const permissions = {deny: ['Bash(printenv CLAUDE_CODE_PLUGIN_DIRS)']};
 		writeFileSync(settings, JSON.stringify({env: {CLAUDE_CODE_PLUGIN_CACHE_DIR: '/Users/someone/cache'}, permissions}));
 		await expect(start(paths)).resolves.toMatchObject({problem: null});
+	});
+
+	it('hands the window its keys by name, and logs one this Mac doesn’t hold by name, never a value', async () => {
+		const {paths} = fakeMac({tools: ['tmux', 'claude', 'bun']});
+		const value = 'sk-only-ever-in-its-file';
+		mkdirSync(paths.keysDir, {recursive: true});
+		writeFileSync(path.join(paths.keysDir, 'EXAMPLE_KEY'), value);
+		const keys = [
+			{env: 'EXAMPLE_TOKEN', key: 'EXAMPLE_KEY'},
+			{env: 'GONE_TOKEN', key: 'ABSENT_KEY'},
+		];
+		await expect(start(paths, {keys})).resolves.toMatchObject({problem: null});
+		const opened = ran('tmux').find((call) => call.args.includes('new-session'));
+		expect(opened?.args).toContain('SOLOCREW_KEYS=EXAMPLE_TOKEN=EXAMPLE_KEY GONE_TOKEN=ABSENT_KEY');
+		expect(opened?.args).toContain(`SOLOCREW_KEY_DIR=${paths.keysDir}`);
+		expect(fake.logged).toContain('Starting without keys this Mac doesn’t hold {"keys":["ABSENT_KEY"]}');
+		// The value stays in its file: no command the app ran, nor the log, has it.
+		expect(JSON.stringify(fake.calls)).not.toContain(value);
+		expect(JSON.stringify(fake.logged)).not.toContain(value);
+		// A start without keys says nothing of them.
+		fake.warnings.length = 0;
+		await expect(start(paths)).resolves.toMatchObject({problem: null});
+		expect(fake.warnings).not.toContain('Starting without keys this Mac doesn’t hold');
 	});
 
 	it('stops with plugin-install-failed when the plugin still isn’t there', async () => {

@@ -27,10 +27,13 @@ import {
 	writeSoloCrewConfig,
 	writeSpriteEnv,
 } from '@electron/main/SoloCrewHome';
+import {addStartKeys, type KeyPair, type KeyStart} from '@electron/main/SoloCrewKeys';
 import {
+	copyKeysTo,
 	deviceAgentStatus,
 	deviceClaudeConfigs,
 	holdOnDevice,
+	removeKeyOnDevice,
 	repositoryOnDevice,
 	restoreOnDevice,
 	startOnDevice,
@@ -113,9 +116,11 @@ vi.mock('@electron/main/SoloCrewSprite', async (importOriginal) => ({
 // What a device answers over SSH, which SoloCrewRemote's own tests run for real: here only the calls.
 vi.mock('@electron/main/SoloCrewRemote', async (importOriginal) => ({
 	...(await importOriginal<typeof import('@electron/main/SoloCrewRemote')>()),
+	copyKeysTo: vi.fn(),
 	deviceAgentStatus: vi.fn(),
 	deviceClaudeConfigs: vi.fn(),
 	holdOnDevice: vi.fn(),
+	removeKeyOnDevice: vi.fn(),
 	repositoryOnDevice: vi.fn(),
 	restoreOnDevice: vi.fn(),
 	startOnDevice: vi.fn(),
@@ -128,6 +133,15 @@ vi.mock('@electron/main/SoloCrewGit', async (importOriginal) => ({
 	installGit: vi.fn(),
 	makeRepository: vi.fn(async () => ({state: 'repository'})),
 }));
+
+// The pairs the code that hands keys to starts would give, and the starts it was told of: no pair but in the
+// tests that set some.
+let startPairs: ReadonlyArray<KeyPair> = [];
+const keyStarts: Array<KeyStart> = [];
+addStartKeys((start) => {
+	keyStarts.push(start);
+	return startPairs;
+});
 
 const platform = Object.getOwnPropertyDescriptor(process, 'platform');
 afterAll(() => {
@@ -468,6 +482,24 @@ describe('registerSoloCrewHandlers', () => {
 			}),
 			STEWARD_WINDOW,
 		);
+	});
+
+	it('hands the Steward’s start the keys its sources give, telling them it is this Mac’s', async () => {
+		await recordSprite();
+		const running: SoloCrewStatus = {...failedStatus, state: 'running'};
+		vi.mocked(startSprite).mockResolvedValueOnce(running);
+		await handlers.get(SOLOCREW_CHANNELS.start)?.({trusted: true});
+		// None until a source gives some: the start goes as it always has.
+		expect(vi.mocked(startSprite).mock.lastCall?.[1]).not.toHaveProperty('keys');
+		expect(keyStarts.at(-1)).toEqual({id: 'local', device: 'local', claudeConfig: CONFIG});
+		startPairs = [{env: 'ANTHROPIC_AUTH_TOKEN', key: 'KIMI_API_KEY'}];
+		try {
+			vi.mocked(startSprite).mockResolvedValueOnce(running);
+			await handlers.get(SOLOCREW_CHANNELS.start)?.({trusted: true});
+			expect(vi.mocked(startSprite).mock.lastCall?.[1]).toMatchObject({keys: startPairs});
+		} finally {
+			startPairs = [];
+		}
 	});
 });
 
@@ -810,6 +842,32 @@ describe('agents', () => {
 		const {id} = await save({name, claudeConfig: OWN, mainFolder, ownerId: '5', apiUrl: SERVER});
 		return save({id, applicationId: bot, botId: `${bot}2`, token: TOKEN, guildId: '3', channelId: '4'});
 	}
+
+	it('hands an agent’s start the keys its sources give, and fails one whose pair the rules refuse', async () => {
+		const agent = await readyAgent('Scout', MAIN);
+		startPairs = [{env: 'SENTRY_TOKEN', key: 'SENTRY_TOKEN'}];
+		try {
+			vi.mocked(startSprite).mockResolvedValueOnce(running);
+			await expect(call(SOLOCREW_CHANNELS.startAgent, agent.id)).resolves.toEqual(running);
+			expect(startSprite).toHaveBeenLastCalledWith(
+				TARGET,
+				expect.objectContaining({keys: startPairs}),
+				windowOf(agent),
+			);
+			expect(keyStarts.at(-1)).toEqual({id: agent.id, device: 'local', claudeConfig: OWN});
+			// The source's mistake, said without the pair; nothing is started.
+			startPairs = [{env: 'GIT_DIR', key: 'SENTRY_TOKEN'}];
+			const starts = vi.mocked(startSprite).mock.calls.length;
+			await expect(call(SOLOCREW_CHANNELS.startAgent, agent.id)).resolves.toMatchObject({
+				state: 'failed',
+				problem: 'start-error',
+				reason: 'A start’s keys name an environment variable, or a key, SoloCrew doesn’t hand on',
+			});
+			expect(vi.mocked(startSprite).mock.calls.length).toBe(starts);
+		} finally {
+			startPairs = [];
+		}
+	});
 
 	it('forgets why an agent couldn’t start, and its sign-in command, once it gets another config', async () => {
 		const other = path.join(home, 'other-claude');
@@ -1447,6 +1505,74 @@ describe('Stewards on devices', () => {
 		vi.mocked(startOnDevice).mockReset().mockResolvedValue(running);
 		vi.mocked(stopOnDevice).mockReset().mockResolvedValue(stopped);
 		vi.mocked(spriteStatus).mockResolvedValue(failedStatus);
+	});
+
+	it('tells the code that adds a start’s keys which device the Steward runs on, and with none copies nothing', async () => {
+		const steward = await readySteward();
+		await expect(call(SOLOCREW_CHANNELS.startDeviceSteward, steward.id)).resolves.toEqual(running);
+		expect(keyStarts.at(-1)).toEqual({id: steward.id, device: STUDIO.id, claudeConfig: THERE});
+		expect(vi.mocked(startOnDevice).mock.lastCall?.[4]).not.toHaveProperty('keys');
+	});
+
+	it('copies a start’s keys to its device in turn with a key being removed, so the removal comes after', async () => {
+		const steward = await readySteward();
+		startPairs = [{env: 'EXAMPLE_TOKEN', key: 'EXAMPLE_KEY'}];
+		try {
+			await expect(call(SOLOCREW_CHANNELS.startDeviceSteward, steward.id)).resolves.toEqual(running);
+		} finally {
+			startPairs = [];
+		}
+		// The copy the start makes there once its checks pass, still going when the key is removed.
+		const copyKeys = vi.mocked(startOnDevice).mock.lastCall?.[4].copyKeys;
+		let copied: () => void = () => {};
+		vi.mocked(copyKeysTo)
+			.mockReset()
+			.mockImplementationOnce(
+				() =>
+					new Promise<void>((resolve) => {
+						copied = resolve;
+					}),
+			);
+		vi.mocked(removeKeyOnDevice)
+			.mockReset()
+			.mockImplementation(async (_tools, _paths, on) => ({device: on.id, outcome: 'removed', reason: null}));
+		try {
+			const copying = copyKeys?.();
+			await vi.waitFor(() =>
+				expect(copyKeysTo).toHaveBeenCalledWith(expect.anything(), expect.anything(), STUDIO, ['EXAMPLE_KEY']),
+			);
+			const removing = call(SOLOCREW_CHANNELS.removeKey, 'EXAMPLE_KEY');
+			await new Promise((resolve) => setTimeout(resolve, 20));
+			expect(removeKeyOnDevice).not.toHaveBeenCalled();
+			copied();
+			await copying;
+			await expect(removing).resolves.toEqual([
+				{device: 'local', outcome: 'removed', reason: null},
+				{device: STUDIO.id, outcome: 'removed', reason: null},
+				{device: MINI.id, outcome: 'removed', reason: null},
+			]);
+		} finally {
+			// A copy still held must not keep the keys' turn from the tests after it.
+			copied();
+		}
+	});
+
+	it('removes a key from the paired Macs even when this Mac can’t, and answers failed for this Mac', async () => {
+		// A folder by the key's name, which removing a key refuses on any platform, as macOS's immutable flag does.
+		const folder = path.join(soloCrewPaths().keysDir, 'EXAMPLE_KEY');
+		mkdirSync(folder, {recursive: true});
+		vi.mocked(removeKeyOnDevice)
+			.mockReset()
+			.mockImplementation(async (_tools, _paths, on) => ({device: on.id, outcome: 'removed', reason: null}));
+		try {
+			await expect(call(SOLOCREW_CHANNELS.removeKey, 'EXAMPLE_KEY')).resolves.toEqual([
+				{device: 'local', outcome: 'failed', reason: expect.stringContaining('EISDIR')},
+				{device: STUDIO.id, outcome: 'removed', reason: null},
+				{device: MINI.id, outcome: 'removed', reason: null},
+			]);
+		} finally {
+			rmSync(folder, {recursive: true, force: true});
+		}
 	});
 
 	it('makes a paired device’s SoloCrew folder’s history when asked, and says whether it is there', async () => {

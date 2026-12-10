@@ -27,6 +27,8 @@ import {
 	type SoloCrewInstructions,
 	type SoloCrewInstructionsSave,
 	type SoloCrewInstructionsSaved,
+	type SoloCrewKeyChange,
+	type SoloCrewKeysOn,
 	type SoloCrewNewConfig,
 	type SoloCrewPairing,
 	type SoloCrewPairRequest,
@@ -120,6 +122,13 @@ export function createSoloCrewPreloadAPI(
 				renderer.invoke(SOLOCREW_CHANNELS.saveConfigInstructions, save) as Promise<SoloCrewInstructionsSaved>,
 			applyConfig: (name: string, options?: SoloCrewApplyOptions) =>
 				renderer.invoke(SOLOCREW_CHANNELS.applyConfig, name, options) as Promise<ReadonlyArray<SoloCrewConfigApplied>>,
+			keys: () => renderer.invoke(SOLOCREW_CHANNELS.keys) as Promise<ReadonlyArray<string>>,
+			setKey: (key: string, value: string) =>
+				renderer.invoke(SOLOCREW_CHANNELS.setKey, key, value) as Promise<ReadonlyArray<SoloCrewKeyChange>>,
+			removeKey: (key: string) =>
+				renderer.invoke(SOLOCREW_CHANNELS.removeKey, key) as Promise<ReadonlyArray<SoloCrewKeyChange>>,
+			keysOn: (device: SoloCrewDevice, keys: ReadonlyArray<string>) =>
+				renderer.invoke(SOLOCREW_CHANNELS.keysOn, device, keys) as Promise<SoloCrewKeysOn>,
 		}),
 	});
 }

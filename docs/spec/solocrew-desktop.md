@@ -74,6 +74,8 @@ local half.
   the Steward's. A Steward on a device keeps its `.env` in one too, under its own ID. For an
   agent or Steward on a device, no plugin reads this copy, and only a saved token rewrites
   it under the new name; each start writes the new name into the device's own `.env`.
+- `data/keys/`: the API keys the user typed in the app, one file each, named after the key, holding its
+  value as typed (see Keys).
 - `bin/`: the `bun` SoloCrew downloads when the Mac has none (see Running the Steward).
 - `ssh/`: each device's key pair in `<device ID>/` (`id_ed25519` and `id_ed25519.pub`), the
   devices' host keys in `known_hosts`, and `askpass`, the script that hands ssh the password
@@ -409,7 +411,21 @@ through Claude's official Discord channel plugin.
   with `DISCORD_STATE_DIR` set to the state folder and `CLAUDE_CONFIG_DIR` set to the chosen
   config, except for
   `~/.claude`, where it stays unset because Claude Code keeps that config's sign-in under
-  the unset name. The values reach the script in variables of its own set by tmux, never
+  the unset name. Before claude runs, the script hands it the start's keys (see Keys):
+  `SOLOCREW_KEY_DIR` names the keys folder and `SOLOCREW_KEYS` holds the start's pairs as
+  `env=key`, separated by spaces, both set even when empty and holding names only; for each pair
+  it unsets `env`, whatever the tmux server or a startup file set, and, while
+  `$SOLOCREW_KEY_DIR/<key>` is a file, exports `env` with the file's content once it has read it
+  (unsetting and exporting with `command`, so a name the shell keeps read-only can't end the script
+  whichever shell `/bin/sh` is, and reading with `/bin/cat`, never a `cat` on PATH): a file it can't
+  read leaves `env` unset, never empty. Each value goes through a variable of the script's own that is
+  never exported: the script first turns off tracing and exporting every variable it sets, which bash as
+  `/bin/sh` turns on when `SHELLOPTS` in its environment names them (a trace would also print the value
+  among the window's last lines), and unsets that variable before and after, since one by that name the
+  environment gave would keep its export. An export that fails prints
+  nothing: one of a name the shell reads as a number (dash's `OPTIND`, zsh's `SECONDS`) would print
+  the value, or part of it, among the window's last lines.
+  The values reach the script in variables of its own set by tmux, never
   inside it (the extra folders in one, separated by tabs, which the app doesn't accept in
   a folder path, and read with globbing off), and it works whatever the login shell is (sh,
   bash, zsh or fish). Aliases and
@@ -1113,7 +1129,8 @@ the user can't see.
   permission and created-community choices are booleans, an agent's chat mode, model and
   effort come from fixed lists, and the Claude config is one it offered. A config name is 1 to 40
   ASCII letters, digits, `-` and `_`, not starting with `-`; a part of the instructions is UTF-8,
-  256 KB at most, without NUL, and its revision a SHA-256 in hex (see Configs). Agent IDs are ones
+  256 KB at most, without NUL, and its revision a SHA-256 in hex (see Configs); a key's name and
+  value are checked as Keys says, and an error never repeats the value. Agent IDs are ones
   the Mac app made. An agent's main folder is a folder inside
   `workspace/` once symbolic links are resolved, never `workspace/` itself; its extra
   folders are existing folders, together short enough for one tmux command (4 KB); a new
@@ -1525,7 +1542,8 @@ here, with the same window, values and plugin patch.
   Mac's Terminal.
 - At login: a start also writes the agent's entry, `~/.solocrew/autostart/<agent ID>` (the claude,
   tool folders and main folder its check of the plugin runs with, the folder where that start trusted
-  the main folder for Claude Code, and the window's values, 0600),
+  the main folder for Claude Code, and the window's values, the start's key pairs among them, by name,
+  so a start at login exports its keys the same way; 0600),
   `~/.solocrew/start-agents.sh`, and the LaunchAgent
   `~/Library/LaunchAgents/tw.hanamizuki.solocrew.agents.plist`, the last only when it changed;
   launchd loads it at the next login, with SessionCreate, so it sees the keychain locked as SSH does.
@@ -2107,6 +2125,78 @@ Back.
   neither reads its part afresh; what a save that ended meanwhile came to shows on the configs' pages, as each
   Mac's `CLAUDE.md` state.
 
+### Keys
+
+Some things an agent uses authenticate with an API key the user types: a connector's `Authorization`
+header, a model provider's key. A key is typed once, in the app (never in a chat, never by an agent), kept
+only in SoloCrew's state folder on the Macs that use it, and handed to an agent as an environment variable
+when it starts. A vendor can issue a key again: when every Mac is lost, the user types it again.
+
+- The store: `data/keys/<KEY>` in `SOLOCREW_HOME` on this Mac, `~/.solocrew/data/keys/<KEY>` on a paired
+  device, the folder 0700 and each file 0600, holding the value's bytes as typed, no newline added. A key's
+  name is 1 to 64 capital letters, digits and `_`, starting with a letter; its value is 1 to 8,192 bytes of
+  UTF-8, without a NUL or a line break. This Mac keeps every key the user typed: it is where the app runs and
+  where keys are copied from (it already holds every device's SSH key, so this adds no reach). A paired Mac
+  gets the keys its starts need. On this Mac a key is written to a temporary file beside its own and moved
+  over it; on a device a fixed script does the same (`mktemp` in the keys folder, then `mv`), with the value
+  as one of its values, in base64, so it is never printed and never in a program's arguments. A folder by
+  the key's name there fails that write, as it fails the device's other writes, rather than `mv` moving the
+  key into it; the other keys sent with it are still written, and the script then fails, saying by name each
+  key it couldn't write.
+- Settings API: `keys()`, the names of the keys this Mac holds, never a value. `setKey(key, value)` is
+  refused for a name or value the app doesn't take, before anything is written, by an error that never
+  repeats the value; it writes the key on this Mac, then sends it to every paired Mac that answers and holds
+  that key already, so a replaced key reaches the Macs that use it and no other, and answers each Mac's
+  outcome, this Mac's first: `set`, `missing` (that Mac doesn't hold the key, so nothing was sent there; a
+  start there that needs it copies it), `unreachable` or `failed`. When this Mac can't write the value, the
+  call fails and no other Mac gets it, since they copy this Mac's. The window clears the value from its
+  state as soon as it makes the call, whatever comes back. `removeKey(key)` removes the key from this Mac and
+  from every paired Mac that answers, each Mac's outcome `removed`, `unreachable` or `failed`, this Mac's
+  first; the paired Macs are asked even when this Mac can't remove its file, so none that answers keeps the
+  key. A key this Mac couldn't remove is still one of its keys: a start on a paired Mac that needs it copies
+  it there again, until it is removed here too. Refusing a key still in use is up to the code that uses it.
+  `keysOn(device, keys)` says, for those names (100 at most), whether that Mac (`local` or a paired device)
+  holds each (`set`, `missing`), or that it is `unreachable` or `failed`, with ssh's or the script's last
+  line. A device without a keys folder holds none; one whose account can't search its keys folder, or a
+  folder on the way there (`~/.solocrew`, its `data`), is `failed` rather than missing every key, so
+  `setKey` answers `failed` there instead of skipping a Mac that may hold the old value. Setting and removing
+  keys go one call at a time, outside the shared queue, and a start on a device copies its keys in the same
+  turns, so neither an old value nor a key removed meanwhile comes back there.
+- Pairs: a start (this Mac's Steward, an agent here or on a device, a Steward on a device) gets a list of
+  pairs `{env, key}`: environment variable `env`, exported with the content of key `key`. The code that hands
+  keys to starts (a connector's, a model provider's) adds a source with `addStartKeys` in the main process:
+  for each start, the source gets whose start it is (`local` for this Mac's Steward, else the ID of the agent
+  or of the Steward on a device), the Mac it runs on and its Claude config there, and gives its pairs, which
+  join those of the sources added before it, each pair once. None is added yet, so every start has none and
+  runs as before. `env` is 1 to 128 capital letters, digits and `_`, not starting with a digit, and never one
+  the window script manages itself (`CLAUDE_CONFIG_DIR`, `DISCORD_STATE_DIR`, `DISCORD_BOT_TOKEN`,
+  `DISCORD_ACCESS_MODE`, `CLAUDE_CODE_EFFORT_LEVEL`, `IFS`, anything starting with `SOLOCREW_` or
+  `CLAUDE_CODE_PLUGIN_`, and `PWD` and `OLDPWD`, which its `cd` sets after exporting the keys), nor `PATH`,
+  `HOME`, `SHELL`, `USER`, `LOGNAME`, `TMPDIR`, `TMUX`, `TERM`, `LANG`, `NODE_OPTIONS`, `ENV`, `ZDOTDIR`,
+  `SHELLOPTS`, `BASHOPTS`, `CLAUDE_ENV_FILE` or `CLAUDE_CODE_SHELL_PREFIX`,
+  nor anything starting with `BUN_`, `BASH_`, `TMUX_`, `DYLD_`, `LC_` or `GIT_`: those would change how the
+  shell, tmux, git, bun, Claude Code or the plugin run (`ENV`, `ZDOTDIR` and `BASH_ENV` name files a shell
+  reads as it starts, `SHELLOPTS` and `BASHOPTS` options every bash an agent runs turns on, which only bash
+  as `/bin/sh` keeps read-only, `CLAUDE_ENV_FILE` a script Claude Code runs before each Bash command,
+  `CLAUDE_CODE_SHELL_PREFIX` a command it wraps each in, the plugin's server's start included, `BUN_OPTIONS`
+  adds flags to every bun run, `TMUX_TMPDIR` moves the tmux server an agent's own tmux commands reach). An
+  `ANTHROPIC_` variable is allowed, for the code that
+  means to set one. A pair outside these rules, one variable given two keys (the window would keep whichever
+  came last, or none), or pairs longer together than 4 KB, which one tmux command couldn't hold with the
+  window's other values, are a source's mistake: they fail the start, with a reason that repeats neither the
+  pairs nor a value.
+- The window: the start's pairs reach the window script, by name, in `SOLOCREW_KEYS`, and the keys folder in
+  `SOLOCREW_KEY_DIR` (see Running the Steward). Values never pass through tmux's arguments, `ps`, an
+  autostart entry or the script's text: only names do. A key a start on this Mac names that this Mac doesn't
+  hold is logged by name, and the agent starts without it.
+- Devices: before a start on a device opens its window, once the checks there pass (none when it runs
+  already), the keys its pairs name are copied there from this Mac where missing, with the script that writes
+  a key; one this Mac doesn't hold either, or can't read, is logged by name, and the agent starts without it. The device's autostart entry records the pairs, by name, with the window's other values, so an
+  agent that starts at login gets its keys the same way. Removing a device leaves its keys there, as it
+  leaves its bot tokens.
+- Never written elsewhere: a key's value never goes into git, a log, `config.json`, the SoloCrew folder or a
+  chat. Only the settings API writes keys: no agent tool, chat command or file in the SoloCrew folder can.
+
 ### Not yet
 
 The Steward doesn't start at login and can't be removed from these settings. On this Mac, the app
@@ -2124,4 +2214,9 @@ current layout, not the `~/.openclaw/workspace-<profile>` workspace OpenClaw 202
 profile. A `--profile` given with another profile's standard paths inherited in the environment still
 leaves `OPENCLAW_STATE_DIR` first. A Hermes `TERMINAL_CWD` set in its LaunchAgent's own environment
 isn't read. A Hermes docker terminal with the mount on and no cwd at all works in the folder Hermes
-runs in, which a scan doesn't know: it has no main folder.
+runs in, which a scan doesn't know: it has no main folder. Keys are kept as typed, not encrypted, and
+nothing in the window sets them yet. A device that can't be reached when a key is replaced keeps the old
+value until the key is set again, and one that can't be reached when a key is removed keeps the key, which
+its agents there still get, at login and at every start from this Mac (a start copies only the keys a
+device is missing), until the key is removed again while that device can be reached; an agent that runs
+has the values it started with until it starts again.

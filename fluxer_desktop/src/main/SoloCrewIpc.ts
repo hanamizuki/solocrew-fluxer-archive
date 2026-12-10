@@ -8,6 +8,7 @@ import {randomUUID} from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import {errorMessage} from '@electron/common/ErrorMessage';
 import {createChildLogger} from '@electron/common/Logger';
 import {requirePrivilegedRendererDocumentSender} from '@electron/main/PrivilegedRendererDocuments';
 import {chatModeInstructions, stewardInstructions} from '@electron/main/SoloCrewChatModes';
@@ -72,8 +73,10 @@ import {
 	writeSoloCrewConfig,
 	writeSpriteEnv,
 } from '@electron/main/SoloCrewHome';
+import {keysHere, keysOnHere, removeKeyHere, setKeyHere, startKeys} from '@electron/main/SoloCrewKeys';
 import {
 	checkOnDevice,
+	copyKeysTo,
 	createDeviceFolder,
 	deviceAgentStatus,
 	deviceClaudeConfigs,
@@ -81,11 +84,14 @@ import {
 	holdOnDevice,
 	installHomebrewOnDevice,
 	installOnDevice,
+	keysOnDevice,
 	listDeviceFolders,
 	newDeviceConfig,
 	removeDeviceFolder,
+	removeKeyOnDevice,
 	repositoryOnDevice,
 	restoreOnDevice,
+	setKeyOnDevice,
 	startOnDevice,
 	stopOnDevice,
 } from '@electron/main/SoloCrewRemote';
@@ -105,18 +111,23 @@ import {
 import {
 	isConfigName,
 	isFolderPath,
+	isKeyName,
+	isKeyValue,
 	isNewConfigName,
 	SOLOCREW_CHANNELS,
 	type SoloCrewAgent,
 	type SoloCrewAgentRecord,
 	type SoloCrewClaimedAgent,
 	type SoloCrewConfigApplied,
+	type SoloCrewDevice,
 	type SoloCrewDeviceRecord,
 	type SoloCrewDeviceSteward,
 	type SoloCrewDeviceStewardRecord,
 	type SoloCrewDeviceTool,
 	type SoloCrewDiscovery,
 	type SoloCrewGit,
+	type SoloCrewKeyChange,
+	type SoloCrewKeysOn,
 	type SoloCrewPairing,
 	type SoloCrewProblem,
 	type SoloCrewRemoval,
@@ -302,15 +313,24 @@ async function windowsOf(
 		remote: {
 			read: () => deviceAgentStatus(SYSTEM_OPENSSH, paths, device, owner),
 			halt: () => stopOnDevice(SYSTEM_OPENSSH, paths, device, owner),
-			launch: (spriteStart) =>
-				startOnDevice(SYSTEM_OPENSSH, paths, device, owner, {
+			launch: (spriteStart) => {
+				// fork: the keys its pairs name, copied there from this Mac where missing once the start's checks there
+				// pass, in turn with keys being set and removed, so neither an old value nor a key removed meanwhile
+				// comes back there.
+				const keys = (spriteStart.keys ?? []).map((pair) => pair.key);
+				const copyKeys = async () => {
+					if (device !== null) await inAgentOrder(KEYS, () => copyKeysTo(SYSTEM_OPENSSH, paths, device, keys));
+				};
+				return startOnDevice(SYSTEM_OPENSSH, paths, device, owner, {
 					...spriteStart,
 					// Its config's instructions and skills, written there right before the start prepares Claude's
 					// state file.
 					applyConfig: async () => {
 						if (device !== null) await applyBeforeStart(SYSTEM_OPENSSH, paths, device, spriteStart.claudeConfig);
 					},
-				}),
+					...(keys.length > 0 && {copyKeys}),
+				});
+			},
 			hold: () => holdOnDevice(SYSTEM_OPENSSH, paths, device, owner),
 			restore: () => restoreOnDevice(SYSTEM_OPENSSH, paths, device, owner),
 		},
@@ -328,7 +348,8 @@ async function start(
 	paths: SoloCrewPaths,
 	load: () => Promise<
 		Pick<SpriteStart, 'workspace' | 'extraFolders' | 'stateDir' | 'model' | 'effort' | 'instructions'> & {
-			readonly record: Omit<SoloCrewSpriteRecord, 'guildCreated'> | null;
+			// An agent's or a device Steward's has its device; this Mac's Steward's has none.
+			readonly record: (Omit<SoloCrewSpriteRecord, 'guildCreated'> & {readonly device?: SoloCrewDevice}) | null;
 		}
 	>,
 	remote: Remote | null = null,
@@ -343,7 +364,21 @@ async function start(
 			result = failed(owner, 'not-set-up', null, attach);
 		} else {
 			const {claudeConfig, apiUrl, ownerId, channelId, skipPermissions} = record;
-			const spriteStart = {...place, claudeConfig, paths, token, apiUrl, ownerId, channelId, skipPermissions};
+			// fork: the keys the code that hands keys to starts gives this one (SoloCrewKeys), as names; none so
+			// far. Whose start it is goes as a config's users name it: this Mac's Steward is `local`.
+			const id = owner === STEWARD_WINDOW ? THIS_MAC : owner.value;
+			const keys = await startKeys({id, device: record.device ?? THIS_MAC, claudeConfig});
+			const spriteStart = {
+				...place,
+				claudeConfig,
+				paths,
+				token,
+				apiUrl,
+				ownerId,
+				channelId,
+				skipPermissions,
+				...(keys.length > 0 && {keys}),
+			};
 			// This Mac's config gets its instructions and skills right before the start prepares Claude's state
 			// file; a device's start does the same there (windowsOf).
 			const applyConfig = () => applyBeforeStart(SYSTEM_OPENSSH, paths, null, claudeConfig);
@@ -1382,6 +1417,7 @@ export function registerSoloCrewHandlers(): void {
 	handle(SOLOCREW_CHANNELS.installGit, () => installGit(), false);
 	registerDeviceHandlers();
 	registerConfigHandlers();
+	registerKeyHandlers();
 	registerClaimHandlers();
 }
 
@@ -1461,6 +1497,71 @@ function registerConfigHandlers(): void {
 			const config = await readSoloCrewConfig(paths);
 			if (device === undefined) return applyEverywhere(paths, config, named(value), replaceEdited);
 			return [await applyOn(SYSTEM_OPENSSH, paths, deviceNamed(config, device), config, named(value), replaceEdited)];
+		},
+		false,
+	);
+}
+
+// fork: keys are set and removed one call at a time, and copied to a device for a start in the same turns
+// (windowsOf), so a value or a removal never lands on a Mac out of order.
+// ponytail: one turn for every Mac, so a key change waiting on a device that can't be reached (5 s to connect,
+// up to 30 s when it hangs) holds up the key copies of starts on other devices; turns per device if that matters.
+const KEYS = Symbol('keys');
+const KEY_NAME_RULE = 'A key’s name is 1 to 64 capital letters, digits and _, starting with a letter';
+
+/**
+ * The key store (SoloCrewKeys): this Mac's keys, and each paired device's over SSH, which takes seconds, so
+ * none of these waits in the shared queue. A value reaches only this Mac and, inside a device's script on
+ * ssh's standard input, the Macs that hold its key; no error, log or answer repeats it.
+ */
+function registerKeyHandlers(): void {
+	handle(SOLOCREW_CHANNELS.keys, () => keysHere(soloCrewPaths()), false);
+	handle(
+		SOLOCREW_CHANNELS.keysOn,
+		async (_event, value, asked): Promise<SoloCrewKeysOn> => {
+			if (!Array.isArray(asked) || asked.length > 100 || !asked.every(isKeyName)) throw new Error('Invalid keys');
+			const paths = soloCrewPaths();
+			const device = deviceNamed(await readSoloCrewConfig(paths), value);
+			if (device === null) return {outcome: 'listed', keys: await keysOnHere(paths, asked)};
+			return keysOnDevice(SYSTEM_OPENSSH, paths, device, asked);
+		},
+		false,
+	);
+	handle(
+		SOLOCREW_CHANNELS.setKey,
+		async (_event, key, value) => {
+			// Before anything is written; neither error repeats the value.
+			if (!isKeyName(key)) throw new Error(KEY_NAME_RULE);
+			if (!isKeyValue(value)) throw new Error('A key’s value is 1 to 8,192 bytes, without a line break or NUL');
+			return inAgentOrder(KEYS, async (): Promise<Array<SoloCrewKeyChange>> => {
+				const paths = soloCrewPaths();
+				await setKeyHere(paths, key, value);
+				// A paired Mac that holds the key gets the new value; one that doesn't, a start there that needs it.
+				const devices = (await readSoloCrewConfig(paths)).devices ?? [];
+				const there = await Promise.all(
+					devices.map((device) => setKeyOnDevice(SYSTEM_OPENSSH, paths, device, key, value)),
+				);
+				return [{device: THIS_MAC, outcome: 'set', reason: null}, ...there];
+			});
+		},
+		false,
+	);
+	handle(
+		SOLOCREW_CHANNELS.removeKey,
+		async (_event, key) => {
+			if (!isKeyName(key)) throw new Error(KEY_NAME_RULE);
+			return inAgentOrder(KEYS, async (): Promise<Array<SoloCrewKeyChange>> => {
+				const paths = soloCrewPaths();
+				// The paired Macs are asked even when this Mac can't remove its file (an immutable flag, say), so none
+				// that answers keeps the key. setKey stops at this Mac instead: devices copy its value.
+				const here = await removeKeyHere(paths, key).then(
+					(): SoloCrewKeyChange => ({device: THIS_MAC, outcome: 'removed', reason: null}),
+					(error: unknown): SoloCrewKeyChange => ({device: THIS_MAC, outcome: 'failed', reason: errorMessage(error)}),
+				);
+				const devices = (await readSoloCrewConfig(paths)).devices ?? [];
+				const there = await Promise.all(devices.map((device) => removeKeyOnDevice(SYSTEM_OPENSSH, paths, device, key)));
+				return [here, ...there];
+			});
 		},
 		false,
 	);
