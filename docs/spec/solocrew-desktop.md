@@ -1602,7 +1602,8 @@ lists every Mac's Claude configs and writes the instructions and skills into eac
 - When the app applies: after the shared part is saved, to every managed config on this Mac and on every
   paired device that answers; after an own part is saved, to the configs of that name; to a config New
   config makes or finds, on this Mac or a device; before every start of this Mac's Steward, an agent or a
-  Steward on a device whose config is managed, right before Claude's state file is prepared, where what it
+  Steward on a device whose config is managed, to that config alone (the managed config folder whose path
+  is the start's, ignoring case), right before Claude's state file is prepared, where what it
   leaves undone (`edited`, a skill in the way, a write that failed) is only logged and the start goes on
   with what the config has; and when the window asks (`applyConfig`). A device's own start at login (its
   LaunchAgent) runs without the app, so the agents it starts use what their configs had from the last

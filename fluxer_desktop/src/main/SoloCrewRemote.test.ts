@@ -28,6 +28,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {stewardInstructions} from '@electron/main/SoloCrewChatModes';
 import {
+	applyBeforeStart,
 	applyOnDevice,
 	changeOnDevice,
 	composeInstructions,
@@ -2224,6 +2225,20 @@ describe.skipIf(!MAC)('configs on a device', () => {
 			outcome: 'listed',
 			configs: expect.arrayContaining([expect.objectContaining({path: harness('writer'), name: null, exists: true})]),
 		});
+	});
+
+	it('applies before a start only the config there whose path is the start’s', async () => {
+		const device = setDevice();
+		await paired(device);
+		source('INSTRUCTIONS.md', 'Shared.\n');
+		mkdirSync(harness('builder'), {recursive: true});
+		// A folder of that shape outside the device's ~/SoloCrew is another config of that name.
+		await applyBeforeStart(fake.tools, paths, device, '/Volumes/Elsewhere/SoloCrew/harness/claude/builder');
+		expect(readdirSync(harness('builder'))).toEqual([]);
+		await applyBeforeStart(fake.tools, paths, device, harness('builder'));
+		expect(readFileSync(path.join(harness('builder'), 'CLAUDE.md'), 'utf8')).toBe(
+			composeInstructions('builder', 'Shared.\n', ''),
+		);
 	});
 
 	/** Applies config builder there, whose skill review has its source there in configs/Builder/. */

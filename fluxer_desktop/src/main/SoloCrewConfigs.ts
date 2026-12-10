@@ -760,9 +760,12 @@ export async function applyBeforeStart(
 ): Promise<void> {
 	const config = await readSoloCrewConfig(paths);
 	const name = device === null ? managedName(config.workspace, claudeConfig) : shapedName(claudeConfig);
-	// Picked by name, ignoring case: the start may have the path as it is offered, harness/claude/steward,
-	// for a folder spelled Steward there.
-	if (name !== null) logApplied(await applyOn(tools, paths, device, config, named(name)));
+	// Picked by its whole path, ignoring case: a folder of that shape elsewhere is not the one starting. The
+	// folders picked from are made from the same SoloCrew folder as the start's path (config.workspace here,
+	// $HOME/SoloCrew there), so only the case of the last part can differ: the start may have the path as it
+	// is offered, harness/claude/steward, for a folder spelled Steward there.
+	const starting: ConfigPick = (_name, folder) => fold(folder) === fold(claudeConfig);
+	if (name !== null) logApplied(await applyOn(tools, paths, device, config, starting));
 }
 
 /** Every config name known: managed configs here, folders in configs/, and those recorded anywhere, once each. */
