@@ -481,6 +481,7 @@ describe('linking a config’s skills', () => {
 			{skill: 'review', state: 'missing'},
 		]);
 		expect(plan.changes).toEqual([
+			{kind: 'folder', file: `${folder}/skills`},
 			{kind: 'unlink', file: `${folder}/skills/old`, target: skillLink('builder', 'old')},
 			{kind: 'link', file: `${folder}/skills/review`, target: skillLink('builder', 'review')},
 		]);
@@ -747,6 +748,26 @@ describe('configs of other platforms', () => {
 		expect(readdirSync(configOf('antigravity', 'writer'))).toEqual([]);
 	});
 
+	it.skipIf(CASE_INSENSITIVE)('finds the folder spelled as asked first where case counts', async () => {
+		for (const name of ['Writer', 'writer']) mkdirSync(configOf('codex', name), {recursive: true});
+		await expect(newConfigHere(soloCrew, 'writer', 'codex')).resolves.toEqual({
+			outcome: 'exists',
+			config: configOf('codex', 'writer'),
+		});
+	});
+
+	it('leaves a Grok config whose config.toml is there alone, writing nothing beside it', async () => {
+		mkdirSync(configOf('grok', 'writer'), {recursive: true});
+		writeFileSync(path.join(configOf('grok', 'writer'), 'config.toml'), '[marketplace]\nmine = true\n');
+		chmodSync(configOf('grok', 'writer'), 0o500);
+		try {
+			await expect(newConfigHere(soloCrew, 'writer', 'grok')).resolves.toMatchObject({outcome: 'exists'});
+		} finally {
+			chmodSync(configOf('grok', 'writer'), 0o700);
+		}
+		expect(readdirSync(configOf('grok', 'writer'))).toEqual(['config.toml']);
+	});
+
 	it('gives a Grok config a config.toml turning its Claude Code and Cursor compatibility off, only when none is there', async () => {
 		await newConfigHere(soloCrew, 'writer', 'grok');
 		const toml = path.join(configOf('grok', 'writer'), 'config.toml');
@@ -959,8 +980,30 @@ describe('configs of other platforms', () => {
 			['put', '.gemini/AGENTS.md'],
 			['folder', '.gemini'],
 			['folder', '.gemini/config'],
+			['folder', '.gemini/config/skills'],
 			['link', '.gemini/config/skills/review'],
 		]);
+		await expect(changeHere(plan.changes)).rejects.toThrow('isn’t a folder');
+		expect(readdirSync(theirs)).toEqual([]);
+	});
+
+	it('stops at a skills folder made a link after it was read, before any link goes into it', async () => {
+		madeConfig('builder');
+		const plan = planConfig(
+			harness('builder'),
+			'builder',
+			{
+				file: {kind: 'missing', text: '', sum: 'missing', mode: 0o644},
+				entries: new Map(),
+				sources: new Set(['review']),
+				linkable: true,
+			},
+			{shared: '', own: null, skills: new Set(['review'])},
+		);
+		expect(plan.changes.map(({kind}) => kind)).toEqual(['folder', 'link']);
+		const theirs = path.join(root, 'theirs');
+		mkdirSync(theirs);
+		symlinkSync(theirs, skills('builder'));
 		await expect(changeHere(plan.changes)).rejects.toThrow('isn’t a folder');
 		expect(readdirSync(theirs)).toEqual([]);
 	});

@@ -286,9 +286,9 @@ export interface ConfigSources {
 }
 
 /**
- * A change on a Mac, made only while what it changes is as it was read. `folder` makes one folder on the way
- * to an instructions file or skills folder inside the config's folder (.gemini/, say), alone, never its
- * parents, and only while nothing but a folder is there.
+ * A change on a Mac, made only while what it changes is as it was read. `folder` makes one folder inside the
+ * config's folder that a file or link goes into, or one on the way to it (.gemini/, skills/), alone, never
+ * its parents, and only while nothing but a folder is there; a link there stops the changes after it.
  */
 export type ConfigChange =
 	| {readonly kind: 'put'; readonly file: string; readonly sum: string; readonly mode: number; readonly text: string}
@@ -323,8 +323,8 @@ function stamp(now: Date): string {
  * that part (`adopt`) when the window could save its text as one; anything else is `edited` and left,
  * unless `replaceEdited` puts it aside first (never one `elsewhere`). Each skill whose source is on that Mac
  * is linked when nothing is at its name; the app's own links whose source is gone there are removed first,
- * which frees their names. The folders on the way inside the config's folder (.gemini/, .gemini/config/)
- * are made first when a file or link goes there.
+ * which frees their names. The folders inside the config's folder that a file or link goes into (.gemini/,
+ * the skills folder and those on the way to it) come first, each made when it isn't there.
  */
 export function planConfig(
 	folder: string,
@@ -348,9 +348,11 @@ export function planConfig(
 	let instructions: SoloCrewInstructionsState = 'stale';
 	if (edited) instructions = 'edited';
 	else if (next === there) instructions = next === null ? 'none' : 'current';
-	// The folders between the config's folder and `relative`'s own, outermost first: none for one right in it.
-	const between = (relative: string): Array<ConfigChange> => {
-		const parts = relative.split('/').slice(0, -1);
+	// Each folder from the config's folder down to `relative`, a folder in it, outermost first (none for `.`,
+	// the config's folder itself, which no change makes): made when it isn't there, and checked right before
+	// anything changes in it to be the config's own still.
+	const folders = (relative: string): Array<ConfigChange> => {
+		const parts = relative === '.' ? [] : relative.split('/');
 		return parts.map((_part, index) => ({kind: 'folder', file: path.join(folder, ...parts.slice(0, index + 1))}));
 	};
 	const target = path.join(folder, row.instructions);
@@ -366,8 +368,7 @@ export function planConfig(
 		toFile.push({kind: 'aside', file: target, sum: file.sum, to: `${target}.edited-${stamp(new Date())}`});
 		if (next !== null) toFile.push({kind: 'put', file: target, sum: 'missing', mode: file.mode, text: next});
 	}
-	// Right before what changes in it: made when they aren't there, they are checked to be the config's own still.
-	if (toFile.length > 0) changes.push(...between(row.instructions), ...toFile);
+	if (toFile.length > 0) changes.push(...folders(path.dirname(row.instructions)), ...toFile);
 	const link = (skill: string) => skillLink(name, skill, platform);
 	// The app's own links whose source is gone there, never at a name Claude Code keeps for itself (the app
 	// makes none there): removed in this apply, so their names are free for its links, and a source renamed
@@ -396,11 +397,11 @@ export function planConfig(
 				toSkills.push({kind: 'unlink', file: path.join(skillsFolder, entry), target: link(entry)});
 			}
 		}
-		// A link makes the skills folder itself when it isn't there, as it always has.
 		for (const {skill, state} of skills) {
 			if (state === 'missing') toSkills.push({kind: 'link', file: path.join(skillsFolder, skill), target: link(skill)});
 		}
-		if (toSkills.length > 0) changes.push(...between(row.skills), ...toSkills);
+		// The skills folder itself among them: one made a link since it was read takes no link, nor loses one.
+		if (toSkills.length > 0) changes.push(...folders(row.skills), ...toSkills);
 	}
 	return {instructions, skills, adopt, changes};
 }
@@ -557,15 +558,13 @@ export async function changeHere(changes: ReadonlyArray<ConfigChange>): Promise<
 				if (await unchanged(change.file, change.sum)) await fs.rm(change.file);
 				break;
 			case 'folder':
-				// Alone, never with its parents, as the skills folder below: a config folder gone since stays gone.
+				// Alone, never with its parents: a config folder gone since stays gone.
 				await fs.mkdir(change.file).catch(unlessThere);
 				// A link put there since leads to someone else's files: what would go through it stops here.
 				if (!(await fs.lstat(change.file)).isDirectory()) throw new Error(`${change.file} isn’t a folder`);
 				break;
 			case 'link':
-				// The skills folder alone is made: a config folder gone since stays gone.
-				await fs.mkdir(path.dirname(change.file)).catch(unlessThere);
-				// Something put there since it was read stays.
+				// Into the skills folder its folder change made or checked. Something put there since it was read stays.
 				await fs.symlink(change.target, change.file).catch(unlessThere);
 				break;
 			case 'unlink':
@@ -743,10 +742,11 @@ finish`;
 // The changes, each only while what it changes is as it was read: a file as now() tells it, a link by its
 // target. A text comes in base64 and is written beside its file, which is checked right before the text
 // is moved over it: an edit saved meanwhile stays, and the text written beside it goes. A move never goes
-// into a folder a link at its target leads to (mv -h). A folder on the way is made alone, then checked:
-// one that is a link stops the script before anything goes through it. A change whose file changed since
-// is skipped; one that fails stops the script, saying which. Nothing is printed before the configs are
-// read again, the answer.
+// into a folder a link at its target leads to (mv -h). A folder something goes into, the skills folder
+// included, or one on the way to it, is made alone, then checked: one that is a link stops the script
+// before anything goes through it, and a link goes only into the skills folder its folder change checked.
+// A change whose file changed since is skipped; one that fails stops the script, saying which. Nothing is
+// printed before the configs are read again, the answer.
 const WRITE = `${NOW}
 fail() { echo "Couldn’t change $1" >&2; exit 3; }
 while [ $# -gt 0 ]; do
@@ -759,9 +759,7 @@ while [ $# -gt 0 ]; do
 			shift 5 || exit 3 ;;
 		aside) if [ "$(now "$2")" = "$3" ] && [ "$(now "$4")" = missing ]; then mv -h "$2" "$4" || fail "$2"; fi; shift 4 || exit 3 ;;
 		remove) if [ "$(now "$2")" = "$3" ]; then rm -f "$2" || fail "$2"; fi; shift 3 || exit 3 ;;
-		link)
-			if [ "$(now "$2")" = missing ]; then { [ -d "${'$'}{2%/*}" ] || mkdir "${'$'}{2%/*}"; } && ln -s "$3" "$2" || fail "$2"; fi
-			shift 3 || exit 3 ;;
+		link) if [ "$(now "$2")" = missing ]; then ln -s "$3" "$2" || fail "$2"; fi; shift 3 || exit 3 ;;
 		unlink) if [ -L "$2" ] && [ "$(readlink "$2")" = "$3" ]; then rm -f "$2" || fail "$2"; fi; shift 3 || exit 3 ;;
 		*) echo "Unknown change $1" >&2; exit 3 ;;
 	esac
@@ -1110,9 +1108,9 @@ export function saveInstructions(soloCrewFolder: string, save: PartSave): Promis
 
 /**
  * Makes harness/<platform>/<name> in this Mac's SoloCrew folder (0700, with its parents), unless a folder of
- * that name is there, in any case, which is then the one; never through a link or a file on the way
- * (harness/ or harness/<platform>/), which would make it in someone else's folder. A Grok config the app
- * manages gets GROK_CONFIG as its config.toml, unless something is there by that name.
+ * that name is there, spelled so or else in any case, which is then the one; never through a link or a file
+ * on the way (harness/ or harness/<platform>/), which would make it in someone else's folder. A Grok config
+ * the app manages gets GROK_CONFIG as its config.toml, unless something is there by that name.
  */
 export async function newConfigHere(
 	soloCrewFolder: string,
@@ -1122,9 +1120,11 @@ export async function newConfigHere(
 	| {readonly outcome: 'created' | 'exists'; readonly config: string}
 	| {readonly outcome: 'failed'; readonly reason: string}
 > {
-	const there = (await harnessFolders(soloCrewFolder, platform)).find(
-		(folder) => fold(path.basename(folder)) === fold(name),
-	);
+	// On a volume where case counts, Writer and writer are two folders: the one spelled as asked comes first.
+	const folders = await harnessFolders(soloCrewFolder, platform);
+	const there =
+		folders.find((folder) => path.basename(folder) === name) ??
+		folders.find((folder) => fold(path.basename(folder)) === fold(name));
 	const config = there ?? path.join(harnessFolder(soloCrewFolder, platform), name);
 	try {
 		if (there === undefined) {
@@ -1136,11 +1136,18 @@ export async function newConfigHere(
 			}
 			await fs.mkdir(config, {recursive: true, mode: 0o700});
 		}
-		if (platform === 'grok' && (await managedHere(soloCrewFolder, config, path.basename(config), platform))) {
+		const toml = path.join(config, GROK_CONFIG_FILE);
+		if (
+			platform === 'grok' &&
+			(await managedHere(soloCrewFolder, config, path.basename(config), platform)) &&
+			// Something there by that name stays as it is, and nothing is written beside it either: a folder the
+			// app can't write into is fine then.
+			(await fs.lstat(toml).catch(() => null)) === null
+		) {
 			// Written whole beside it (0644 whatever the app's umask), then linked in place (link(2)), which never
-			// goes over anything there, nor through a link there: a config.toml is there only complete. The file
-			// beside it always goes.
-			const temporary = path.join(config, `${GROK_CONFIG_FILE}.${randomBytes(8).toString('hex')}.tmp`);
+			// goes over anything put there meanwhile, nor through a link there: a config.toml is there only
+			// complete. The file beside it always goes.
+			const temporary = `${toml}.${randomBytes(8).toString('hex')}.tmp`;
 			try {
 				const handle = await fs.open(temporary, 'wx', 0o644);
 				try {
@@ -1150,7 +1157,7 @@ export async function newConfigHere(
 				} finally {
 					await handle.close();
 				}
-				await fs.link(temporary, path.join(config, GROK_CONFIG_FILE)).catch(unlessThere);
+				await fs.link(temporary, toml).catch(unlessThere);
 			} finally {
 				await fs.rm(temporary, {force: true});
 			}

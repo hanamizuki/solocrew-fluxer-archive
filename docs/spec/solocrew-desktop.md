@@ -2047,7 +2047,9 @@ and writes the instructions and skills into each config the app manages.
   the skills folder is touched, `skills/synced/` (the skills Claude Code syncs from a claude.ai account)
   and skills an agent wrote there included. It makes no link while the skills folder, or a folder on the
   way to it in the config, is itself a link (to a folder other configs share, say) or a file; its skills
-  are listed as `conflict` then. On a device the links lead to its own `~/SoloCrew/configs/`, which comes
+  are listed as `conflict` then. The skills folder and each folder on the way to it are made when they
+  aren't there and checked again right before a link is made or removed in them, so one made a link since
+  it was read stops that config's changes there. On a device the links lead to its own `~/SoloCrew/configs/`, which comes
   with the SoloCrew folder's git sync: a source there counts when it is there by the config's own name,
   `configs/<name>/skills/<skill>/`, as its link will reach it (`configs/Builder/` serves `builder` only on
   a volume that ignores case), and a skill whose source isn't there yet isn't linked and is listed as
@@ -2069,7 +2071,8 @@ and writes the instructions and skills into each config the app manages.
   entry in its skills folder with its link target, and the skills in `~/SoloCrew/configs/<name>/skills/`),
   and a second fixed script makes the changes, each only while what it changes is what was read (a file by
   its `cksum`, checked again right before SoloCrew's text, written beside it, is moved over it; a link by
-  its target; a folder on the way made, then checked to be a folder and not a link), with paths and texts
+  its target; a folder something goes into, the skills folder included, or one on the way to it, made,
+  then checked to be a folder and not a link), with paths and texts
   only as its values (texts in base64), then reads them again for the answer; a change skipped because
   something else wrote first is decided again from that answer, three times at most. Each device answers
   on its own; one that doesn't is `unreachable` and the others still apply.
@@ -2120,11 +2123,12 @@ and writes the instructions and skills into each config the app manages.
   - `applyConfig(name, {device, replaceEdited})`: that name's managed configs on that Mac, every
     platform's, or on every Mac without a device, each Mac's outcome with its configs as listed afterwards.
   - `newDeviceConfig('local', name, platform)` makes `<SoloCrew folder>/harness/<platform>/<name>` (0700,
-    with any parent it lacks; `claude` without a platform) unless a folder of that name is there in any
-    case, as a device's New config does (see Agents on devices), gives a Grok one its `config.toml`, and
-    applies it; its `configs` are the ones this Mac offers for that platform. A name `steward`, in any
-    case, or a platform not in the table is refused before anything is made, and a link or a file at
-    `harness/` or `harness/<platform>/` makes it `failed`, naming `harness/<platform>/`.
+    with any parent it lacks; `claude` without a platform) unless a folder of that name is there, spelled
+    so or else in any case, as a device's New config does (see Agents on devices), gives a Grok one its
+    `config.toml` unless something is there by that name, and applies it; its `configs` are the ones this
+    Mac offers for that platform. A name `steward`, in any case, or a platform not in the table is refused
+    before anything is made, and a link or a file at `harness/` or `harness/<platform>/` makes it
+    `failed`, naming `harness/<platform>/`.
   - `checkConfig(platform, path, device)`: see Checking. It is refused for Claude, a platform not in the
     table, or a path this Mac (or the device, whose script says so) doesn't offer for it, before any CLI
     runs.
