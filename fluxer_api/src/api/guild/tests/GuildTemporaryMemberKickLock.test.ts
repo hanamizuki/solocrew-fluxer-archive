@@ -6,14 +6,9 @@ import {withGuildMemberRoleWriteLock} from '@app/api/guild/services/member/Guild
 import {setupTestGuildWithMembers} from '@app/api/guild/tests/GuildTestUtils';
 import {getCacheService} from '@app/api/middleware/ServiceSingletons';
 import {type ApiTestHarness, createApiTestHarness} from '@app/api/test/ApiTestHarness';
-import {HTTP_STATUS} from '@app/api/test/TestConstants';
+import {HTTP_STATUS, wait} from '@app/api/test/TestConstants';
 import {createBuilder} from '@app/api/test/TestRequestBuilder';
 import {afterEach, beforeEach, describe, expect, test} from 'vitest';
-
-interface KickTemporaryMemberResponse {
-	type: string;
-	data: {success: boolean};
-}
 
 describe('Kicking a temporary member', () => {
 	let harness: ApiTestHarness;
@@ -40,12 +35,12 @@ describe('Kicking a temporary member', () => {
 			guildId,
 			userId,
 			async () => {
-				const kick = createBuilder<KickTemporaryMemberResponse>(harness, '')
+				const kick = createBuilder<{type: string; data: {success: boolean}}>(harness, '')
 					.post('/test/rpc-session-init')
 					.body({type: 'kick_temporary_member', user_id: userId.toString(), guild_ids: [guild.id]})
 					.expect(HTTP_STATUS.OK)
 					.execute();
-				await new Promise((resolve) => setTimeout(resolve, 200));
+				await wait(200);
 				const memberWhileLocked = await guildRepository.getMember(guildId, userId);
 				if (memberWhileLocked) {
 					const row = memberWhileLocked.toRow();
@@ -59,7 +54,6 @@ describe('Kicking a temporary member', () => {
 		expect(memberWhileLocked?.isTemporary).toBe(true);
 		expect(response.data.success).toBe(true);
 		const kept = await guildRepository.getMember(guildId, userId);
-		expect(kept).not.toBeNull();
 		expect(kept?.isTemporary).toBe(false);
 	});
 });
