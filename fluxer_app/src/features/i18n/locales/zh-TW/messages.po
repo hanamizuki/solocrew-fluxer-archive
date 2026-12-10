@@ -1295,7 +1295,7 @@ msgstr "已關閉"
 #. After a Discord account of an OpenClaw agent, such as Discord writer-bot, when the account talks to this SoloCrew server.
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "on SoloCrew"
-msgstr "在 SoloCrew 上"
+msgstr "已連到 SoloCrew"
 
 #. The state of a chat platform of a Hermes agent, after its name, such as Discord. Translate each branch; keep {state} in the last one, a state Hermes writes that SoloCrew doesn’t know.
 #: src/features/solocrew/SoloCrewMessages.ts
