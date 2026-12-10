@@ -902,12 +902,13 @@ dialog's menu.
    while a config is made on This Mac: one made while it is open would be the new folder it finds, in
    place of the one chosen. An agent through OpenAB has its platform's config instead: the field lists
    that platform's configs the app manages on This Mac (`configs('local')`, the entries with a name),
-   never the platform's own folder, and chooses the first one when none is chosen, as the Claude list
-   does. It has New config…, which asks for a name as a device's does, makes it with
-   `newDeviceConfig('local', name, platform)` and chooses it, and Check again. It then shows
-   what `checkConfig` found for the one chosen: the CLI missing or too old, signed in, or not signed
-   in, with the command that signs it in; one SoloCrew can't tell about also shows that command.
-   Create waits for a config whose check passed: signed in, or one it can't tell about.
+   never the platform's own folder, and chooses the first one when none is chosen yet, as the Claude
+   list does, but a chosen one that isn't listed (a config just made, until the list read again has
+   it) chooses none, so Create waits for it. It has New config…, which asks for a name as a device's
+   does, makes it with `newDeviceConfig('local', name, platform)` and chooses it, and Check again. It
+   then shows what `checkConfig` found for the one chosen: the CLI missing or too old, signed in, or
+   not signed in, with the command that signs it in; one SoloCrew can't tell about also shows that
+   command. Create waits for a config whose check passed: signed in, or one it can't tell about.
 8. Model: Default (the Claude config's own model, chosen at first), Opus, Sonnet, Haiku or
    Fable, Claude Code's aliases for each one's latest version. It comes after the Claude
    config because Fable is offered only when the check of the chosen config says its plan is
@@ -1343,8 +1344,10 @@ the user can't see.
   variables, and `CLAUDE_CODE_PLUGIN_CACHE_DIR`, from the login shell's startup files.
 - Agents through OpenAB: OpenAB allows every tool request its CLI makes, so such an agent never asks
   before acting, as a Claude agent with "Don't ask before each action" on; the form and the tab say
-  so. Only its owner reaches it (`allowed_users`), and no other bot does. Its config is one the app
-  manages, never the platform's own folder. The bot token is only in the agent's `.env` (0600):
+  so. Only its owner reaches it (`allowed_users`), and no other bot does. A new session in a thread or
+  forum post still gets that thread's earlier messages (`thread_history_messages`), whoever wrote them,
+  so what other members posted there reaches an agent that never asks before acting. Its config is one
+  the app manages, never the platform's own folder. The bot token is only in the agent's `.env` (0600):
   OpenAB reads it from its environment, which the window's script sets from that file, never from
   its command line or `openab.toml`, and the CLI OpenAB starts doesn't get it. Nothing of the tmux
   server's or the startup files' environment reaches OpenAB (`env -i`). The `openab` it runs is

@@ -81,13 +81,18 @@ describe('the config field', () => {
 		assert.equal(openAbConfigs({outcome: 'failed', reason: 'EACCES'}, 'codex'), null);
 	});
 
-	it('chooses the pick while it is listed, else the first listed, as the Claude config field does', () => {
+	it('chooses the pick while listed, the first listed only while nothing is picked, and none for an unlisted pick', () => {
 		const configs = ['/Users/someone/SoloCrew/harness/codex/builder', '/Users/someone/SoloCrew/harness/codex/reader'];
 		assert.equal(chosenOpenAbConfig(configs[1], configs), configs[1]);
 		assert.equal(chosenOpenAbConfig(null, configs), configs[0]);
-		assert.equal(chosenOpenAbConfig('/Users/someone/SoloCrew/harness/codex/gone', configs), configs[0]);
+		// A config just made, until the list read again has it, or an edited agent's that is gone: no other stands in,
+		// so another config's passed check never lets Create or Save go ahead with it.
+		const made = '/Users/someone/SoloCrew/harness/codex/scout';
+		assert.equal(chosenOpenAbConfig(made, configs), null);
+		assert.equal(chosenOpenAbConfig(made, [...configs, made]), made);
 		assert.equal(chosenOpenAbConfig(configs[0], []), null);
 		assert.equal(chosenOpenAbConfig(configs[0], null), null);
+		assert.equal(chosenOpenAbConfig(null, null), null);
 	});
 
 	it('lets Create go ahead once the check finds the CLI and the config signed in, or can’t tell', () => {

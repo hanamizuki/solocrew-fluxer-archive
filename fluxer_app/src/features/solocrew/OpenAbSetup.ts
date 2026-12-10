@@ -69,10 +69,15 @@ export function openAbConfigs(listed: SoloCrewConfigs, harness: OpenAbHarness): 
 	return listed.configs.flatMap((entry) => (entry.platform === harness && entry.name !== null ? [entry.path] : []));
 }
 
-/** The config chosen, as the Claude config field chooses one: the pick while it is listed, else the first listed. */
+/**
+ * The config chosen: the pick while it is listed, and the first listed only while nothing is picked. A pick that
+ * isn't listed (a config just made, whose list read again is still on its way, or an edited agent's config that is
+ * gone) chooses none, so Create and Save wait for it, and no other config, maybe another account's, stands in.
+ */
 export function chosenOpenAbConfig(picked: string | null, configs: ReadonlyArray<string> | null): string | null {
 	if (configs === null) return null;
-	return picked !== null && configs.includes(picked) ? picked : (configs[0] ?? null);
+	if (picked === null) return configs[0] ?? null;
+	return configs.includes(picked) ? picked : null;
 }
 
 /** Whether a config's check lets Create go ahead: its CLI there and the config signed in, or not known to be. */

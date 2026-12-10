@@ -148,8 +148,8 @@ interface ConfigCheck {
 
 /**
  * An OpenAB agent's config: the configs of its platform this Mac's app manages, read when the harness changes
- * and on `reload`; the one chosen while listed, else the first (chosenOpenAbConfig); and its check, whenever the
- * choice changes and on `runCheck`. Nothing runs for Claude Code, whose configs are ClaudeConfigChoice's.
+ * and on `reload`; the one chosen while listed, the first while none is (chosenOpenAbConfig); and its check,
+ * whenever the choice changes and on `runCheck`. Nothing runs for Claude Code, whose configs are ClaudeConfigChoice's.
  */
 export function useOpenAbConfig(desktop: SoloCrewDesktopAPI, harness: SoloCrewHarness, picked: string | null) {
 	const [listed, setListed] = useState<{
