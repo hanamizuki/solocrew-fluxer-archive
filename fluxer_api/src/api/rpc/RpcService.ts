@@ -40,6 +40,7 @@ import {
 	mapGuildToGuildResponse,
 } from '@app/api/guild/GuildModel';
 import type {GuildRepository} from '@app/api/guild/repositories/GuildRepository';
+import {withGuildMemberRoleWriteLock} from '@app/api/guild/services/member/GuildMemberRoleWriteLock';
 import {GuildMemberSearchIndexService} from '@app/api/guild/services/member/GuildMemberSearchIndexService';
 import {enqueueEndGuildVisitsForCode} from '@app/api/guild/visits/GuildVisitLifecycle';
 import {resolveSessionGuildVisits} from '@app/api/guild/visits/GuildVisitSession';
@@ -2045,21 +2046,29 @@ export class RpcService {
 			await Promise.all(
 				guildIds.map(async (guildId) => {
 					try {
-						const [member, guild] = await Promise.all([
-							this.guildRepository.getMember(guildId, userId),
-							this.guildRepository.findUnique(guildId),
-						]);
-						if (member?.isTemporary && guild) {
-							await this.guildRepository.deleteMember(guildId, userId);
-							await new GuildMemberSearchIndexService().deleteMember(guildId, userId);
-							await this.guildRepository.syncMemberCount(guildId);
-							await this.gatewayService.dispatchGuild({
-								guildId,
-								event: 'GUILD_MEMBER_REMOVE',
-								data: {user: {id: userId.toString()}},
-							});
-							await this.gatewayService.leaveGuild({userId, guildId});
-						}
+						const removed = await withGuildMemberRoleWriteLock(
+							this.apiContext.services.cache,
+							guildId,
+							userId,
+							async () => {
+								const [member, guild] = await Promise.all([
+									this.guildRepository.getMember(guildId, userId),
+									this.guildRepository.findUnique(guildId),
+								]);
+								if (!member?.isTemporary || !guild) return false;
+								await this.guildRepository.deleteMember(guildId, userId);
+								return true;
+							},
+						);
+						if (!removed) return;
+						await new GuildMemberSearchIndexService().deleteMember(guildId, userId);
+						await this.guildRepository.syncMemberCount(guildId);
+						await this.gatewayService.dispatchGuild({
+							guildId,
+							event: 'GUILD_MEMBER_REMOVE',
+							data: {user: {id: userId.toString()}},
+						});
+						await this.gatewayService.leaveGuild({userId, guildId});
 					} catch (error) {
 						Logger.error(
 							{userId: userId.toString(), guildId: guildId.toString(), error},
