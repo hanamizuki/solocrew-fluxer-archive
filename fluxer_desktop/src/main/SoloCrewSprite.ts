@@ -75,13 +75,17 @@ const LAUNCH_SCRIPT = [
 	'[ -n "$SOLOCREW_INSTRUCTIONS" ] && set -- "$@" --append-system-prompt "$SOLOCREW_INSTRUCTIONS"',
 	// fork: the start's keys (SoloCrewKeys), as names only, `env=key` pairs separated by spaces: each env is
 	// unset, whatever the tmux server or a startup file set, then exported with the content of the keys
-	// folder's file named key while there is one. `command` keeps a name the shell holds read-only (bash's UID,
-	// zsh's LINENO) from ending the script, whichever shell /bin/sh is, and cat is /bin/cat, never a cat on
-	// PATH. An export that fails says nothing: a name the shell reads as a number (dash's OPTIND, zsh's
-	// SECONDS) would print the value, or part of it, in the window's last lines. tmux expands no format in a
-	// window's command.
+	// folder's file named key once that file is read, so one that can't be read leaves env unset: an empty one
+	// could stand in for a fallback of the program that reads it. Each value goes through solocrew_value,
+	// lowercase as no pair's env is, which is never exported: xtrace and allexport go off first (bash as
+	// /bin/sh turns on the options SHELLOPTS in its environment names, and xtrace would also print the value
+	// in the window's last lines), and it is unset before the loop, since one the environment gave keeps its
+	// export, and after it. `command` keeps a name the shell holds read-only (bash's UID, zsh's LINENO) from
+	// ending the script, whichever shell /bin/sh is, and cat is /bin/cat, never a cat on PATH. An export that
+	// fails says nothing: a name the shell reads as a number (dash's OPTIND, zsh's SECONDS) would print the
+	// value, or part of it, in the window's last lines. tmux expands no format in a window's command.
 	// biome-ignore lint/suspicious/noTemplateCurlyInString: a shell script, not a template
-	'set -f; for pair in $SOLOCREW_KEYS; do command unset "${pair%%=*}"; [ -f "$SOLOCREW_KEY_DIR/${pair#*=}" ] && command export "${pair%%=*}=$(/bin/cat "$SOLOCREW_KEY_DIR/${pair#*=}")" 2>/dev/null; done; set +f',
+	'set +ax; unset solocrew_value; set -f; for pair in $SOLOCREW_KEYS; do command unset "${pair%%=*}"; [ -f "$SOLOCREW_KEY_DIR/${pair#*=}" ] && solocrew_value=$(/bin/cat "$SOLOCREW_KEY_DIR/${pair#*=}") && command export "${pair%%=*}=$solocrew_value" 2>/dev/null; done; unset solocrew_value; set +f',
 	// tmux opens the window in the home folder when its folder is gone, and a startup file may cd
 	// elsewhere: claude runs in its own folder or not at all.
 	'cd "$SOLOCREW_WORKSPACE" || exit 1',

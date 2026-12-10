@@ -623,6 +623,65 @@ describe('the window script, in every login shell', () => {
 				expect(ran.stderr.toString()).not.toContain(piece);
 		});
 	}
+
+	/** The script as `file` runs it as /bin/sh, with `values` over an agent's: what it said, and claude's environment. */
+	function asShWindow(file: string, argv0: string, values: Record<string, string>) {
+		const out = path.join(scratch, `${path.basename(file)}-${argv0}-window.txt`);
+		rmSync(out, {force: true});
+		const ran = spawnSync(file, ['-c', LAUNCH_SCRIPT], {
+			argv0,
+			env: {
+				PATH: `${dumps}:/usr/bin:/bin`,
+				HOME: scratch,
+				SOLOCREW_TEST_OUT: out,
+				SOLOCREW_WORKSPACE: scratch,
+				...agentValues,
+				SOLOCREW_KEY_DIR: keyDir,
+				...values,
+			},
+		});
+		return {status: ran.status, stderr: ran.stderr.toString(), env: readFileSync(out, 'utf8').split('\n')};
+	}
+
+	for (const {file, argv0} of asSh) {
+		it(`${path.basename(file)} as ${argv0}: traces no key and exports no variable of its own, whatever SHELLOPTS turns on`, () => {
+			// bash as /bin/sh turns on the options SHELLOPTS names in its environment: xtrace would print the export
+			// with the value, allexport would export the variable the value is read into, and so would the export
+			// of one by that name the environment gave.
+			const window = asShWindow(file, argv0, {
+				SHELLOPTS: 'xtrace:allexport',
+				solocrew_value: 'inherited',
+				SOLOCREW_KEYS: 'EXAMPLE_TOKEN=EXAMPLE_KEY',
+			});
+			expect(window.status).toBe(0);
+			for (const piece of [VALUE, 'sk-', 'live', "it's", '$HO', '小']) expect(window.stderr).not.toContain(piece);
+			expect(window.env).toContain(`EXAMPLE_TOKEN=${VALUE}`);
+			expect(window.env.filter((line) => line.startsWith('solocrew_value='))).toEqual([]);
+		});
+	}
+
+	for (const {file, argv0} of asSh) {
+		// Root reads any file, whatever its mode.
+		it.skipIf(process.getuid?.() === 0)(
+			`${path.basename(file)} as ${argv0}: leaves a key’s variable unset, not empty, when its file can’t be read`,
+			() => {
+				const locked = path.join(keyDir, 'LOCKED_KEY');
+				writeFileSync(locked, VALUE);
+				chmodSync(locked, 0o000);
+				try {
+					const window = asShWindow(file, argv0, {
+						LOCKED_TOKEN: 'inherited',
+						SOLOCREW_KEYS: 'LOCKED_TOKEN=LOCKED_KEY EXAMPLE_TOKEN=EXAMPLE_KEY',
+					});
+					expect(window.status).toBe(0);
+					expect(window.env.filter((line) => line.startsWith('LOCKED_TOKEN='))).toEqual([]);
+					expect(window.env).toContain(`EXAMPLE_TOKEN=${VALUE}`);
+				} finally {
+					chmodSync(locked, 0o600);
+				}
+			},
+		);
+	}
 });
 
 describe('findSpriteWindow', () => {

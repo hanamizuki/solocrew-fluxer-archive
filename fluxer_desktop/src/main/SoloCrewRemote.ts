@@ -336,9 +336,11 @@ status_sections() {
 change_windows() {
 	mkdir -p "$HOME/.solocrew/autostart" && ${CHANGE_WINDOWS} "$@"
 }
-# Writes $3 as $1, mode $2: into a temporary file beside it, then moved over it. -h, so a link there to a
-# folder is replaced rather than the file moved into that folder while put says it wrote $1.
+# Writes $3 as $1, mode $2: into a temporary file beside it, then moved over it. mv moves a file into a
+# folder at its target, so a folder at $1 fails the write rather than put saying it wrote $1, and -h has a
+# link there to a folder replaced.
 put() {
+	[ -L "$1" ] || [ ! -d "$1" ] || return 1
 	t=$(mktemp "$1.XXXXXX") || return 1
 	printf '%s' "$3" > "$t" && chmod "$2" "$t" && mv -fh "$t" "$1" && return 0
 	rm -f "$t"; return 1

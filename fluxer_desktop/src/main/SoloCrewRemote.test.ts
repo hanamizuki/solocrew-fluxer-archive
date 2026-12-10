@@ -44,6 +44,7 @@ import {addStartKeys, type KeyPair} from '@electron/main/SoloCrewKeys';
 import {BOT_TOKEN_MARKER, FLUXER_ENDPOINT_MARKER} from '@electron/main/SoloCrewPluginPatch';
 import {
 	checkOnDevice,
+	copyKeysTo,
 	createDeviceFolder,
 	DEVICE_REMOVED,
 	DEVICE_SHELL,
@@ -2736,6 +2737,23 @@ describe.skipIf(!MAC)('keys on devices', () => {
 		} finally {
 			execFileSync('/usr/bin/chflags', ['nouchg', there]);
 		}
+	});
+
+	it('copies no key into a folder by its name on a device, and logs that without the value', async () => {
+		const [studio] = await pair(STUDIO);
+		mkdirSync(paths.keysDir, {recursive: true});
+		writeFileSync(path.join(paths.keysDir, 'EXAMPLE_KEY'), VALUE);
+		// The device holds no such key, so a start copies it there; mv would move the file into the folder.
+		const folder = path.join(keysThere(STUDIO), 'EXAMPLE_KEY');
+		mkdirSync(folder, {recursive: true});
+		fake.logs.length = 0;
+		await copyKeysTo(fake.tools, paths, studio, ['EXAMPLE_KEY']);
+		expect(readdirSync(folder)).toEqual([]);
+		expect(readdirSync(keysThere(STUDIO))).toEqual(['EXAMPLE_KEY']);
+		expect(fake.logs).toContain(
+			'Could not copy a start’s keys to its device {"reason":"Couldn’t write the key EXAMPLE_KEY"}',
+		);
+		expect(leaked()).toBe(false);
 	});
 
 	it('refuses a name or value it doesn’t take before anything is written, without repeating the value', async () => {

@@ -415,9 +415,14 @@ through Claude's official Discord channel plugin.
   `SOLOCREW_KEY_DIR` names the keys folder and `SOLOCREW_KEYS` holds the start's pairs as
   `env=key`, separated by spaces, both set even when empty and holding names only; for each pair
   it unsets `env`, whatever the tmux server or a startup file set, and, while
-  `$SOLOCREW_KEY_DIR/<key>` is a file, exports `env` with the file's content (unsetting and
-  exporting with `command`, so a name the shell keeps read-only can't end the script whichever shell
-  `/bin/sh` is, and reading with `/bin/cat`, never a `cat` on PATH). An export that fails prints
+  `$SOLOCREW_KEY_DIR/<key>` is a file, exports `env` with the file's content once it has read it
+  (unsetting and exporting with `command`, so a name the shell keeps read-only can't end the script
+  whichever shell `/bin/sh` is, and reading with `/bin/cat`, never a `cat` on PATH): a file it can't
+  read leaves `env` unset, never empty. Each value goes through a variable of the script's own that is
+  never exported: the script first turns off tracing and exporting every variable it sets, which bash as
+  `/bin/sh` turns on when `SHELLOPTS` in its environment names them (a trace would also print the value
+  among the window's last lines), and unsets that variable before and after, since one by that name the
+  environment gave would keep its export. An export that fails prints
   nothing: one of a name the shell reads as a number (dash's `OPTIND`, zsh's `SECONDS`) would print
   the value, or part of it, among the window's last lines.
   The values reach the script in variables of its own set by tmux, never
@@ -2134,7 +2139,9 @@ when it starts. A vendor can issue a key again: when every Mac is lost, the user
   where keys are copied from (it already holds every device's SSH key, so this adds no reach). A paired Mac
   gets the keys its starts need. On this Mac a key is written to a temporary file beside its own and moved
   over it; on a device a fixed script does the same (`mktemp` in the keys folder, then `mv`), with the value
-  as one of its values, in base64, so it is never printed and never in a program's arguments.
+  as one of its values, in base64, so it is never printed and never in a program's arguments. A folder by
+  the key's name there fails that write, as it fails the device's other writes, rather than `mv` moving the
+  key into it.
 - Settings API: `keys()`, the names of the keys this Mac holds, never a value. `setKey(key, value)` is
   refused for a name or value the app doesn't take, before anything is written, by an error that never
   repeats the value; it writes the key on this Mac, then sends it to every paired Mac that answers and holds
