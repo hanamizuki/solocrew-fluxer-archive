@@ -1201,10 +1201,10 @@ msgstr "無法儲存：{reason}"
 msgid "{mac}: written."
 msgstr "{mac}：已寫入。"
 
-#. After instructions were saved on the Configs tab, for a Mac this one couldn’t reach. {mac} is that Mac’s name; {reason} is the error, in English.
+#. After instructions were saved on the Configs tab, for a Mac this one couldn’t reach, which gets them when SoloCrew next starts an agent there (a Mac’s own start of its agents at login doesn’t apply them). {mac} is that Mac’s name; {reason} is the error, in English.
 #: src/features/solocrew/SoloCrewMessages.ts
-msgid "Couldn’t reach {mac} ({reason}). It gets the change at its next agent start, or apply again."
-msgstr "連不到 {mac}（{reason}）。它下次啟動 Agent 時會拿到這次的修改，也可以再套用一次。"
+msgid "Couldn’t reach {mac} ({reason}). It gets the change the next time SoloCrew starts an agent there, or apply again."
+msgstr "連不到 {mac}（{reason}）。下次 SoloCrew 在那裡啟動 Agent 時，它會拿到這次的修改，也可以再套用一次。"
 
 #. After instructions were saved on the Configs tab, when writing them into a Mac’s configs failed. {mac} is This Mac or a device’s name; {reason} is the error, in English.
 #: src/features/solocrew/SoloCrewMessages.ts

@@ -2045,7 +2045,9 @@ Back.
   opens for that folder (a folder there already may be one SoloCrew doesn't manage, a link elsewhere, say),
   without waiting for the checks, the new config checked first, so its sign-in command follows; a device out of
   reach, or a folder that couldn't be made, is said above Create, which then reads Try again. A config made on
-  This Mac also reads the window's state again, so the other tabs list it.
+  This Mac also reads the window's state again, so the other tabs list it. One still being made when its tab
+  goes away (another tab, settings closed) has its Mac read again, the new config checked first, by the Configs
+  tab open when it is made.
 - A managed config's page: its name and platform, then each Mac that has a config of that name, each config
   with its sign-in, Sign in (when it isn't signed in, its command shows at once) or Sign in again, which shows
   the command from `check` with a copy button, and Check again, which reads that Mac's configs again and checks
@@ -2072,11 +2074,13 @@ Back.
   under the user's text, with Use theirs (which loads it) and Keep mine (which saves again over that revision).
   Once saved, the page says so and what each Mac's apply came to, This Mac first: written (not said of a Mac
   where each config of that name was left, below); out of reach, with the reason, saying that Mac gets the change
-  at its next agent start, with Apply again; failed, with the reason and Apply again; and each config whose
+  the next time SoloCrew starts an agent there (its own start at login doesn't apply it), with Apply again;
+  failed, with the reason and Apply again; and each config whose
   `CLAUDE.md` was changed outside SoloCrew, naming its Mac, with Use SoloCrew's, as above. A Mac without a config
   of that name isn't listed. The shared part's Apply again reads that Mac's configs again and applies each name
   there. An Apply again's answer takes that Mac's place in the results, so a config gone since isn't offered
-  any more; the shared part's Use SoloCrew's replaces one name's file, so that Mac's failure from another name
+  any more, and once it ends that Mac's configs are read again for the tab, as some may have come or gone; the
+  shared part's Use SoloCrew's replaces one name's file, so that Mac's failure from another name
   stays said. One try at a time, and no save while one runs. An apply's answer updates the configs the tab lists; a Mac being read
   meanwhile is read again, and so is one that couldn't be read and has just applied, as it is back in reach. Back
   from a page whose text isn't saved asks first; Edit shared, switching tabs or closing settings keeps that text,

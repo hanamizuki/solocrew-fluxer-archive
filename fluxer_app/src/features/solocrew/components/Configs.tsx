@@ -59,6 +59,7 @@ import {
 	type SoloCrewDesktopAPI,
 	type SoloCrewDevice,
 	type SoloCrewDeviceRecord,
+	type SoloCrewNewConfig,
 	type SoloCrewSkillState,
 	type SoloCrewState,
 	THIS_MAC,
@@ -75,6 +76,13 @@ const PLATFORM = 'claude';
 const SHARED_PREVIEW_LINES = 4;
 /** The value of New config's typed-name option, which no config name is. */
 const TYPED_NAME = '';
+
+/**
+ * The configs New config is making, kept outside the tab as the part store keeps saves: one that ends after its tab
+ * went away (another tab, settings closed) still has the Configs tab open then read its Mac again (ConfigsPage).
+ * ponytail: module-level, as there is one settings window.
+ */
+const creations = new Set<{readonly device: SoloCrewDevice; readonly made: Promise<SoloCrewNewConfig>}>();
 
 const MARKS: Readonly<Record<SignIn, string>> = {yes: '✓', no: '✗', checking: '…', unknown: '?'};
 const SIGN_IN_TEXTS: Readonly<Record<SignIn, MessageDescriptor>> = {
@@ -303,6 +311,8 @@ export function ConfigsPage({
 	}, []);
 	const relist = useCallback(
 		async (device: SoloCrewDevice, first?: string) => {
+			// A page of a tab that is gone may still ask, once its apply or creation ends: nothing shows it now.
+			if (!open.current) return null;
 			const run = (runs.current.get(device) ?? 0) + 1;
 			runs.current.set(device, run);
 			const current = () => open.current && runs.current.get(device) === run;
@@ -368,12 +378,18 @@ export function ConfigsPage({
 			}
 		}
 	};
-	// A save that a page of an earlier opening of the tab started still updates these listings once it ends; one
-	// started here does so from its own page.
+	// A save that a page of an earlier opening of the tab started still updates these listings once it ends, and a
+	// config New config was making then has its Mac read again once it is made, the new one checked first; those
+	// started here do so from their own pages.
 	useEffect(() => {
 		for (const saving of pendingSaves()) {
 			void saving.then((applied) => {
 				if (applied !== null) onApplied(applied);
+			});
+		}
+		for (const {device, made} of creations) {
+			void made.then((answer) => {
+				if ('config' in answer) void relist(device, answer.config);
 			});
 		}
 	}, []);
@@ -1065,6 +1081,7 @@ const InstructionsEditor = observer(function InstructionsEditor({
 	title,
 	macs,
 	label,
+	onRelist,
 	onApplied,
 }: Omit<Listings, 'workspace'> & {workspace: string; name: string | null; title: string}) {
 	const {i18n} = useLingui();
@@ -1090,6 +1107,12 @@ const InstructionsEditor = observer(function InstructionsEditor({
 			results.push(await applyOn(desktop, each, device));
 		}
 		return combineApplied(device, results);
+	};
+	// Apply again covers every config of the row on that Mac, which may have come or gone since the tab read them: once
+	// it ends, that Mac is read again rather than patched with what was applied.
+	const applyAgain = async (device: SoloCrewDevice) => {
+		const next = await part.retry(device, () => (name === null ? applyEvery(device) : applyOn(desktop, name, device)));
+		if (next !== null) void onRelist(device);
 	};
 	// On the shared part's results, a Mac's row is about every name there: replacing one name's file says nothing of
 	// another's failure.
@@ -1199,11 +1222,7 @@ const InstructionsEditor = observer(function InstructionsEditor({
 										small
 										submitting={retrying === row.device}
 										disabled={retrying !== null && retrying !== row.device}
-										onClick={() =>
-											void retry(row.device, () =>
-												name === null ? applyEvery(row.device) : applyOn(desktop, name, row.device),
-											)
-										}
+										onClick={() => void applyAgain(row.device)}
 										data-flx="solocrew.configs.instructions-editor.button.apply-again"
 									>
 										{i18n._(M.APPLY_AGAIN_DESCRIPTOR)}
@@ -1289,9 +1308,15 @@ function NewConfigPage(props: NewConfigPageProps) {
 		if (!ready || making) return;
 		setMaking(true);
 		setFailed(null);
-		const made = await desktop
-			.newDeviceConfig(device, name)
-			.catch((error: unknown) => ({outcome: 'failed' as const, reason: errorReason(error)}));
+		const creation = {
+			device,
+			made: desktop
+				.newDeviceConfig(device, name)
+				.catch((error: unknown): SoloCrewNewConfig => ({outcome: 'failed', reason: errorReason(error)})),
+		};
+		creations.add(creation);
+		const made = await creation.made;
+		creations.delete(creation);
 		if ('config' in made) {
 			await onMade(device, made.config);
 			return;

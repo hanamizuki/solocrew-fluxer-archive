@@ -1209,9 +1209,10 @@ export const APPLIED_DESCRIPTOR = msg({
 		'After instructions were saved on the Configs tab: SoloCrew wrote them into that Mac’s configs. {mac} is This Mac or a device’s name.',
 });
 export const APPLIED_UNREACHABLE_DESCRIPTOR = msg({
-	message: 'Couldn’t reach {mac} ({reason}). It gets the change at its next agent start, or apply again.',
+	message:
+		'Couldn’t reach {mac} ({reason}). It gets the change the next time SoloCrew starts an agent there, or apply again.',
 	comment:
-		'After instructions were saved on the Configs tab, for a Mac this one couldn’t reach. {mac} is that Mac’s name; {reason} is the error, in English.',
+		'After instructions were saved on the Configs tab, for a Mac this one couldn’t reach, which gets them when SoloCrew next starts an agent there (a Mac’s own start of its agents at login doesn’t apply them). {mac} is that Mac’s name; {reason} is the error, in English.',
 });
 export const APPLIED_FAILED_DESCRIPTOR = msg({
 	message: 'Couldn’t write them on {mac}: {reason}',
