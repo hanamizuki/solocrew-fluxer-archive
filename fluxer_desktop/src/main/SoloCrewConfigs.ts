@@ -3,13 +3,13 @@
 // fork: one set of instructions and skills per config name, for every Claude config the app manages. The
 // sources are in the SoloCrew folder, which its git sync brings to every Mac: configs/INSTRUCTIONS.md, the
 // shared part, configs/<name>/INSTRUCTIONS.md, that name's own part, and configs/<name>/skills/<skill>/. A
-// config the app manages is a folder of the SoloCrew folder's harness/claude/ named after it, on this Mac or
-// a paired device; the app writes CLAUDE.md there, made from the two parts under a header that holds the
-// hash of what follows it, and in skills/ a relative link to each skill's source. It never writes over what
-// someone else wrote: a CLAUDE.md without its header, or changed since the app wrote it, stays as it is
-// unless the user asks for SoloCrew's. On this Mac the app reads and writes the files itself; on a device a
-// fixed script reads them, this Mac decides with the same code, and a second fixed script makes the
-// changes, each only while what it changes is as it was read.
+// config the app manages is a folder of the SoloCrew folder's harness/claude/ named after it, links
+// resolved, on this Mac or a paired device; the app writes CLAUDE.md there, made from the two parts under a
+// header that holds the hash of what follows it, and in skills/ a relative link to each skill's source. It
+// never writes over what someone else wrote: a CLAUDE.md without its header, or changed since the app wrote
+// it, stays as it is unless the user asks for SoloCrew's. On this Mac the app reads and writes the files
+// itself; on a device a fixed script reads them, this Mac decides with the same code, and a second fixed
+// script makes the changes, each only while what it changes is as it was read.
 
 import {createHash} from 'node:crypto';
 import fs, {type FileHandle} from 'node:fs/promises';
@@ -111,13 +111,21 @@ export async function harnessFolders(soloCrewFolder: string): Promise<Array<stri
 	return found.flat();
 }
 
-/**
- * Whether a config folder here is one the app may write into: a folder of its own, or not there yet. One
- * that is a link leads to someone's own files elsewhere (~/.claude, say), which the app never writes into.
- */
+/** Whether a folder here is a folder of its own, or not there yet: a link there leads to one others use. */
 async function ownFolder(folder: string): Promise<boolean> {
 	const stats = await fs.lstat(folder).catch(() => null);
 	return stats === null || stats.isDirectory();
+}
+
+/**
+ * Whether config `name`'s folder here is one the app manages: not there yet, or, links resolved,
+ * harness/claude/<name> of the SoloCrew folder itself. A link anywhere on the way to it (the folder,
+ * harness/ or harness/claude/) leads to someone's own files (~/.claude, another workspace), which the app
+ * never writes into.
+ */
+async function managedHere(soloCrewFolder: string, folder: string, name: string): Promise<boolean> {
+	if ((await fs.lstat(folder).catch(() => null)) === null) return true;
+	return (await folderInside(soloCrewFolder, folder)) === path.join(harnessFolder(soloCrewFolder), name);
 }
 
 /**
@@ -164,12 +172,15 @@ export interface ConfigFacts {
 	readonly file: InstructionsFile;
 	/** What its skills/ holds: each entry's link target, null for anything that isn't a link. */
 	readonly entries: ReadonlyMap<string, string | null>;
-	/** The skills whose source is on that Mac. */
+	/**
+	 * The skills whose source is on that Mac where the config's links reach it: in configs/<name>/skills/,
+	 * the name as the config spells it.
+	 */
 	readonly sources: ReadonlySet<string>;
 	/**
-	 * Whether a link made in skills/ leads where it says: the config folder is harness/claude/<name> itself
-	 * once links are resolved, and skills/ is a folder of its own (a link would put the app's links into
-	 * another folder, one other configs share, say) or not there yet.
+	 * Whether links made in skills/ stay the config's own: skills/ is a folder of its own (a link would put
+	 * the app's links into another folder, one other configs share, say) or not there yet. A managed
+	 * config's folder is harness/claude/<name> itself once links are resolved, so they lead where they say.
 	 */
 	readonly linkable: boolean;
 }
@@ -375,16 +386,7 @@ async function readEntries(folder: string): Promise<Map<string, string | null>> 
 	return new Map(read);
 }
 
-async function linkableHere(soloCrewFolder: string, folder: string, name: string): Promise<boolean> {
-	// Not made yet: nothing is in the way.
-	if (!(await isDirectory(folder))) return true;
-	return (
-		(await folderInside(soloCrewFolder, folder)) === path.join(harnessFolder(soloCrewFolder), name) &&
-		(await ownFolder(path.join(folder, 'skills')))
-	);
-}
-
-/** planConfig for config `name` in `folder` here, whose skills' sources are this Mac's sources too. */
+/** planConfig for managed config `name` in `folder` here, whose skills' sources are this Mac's sources too. */
 async function planHere(
 	soloCrewFolder: string,
 	folder: string,
@@ -395,7 +397,7 @@ async function planHere(
 	const [file, entries, linkable] = await Promise.all([
 		readInstructionsFile(path.join(folder, CLAUDE_MD)),
 		readEntries(path.join(folder, 'skills')),
-		linkableHere(soloCrewFolder, folder, name),
+		ownFolder(path.join(folder, 'skills')),
 	]);
 	return planConfig(folder, name, {file, entries, sources: sources.skills, linkable}, sources, replaceEdited);
 }
@@ -449,7 +451,7 @@ export async function changeHere(changes: ReadonlyArray<ConfigChange>): Promise<
 async function entryHere(config: SoloCrewConfig, folder: string): Promise<SoloCrewConfigEntry> {
 	const soloCrew = config.workspace;
 	const shaped = managedName(soloCrew, folder);
-	const name = shaped !== null && (await ownFolder(folder)) ? shaped : null;
+	const name = shaped !== null && (await managedHere(soloCrew, folder, shaped)) ? shaped : null;
 	const plan = name === null ? null : await planHere(soloCrew, folder, name);
 	return entryOf(config, THIS_MAC, folder, await isDirectory(folder), name, plan);
 }
@@ -479,7 +481,7 @@ export function applyHere(
 		let reason: string | null = null;
 		for (const folder of await harnessFolders(soloCrew)) {
 			const name = managedName(soloCrew, folder);
-			if (name === null || !pick(name, folder) || !(await ownFolder(folder))) continue;
+			if (name === null || !pick(name, folder) || !(await managedHere(soloCrew, folder, name))) continue;
 			try {
 				const plan = await planHere(soloCrew, folder, name, replaceEdited);
 				// Saved as the window saves a part, in this turn already (savePart); an own part that came
@@ -502,19 +504,21 @@ export function applyHere(
 // writes over; `missing` when nothing is there, not even a link.
 const NOW = `now() { if [ -L "$1" ]; then echo other; elif [ -f "$1" ] && [ -r "$1" ]; then cksum < "$1" || echo other; elif [ -e "$1" ]; then echo other; else echo missing; fi; }`;
 
-// What a device's SoloCrew folder has of its managed configs, every folder of its own (never a link) in
-// harness/claude/ named as configs are, whose files alone are read: in one pass, every value (each
-// CLAUDE.md as now() tells it, with a file's mode; whether links made in its skills/ would lead where they
-// say: PRELUDE's inside), then the text of each CLAUDE.md it can read, each entry in its skills/ with its
-// link target (NUL-separated) and the skills in ~/SoloCrew/configs/, all in base64, so each cksum is taken
-// before its text is read. With the configs the device offers (LIST_CONFIGS), and which of them, and of
-// the values, are folders there.
+// What a device's SoloCrew folder has of its managed configs, whose files alone are read: each folder in
+// harness/claude/ named as configs are that is, links resolved, that very folder of the SoloCrew folder
+// (PRELUDE's inside; a link on the way leads to someone's own files). In one pass, every value (each
+// CLAUDE.md as now() tells it, with a file's mode; whether its skills/ is a folder of its own or not there
+// yet), then the text of each CLAUDE.md it can read, each entry in its skills/ with its link target, and
+// the skills in ~/SoloCrew/configs/<name>/skills/ with the name as the config spells it, which is what its
+// links reach on that volume (each NUL-separated), all in base64, so each cksum is taken before its text
+// is read. With the configs the device offers (LIST_CONFIGS), and which of them, and of the values, are
+// folders there.
 const READ = String.raw`${NOW}
 h="$HOME/SoloCrew/harness/claude" root="$HOME/SoloCrew"
 managed() {
 	for d in "$h"/*/; do
 		n=${'$'}{d%/}; n=${'$'}{n##*/}
-		case $n in -* | *[!A-Za-z0-9_-]*) ;; *) [ -d "$h/$n" ] && [ ! -L "$h/$n" ] && printf '%s\n' "$n" ;; esac
+		case $n in -* | *[!A-Za-z0-9_-]*) ;; *) inside "$h/$n" && [ "$kept" = "$h/$n" ] && printf '%s\n' "$n" ;; esac
 	done
 }
 section values
@@ -525,7 +529,7 @@ for n in $(managed); do
 	f="$h/$n/CLAUDE.md" s="$h/$n/skills"
 	c=$(now "$f")
 	case $c in missing | other) say "claude:$n" "$c" ;; *) say "claude:$n" "$c$tab$(stat -f %Lp "$f")" ;; esac
-	inside "$h/$n" && [ "$kept" = "$h/$n" ] && [ ! -L "$s" ] && { [ ! -e "$s" ] || [ -d "$s" ]; } && say linkable "$n"
+	[ ! -L "$s" ] && { [ ! -e "$s" ] || [ -d "$s" ]; } && say linkable "$n"
 done
 for n in $(managed); do
 	f="$h/$n/CLAUDE.md"
@@ -535,11 +539,11 @@ for n in $(managed); do
 		if [ -L "$e" ]; then printf '%s\0%s\0' "${'$'}{e##*/}" "$(readlink "$e")"
 		elif [ -e "$e" ]; then printf '%s\0\0' "${'$'}{e##*/}"; fi
 	done | /usr/bin/base64
+	section "sources:$n"
+	for k in "$HOME/SoloCrew/configs/$n/skills"/*/SKILL.md; do
+		[ -f "$k" ] && { k=${'$'}{k%/*}; printf '%s\0' "${'$'}{k##*/}"; }
+	done | /usr/bin/base64
 done
-section sources
-for k in "$HOME/SoloCrew/configs"/*/skills/*/SKILL.md; do
-	[ -f "$k" ] && printf '%s\0' "${'$'}{k#"$HOME/SoloCrew/configs/"}"
-done | /usr/bin/base64
 finish`;
 
 // The changes, each only while what it changes is as it was read: a file as now() tells it, a link by its
@@ -587,15 +591,9 @@ function factsThere(answer: Answered, name: string): ConfigFacts {
 	const fields = decoded(answer, `skills:${name}`).split('\0');
 	const entries = new Map<string, string | null>();
 	for (let index = 0; index + 1 < fields.length; index += 2) entries.set(fields[index], fields[index + 1] || null);
-	// configs/<name>/ in another case serves the name there too, as the volume does.
-	const sources = new Set(
-		decoded(answer, 'sources')
-			.split('\0')
-			.flatMap((entry) => {
-				const [owner = '', folder, skill = ''] = entry.split('/');
-				return fold(owner) === fold(name) && folder === 'skills' && isSkillName(skill) ? [skill] : [];
-			}),
-	);
+	// Found there by the config's own spelling, as its links will be: configs/<name>/ in another case serves
+	// the name only on a volume that ignores case. Each name ends with a NUL.
+	const sources = new Set(decoded(answer, `sources:${name}`).split('\0').slice(0, -1).filter(isSkillName));
 	// One not made yet has nothing in the way.
 	const linkable = said === undefined || (answer.values.get('linkable') ?? []).includes(name);
 	return {file, entries, sources, linkable};
@@ -608,7 +606,7 @@ async function entryThere(
 	folder: string,
 ): Promise<SoloCrewConfigEntry> {
 	const exists = (answer.values.get('exists') ?? []).includes(folder);
-	// The app manages it there as a folder of its own (or one not there yet), never a link.
+	// Managed there while READ reads it as such (that very folder, links resolved), or while it isn't there.
 	const shaped = managedName(soloCrewThere(answer), folder);
 	const name = shaped !== null && (!exists || answer.values.has(`claude:${shaped}`)) ? shaped : null;
 	const plan =
@@ -839,7 +837,8 @@ async function savePart(soloCrewFolder: string, save: SoloCrewInstructionsSave):
 	if (current.revision !== save.revision) return {outcome: 'changed', ...current};
 	const file = instructionsPath(soloCrewFolder, save.name);
 	if (save.text === '') {
-		await fs.rm(file, {force: true});
+		// Read missing: nothing to remove, and a file a sync made since stays.
+		if (save.revision !== null) await fs.rm(file, {force: true});
 		return {outcome: 'saved', revision: null};
 	}
 	await fs.mkdir(path.dirname(file), {recursive: true, mode: 0o755});

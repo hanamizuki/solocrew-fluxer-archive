@@ -1559,12 +1559,13 @@ lists every Mac's Claude configs and writes the instructions and skills into eac
   for itself in a config's `skills/`, or a hidden one, is never linked.
 - Managed configs: a Claude config whose folder is `<SoloCrew folder>/harness/claude/<name>` on this Mac,
   or `~/SoloCrew/harness/claude/<name>` on a paired device, with a name of 1 to 40 ASCII letters, digits,
-  `-` and `_`, not starting with `-` (`steward`, the SoloCrew folder's own, among them), and that folder is
-  one of its own: a link there leads to someone's own files (`~/.claude`, say). The app writes into a
-  managed config that is there `CLAUDE.md`, Claude Code's user memory for that config, and a link in
-  `skills/` for each skill; it doesn't make a config to write into one. Every other config (`~/.claude`, a
-  folder the user picked elsewhere) is listed with its path and who uses it, and the app never writes into
-  it.
+  `-` and `_`, not starting with `-` (`steward`, the SoloCrew folder's own, among them), whose folder isn't
+  there yet or is, links resolved, that very folder of the SoloCrew folder. A link anywhere on the way to
+  it (the config folder, `harness/` or `harness/claude/`) leads to someone's own files (`~/.claude`,
+  another workspace), so such a config is listed but never written. The app writes into a managed config
+  that is there `CLAUDE.md`, Claude Code's user memory for that config, and a link in `skills/` for each
+  skill; it doesn't make a config to write into one. Every other config (`~/.claude`, a folder the user
+  picked elsewhere) is listed with its path and who uses it, and the app never writes into it.
 - `CLAUDE.md`: a header line, then the shared part, a blank line and the own part, each without trailing
   whitespace and a blank one left out; with both blank there is no file. The header is an HTML comment,
   which Claude Code leaves out of what it reads, saying SoloCrew wrote the file from those two files in the
@@ -1593,27 +1594,29 @@ lists every Mac's Claude configs and writes the instructions and skills into eac
   one frees is free in the same apply, and a skill whose source is renamed only in case is linked again at
   once. Nothing else in `skills/` is touched, `skills/synced/` (the skills Claude Code syncs from a
   claude.ai account) and skills an agent wrote there included. It makes no link while `skills/` is itself
-  a link (to a folder other configs share, say), or while the config folder, links resolved, isn't
-  `harness/claude/<name>` of the SoloCrew folder, where a relative link would lead elsewhere; its skills
-  are listed as `conflict` then. On a device the links lead to its own `~/SoloCrew/configs/`, which comes
-  with the SoloCrew folder's git sync: a skill whose source isn't there yet isn't linked and is listed as
-  `not-here`. Nothing is copied over SSH.
+  a link (to a folder other configs share, say); its skills are listed as `conflict` then. On a device the
+  links lead to its own `~/SoloCrew/configs/`, which comes with the SoloCrew folder's git sync: a source
+  there counts when it is there by the config's own name, `configs/<name>/skills/<skill>/`, as its link
+  will reach it (`configs/Builder/` serves `builder` only on a volume that ignores case), and a skill
+  whose source isn't there yet isn't linked and is listed as `not-here`. Nothing is copied over SSH.
 - When the app applies: after the shared part is saved, to every managed config on this Mac and on every
   paired device that answers; after an own part is saved, to the configs of that name; to a config New
   config makes or finds, on this Mac or a device; before every start of this Mac's Steward, an agent or a
   Steward on a device whose config is managed, right before Claude's state file is prepared, where what it
   leaves undone (`edited`, a skill in the way, a write that failed) is only logged and the start goes on
-  with what the config has; and when the window asks (`applyConfig`). On this Mac the app reads and writes
-  the files itself, one apply or save at a time; a config whose read or write fails doesn't stop the
-  others, and that Mac's outcome is then `failed`, with the first reason, naming its config, and the
-  configs that were applied. On a device the same code decides here: one fixed script reads what is there
-  (each `CLAUDE.md` with its `cksum`, taken before its text, each entry in `skills/` with its link target,
-  and the skills in `~/SoloCrew/configs/`), and a second fixed script makes the changes, each only while
-  what it changes is what was read (a file by its `cksum`, checked again right before SoloCrew's text,
-  written beside it, is moved over it; a link by its target), with paths and texts only as its values
-  (texts in base64), then reads them again for the answer; a change skipped because something else wrote
-  first is decided again from that answer, three times at most. Each device answers on its own; one that
-  doesn't is `unreachable` and the others still apply.
+  with what the config has; and when the window asks (`applyConfig`). A device's own start at login (its
+  LaunchAgent) runs without the app, so the agents it starts use what their configs had from the last
+  apply. On this Mac the app reads and writes the files itself, one apply or save at a time; a config
+  whose read or write fails doesn't stop the others, and that Mac's outcome is then `failed`, with the
+  first reason, naming its config, and the configs that were applied. On a device the same code decides
+  here: one fixed script reads what is there (each `CLAUDE.md` with its `cksum`, taken before its text,
+  each entry in `skills/` with its link target, and the skills in `~/SoloCrew/configs/<name>/skills/`),
+  and a second fixed script makes the changes, each only while what it changes is what was read (a file by
+  its `cksum`, checked again right before SoloCrew's text, written beside it, is moved over it; a link by
+  its target), with paths and texts only as its values (texts in base64), then reads them again for the
+  answer; a change skipped because something else wrote first is decided again from that answer, three
+  times at most. Each device answers on its own; one that doesn't is `unreachable` and the others still
+  apply.
 - Settings API:
   - `configs(device)`, for `local` or a paired device's ID: `listed`, with each Claude config that Mac
     offers (`path`, `platform` `claude`, `name` while the app manages it, `exists`, `instructions`:
@@ -1629,9 +1632,9 @@ lists every Mac's Claude configs and writes the instructions and skills into eac
     bytes read (null while the file is missing). `saveConfigInstructions({name, text, revision})` is
     refused (`changed`, with the text and revision there now) when the file isn't at that revision any
     more (an agent, or another Mac's sync, changed it); else the text is written as `CLAUDE.md` is, with
-    `configs/` and `configs/<name>/` made 0755 as needed, an empty text removing the file, and then applied
-    as above; it answers with the new revision and what each Mac's apply came to. A name is checked before
-    any file is touched.
+    `configs/` and `configs/<name>/` made 0755 as needed, an empty text removing the file (with none there
+    when read, one a sync made since stays), and then applied as above; it answers with the new revision
+    and what each Mac's apply came to. A name is checked before any file is touched.
   - `applyConfig(name, {device, replaceEdited})`: that name's managed configs on that Mac, or on every Mac
     without a device, each Mac's outcome with its configs as listed afterwards.
   - `newDeviceConfig('local', name)` makes `<SoloCrew folder>/harness/claude/<name>` (0700, with any parent

@@ -63,6 +63,7 @@ import {agentWindow, type SpriteStart} from '@electron/main/SoloCrewSprite';
 import {
 	SOLOCREW_CHANNELS,
 	type SoloCrewAgent,
+	type SoloCrewConfigApplied,
 	type SoloCrewDeviceRecord,
 	type SoloCrewDeviceSteward,
 	type SoloCrewStatus,
@@ -108,6 +109,16 @@ vi.mock('@electron/main/SoloCrewGit', async (importOriginal) => ({
 const MAC = process.platform === 'darwin';
 // Root reads any file, whatever its mode: a file the account can't read can't be made then.
 const AS_ROOT = process.getuid?.() === 0;
+// Whether the scratch folders' volume ignores case, as macOS's default one does.
+const CASE_INSENSITIVE = (() => {
+	const probe = mkdtempSync(path.join(os.tmpdir(), 'solocrew-case-'));
+	try {
+		mkdirSync(path.join(probe, 'Case'));
+		return existsSync(path.join(probe, 'case'));
+	} finally {
+		rmSync(probe, {recursive: true, force: true});
+	}
+})();
 const TMUX = ['/opt/homebrew/bin/tmux', '/usr/local/bin/tmux', '/usr/bin/tmux'].find((file) => existsSync(file));
 // Whether Apple's Command Line Tools, or Xcode, are here, whose git /usr/bin/git runs; and a git that runs
 // here, which a device's PATH gets as Homebrew's.
@@ -2189,6 +2200,59 @@ describe.skipIf(!MAC)('configs on a device', () => {
 				chmodSync(path.join(harness('b'), entry), 0o644);
 			}
 		}
+	});
+
+	it('never writes into, nor adopts from, a config there reached through a harness/claude/ that is a link', async () => {
+		const device = setDevice();
+		const config = await paired(device);
+		source('INSTRUCTIONS.md', 'Shared.\n');
+		// Another workspace's configs there: its harness/claude/ leads to them.
+		const theirs = path.join(deviceHome(), 'Other', 'harness', 'claude');
+		mkdirSync(path.join(theirs, 'writer'), {recursive: true});
+		writeFileSync(path.join(theirs, 'writer', 'CLAUDE.md'), 'Theirs, by hand.\n');
+		mkdirSync(path.join(deviceHome(), 'SoloCrew', 'harness'), {recursive: true});
+		symlinkSync(theirs, path.join(deviceHome(), 'SoloCrew', 'harness', 'claude'));
+		await expect(applyOnDevice(fake.tools, paths, device, config, everyConfig)).resolves.toMatchObject({
+			outcome: 'applied',
+			reason: null,
+			configs: [],
+		});
+		expect(readdirSync(path.join(theirs, 'writer'))).toEqual(['CLAUDE.md']);
+		expect(readFileSync(path.join(theirs, 'writer', 'CLAUDE.md'), 'utf8')).toBe('Theirs, by hand.\n');
+		expect(existsSync(path.join(here(), 'configs', 'writer'))).toBe(false);
+		await expect(configsOnDevice(fake.tools, paths, device, config, [])).resolves.toMatchObject({
+			outcome: 'listed',
+			configs: expect.arrayContaining([expect.objectContaining({path: harness('writer'), name: null, exists: true})]),
+		});
+	});
+
+	/** Applies config builder there, whose skill review has its source there in configs/Builder/. */
+	async function reviewThereInBuilder(): Promise<SoloCrewConfigApplied> {
+		const device = setDevice();
+		const config = await paired(device);
+		mkdirSync(harness('builder'), {recursive: true});
+		source('builder/skills/review/SKILL.md', '---\nname: review\n---\n');
+		const there = path.join(deviceHome(), 'SoloCrew', 'configs', 'Builder', 'skills', 'review');
+		mkdirSync(there, {recursive: true});
+		writeFileSync(path.join(there, 'SKILL.md'), '---\nname: review\n---\n');
+		return applyOnDevice(fake.tools, paths, device, config, named('builder'));
+	}
+
+	it.skipIf(!CASE_INSENSITIVE)('links a source there in another case where the volume ignores case', async () => {
+		const applied = await reviewThereInBuilder();
+		expect(applied.configs).toEqual([
+			expect.objectContaining({name: 'builder', skills: [{skill: 'review', state: 'linked'}]}),
+		]);
+		expect(readFileSync(path.join(harness('builder'), 'skills', 'review', 'SKILL.md'), 'utf8')).toContain('review');
+	});
+
+	it.skipIf(CASE_INSENSITIVE)('takes a source there in another case as not there where case counts', async () => {
+		const applied = await reviewThereInBuilder();
+		expect(applied.configs).toEqual([
+			expect.objectContaining({name: 'builder', skills: [{skill: 'review', state: 'not-here'}]}),
+		]);
+		// A link to configs/builder/ would lead nowhere there.
+		expect(existsSync(path.join(harness('builder'), 'skills'))).toBe(false);
 	});
 });
 

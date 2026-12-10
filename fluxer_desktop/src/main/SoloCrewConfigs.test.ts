@@ -20,6 +20,7 @@ import {
 	symlinkSync,
 	writeFileSync,
 } from 'node:fs';
+import fsPromises from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {
@@ -349,6 +350,24 @@ describe('writing CLAUDE.md into a config this Mac manages', () => {
 			],
 		});
 	});
+
+	it('never writes into, nor adopts from, a config reached through a harness/claude/ that is a link', async () => {
+		source('INSTRUCTIONS.md', 'Shared.\n');
+		// Another workspace's configs: harness/claude/ leads to them.
+		const theirs = path.join(root, 'Other', 'harness', 'claude');
+		mkdirSync(path.join(theirs, 'writer'), {recursive: true});
+		writeFileSync(path.join(theirs, 'writer', 'CLAUDE.md'), 'Theirs, by hand.\n');
+		mkdirSync(path.join(soloCrew, 'harness'));
+		symlinkSync(theirs, path.join(soloCrew, 'harness', 'claude'));
+		await expect(applyHere(config, everyConfig)).resolves.toMatchObject({outcome: 'applied', configs: []});
+		expect(readdirSync(path.join(theirs, 'writer'))).toEqual(['CLAUDE.md']);
+		expect(readFileSync(path.join(theirs, 'writer', 'CLAUDE.md'), 'utf8')).toBe('Theirs, by hand.\n');
+		expect(existsSync(path.join(soloCrew, 'configs', 'writer', 'INSTRUCTIONS.md'))).toBe(false);
+		await expect(configsHere(config, [harness('writer')])).resolves.toMatchObject({
+			outcome: 'listed',
+			configs: [{path: harness('writer'), name: null, exists: true, instructions: null, skills: null}],
+		});
+	});
 });
 
 describe('linking a config’s skills', () => {
@@ -418,8 +437,8 @@ describe('linking a config’s skills', () => {
 		symlinkSync(shared, skills('builder'));
 		expect(await applied('builder')).toMatchObject({skills: [{skill: 'review', state: 'conflict'}]});
 		expect(readdirSync(shared)).toEqual([]);
-		// A SoloCrew folder whose harness/ leads elsewhere: a relative link made in a config there would
-		// lead elsewhere too.
+		// A SoloCrew folder whose harness/ leads elsewhere: a config there is someone's own, listed but never
+		// managed (a relative link made in it would lead elsewhere too).
 		const other = path.join(root, 'Other');
 		mkdirSync(path.join(other, 'harness', 'claude', 'writer'), {recursive: true});
 		const moved = path.join(root, 'Moved');
@@ -427,9 +446,10 @@ describe('linking a config’s skills', () => {
 		writeFileSync(path.join(moved, 'configs', 'writer', 'skills', 'review', 'SKILL.md'), 'review');
 		symlinkSync(path.join(other, 'harness'), path.join(moved, 'harness'));
 		const result = await applyHere({...config, workspace: moved}, named('writer'));
-		expect(result.configs).toEqual([
-			expect.objectContaining({name: 'writer', skills: [{skill: 'review', state: 'conflict'}]}),
-		]);
+		expect(result.configs).toEqual([]);
+		await expect(
+			configsHere({...config, workspace: moved}, [path.join(moved, 'harness', 'claude', 'writer')]),
+		).resolves.toMatchObject({configs: [{name: null, skills: null}]});
 		expect(readdirSync(path.join(other, 'harness', 'claude', 'writer'))).toEqual([]);
 	});
 
@@ -596,6 +616,25 @@ describe('editing the instructions', () => {
 			revision: null,
 		});
 		expect(existsSync(path.join(soloCrew, 'configs', 'builder', 'INSTRUCTIONS.md'))).toBe(false);
+	});
+
+	it('leaves a part a sync made after it was read missing when an empty text is saved', async () => {
+		const file = path.join(soloCrew, 'configs', 'builder', 'INSTRUCTIONS.md');
+		const realReadFile = fsPromises.readFile.bind(fsPromises);
+		const reads = vi.spyOn(fsPromises, 'readFile');
+		try {
+			// The sync writes it right after the save read it missing.
+			reads.mockImplementationOnce(((...args: Parameters<typeof realReadFile>) =>
+				realReadFile(...args).finally(() => source('builder/INSTRUCTIONS.md', 'Synced.\n'))) as typeof realReadFile);
+			await expect(saveInstructions(soloCrew, {name: 'builder', text: '', revision: null})).resolves.toEqual({
+				outcome: 'saved',
+				revision: null,
+			});
+			expect(reads).toHaveBeenCalledWith(file);
+		} finally {
+			reads.mockRestore();
+		}
+		expect(readFileSync(file, 'utf8')).toBe('Synced.\n');
 	});
 
 	it('refuses a text too long or with a NUL, and a name or revision it doesn’t take', () => {
