@@ -237,9 +237,11 @@ repository() {
 	repo_l="$HOME/.solocrew/start-agents.sh"
 	[ -z "$boot" ] || [ ! -f "$repo_l" ] || printf '%s' "$boot" | cmp -s - "$repo_l" || put "$repo_l" 700 "$boot" || repo_b=1
 	repo_g=$(find_git) || { git_state=missing; return 0; }
-	[ -d "$repo_d" ] || { git_reason="$repo_d isn’t a folder"; return 0; }
+	# Its real path, read once: what every check below and git init take, so a link that leads elsewhere
+	# meanwhile is found before the history is moved in.
+	repo_r=$(cd -P "$repo_d" 2>/dev/null && /bin/pwd -P) && [ -d "$repo_r" ] || { git_reason="$repo_d isn’t a folder"; return 0; }
 	repo_s="$repo_d is a git repository itself (it has a .git), so SoloCrew can’t keep its history while that’s there"
-	if [ -e "$repo_d/.git" ] || [ -L "$repo_d/.git" ]; then
+	if [ -e "$repo_r/.git" ] || [ -L "$repo_r/.git" ]; then
 		git_reason=$repo_s; return 0
 	fi
 	repo_mine && { git_state=repository; return 0; }
@@ -249,11 +251,14 @@ repository() {
 	# Each walked on its own: a ~/.solocrew that is a link has the parents of where it leads.
 	for repo_h in "$HOME" "$HOME/.solocrew"; do
 		for repo_n in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16; do
-			[ "$repo_d" -ef "$repo_h" ] && { git_reason="$repo_d is, or holds, the home folder or ~/.solocrew, where SoloCrew keeps its history"; return 0; }
+			[ "$repo_r" -ef "$repo_h" ] && { git_reason="$repo_d is, or holds, the home folder or ~/.solocrew, where SoloCrew keeps its history"; return 0; }
 			[ "$repo_h/.." -ef "$repo_h" ] && break
 			repo_h="$repo_h/.."
 		done
 	done
+	# Nor a folder inside ~/.solocrew (through a link), where SoloCrew's own files are.
+	repo_o=$(cd -P "$HOME/.solocrew" 2>/dev/null && /bin/pwd -P) || repo_o=
+	case $repo_r/ in "${'$'}{repo_o:-/nowhere}"/*) git_reason="$repo_d is inside ~/.solocrew, where SoloCrew keeps its history"; return 0 ;; esac
 	[ -z "$repo_b" ] || { git_reason='Couldn’t update the script that starts agents at login'; return 0; }
 	repo_f= repo_c=
 	case $(plain_git "$repo_g" version --build-options 2>/dev/null) in
@@ -263,12 +268,14 @@ repository() {
 	if mkdir "$repo_w/t" "$repo_w/t/info" && printf '%s' "$rules" > "$repo_w/t/info/exclude" &&
 		{ printf '[core]\n\tuntrackedCache = true\n'; [ -z "$repo_f" ] || printf '\tfsmonitor = true\n'; } > "$repo_w/t/config"; then
 		# On main by symbolic-ref, which any git knows, rather than init's --initial-branch (2.28).
-		git_reason=$({ plain_git "$repo_g" -c init.defaultObjectFormat=sha1 -c init.defaultRefFormat=files --git-dir="$repo_w/workspace.git" --work-tree="$repo_d" init -q --template="$repo_w/t" &&
+		git_reason=$({ plain_git "$repo_g" -c init.defaultObjectFormat=sha1 -c init.defaultRefFormat=files --git-dir="$repo_w/workspace.git" --work-tree="$repo_r" init -q --template="$repo_w/t" &&
 			plain_git "$repo_g" --git-dir="$repo_w/workspace.git" symbolic-ref HEAD refs/heads/main; } 2>&1 >/dev/null) &&
 			if [ -e "$repo_x" ] || [ -L "$repo_x" ]; then
 				repo_c=1
-			elif [ -e "$repo_d/.git" ] || [ -L "$repo_d/.git" ]; then
+			elif [ -e "$repo_r/.git" ] || [ -L "$repo_r/.git" ]; then
 				git_reason=$repo_s
+			elif ! [ "$repo_d" -ef "$repo_r" ]; then
+				git_reason="$repo_d changed while SoloCrew was starting its history; check again"
 			elif git_reason=$(mv "$repo_w/workspace.git" "$repo_x" 2>&1); then
 				# A history another run moved in a moment after the test took this one inside it, as mv does
 				# with a folder: this one comes back out, and that one stays.

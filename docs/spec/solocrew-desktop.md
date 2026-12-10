@@ -210,8 +210,10 @@ behaves as it would without it. To look at the history by hand:
   a different SoloCrew folder, the history there (or anything at `workspace.git` git doesn't read as a
   history) is set aside as `~/.solocrew/workspace-<YYYYMMDD-HHMMSS>.git`, in this Mac's time (with
   `-2`, `-3`… added when that name is taken, so nothing set aside earlier is replaced), kept and never
-  deleted, and a new history starts for the new folder. Only what was there when it was read is set
-  aside, never a history another try put there since; when git gives no answer, nothing is set aside.
+  deleted, and a new history starts for the new folder. It is set aside only once the new one is made,
+  right before that is moved in, so a switch that fails leaves it in use; only what was there when it
+  was read is set aside, never a history another try put there since; when git gives no answer,
+  nothing is set aside.
 - Agents never see it: agent and Steward windows start with `GIT_DIR` and `GIT_WORK_TREE` removed from
   their environment, on this Mac and on devices, as does the device's login script, and the claude
   this Mac runs to list and install the plugin. An agent's own `git` in `workspace/<name>/` answers
@@ -241,9 +243,11 @@ behaves as it would without it. To look at the history by hand:
   `~/SoloCrew` with a `.git` of its own gets none, as on this Mac, also when one appears while the
   history is made (it is looked for again right before the rename); something else at
   `~/.solocrew/workspace.git` (another folder's history) is left as it is, and said. A `~/SoloCrew`
-  that is, or holds, `~/.solocrew` or the home folder (through a link, say) never gets one, by
-  identity (`-ef`) up the parents of each, walked on their own (a `~/.solocrew` that is a link has the
-  parents of where it leads). Each run first replaces a login script there (`~/.solocrew/start-agents.sh`)
+  that is, or holds, `~/.solocrew` or the home folder (through a link, say), or is inside
+  `~/.solocrew`, never gets one, by identity (`-ef`) up the parents of each, walked on their own (a
+  `~/.solocrew` that is a link has the parents of where it leads). `~/SoloCrew`'s real path is read
+  once and taken by every check and by `git init`, and the history isn't moved in when the link
+  leads elsewhere by then. Each run first replaces a login script there (`~/.solocrew/start-agents.sh`)
   that isn't this build's, history or not; while it can't be, no history is made. It runs right
   after pairing (in the background; how it went is logged), at the start of every start of an agent
   or a Steward there (a start that can't make it logs that and goes on), and when the Devices tab

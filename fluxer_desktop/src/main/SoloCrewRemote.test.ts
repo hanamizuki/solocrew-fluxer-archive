@@ -1067,6 +1067,15 @@ describe.skipIf(!MAC || GIT === undefined)('the SoloCrew folder’s history on a
 		symlinkSync(path.join(deviceHome(), '.solocrew'), folder());
 		await expect(repositoryOnDevice(fake.tools, paths, device, SETTING)).resolves.toEqual(refused());
 		expect(existsSync(history())).toBe(false);
+		// Nor a folder inside ~/.solocrew.
+		device = setDevice({git: true});
+		mkdirSync(path.join(deviceHome(), '.solocrew', 'data'), {recursive: true});
+		symlinkSync(path.join(deviceHome(), '.solocrew', 'data'), folder());
+		await expect(repositoryOnDevice(fake.tools, paths, device, SETTING)).resolves.toEqual({
+			state: 'failed',
+			reason: `${folder()} is inside ~/.solocrew, where SoloCrew keeps its history`,
+		});
+		expect(existsSync(history())).toBe(false);
 		// The home folder is still found when ~/.solocrew is a link that leads outside it.
 		device = setDevice({git: true});
 		const elsewhere = path.join(world, 'devices', 'solocrew-elsewhere');
@@ -1078,8 +1087,8 @@ describe.skipIf(!MAC || GIT === undefined)('the SoloCrew folder’s history on a
 		expect(readdirSync(elsewhere).filter((name) => name.endsWith('.git'))).toEqual([]);
 	});
 
-	it('makes none when ~/SoloCrew gets a .git of its own while the history is made', async () => {
-		const device = setDevice({git: true});
+	it('makes none when ~/SoloCrew gets a .git of its own, or leads elsewhere, while the history is made', async () => {
+		let device = setDevice({git: true});
 		executable(
 			path.join(deviceBin(), 'git'),
 			`#!/bin/sh\ncase " $* " in *" symbolic-ref "*) mkdir -p "$HOME/SoloCrew/.git" ;; esac\nexec '${GIT}' "$@"\n`,
@@ -1087,6 +1096,20 @@ describe.skipIf(!MAC || GIT === undefined)('the SoloCrew folder’s history on a
 		await expect(repositoryOnDevice(fake.tools, paths, device, SETTING)).resolves.toEqual({
 			state: 'failed',
 			reason: `${folder()} is a git repository itself (it has a .git), so SoloCrew can’t keep its history while that’s there`,
+		});
+		expect(existsSync(history())).toBe(false);
+		// A link that another folder takes the place of meanwhile.
+		device = setDevice({git: true});
+		mkdirSync(path.join(deviceHome(), 'First'));
+		mkdirSync(path.join(deviceHome(), 'Second'));
+		symlinkSync(path.join(deviceHome(), 'First'), folder());
+		executable(
+			path.join(deviceBin(), 'git'),
+			`#!/bin/sh\ncase " $* " in *" symbolic-ref "*) ln -sfn "$HOME/Second" "$HOME/SoloCrew" ;; esac\nexec '${GIT}' "$@"\n`,
+		);
+		await expect(repositoryOnDevice(fake.tools, paths, device, SETTING)).resolves.toEqual({
+			state: 'failed',
+			reason: `${folder()} changed while SoloCrew was starting its history; check again`,
 		});
 		expect(existsSync(history())).toBe(false);
 	});

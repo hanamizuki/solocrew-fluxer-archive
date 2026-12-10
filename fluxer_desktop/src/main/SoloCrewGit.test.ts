@@ -276,6 +276,11 @@ describe.skipIf(GIT === undefined)('keeping the SoloCrew folder’s history outs
 		const home = homeFor('change');
 		await expect(ensureRepository(first, gitPath, home)).resolves.toEqual({state: 'repository'});
 		const head = history(home, first, 'rev-parse', 'HEAD');
+		// A switch that fails leaves the first folder's history in use.
+		const failing = path.join(root, 'git-failing-switch');
+		executable(failing, `#!/bin/sh\ncase " $* " in *" commit "*) exit 1 ;; esac\nexec '${gitPath}' "$@"\n`);
+		await expect(ensureRepository(second, failing, home)).resolves.toMatchObject({state: 'failed'});
+		expect([readdirSync(home), history(home, first, 'rev-parse', 'HEAD')]).toEqual([[HISTORY], head]);
 		await expect(ensureRepository(second, gitPath, home)).resolves.toEqual({state: 'repository'});
 		const aside = readdirSync(home).filter((name) => name !== HISTORY);
 		expect(aside).toEqual([expect.stringMatching(/^workspace-\d{8}-\d{6}\.git$/)]);

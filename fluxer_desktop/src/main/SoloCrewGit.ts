@@ -292,15 +292,6 @@ export async function ensureRepository(
 				'gitignore',
 			);
 		}
-		if (seen !== null) {
-			const aside = await asidePath(home);
-			// ponytail: checked right before the rename, not locked: two app processes sharing SOLOCREW_HOME
-			// can still set aside a history the other made a moment ago (kept, never deleted). Take a lock
-			// file in `home` around reading and replacing it if that ever bites.
-			const now = await fs.lstat(history).catch(() => null);
-			if (now === null || now.dev !== seen.dev || now.ino !== seen.ino) return failed(CHANGED, 'changed');
-			await fs.rename(history, aside);
-		}
 		// This try's own: another try, or another SoloCrew build's at the same moment, has its own.
 		// ponytail: a try cut short (the app quit midway) leaves its folder in `home`, outside the SoloCrew
 		// folder; remove stale ones at the next try if they ever pile up.
@@ -329,11 +320,14 @@ export async function ensureRepository(
 			if (ran.code !== 0) return failed(lastLine(ran.stderr) || `git ${name} failed`, name);
 		}
 		// What changed meanwhile wins: a .gitignore someone edited or replaced, a .git someone made, a history
-		// another try moved in, or the folder's path leading elsewhere. The next try starts over from it.
+		// other than the one read at first (another try's), or the folder's path leading elsewhere. The next
+		// try starts over from it.
 		const now = await ignoreBytes(ignore);
 		const same = now === null || now === 'other' || kept === null ? now === kept : now.equals(kept);
 		const moved = !(await sameFolder(folder, real).catch(() => false));
-		if (!same || moved || (await isThere(dotGit)) || (await isThere(history))) return failed(CHANGED, 'changed');
+		const there = await fs.lstat(history).catch(() => null);
+		const other = seen === null ? there !== null : there?.dev !== seen.dev || there?.ino !== seen.ino;
+		if (!same || moved || other || (await isThere(dotGit))) return failed(CHANGED, 'changed');
 		// The rules first: a history in place without them would leave sign-ins to the next git add. A
 		// .gitignore that appears from here on stays: one is copied in only while none is there.
 		if (kept === null) {
@@ -352,6 +346,11 @@ export async function ensureRepository(
 				flag: fsConstants.O_WRONLY | fsConstants.O_APPEND | fsConstants.O_NOFOLLOW,
 			});
 		}
+		// Only now is the history read at first set aside, so a try that fails leaves it in use.
+		// ponytail: checked just above, not locked: two app processes sharing SOLOCREW_HOME can still set
+		// aside a history the other made a moment ago (kept, never deleted). Take a lock file in `home`
+		// around reading and replacing it if that ever bites.
+		if (seen !== null) await fs.rename(history, await asidePath(home));
 		// A rename never replaces a folder with something in it: another try's history stays.
 		await fs.rename(made, history);
 		return {state: 'repository'};
