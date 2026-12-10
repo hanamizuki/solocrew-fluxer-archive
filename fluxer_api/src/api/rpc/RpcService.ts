@@ -295,6 +295,7 @@ export class RpcService {
 					name: sticker.name,
 					description: sticker.description,
 					animated,
+					format: sticker.format,
 					tags: sticker.tags,
 					creator_id: sticker.creatorId,
 					version: sticker.version,

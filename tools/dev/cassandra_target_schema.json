@@ -4805,6 +4805,10 @@
 					"type": "boolean"
 				},
 				{
+					"name": "format",
+					"type": "text"
+				},
+				{
 					"name": "version",
 					"type": "int"
 				}
@@ -4842,6 +4846,10 @@
 				{
 					"name": "animated",
 					"type": "boolean"
+				},
+				{
+					"name": "format",
+					"type": "text"
 				}
 			],
 			"primary_key": "((sticker_id))",

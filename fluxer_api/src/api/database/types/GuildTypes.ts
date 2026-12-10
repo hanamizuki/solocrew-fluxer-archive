@@ -269,6 +269,7 @@ export interface GuildStickerRow {
 	name: string;
 	description: string | null;
 	animated: boolean;
+	format: string | null;
 	tags: Array<string> | null;
 	creator_id: UserID;
 	version: number;
@@ -280,6 +281,7 @@ export const GUILD_STICKER_COLUMNS = [
 	'name',
 	'description',
 	'animated',
+	'format',
 	'tags',
 	'creator_id',
 	'version',
@@ -290,6 +292,7 @@ export const GUILD_STICKER_BY_STICKER_ID_COLUMNS = [
 	'name',
 	'description',
 	'animated',
+	'format',
 	'tags',
 	'creator_id',
 ] as const satisfies ReadonlyArray<keyof GuildStickerRow>;
