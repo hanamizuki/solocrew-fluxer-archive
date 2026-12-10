@@ -711,11 +711,10 @@ Forum and the page's other settings, renames the old channel, takes the bot's ow
 overwrite off it and restarts the agent, which then listens in the forum only, since the plugin's
 access list is written from the record at each start. It is restarted, not started: a Start or
 Restart pressed on the Agents tab while it moved may have opened a window on the old channel,
-which a start would leave running. The phone finds an agent's channel by its
-name first, preferring among channels of that name one with the bot's own overwrite, and only
-then any channel with that overwrite, and a new forum sorts after the old channel. Without the
-overwrite there, the old channel no longer wins when its rename failed, or when the forum is
-renamed later; it still wins when both happen, as it then keeps the agent's name. The bot still
+which a start would leave running. The phone finds an agent's channel by the bot's own
+overwrite first, preferring among channels with it one named after the agent, and only then by
+its name alone, and a new forum sorts after the old channel. Without the overwrite there, the old
+channel no longer wins, whether its rename failed, the forum is renamed later or both. The bot still
 sees the old channel if everyone in the crew does. The overwrite goes with the server's call for one overwrite, so the old channel's others stay as they
 are. The old channel's new name is cut so it stays within the server's 100 characters; a name that
 already ends in `-old` stays as it is, and a channel the server no longer has, or no longer shows

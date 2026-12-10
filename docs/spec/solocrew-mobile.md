@@ -38,24 +38,23 @@ where crews can't be added), labelled "SoloCrew settings" as on the Mac. It
 opens SoloCrew settings, which lists the bots the signed-in account owns. The
 list comes from the server, so it is the same while the Mac that runs them is
 off: each bot's name and avatar, the crew it is in among the user's crews, its
-channel there and whether it is online. A bot's channel is a text channel or
-forum named after it in any of the crews it shares with the user, like the
-Steward's `#steward` (a name equal but for case before one that also differs in
-spaces or punctuation; of several so named in a crew, one with an overwrite for
-the bot itself first), or else a text channel or forum where an overwrite for
-the bot itself allows at least what the Mac's overwrite on an agent's channel
-allows (so an agent's channel is found after a rename even where everyone sees
-it, while a grant added by hand doesn't count), or else one kept from everyone
-that its permission overwrites let the bot or one of its roles see; a bot in
-several crews is shown in the one with its channel. The Mac names this Mac's
-Steward's channel `#steward` whatever the Steward is called, and gives every
-Steward's channel the overwrite for its bot that it gives an agent's, so a
-Steward set up under another name is found by that overwrite, and the right
-`#steward` wins over another channel so named. A channel this Mac's Steward got
-before the Mac gave it that overwrite has none until a bot replaces a lost
-token, so it is found by name only: such a Steward set up under another name is
-shown in its crew without a channel unless another channel matches it one of
-those ways. Tapping a bot opens its channel. A bot in none of
+channel there and whether it is online. A bot's channel, in any of the crews it
+shares with the user, is first a text channel or forum named after it where an
+overwrite for the bot itself allows at least what the Mac's overwrite on an
+agent's or a Steward's channel allows; or else any text channel or forum with
+such an overwrite (so a channel the Mac made is found after a rename, even where
+everyone sees it, while a grant added by hand doesn't count); or else one only
+named after it, like an older Steward's `#steward`; or else one kept from
+everyone that its permission overwrites let the bot or one of its roles see. A
+name equal but for case comes before one that also differs in spaces or
+punctuation, and a bot in several crews is shown in the one with its channel.
+The Mac names this Mac's Steward's channel `#steward` whatever the Steward is
+called and gives it that overwrite, so a Steward set up under another name is
+found by its `#steward`, even when another channel has the Steward's name. A
+channel this Mac's Steward got before the Mac gave it that overwrite has none
+until a bot replaces a lost token, so it is found by name only: such a Steward
+set up under another name is shown in its crew without a channel unless another
+channel matches it one of those ways. Tapping a bot opens its channel. A bot in none of
 the user's crews is listed without a crew or status, and an account without
 bots is told to set up the Steward in SoloCrew settings on a Mac. Nothing on
 the screen changes the Mac or the bots. Its messages are in English and
