@@ -120,7 +120,7 @@ export function named(name: string): ConfigPick {
  * The config in `folder` alone, by its whole path ignoring case: for a start, whose path may be spelled as it
  * is offered (harness/claude/steward) for a folder spelled Steward there.
  */
-export function atFolder(folder: string): ConfigPick {
+function atFolder(folder: string): ConfigPick {
 	return (_name, other) => fold(other) === fold(folder);
 }
 

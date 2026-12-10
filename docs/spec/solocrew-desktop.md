@@ -2024,8 +2024,11 @@ and writes the instructions and skills into each config the app manages.
   `configs/<name>/INSTRUCTIONS.md`, not even an empty one), is adopted when its text is one the settings
   window could save as a part (UTF-8, without NUL, 256 KB at most): that text becomes the own part, saved
   on this Mac as the window saves one, only while the name still has none, and the file is written from
-  it. A name's configs are applied Claude's first, then Codex's, Grok's and Antigravity's, so the first
-  such file is the one adopted, and one of another platform is then left as `edited`. Any other (no header
+  it. On one Mac, a name's configs are applied Claude's first, then Codex's, Grok's and Antigravity's, so
+  the first such file there is the one adopted, and one of another platform is then left as `edited`. Macs
+  applied together (after the shared part is saved, say) each apply on their own, so between two Macs with
+  such a file for one name, the one whose file is saved first as the own part wins, whatever its
+  platform; the other's is left as `edited`. Any other (no header
   while there is an own part, or with a text no part could hold; a text changed since the app wrote it; a
   link or folder at its name; a file the app can't read) is left as it is and listed as `edited`, until the
   user asks for SoloCrew's (`replaceEdited`): it is then renamed `<file>.edited-<YYYYMMDD-HHMMSS>` (this
