@@ -488,7 +488,30 @@ export function botUsername(name: string): string | null {
 	return UsernameType.safeParse(username).success ? username : null;
 }
 
-/** What a new bot's Username field shows: the username typed, even an empty one, else the name's, else nothing. */
+/**
+ * The username a new bot's Username field holds as typed, or null while it follows the name. In order: what was
+ * typed in the form, even an empty one; else a try of this window's (`kept`), when its username was typed
+ * there; else the one typed for the bot of the record the form continues (newBots), kept until a try finishes
+ * its setup, while that record isn't set up and is this account's on this server, as canEdit checks one. A try
+ * sends any of them as typed, so the next one keeps it too.
+ */
+export function typedUsername(
+	typed: string | null,
+	kept: {readonly username: string; readonly usernameTyped?: boolean} | null,
+	continued: (BotRecord & {readonly apiUrl: string | null}) | null | undefined,
+	account: {readonly ownerId: string | null; readonly apiUrl: string},
+): string | null {
+	if (typed !== null) return typed;
+	if (kept?.usernameTyped) return kept.username;
+	if (continued == null || isSetUp(continued)) return null;
+	const mine = account.ownerId !== null && continued.ownerId === account.ownerId && continued.apiUrl === account.apiUrl;
+	return mine ? (newBots.typedUsernames[continued.id ?? THIS_MAC] ?? null) : null;
+}
+
+/**
+ * What a new bot's Username field shows: the username it holds as typed (typedUsername), even an empty one,
+ * else the name's, else nothing.
+ */
 export function shownUsername(typed: string | null, name: string): string {
 	return typed ?? botUsername(name) ?? '';
 }
@@ -778,6 +801,8 @@ type BotPlan = {
 	readonly name: string;
 	/** The bot's username, which the server makes it with, and which every try gives it again. */
 	readonly username: string;
+	/** Whether the user typed it, which keeps it (newBots) until a try finishes the setup. */
+	readonly usernameTyped?: boolean;
 	readonly community: SpriteCommunity;
 	readonly channelName: string;
 } & (
@@ -800,7 +825,8 @@ type BotPlan = {
  * The server calls the Steward, agents and Stewards on devices share: their bot, its community, its
  * username and its channel, from `recorded` as just saved. Once the channel exists, the record is
  * remembered (newBots) until a try has its bot in the crew with its username and, a Steward's bot made
- * because the token was lost, let into its channel.
+ * because the token was lost, let into its channel. A username the user typed is remembered there too,
+ * from before the bot is made until a try finishes the setup.
  */
 export async function setUpBot<R extends BotRecord>(
 	post: SpritePost,
@@ -810,6 +836,10 @@ export async function setUpBot<R extends BotRecord>(
 	plan: BotPlan,
 ): Promise<R> {
 	const key = recorded.id ?? THIS_MAC;
+	// The first place every setup passes that knows the record's key, which a new agent's or device Steward's
+	// first save gives it, and before any request: the username typed is kept, one that wasn't forgotten, so a
+	// try that stops at any later step, the app quitting included, leaves the form continuing it that username.
+	newBots.keepUsername(key, plan.usernameTyped ? plan.username : null);
 	// The server refusing the username itself is the Username field's to say; anything else, such as a
 	// signed-out session, the setup's. `botMade`: the call comes once the bot is made. Before that, a block
 	// may be of the name instead (refusesUsername), so the field names both.
@@ -905,6 +935,9 @@ export async function setUpBot<R extends BotRecord>(
 	// The bot is in the crew now, added or found there, with its username, and a Steward's sees its channel.
 	newBots.mark(key, false);
 	newBots.markToFinish(key, false);
+	// Set up, with the username typed, so it isn't kept any more. Last: a crash before this leaves only an
+	// entry no form reads, as forms read it only for a record that isn't set up (typedUsername).
+	newBots.keepUsername(key, null);
 	return record;
 }
 
@@ -944,6 +977,7 @@ export async function setUpSprite(
 		{
 			name: request.name,
 			username: request.username,
+			usernameTyped: request.usernameTyped,
 			community: request.community,
 			channelName: SPRITE_CHANNEL_NAME,
 			chatMode: null,
@@ -1047,6 +1081,7 @@ export async function setUpAgent(
 		{
 			name: request.name,
 			username: request.username,
+			usernameTyped: request.usernameTyped,
 			community: {kind: 'existing', guildId: request.guildId},
 			channelName: request.name,
 			chatMode: request.chatMode,

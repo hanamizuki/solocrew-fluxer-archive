@@ -314,7 +314,9 @@ through Claude's official Discord channel plugin.
   already a username (`Steward` by default), else empty, with a note asking for one, and Create waits
   for one the server's username rule takes. The bot has no nickname, so its channel and direct
   messages show this username. A failed try keeps whether it was typed: the setup opened again shows a
-  typed one, and one that followed the name follows it again.
+  typed one, and one that followed the name follows it again. A typed one is also kept until the
+  Steward is set up, across a restart and signing out, as an agent's is, and its setup shows it while
+  the Steward isn't set up and is this account's on this server.
 - "Don't ask before each action", off by default: the Steward then starts with
   `--dangerously-skip-permissions`, and Claude does anything it decides to without asking,
   except what the config's own rules say to ask about. It can be changed later on the
@@ -728,9 +730,15 @@ dialog's menu.
    checked with the server's username rule, which the field says under it until it passes. Unlike
    the name, it can still change after a try has made the bot. A failed try keeps whether the
    username was typed: reopened, a typed one stays when the name changes, and one that followed
-   the name follows it again. In the crew the bot shows the agent's name, its nickname there; direct
-   messages have no crew, so the bot's direct messages (its permission requests, for one) show
-   this username.
+   the name follows it again. A typed username is also kept until the setup finishes, across a
+   restart and signing out: each try records it with the agent, in the app's storage outside any
+   account's, once it has saved the agent and before it makes the bot (a try whose username followed
+   the name drops it), and the try that sets the agent up forgets it. So the form continuing an
+   unfinished agent of this account's on this server shows the username last typed for its bot, until
+   a username is typed in the field, and Try again sends it as typed; one the server refused is kept
+   too, and Try again says why again. In the crew the bot shows the agent's name, its nickname
+   there; direct messages have no crew, so the bot's direct messages (its permission requests, for
+   one) show this username.
 5. Chat mode: Direct (it replies right in its channel), A thread for each message (it starts
    a thread on each message in its channel and answers there) or Forum (its channel is a
    forum, one post per piece of work); Forum by default. A channel is a text channel or a
@@ -1634,7 +1642,11 @@ status is asked for every five seconds, never while a request is pending.
      types in it, the name with each space, `-` and `.` as `_` when that is already a username
      (`mini-steward` gives `mini_steward`), else empty, with a note asking for one; open to change after
      a try has made the bot. The bot has no nickname, so its channel and direct messages show it. A
-     failed try keeps whether it was typed, as the name's.
+     failed try keeps whether it was typed, as the name's, for the device it was for: choosing another
+     device starts the username afresh, and choosing that one again brings it back. A typed one is also
+     kept until the Steward is set up, across a restart and signing out, as an agent's is, so choosing
+     the device of this account's unfinished Steward shows the username last typed for its bot until one
+     is typed in the field.
   5. Claude config: the device's configs, read and checked there as for an agent on that device (tools,
      sign-in, the Homebrew and tmux installs), with New config on <device>…; first the config of a
      Steward being finished, else the device's SoloCrew folder's own. Create waits for a check of the

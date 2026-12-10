@@ -125,7 +125,8 @@ export async function setUpDeviceSteward(
 		}
 		options.onReplayed?.();
 	}
-	const {device, name, username, claudeConfig, guildId, ownerId, ownerName, apiUrl, skipPermissions} = request;
+	const {device, name, username, usernameTyped, claudeConfig, guildId, ownerId, ownerName, apiUrl, skipPermissions} =
+		request;
 	const steward = await record(
 		{
 			...(options.id === undefined ? {} : {id: options.id}),
@@ -149,6 +150,7 @@ export async function setUpDeviceSteward(
 		{
 			name,
 			username,
+			usernameTyped,
 			community: {kind: 'existing', guildId},
 			channelName: name,
 			chatMode: null,

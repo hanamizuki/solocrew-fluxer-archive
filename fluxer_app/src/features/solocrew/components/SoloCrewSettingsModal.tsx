@@ -104,14 +104,15 @@ type SettingsTab = 'folder' | 'sprite' | 'agents' | 'devices';
 const NEW_COMMUNITY = 'new';
 const STATUS_POLL_MS = 5000;
 
-// The agents and Stewards a try has yet to finish once their channel exists (newBots), kept in the app's
-// storage outside any account's, so a restart or signing out still finishes them; here, as the app's
-// storage doesn't load outside the app, where the setup's own modules are tested. Written at once, not
-// after the usual delay: a try marks one before the Mac app saves its new bot's token, or a channel it
-// saves late.
+// The agents and Stewards a try has yet to finish once their channel exists (newBots), and the usernames typed
+// for their bots, kept in the app's storage outside any account's, so a restart or signing out still finishes
+// them with that username; here, as the app's storage doesn't load outside the app, where the setup's own
+// modules are tested. Written at once, not after the usual delay: a try marks one before the Mac app saves its
+// new bot's token, or a channel it saves late. What a build before typedUsernames stored still loads: a field
+// the stored value lacks stays at its default.
 // ponytail: the write is queued, not awaited, a round trip before that token or channel is saved, so a crash
 // in between loses the mark; keep the mark with the Mac app's record if that ever matters.
-void makePersistent(newBots, AppStorageKey.SOLOCREW_BOTS_TO_ADD, ['botsToAdd', 'botsToFinish'], {
+void makePersistent(newBots, AppStorageKey.SOLOCREW_BOTS_TO_ADD, ['botsToAdd', 'botsToFinish', 'typedUsernames'], {
 	writeDelayMs: 0,
 });
 
@@ -1584,7 +1585,7 @@ interface SetupProps extends PageProps {
  * What this Mac's Steward's last try asked for, so its setup opened again keeps a username typed there, as
  * Create an Agent's kept try does.
  */
-// ponytail: a module variable, read as the setup opens; nothing needs to redraw when it changes.
+// ponytail: a module variable, read as the setup draws; only a try sets it, and its start redraws the setup.
 let keptSprite: SpriteSetupRequest | null = null;
 
 const SpriteSetupView = observer(({desktop, state, onState, picked, onPick}: SetupProps) => {
@@ -1598,10 +1599,12 @@ const SpriteSetupView = observer(({desktop, state, onState, picked, onPick}: Set
 	);
 	const [communityName, setCommunityName] = useState('SoloCrew');
 	const [name, setName] = useState(state.sprite?.name ?? 'Steward');
-	// The last try's, and its refusal, only for the account and server it was for.
+	// The last try's, and its refusal, only for the account and server it was for; the Steward recorded gives the
+	// username typed for its bot before, as after a restart, while it isn't set up and is this account's.
 	const username = useUsernameField(
 		name.trim(),
 		isMine(keptSprite) ? keptSprite : null,
+		state.sprite,
 		isMine(keptSprite) ? spriteSetup.failure : null,
 	);
 	const [skipPermissions, setSkipPermissions] = useState(state.sprite?.skipPermissions ?? false);

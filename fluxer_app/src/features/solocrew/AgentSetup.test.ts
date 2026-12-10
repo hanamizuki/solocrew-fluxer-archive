@@ -13,6 +13,7 @@ import {
 	type AgentSetupRequest,
 	agentChannelBody,
 	agentMainFolder,
+	botUsername,
 	canAddAgent,
 	canMakeFolder,
 	deviceChoices,
@@ -25,10 +26,12 @@ import {
 	type SpritePatch,
 	type SpritePost,
 	setUpAgent,
+	shownUsername,
 	strandsBot,
 	switchSettings,
 	typedFolder,
 	typedFolderOptions,
+	typedUsername,
 	UsernameRefused,
 } from '@app/features/solocrew/SpriteSetup';
 import {AgentSetupState} from '@app/features/solocrew/SpriteSetupState';
@@ -91,6 +94,8 @@ const request: AgentSetupRequest = {
 // without any.
 beforeEach(() => {
 	newBots.botsToAdd = [];
+	newBots.botsToFinish = [];
+	newBots.typedUsernames = {};
 });
 
 /**
@@ -729,6 +734,28 @@ describe('AgentSetupState', () => {
 		assert.strictEqual(server.channels, 1);
 		assert.deepStrictEqual(newBots.botsToAdd, []);
 		assert.partialDeepStrictEqual(desktop.agents.get(made.id), {applicationId: '201', hasToken: true});
+	});
+
+	it('shows the form after a restart the username typed for the agent’s bot, which Try again sends', async () => {
+		const desktop = fakeDesktop();
+		const server = fakeServer({failOnce: '/guilds/300/channels'});
+		const typed = {...request, username: 'Writer_Bot', usernameTyped: true};
+		assert.strictEqual(await new AgentSetupState().create(server.post, server.patch, desktop, typed), false);
+		// A restart forgets the window's memory, its last try included, not what the app's storage kept (newBots).
+		const restarted = new AgentSetupState();
+		const continued = restarted.continued((await desktop.state()).agents, request);
+		const held = typedUsername(null, restarted.request, continued, request);
+		assert.strictEqual(held, 'Writer_Bot');
+		assert.notStrictEqual(shownUsername(held, request.name), botUsername(request.name));
+		const asked = {...request, username: shownUsername(held, request.name), usernameTyped: held !== null};
+		assert.strictEqual(await restarted.create(server.post, server.patch, desktop, asked), true);
+		assert.deepStrictEqual(
+			server.patches.map(({body}) => body),
+			[{username: 'Writer_Bot'}, {username: 'Writer_Bot'}, {nick: 'Writer'}],
+		);
+		assert.strictEqual(server.bots, 1);
+		// Set up, it isn't kept any more.
+		assert.deepStrictEqual(newBots.typedUsernames, {});
 	});
 
 	it('saves first what the Mac app could not save, then goes on without another bot', async () => {

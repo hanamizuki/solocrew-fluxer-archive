@@ -131,10 +131,12 @@ export const DeviceStewardForm = observer(({desktop, state, onState, onBack}: De
 	if (trimmed !== '' && !usableName) nameProblem = i18n._(M.AGENT_NAME_UNUSABLE_DESCRIPTOR);
 	else if (usableName && nameTaken) nameProblem = i18n._(M.STEWARD_NAME_TAKEN_DESCRIPTOR);
 	// A username the server refused is said under its field, which stays open to change for Try again.
-	// The last try's refusal goes with the device it was for.
+	// The last try, its username and its refusal go with the device it was for; the Steward a try continues
+	// on the device chosen gives the username typed for its bot before, as after a restart.
 	const username = useUsernameField(
 		trimmed,
-		kept,
+		kept?.device === device ? kept : null,
+		continued,
 		error === null || kept?.device !== device ? null : deviceStewardSetup.setup.failure,
 	);
 	// The device's configs and their check. Until a device is chosen there is no config: hooks run for
