@@ -5,6 +5,7 @@ import {registerControllers} from '@app/api/app/ControllerRegistry';
 import {configureMiddleware} from '@app/api/app/MiddlewarePipeline';
 import type {APIConfig} from '@app/api/config/APIConfig';
 import {StorageFullError, StorageReadOnlyError} from '@app/api/infrastructure/IStorageService';
+import {DiscordReactionFieldsMiddleware} from '@app/api/middleware/DiscordReactionFieldsMiddleware';
 import {recordRequestStatus} from '@app/api/middleware/RequestErrorTelemetry';
 import type {ServiceSingletonDependencies} from '@app/api/middleware/ServiceSingletons';
 import type {HonoApp, HonoEnv} from '@app/api/types/HonoEnv';
@@ -76,6 +77,8 @@ export async function createAPIApp(options: CreateAPIAppOptions): Promise<APIApp
 	);
 	app.route('/v1', routes);
 	// Discord client libraries build /v10 paths, some with no way to change the version.
+	// The reaction fields they require go only to /v10; registered before the mount, so it runs.
+	app.use('/v10/*', DiscordReactionFieldsMiddleware);
 	app.route('/v10', routes);
 	app.route('/', routes);
 	app.onError(TelemetryAwareAppErrorHandler);

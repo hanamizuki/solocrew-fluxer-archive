@@ -53,9 +53,10 @@ upstream merges stay clean. Today they are:
 - Discord client compatibility ([specification](../docs/spec/discord-compat.md)):
   discord.py, Serenity and discord.js bots connect when pointed at the server's
   address. The gateway takes `v=10`, the API answers under `/v10` and at
-  `GET /v1/gateway`, and Ready, a bot's Guild Create, members, roles and reaction
-  events carry the fields those libraries require; multipart attachments may leave out
-  `filename`, and starting a thread takes null settings.
+  `GET /v1/gateway`, and Ready, a bot's Guild Create, members, roles, reaction events
+  and, under `/v10` and for `v=10` sessions, the reactions on messages carry the fields
+  those libraries require; multipart attachments may leave out `filename`, and starting a
+  thread takes null settings.
 - Desktop identity (`fork: our own Mac app identity`): `SoloCrew`, app ID
   `tw.hanamizuki.solocrew.desktop`, signed for development, in `CHANNELS.stable`
   of `fluxer_desktop/electron-builder.config.cjs` and in

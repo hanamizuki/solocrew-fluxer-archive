@@ -74,11 +74,22 @@ with `v=1` get the same events with these extra fields.
 ## Only for sessions that asked for `v=10`
 
 A shape that would change a type, rename or remove something for a client that connects
-with `v=1` goes only to sessions that asked for `v=10`:
+with `v=1` goes only to sessions that asked for `v=10`, and over HTTP only to requests under
+`/v10`:
 
 - In a bot's Guild Create, each sticker's `tags` is one comma-separated string, as Discord
   sends it, where Fluxer sends a list.
 - Ready's `version` and `v` are `10`.
+- Each reaction on a message carries `count_details`, with `burst` `0` and `normal` its
+  `count`, `me`, `false` when the requester hasn't reacted with it, where Fluxer leaves `me`
+  out, `me_burst` `false` and an empty `burst_colors`. The server has no burst reactions.
+  Serenity can't read a message with a reaction without these. Under `/v10` this holds for
+  every message the HTTP API returns: in a list, on its own, in search results, and the
+  message a create or edit returns; pinned messages are listed without reactions. On the
+  gateway it holds for the message in Message Create and Message Update and the message it
+  refers to; today only a thread's starter message carries reactions there, those of the
+  message the thread was started from. Under `/v1` and without a prefix, and for sessions
+  that asked for `v=1`, reactions stay as they were.
 
 ## What they still can't do
 

@@ -54,7 +54,13 @@ pub fn incoming(
       case withheld {
         True -> track_relations(state, event, facts)
         False ->
-          route(announce(state, event, facts), source, event, payload, facts)
+          route(
+            announce(state, event, facts),
+            source,
+            event,
+            body.discord_message(payload, event, state.version),
+            facts,
+          )
       }
     }
   }

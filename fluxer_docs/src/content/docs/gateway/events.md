@@ -685,6 +685,8 @@ A message was created. The payload is the [message object](/http-api/messages/#m
 
 A [published message](/http-api/messages/#crosspost-message) also arrives as Message Create in each following channel, with the `IS_CROSSPOST` flag.
 
+When the session connected with `v=10`, each [reaction](/http-api/messages/#reaction-object) in Message Create and [Message Update](#message-update), on the message and on `referenced_message`, also carries the fields Discord client libraries require; with `v=1` it stays as it is.
+
 ### <span id="message-update"></span>MESSAGE_UPDATE
 
 A message changed. The payload is the full [message object](/http-api/messages/#message-object) and, in a guild channel, `guild_id` and `member` as in [Message Create](#message-create). Sessions need `READ_MESSAGE_HISTORY` unless the message is newer than the guild's message history cutoff.

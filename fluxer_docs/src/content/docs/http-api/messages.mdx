@@ -221,6 +221,8 @@ An embed image uploaded with `attachment://` has the ID of its own message in `m
 | count | integer | How many users reacted with it |
 | me? | boolean | Present and true when you reacted with it |
 
+Under [`/v10`](/http-api/#base-url), and on the Gateway for a session that connected with `v=10`, each reaction also carries the fields Discord client libraries require: `count_details`, with `burst` `0` and `normal` the same as `count`, `me` also when it is `false`, `me_burst` `false` and an empty `burst_colors`. Fluxer has no burst reactions.
+
 A message can have up to `max_reactions_per_message` different emoji (default 30), and each up to `max_users_per_message_reaction` users (default 1,000,000).
 
 ## Message reference object

@@ -187,6 +187,66 @@ fn discord_sticker(sticker: RawJson) -> RawJson {
   }
 }
 
+/// A message event for a session that asked for Discord's version: each reaction on the message,
+/// and on the message it refers to, carries the fields Discord client libraries require. `me`
+/// false, where Fluxer leaves it out, would change a type a Fluxer client decodes.
+pub fn discord_message(body: RawJson, event: String, version: Int) -> RawJson {
+  case version == session.discord_api_version, event {
+    True, "MESSAGE_CREATE" | True, "MESSAGE_UPDATE" -> {
+      let body = discord_reactions(body) |> result.unwrap(body)
+      // A thread's starter message refers to its source message, reactions and all.
+      raw_json.field(body, "referenced_message")
+      |> result.try(discord_reactions)
+      |> result.try(fn(referenced) {
+        raw_json.replace_field(
+          body,
+          key: "referenced_message",
+          value: referenced,
+        )
+      })
+      |> result.unwrap(body)
+    }
+    _, _ -> body
+  }
+}
+
+fn discord_reactions(message: RawJson) -> Result(RawJson, Nil) {
+  use reactions <- result.try(
+    raw_json.field(message, "reactions") |> result.try(raw_json.items),
+  )
+  raw_json.replace_field(
+    message,
+    key: "reactions",
+    value: raw_json.array(list.map(reactions, discord_reaction)),
+  )
+}
+
+// The server has no burst (super) reactions, so every reaction is a normal one.
+fn discord_reaction(reaction: RawJson) -> RawJson {
+  case raw_json.field(reaction, "count") {
+    Error(Nil) -> reaction
+    Ok(count) -> {
+      let me = read(reaction, bool_field("me")) == Ok(True)
+      [
+        #(
+          "count_details",
+          raw_json.object([
+            #("burst", raw_json.wrap(<<"0">>)),
+            #("normal", count),
+          ]),
+        ),
+        #("me", raw_json.from_json(json.bool(me))),
+        #("me_burst", raw_json.wrap(<<"false">>)),
+        #("burst_colors", raw_json.wrap(<<"[]">>)),
+      ]
+      |> list.fold(reaction, fn(acc, field) {
+        raw_json.with_field(acc, key: field.0, value: field.1)
+        |> result.unwrap(acc)
+      })
+    }
+  }
+}
+
 fn discord_only_guild_fields() -> List(#(String, RawJson)) {
   [
     #("premium_tier", raw_json.wrap(<<"0">>)),
