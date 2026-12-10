@@ -31,7 +31,10 @@ export const DiscordReactionFieldsMiddleware = createMiddleware<HonoEnv>(async (
 	if (res.status !== 200 || res.headers.has('content-length')) return;
 	if (!res.headers.get('content-type')?.includes('application/json')) return;
 	const text = await res.clone().text();
-	// ponytail: a body is parsed again only when it has reactions.
+	// ponytail: each body that gets here is read and searched, and one with reactions is parsed and
+	// written again, a few ms on 100 messages with 30 reactions each. Adding the fields before
+	// ctx.json means wrapping it and adding them to the reaction schema /v1's docs are built from,
+	// as outside production a route drops keys its schema lacks. Worth it if bot traffic grows.
 	if (!text.includes('"reactions":[')) return;
 	let body: unknown;
 	try {
