@@ -16,9 +16,13 @@ to fetch its two pinned dependencies.
 
 | Branch | What it is |
 |---|---|
-| `main` | Upstream `main` as it was when we forked. We don't commit to it or keep it current; releases are merged straight into `dogfood`. |
-| `dogfood` | The upstream release we run, upstream's app under `flutter_client/`, and our changes. The server and both apps are built from here. |
-| feature branches | One per change, opened as a pull request into `dogfood`. |
+| `main` | Exactly upstream's `main`, never a fork change. Fast-forwarded whenever we sync with upstream (`git push origin upstream/main:main`). |
+| `dogfood` | The default branch: the upstream release we run, upstream's app under `flutter_client/`, and all our changes. The server and both apps are built from here, and every pull request targets it. |
+| `fork/<topic>` | A change of our own, branched from `dogfood`, its commits titled `fork: …`. |
+| `feat/<topic>`, `fix/<topic>` | An upstream candidate: a change useful to every Fluxer user. Branched from the upstream commit `dogfood` is on (`git merge-base origin/dogfood upstream/main`), holding only that change, written the way upstream writes code, and its pull request says it is an upstream candidate. Merged into `dogfood` with a merge commit and the branch kept; proposing it upstream is a separate decision for each change, and the branch is then rebased onto upstream's latest `main`. When it conflicts with `dogfood`, a `fork/merge-<topic>` branch from `dogfood` merges it and resolves the conflict, so the candidate stays clean. |
+| `sync/<version>` | Taking an upstream release: from `dogfood`, merge the release tag and open a pull request into `dogfood` ([below](#take-a-new-upstream-release)). |
+
+Files only the fork has live in `fork/`.
 
 For the server we follow upstream **release tags** (`fluxer-release@<version>`),
 not `main`. For the app we follow upstream's **`canary`** branch. Our own
@@ -121,6 +125,7 @@ git push origin "fluxer-release@<version>"          # the tag has to exist in th
 git switch -c sync/<version> origin/dogfood
 git merge "fluxer-release@<version>"                # resolve conflicts, if any
 git push -u origin sync/<version>                   # then open a PR into dogfood
+git push origin upstream/main:main                  # main follows upstream; a fast-forward
 ```
 
 If the web app's build then stops at `BrandCompiledCatalogs.ts`, upstream added, reworded
