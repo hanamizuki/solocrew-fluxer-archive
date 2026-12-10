@@ -2389,6 +2389,8 @@ describe('configs', () => {
 describe('connector keys', () => {
 	it('gives a start of a config the app manages the keys its connectors need, on this Mac and on a device', async () => {
 		if (!handlers.has(SOLOCREW_CHANNELS.connectors)) {
+			// Registering is macOS-only; set here too, so the test runs alone (afterAll puts it back).
+			Object.defineProperty(process, 'platform', {value: 'darwin'});
 			const {registerSoloCrewHandlers} = await import('@electron/main/SoloCrewIpc');
 			registerSoloCrewHandlers();
 		}

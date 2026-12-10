@@ -3664,7 +3664,10 @@ describe.skipIf(!MAC)('connectors on a device', () => {
 					['builder', 'writer'],
 					new Set(),
 				),
-			).resolves.toBe('builder: configs/builder/connectors.json isn’t a list SoloCrew can read');
+			).resolves.toEqual({
+				reason: 'builder: configs/builder/connectors.json isn’t a list SoloCrew can read',
+				unreachable: false,
+			});
 		} finally {
 			chmodSync(file, 0o644);
 		}
@@ -3720,6 +3723,24 @@ describe.skipIf(!MAC)('connectors on a device', () => {
 		rmSync(path.join(world, 'ssh.jsonl'));
 		await apply();
 		expect(sshCalls()).toHaveLength(0);
+	});
+
+	it('says a device that stops answering before its connectors are written is unreachable, not failed', async () => {
+		const device = setDevice();
+		await paired(device);
+		list('builder', [FIGMA]);
+		const folder = configThere('builder');
+		const answers = path.join(world, 'devices', `${STUDIO}.json`);
+		const before = readFileSync(answers, 'utf8');
+		writeFileSync(answers, JSON.stringify({...JSON.parse(before), offline: true}));
+		try {
+			await expect(
+				applyConnectorsOnDevice(fake.tools, paths, device, here(), path.dirname(folder), ['builder'], new Set()),
+			).resolves.toEqual({reason: expect.stringContaining('Operation timed out'), unreachable: true});
+		} finally {
+			writeFileSync(answers, before);
+		}
+		expect(serversThere(folder)).toEqual({});
 	});
 
 	/** That device's key store, with SENTRY_TOKEN, and FIGMA_TOKEN a link; this Mac holds SENTRY_TOKEN too. */

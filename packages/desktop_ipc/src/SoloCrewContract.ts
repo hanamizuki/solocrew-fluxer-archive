@@ -930,7 +930,11 @@ export type SoloCrewConnectorInput =
 	| {readonly catalog: string; readonly variable?: string}
 	| {readonly text: string; readonly name?: string};
 
-/** A list changed and applied, with what each Mac's apply came to; or why it wasn't changed. */
+/**
+ * A list changed and applied, with what each Mac's apply came to; or why it wasn't changed. One exception: an
+ * adoption whose record couldn't be written there is `refused` with its entry on the list already, unapplied;
+ * adopting it again records it, so the window reads the list again after a refused adoption.
+ */
 export type SoloCrewConnectorChange =
 	| {readonly outcome: 'saved'; readonly applied: ReadonlyArray<SoloCrewConfigApplied>}
 	| {readonly outcome: 'refused'; readonly reason: string};

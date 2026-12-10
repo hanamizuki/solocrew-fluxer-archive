@@ -989,7 +989,9 @@ export async function applyOnDevice(
 		const harness = harnessFolder(there, 'claude');
 		const names = claude.map(({name}) => name);
 		const unwritten = await applyConnectorsOnDevice(tools, paths, device, config.workspace, harness, names, recorded);
-		return {device: device.id, outcome: unwritten === null ? 'applied' : 'failed', reason: unwritten, configs};
+		if (unwritten === null) return {device: device.id, outcome: 'applied', reason: null, configs};
+		const outcome = unwritten.unreachable ? 'unreachable' : 'failed';
+		return {device: device.id, outcome, reason: unwritten.reason, configs};
 	} catch (error) {
 		return failed(errorMessage(error));
 	}

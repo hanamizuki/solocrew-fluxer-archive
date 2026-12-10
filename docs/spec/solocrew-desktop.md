@@ -2783,7 +2783,8 @@ as Figma lets only known clients like Claude Code sign in. Only Claude Code's us
   the first entry by a name keeps it), is skipped and reported (a
   server the app wrote for an entry that breaks a rule stays as it is, and recorded, until the entry is
   fixed or taken away, its name compared ignoring case), and fields the app doesn't know, in an entry or around the list, are kept when it writes the file again. A
-  file that isn't a list SoloCrew can read (not JSON, say, one whose `version` isn't 1, one without its
+  file that isn't a list SoloCrew can read (not JSON, say, one whose `version` is there and isn't 1, as a list
+  without one is read as version 1 and written with it, one without its
   `connectors` array, which is never read as an empty list, one that isn't a regular file, which is
   never waited on, or one that is there but can't be read, one it may not open or a link whose target is
   missing now, a path

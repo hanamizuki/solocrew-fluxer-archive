@@ -1224,7 +1224,7 @@ function filesThere(
  * step of applying the configs there, in the device's turn. Only names whose list has connectors, or where
  * the app wrote some (`recorded`, as the configs' read script said), are looked at, so the rest cost nothing:
  * one script reads their records and state files, this Mac decides, and a second makes the changes. Says the
- * first failure, naming its config, or null.
+ * first failure, naming its config, and whether it was ssh not reaching the device; or null.
  */
 // The device configs (`<device id>\n<name>`) this Mac ran the write script for, so may have given a record: an
 // apply looks at them however old the configs' read is that says which have one (it was read before the turn).
@@ -1232,6 +1232,14 @@ function filesThere(
 // unseen until the next. The device's own word, read in the turn, if two Macs ever apply one device at once.
 const gaveRecord = new Set<string>();
 const recordKey = (device: SoloCrewDeviceRecord, name: string) => `${device.id}\n${name}`;
+
+/** A device's connector step that didn't finish: the first reason, and whether ssh didn't reach the device. */
+export interface Unwritten {
+	readonly reason: string;
+	readonly unreachable: boolean;
+}
+const failedThere = (reason: string | null): Unwritten | null =>
+	reason === null ? null : {reason, unreachable: false};
 
 export function applyConnectorsOnDevice(
 	tools: DeviceTools,
@@ -1241,7 +1249,7 @@ export function applyConnectorsOnDevice(
 	harness: string,
 	names: ReadonlyArray<string>,
 	recorded: ReadonlySet<string>,
-): Promise<string | null> {
+): Promise<Unwritten | null> {
 	// The lists read in the device's turn too: an apply that waited for it writes them as they are then.
 	return inTurn(deviceTurn(device), async () => {
 		let reason: string | null = null;
@@ -1254,9 +1262,9 @@ export function applyConnectorsOnDevice(
 				lists.push({name, ...list});
 			}
 		}
-		if (lists.length === 0) return reason;
+		if (lists.length === 0) return failedThere(reason);
 		const unwritten = await writeConnectorsOnDevice(tools, paths, device, harness, lists);
-		return reason ?? unwritten;
+		return failedThere(reason) ?? unwritten;
 	});
 }
 
@@ -1266,11 +1274,11 @@ async function writeConnectorsOnDevice(
 	device: SoloCrewDeviceRecord,
 	harness: string,
 	lists: ReadonlyArray<NamedList>,
-): Promise<string | null> {
+): Promise<Unwritten | null> {
 	let reason: string | null = null;
 	const pairs = lists.flatMap(({name, connectors}) => [path.join(harness, name), connectors.length > 0 ? '1' : '0']);
 	const read = await askDevice(tools, paths, device, READ_CONNECTORS, pairs);
-	if (!read.ok) return read.reason;
+	if (!read.ok) return {reason: read.reason, unreachable: read.unreachable};
 	const values: Array<string> = [];
 	const changed: Array<string> = [];
 	// Per changed config, whether its record ends empty when every step works: none kept and nothing added.
@@ -1300,10 +1308,12 @@ async function writeConnectorsOnDevice(
 		gaveRecord.add(recordKey(device, name));
 		values.push(...writeValues(path.join(harness, name), plan.kept, plan.steps));
 	}
-	if (changed.length === 0) return reason;
+	if (changed.length === 0) return failedThere(reason);
 	const setting = [PROBE_SCRIPT, DEVICE_SETTING.brewDirs];
 	const written = await askDevice(tools, paths, device, WRITE_CONNECTORS, [...setting, ...values], WRITE_MS);
-	if (!written.ok) return reason ?? `${changed[0]}: ${written.reason}`;
+	if (!written.ok) {
+		return failedThere(reason) ?? {reason: `${changed[0]}: ${written.reason}`, unreachable: written.unreachable};
+	}
 	for (const [index, name] of changed.entries()) {
 		const [server = '', line = ''] = firstOf(written, `failed:${index}`).split('\t');
 		if (written.values.has(`failed:${index}`)) {
@@ -1313,7 +1323,7 @@ async function writeConnectorsOnDevice(
 			gaveRecord.delete(recordKey(device, name));
 		}
 	}
-	return reason;
+	return failedThere(reason);
 }
 
 /** The servers a config on a device reaches, as connectorsHere reads this Mac's. `recorded`: its agents' configs there. */
@@ -1812,7 +1822,8 @@ export function readAuthorization(output: string): Authorization | 'invalid' | n
 	const text = stripEscapes(output);
 	const at = text.indexOf('Visit this URL to authorize:');
 	if (at === -1) return null;
-	const printed = /\S+(?=\s)/.exec(text.slice(at + 'Visit this URL to authorize:'.length))?.[0];
+	// Anchored: an unanchored match would try again from every character of a long line not whole yet.
+	const printed = /^\s*(\S+)\s/.exec(text.slice(at + 'Visit this URL to authorize:'.length))?.[1];
 	if (printed === undefined) return null;
 	try {
 		const url = new URL(printed);
