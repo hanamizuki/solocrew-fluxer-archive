@@ -31,7 +31,7 @@ import {
 	type SoloCrewSpriteUpdate,
 	THIS_MAC,
 } from '@fluxer/desktop_ipc/src/SoloCrewContract';
-import {defaultMaxSessions, isMaxSessions} from '@fluxer/desktop_ipc/src/SoloCrewHarnesses';
+import {defaultMaxSessions, isMaxSessions, isOpenAbHarness} from '@fluxer/desktop_ipc/src/SoloCrewHarnesses';
 import {isAgentModel, isProviderId} from '@fluxer/desktop_ipc/src/SoloCrewProviders';
 import {isRecord} from '@fluxer/record_utils/src/RecordGuards';
 
@@ -361,8 +361,14 @@ function readAgentRecord(record: unknown): SoloCrewAgentRecord | null {
 	if (provider !== null && typeof provider !== 'string') return null;
 	const extraFolders = Array.isArray(record.extraFolders) ? record.extraFolders.filter(isAbsolutePathValue) : [];
 	// fork: a record without a harness, or with one this build doesn't know, is Claude Code's, as before; its
-	// conversations at once, when it runs through OpenAB, its harness's default unless in range.
-	const harness = isPlatform(record.harness) ? record.harness : 'claude';
+	// conversations at once, when it runs through OpenAB, its harness's default unless in range. One through
+	// OpenAB is read by its openAbHarness first (writeSoloCrewConfig): a build before agents through OpenAB keeps
+	// that field, which it doesn't know, while it writes `harness` as claude, so a save there loses nothing.
+	const {openAbHarness} = record;
+	const harness =
+		isPlatform(openAbHarness) && isOpenAbHarness(openAbHarness)
+			? openAbHarness
+			: (optional(record.harness, isPlatform) ?? 'claude');
 	return {
 		id,
 		name,
@@ -544,7 +550,13 @@ export async function writeSoloCrewConfig(paths: SoloCrewPaths, config: SoloCrew
 		...(claimed !== undefined && claimed.length > 0 && {claimed: recordsKept(claimed, onDisk.claimed)}),
 		// Files written before the rename call the Steward `sprite`.
 		steward: withFieldsKept(sprite, onDisk.steward ?? onDisk.sprite),
-		agents: recordsKept(agents, onDisk.agents),
+		// fork: an agent through OpenAB also has its harness under openAbHarness, on disk only, which a build before
+		// such agents keeps while it writes `harness` as claude (readAgentRecord). Any other agent's is undefined,
+		// so a stale one on disk isn't kept and JSON leaves the key out.
+		agents: recordsKept(
+			agents.map((agent) => ({...agent, openAbHarness: isOpenAbHarness(agent.harness) ? agent.harness : undefined})),
+			onDisk.agents,
+		),
 	};
 	const contents = `${JSON.stringify(written, null, '\t')}\n`;
 	await writeFileAtomically(paths.configFile, contents, 0o600);

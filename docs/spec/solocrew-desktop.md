@@ -893,8 +893,11 @@ there); and it answers its owner's direct messages too. For now it runs on this 
 
 - Records: an agent's `harness` is `claude`, `codex`, `grok` or `antigravity` (the config
   platforms, see Configs), and every one but `claude` runs through OpenAB; a record without it, or
-  with a value this build doesn't know, is `claude`, as before. `claudeConfig` keeps its name and
-  holds the agent's config for its harness: for an agent through OpenAB, one the app manages of that
+  with a value this build doesn't know, is `claude`, as before. An agent through OpenAB also has its
+  harness under `openAbHarness`, which a build before such agents keeps, as it doesn't know it, while
+  it writes `harness` as `claude`; this build reads `openAbHarness` first, so such a save loses
+  nothing. `claudeConfig` keeps its name and holds the agent's config for its harness: for an agent
+  through OpenAB, one the app manages of that
   platform on this Mac (`<SoloCrew folder>/harness/<platform>/<name>`). The platform's own folder
   (`~/.codex`, `~/.grok`, `~/.gemini`) isn't offered or accepted: an Antigravity agent there would
   use the account the Mac's keychain holds. `maxSessions` is how many conversations OpenAB runs at
@@ -929,9 +932,10 @@ there); and it answers its owner's direct messages too. For now it runs on this 
     `bunfig.toml`. It starts the Codex it carries directly, its Apple-silicon binary, which
     `CODEX_PATH` names, not through a second `bun`, which, without those flags, would load the main
     folder's `.env` files and `bunfig.toml`. That `bun` installs it (`bun add --exact`) in a folder
-    of its own, given a `package.json` first so `bun` never installs into one it finds above, and it
-    is kept once its `--version` answers and the Codex at that path runs; the user's `codex` only
-    signs a config in.
+    of its own, given a `package.json` first so `bun` never installs into one it finds above, and
+    that `bunfig.toml`, which also installs it flat (`linker = "hoisted"`) whatever the account's own
+    `bun` settings say, so the Codex binary is where `CODEX_PATH` names it. It is kept once its
+    `--version` answers and the Codex at that path runs; the user's `codex` only signs a config in.
   - The CLIs (`agy`, `grok`, `codex`) are the user's, found as Configs finds them. One missing fails
     the start with `missing-tools`, naming it, as a missing tmux does.
 - Starting: the same window machinery as a Claude agent's: a window in the `solocrew` session named

@@ -372,6 +372,8 @@ describe('installing the tools', () => {
 
 	it('installs codex-acp with bun into a folder of its own, once, with a bunfig of its own', async () => {
 		const paths = home();
+		// No .env loading, and a flat install whatever the account's own bunfig says.
+		const bunfig = 'env = false\n\n[install]\nlinker = "hoisted"\n';
 		// Plays bun: --config and --no-env-file come first, and as bun does it ends on a --config file that
 		// isn't there; `add` makes the package where it runs, with the Codex it carries, and the entry point
 		// answers --version, and `cli -V` only by running the Codex CODEX_PATH names, as codex-acp does.
@@ -410,7 +412,7 @@ describe('installing the tools', () => {
 		const current = path.join(paths.home, 'tools', 'codex-acp', 'current');
 		await expect(ensureCodexAcp(paths, bun, searchPath)).resolves.toBe(current);
 		expect(readFileSync(log, 'utf8')).toContain(`add --exact ${CODEX_ACP.name}@${CODEX_ACP.version}`);
-		expect(readFileSync(path.join(current, 'bunfig.toml'), 'utf8')).toBe('env = false\n');
+		expect(readFileSync(path.join(current, 'bunfig.toml'), 'utf8')).toBe(bunfig);
 		const adds = () =>
 			readFileSync(log, 'utf8')
 				.split('\n')
@@ -426,7 +428,7 @@ describe('installing the tools', () => {
 		rmSync(path.join(release, 'bunfig.toml'));
 		await ensureCodexAcp(paths, bun, searchPath);
 		expect(adds()).toBe(2);
-		expect(readFileSync(path.join(current, 'bunfig.toml'), 'utf8')).toBe('env = false\n');
+		expect(readFileSync(path.join(current, 'bunfig.toml'), 'utf8')).toBe(bunfig);
 	});
 });
 

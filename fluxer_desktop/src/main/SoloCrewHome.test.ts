@@ -471,6 +471,22 @@ describe('agents', () => {
 		expect((await readSoloCrewConfig(paths)).agents).toEqual([{...agent, ownerId: null}]);
 	});
 
+	it('still reads an agent through OpenAB as one after a build before them saves its harness as claude', async () => {
+		const paths = soloCrewPaths({SOLOCREW_HOME: root});
+		const config = {workspace: '/Users/someone/Work', claudeConfigs: [], sprite: null};
+		const codex: SoloCrewAgentRecord = {...made, harness: 'codex', maxSessions: 3, skipPermissions: true};
+		await writeSoloCrewConfig(paths, {...config, agents: [codex]});
+		const raw = JSON.parse(await readFile(paths.configFile, 'utf8'));
+		expect(raw.agents).toEqual([{...codex, openAbHarness: 'codex'}]);
+		// As a build before them saves it: its harness as claude, the fields it doesn't know kept.
+		await writeFile(paths.configFile, JSON.stringify({...raw, agents: [{...raw.agents[0], harness: 'claude'}]}));
+		expect((await readSoloCrewConfig(paths)).agents).toEqual([codex]);
+		// A Claude agent saved over it drops the key, so it reads back as Claude Code's.
+		await writeSoloCrewConfig(paths, {...config, agents: [made]});
+		expect(JSON.parse(await readFile(paths.configFile, 'utf8')).agents[0]).not.toHaveProperty('openAbHarness');
+		expect((await readSoloCrewConfig(paths)).agents).toEqual([made]);
+	});
+
 	it('keeps each agent’s .env and access.json in a state folder of its own, readable by the owner only', async () => {
 		const paths = soloCrewPaths({SOLOCREW_HOME: root});
 		const dir = agentStateDir(paths, AGENT);

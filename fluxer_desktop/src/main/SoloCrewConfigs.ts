@@ -1039,7 +1039,10 @@ export async function applyBeforeStart(
 	// folders picked from are made from the same SoloCrew folder as the start's path (config.workspace here,
 	// $HOME/SoloCrew there), so only the case of the last part can differ: the start may have the path as it
 	// is offered, harness/claude/steward, for a folder spelled Steward there.
-	if (name !== null) logApplied(await applyOn(tools, paths, device, config, atFolder(claudeConfig)));
+	// fork: an agent through OpenAB's start already checked its config by its path as the disk spells it
+	// (managedFolders), so by that path exactly: on a volume where case counts, Writer's alone, not writer's too.
+	const pick = platform === 'claude' ? atFolder(claudeConfig) : atFolderAsSpelled(claudeConfig);
+	if (name !== null) logApplied(await applyOn(tools, paths, device, config, pick));
 }
 
 /**

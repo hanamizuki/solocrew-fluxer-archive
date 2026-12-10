@@ -90,6 +90,13 @@ const CODEX_BINARY = [
 ];
 /** The bunfig.toml installed with codex-acp, which bun reads in place of the main folder's (codexAcpArgs). */
 const BUNFIG_FILE = 'bunfig.toml';
+/**
+ * What it holds: no .env loading, and a flat install, which `bun add` reads from it too, over the account's own
+ * bunfig: one with `linker = "isolated"` would leave the Codex binary out of the top of node_modules, where
+ * CODEX_BINARY has it. A release whose bunfig.toml lacks that line is kept while its check passes, its Codex
+ * being there then.
+ */
+const BUNFIG_TEXT = 'env = false\n\n[install]\nlinker = "hoisted"\n';
 
 /** What each CLI is started with to speak ACP on its standard input and output. */
 const ACP_ARGS: Readonly<Record<Exclude<OpenAbHarness, 'codex'>, ReadonlyArray<string>>> = {
@@ -380,9 +387,10 @@ export async function ensureOpenAb(
 
 /**
  * codex-acp, pinned, into tools/codex-acp/ with `bun` (`bun add --exact` in a folder of its own, with a
- * bunfig.toml that loads no .env file), kept once it answers --version with that version and the Codex it
- * carries runs, at the path the agent's CODEX_PATH names, each run as the agent's (codexAcpArgs), so a release
- * without its bunfig.toml or that Codex is installed again. Returns the folder it is in, through `current`.
+ * bunfig.toml that loads no .env file and installs flat, BUNFIG_TEXT), kept once it answers --version with that
+ * version and the Codex it carries runs, at the path the agent's CODEX_PATH names, each run as the agent's
+ * (codexAcpArgs), so a release without its bunfig.toml or that Codex is installed again. Returns the folder it
+ * is in, through `current`.
  */
 export async function ensureCodexAcp(paths: SoloCrewPaths, bun: string, searchPath: string): Promise<string> {
 	const env = {...accountEnvironment(), PATH: searchPath};
@@ -398,7 +406,7 @@ export async function ensureCodexAcp(paths: SoloCrewPaths, bun: string, searchPa
 	const current = await ensureTool(paths, 'codex-acp', CODEX_ACP.version, runs, async (scratch) => {
 		// A package.json of its own, so bun installs here, never into one it would find above (the home folder's).
 		await fs.writeFile(path.join(scratch, 'package.json'), '{"private": true}\n', {mode: 0o600});
-		await fs.writeFile(path.join(scratch, BUNFIG_FILE), 'env = false\n', {mode: 0o600});
+		await fs.writeFile(path.join(scratch, BUNFIG_FILE), BUNFIG_TEXT, {mode: 0o600});
 		const added = await run(bun, ['add', '--exact', `${CODEX_ACP.name}@${CODEX_ACP.version}`], env, 300_000, scratch);
 		if (added.code !== 0)
 			throw new Error(`Couldn’t install codex-acp ${CODEX_ACP.version} (bun ${added.code ?? 'timed out'})`);
