@@ -3063,7 +3063,7 @@ Back.
     ends, as an apply writes them too, and drops what an add's apply had said of those Macs; a change of the list
     that ends reads the configs the page lists then, a Mac listed meanwhile too. What the list holds and its
     problems come from the readings of the configs the page lists now. Add a connector, under the Macs, waits
-    for the paired devices to be known, each Mac's configs to be listed and each config's first reading (an add
+    for each Mac's configs to be listed and each config's first reading (an add
     is checked against the list as read and the addresses its configs reach as last read),
     then puts a page in the section's place, with Back: From the list, the catalog by category (coding,
     monitoring, docs and tasks, design, sales and support, mail and meetings), each with its name and line, one on
@@ -3208,7 +3208,7 @@ as Figma lets only known clients like Claude Code sign in. Only Claude Code's us
   or a program's arg that looks like it holds a secret outside its keys is refused the same way: a password
   in an address, a UUID, or a run of 20 or more letters and digits with both (an API key, a token in a
   path); a heuristic, which a short password or a token without digits passes. A program's `command` that
-  is an address (`https://…`, spaces before it too, as a `claude mcp add` line without `-t http` reads one)
+  is an address (`https://…` or `https:…`, spaces before it too, as a `claude mcp add` line without `-t http` reads one)
   is refused, as the address would be kept whole. A header's or variable's name that isn't one, or that
   looks like a secret, is never quoted in a problem (it may be a whole header or a value put in its place),
   and a server's setting is named in a refusal of a pasted entry or an adoption only when it is a plain name. The file is read

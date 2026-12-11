@@ -216,7 +216,7 @@ export function readConnector(raw: unknown): Connector | string {
 		}
 		// A claude mcp add line without -t http reads an address as a program, as Claude Code does: kept as one, the
 		// address would go into the list whole, a key in it too, which looksSecret refuses in an address.
-		if (/^\s*[a-z][a-z0-9+.-]*:\/\//i.test(command)) {
+		if (/^\s*(?:https?:|[a-z][a-z0-9+.-]*:\/\/)/i.test(command)) {
 			return `${name}: its command is an address: a server reached by its address has the transport http or sse`;
 		}
 		const words = args ?? [];

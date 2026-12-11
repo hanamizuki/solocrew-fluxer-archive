@@ -378,6 +378,10 @@ describe('reading what is added', () => {
 		expect(parsed('claude mcp add db -- npx -y db-mcp postgresql://readonly:pass@db.example.com/x')).toMatch(
 			/an arg holds/,
 		);
+		// An address as a command, written as a URL parser still reads it too.
+		expect(parsed(JSON.stringify({x: {command: 'https:/mcp.example.com/mcp?token=abc'}}))).toMatch(
+			/its command is an address/,
+		);
 		// A key in a setting's name's place, not quoted.
 		const misplaced = parsed(
 			JSON.stringify({x: {type: 'http', url: 'https://x.example.com/mcp', oauth: {}, 'Basic dXNlcjpwYXNz': 1}}),

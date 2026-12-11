@@ -288,8 +288,6 @@ interface Listings {
 	readonly workspace: string | null;
 	/** This Mac, then each paired device. */
 	readonly macs: ReadonlyArray<SoloCrewDevice>;
-	/** Whether the paired devices are known yet: until then, `macs` is This Mac alone. */
-	readonly devicesKnown: boolean;
 	readonly label: (device: SoloCrewDevice) => string;
 	/** Each Mac's configs: undefined until they are first read; a Mac read again shows its earlier ones meanwhile. */
 	readonly listings: ReadonlyMap<SoloCrewDevice, SoloCrewConfigs>;
@@ -446,7 +444,6 @@ export function ConfigsPage({
 		desktop,
 		workspace,
 		macs: [THIS_MAC, ...(devices ?? []).map((device) => device.id)],
-		devicesKnown: devices !== null,
 		label: (device) => deviceLabel(i18n, devices, device),
 		listings,
 		reading,
@@ -789,21 +786,8 @@ interface NamedConfigPageProps extends Listings {
  * and skills need, then the instructions, the skills and who uses it.
  */
 const NamedConfigPage = observer(function NamedConfigPage(props: NamedConfigPageProps) {
-	const {
-		desktop,
-		workspace,
-		name,
-		macs,
-		devicesKnown,
-		label,
-		listings,
-		reading,
-		checks,
-		onRelist,
-		onApplied,
-		onBack,
-		onEditShared,
-	} = props;
+	const {desktop, workspace, name, macs, label, listings, reading, checks, onRelist, onApplied, onBack, onEditShared} =
+		props;
 	const {i18n} = useLingui();
 	const page = namedConfig(
 		name,
@@ -1009,8 +993,8 @@ const NamedConfigPage = observer(function NamedConfigPage(props: NamedConfigPage
 						onApply: (device) => void apply(device, false),
 						applying,
 						applied,
-						// Until each paired device is known and listed, an add can't be checked against what it reaches.
-						listing: !devicesKnown || macs.some((device) => reading.has(device) || !listings.has(device)),
+						// Until each Mac is listed, an add can't be checked against what its configs reach.
+						listing: macs.some((device) => reading.has(device) || !listings.has(device)),
 						// A change of the list applies on every Mac: a Configs tab that opens before it ends reads each again.
 						track: (change) => {
 							for (const device of macs) void track(device, change, () => ({}));
