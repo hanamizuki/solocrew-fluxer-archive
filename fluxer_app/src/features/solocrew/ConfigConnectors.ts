@@ -99,8 +99,8 @@ export function connectorRows(answer: Listed): Array<ConnectorRow> {
 			adopt: managed && server.source === 'user',
 		};
 	});
+	// One written there that Claude Code didn't list has its line too, for its Remove.
 	for (const entry of entries.values()) {
-		if (entry.state === 'written') continue;
 		rows.push({
 			server: null,
 			name: entry.name,
@@ -109,7 +109,7 @@ export function connectorRows(answer: Listed): Array<ConnectorRow> {
 			host: shownHost(entry.host),
 			status: null,
 			reason: null,
-			entry: entry.state,
+			entry: entry.state === 'written' ? null : entry.state,
 			remove: entry.name,
 			signIn: false,
 			adopt: false,
@@ -227,12 +227,6 @@ export class ConfigConnectors {
 			{paste: false, runs: false, attempts: false, closed: false, desktop: false},
 			{autoBind: true, deep: false},
 		);
-	}
-
-	/** Whether the config on that Mac was read, or is being read. */
-	known(device: SoloCrewDevice, path: string): boolean {
-		const key = checkKey(device, path);
-		return this.readings.has(key) || this.reading.has(key);
 	}
 
 	/** Reads a config's connectors on its Mac (again). */

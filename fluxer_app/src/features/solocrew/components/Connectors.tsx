@@ -163,8 +163,12 @@ export const ConnectorsSection = observer(function ConnectorsSection({
 	const shown = useRef(true);
 	// Each config once it is listed: a Mac read later joins in when its configs are.
 	const keys = configs.map(({device, path}) => checkKey(device, path)).join('\n');
+	// Read again too when it comes back to the page (its Mac back in reach): what was read before may be old.
+	const shownKeys = useRef(new Set<string>());
 	useEffect(() => {
-		for (const {device, path} of configs) if (!store.known(device, path)) void store.read(device, path);
+		for (const {device, path} of configs)
+			if (!shownKeys.current.has(checkKey(device, path))) void store.read(device, path);
+		shownKeys.current = new Set(keys.split('\n'));
 	}, [store, keys]);
 	// Leaving the page (another page, tab, or settings closed) cancels a sign-in that still waits.
 	useEffect(() => {

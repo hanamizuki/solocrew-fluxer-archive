@@ -3026,7 +3026,8 @@ Back.
   - Connectors (see Connectors), under Skills, once a Claude config of that name is there on a Mac (without one,
     nothing could show what an add saved): for each Mac's Claude config of that name that is there (one
     listed before its folder is gets them at its first apply), the servers Claude Code reaches there, from
-    `connectors`, each Mac read on its own when the page lists it, Checking… until it answers, or why it couldn't
+    `connectors`, each Mac read on its own when the page lists it (again when it lists it after it didn't, its Mac
+    back in reach), Checking… until it answers, or why it couldn't
     be read, with Check again, which a Mac read again keeps busy while its earlier servers stay shown. Each
     server shows its name (a plugin's server without `plugin:<plugin>:`, a claude.ai connector's own), where it
     comes from (SoloCrew, Yours, Plugin <name>, claude.ai), its host (an `https` server's host alone, a local
@@ -3037,7 +3038,7 @@ Back.
     while the list has no problem (one it can't read, or that skips an entry, may keep a server). Servers and
     entries are joined by Claude Code's names, exactly (`FIGMA` and `figma` are two servers there); an entry
     whose name a server of the user's own has there has a line of its own, which says SoloCrew left that
-    server as it is. What of the list was skipped, or that it can't be read, is said once. The page never shows
+    server as it is, and so does one written there that Claude Code doesn't list, for its Remove. What of the list was skipped, or that it can't be read, is said once. The page never shows
     a server's or an entry's whole address, a header or a variable's value. Then, on each server's line:
     - Sign in, for one that needs it, whatever its source, starts Claude Code's sign-in (`startConnectorLogin`)
       and opens its address in the browser (`openConnectorLogin`: the page never shows or opens it itself), then
@@ -3204,13 +3205,15 @@ as Figma lets only known clients like Claude Code sign in. Only Claude Code's us
   environment, where an agent's start puts the keys the user set (see Keys), and around the keys
   at most 24 characters of letters, spaces and `:=,;._-` (`Bearer ${TOKEN}`, `${USER}:${PASS}`); any other
   value is refused, saying it needs a key. Claude Code fills keys in addresses and args too, so an address,
-  a program's command or an arg that looks like it holds a secret outside its keys is refused the same way: a password
+  a program's arg, or a word after its `command`'s first (a whole invocation put in `command`; its path alone
+  isn't checked, as a Nix store path holds a hash), that looks like it holds a secret outside its keys is
+  refused the same way: a password
   in an address, a UUID, or a run of 20 or more letters and digits with both (an API key, a token in a
   path); a heuristic, which a short password or a token without digits passes. A program's `command` that
   is an address (`https://…`, spaces before it too, as a `claude mcp add` line without `-t http` reads one)
   is refused, as the address would be kept whole. A header's or variable's name that isn't one, or that
   looks like a secret, is never quoted in a problem (it may be a whole header or a value put in its place),
-  nor is a server's setting that looks like one in a refusal of a pasted entry or an adoption. The file is read
+  and a server's setting is named in a refusal of a pasted entry or an adoption only when it is a plain name. The file is read
   leniently: an entry that breaks a rule, or takes a name an earlier one has (that one skipped or not:
   the first entry by a name keeps it), is skipped and reported (a
   server the app wrote for an entry that breaks a rule stays as it is, and recorded, until the entry is

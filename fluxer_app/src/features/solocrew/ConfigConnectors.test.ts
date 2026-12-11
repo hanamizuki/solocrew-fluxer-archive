@@ -151,7 +151,7 @@ describe('a config’s connectors on its Mac', () => {
 					entry('notion', {state: 'missing'}),
 					entry('stripe', {state: 'missing', catalog: 'stripe'}),
 					entry('gone', {state: 'conflict'}),
-					// Written there, yet not listed by claude: nothing to say of it.
+					// Written there, yet not listed by claude: a line for its Remove.
 					entry('quiet'),
 				],
 			),
@@ -240,6 +240,16 @@ describe('a config’s connectors on its Mac', () => {
 					status: null,
 					entry: 'conflict',
 					remove: 'gone',
+					adopt: false,
+					signIn: false,
+				},
+				{
+					server: null,
+					name: 'quiet',
+					source: 'solocrew',
+					status: null,
+					entry: null,
+					remove: 'quiet',
 					adopt: false,
 					signIn: false,
 				},
@@ -430,9 +440,7 @@ describe('a config page’s connectors and sign-ins', () => {
 	it('keeps each config’s latest reading, the earlier one meanwhile, and none once the page is gone', async () => {
 		const mac = fakeMac();
 		const store = new ConfigConnectors(mac.desktop);
-		assert.strictEqual(store.known(STUDIO, CONFIG), false);
 		void store.read(STUDIO, CONFIG);
-		assert.strictEqual(store.known(STUDIO, CONFIG), true);
 		assert.ok(store.reading.has(KEY));
 		const first = listed([server('figma')], []);
 		mac.reads[0]?.resolve(first);

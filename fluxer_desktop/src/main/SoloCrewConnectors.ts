@@ -223,8 +223,9 @@ export function readConnector(raw: unknown): Connector | string {
 		if (!Array.isArray(words) || !words.every((word) => typeof word === 'string' && !word.includes('\0'))) {
 			return `${name}: its args aren’t a list of words`;
 		}
-		// A whole invocation put in `command` (`runner --token=…`) would keep its key in the list too.
-		if (looksSecret(command) || words.some(looksSecret)) {
+		// A whole invocation put in `command` (`runner --token=…`) would keep its key in the list too: the words after
+		// its first are checked as args are, not the program's own path (a Nix store path holds a hash).
+		if (command.trim().split(/\s+/).slice(1).some(looksSecret) || words.some(looksSecret)) {
 			return `${name}: its command or an arg holds what looks like a key of its own: write it as a key, \${NAME}`;
 		}
 		const problem = env === undefined ? null : keyedValues(env, VARIABLE_NAME, 'variable');
@@ -1420,8 +1421,10 @@ function fromClaudeEntry(name: string, entry: unknown): Record<string, unknown> 
 	const known = type === 'stdio' ? ['type', 'command', 'args', 'env'] : ['type', 'url', 'headers'];
 	const other = Object.keys(entry).filter((key) => !known.includes(key));
 	// Settings a list doesn't hold would be lost when the app writes the server again.
-	// One that looks like a secret may be a value put in a key's place (an adoption reads the config's file): unquoted.
-	const named = other.map((key) => (looksSecret(key) ? 'one that looks like a key' : key));
+	// Only a plain name is quoted: one read from the config's file (an adoption) may be a value put in a key's place.
+	const named = other.map((key) =>
+		/^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(key) && !looksSecret(key) ? key : 'one not named here',
+	);
 	if (other.length > 0) return `${name} has settings a connector doesn’t keep: ${named.join(', ').slice(0, 200)}`;
 	const {url, headers, command, args, env} = entry;
 	if (type === 'stdio') return {name, transport: 'stdio', command, args: args ?? [], ...(env !== undefined && {env})};

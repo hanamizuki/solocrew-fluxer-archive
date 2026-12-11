@@ -383,9 +383,12 @@ describe('reading what is added', () => {
 			/its command or an arg holds what looks like a key of its own/,
 		);
 		const misplaced = parsed(
-			JSON.stringify({x: {type: 'http', url: 'https://x.example.com/mcp', 'Bearer abc123def456ghi789jkl': 1}}),
+			JSON.stringify({x: {type: 'http', url: 'https://x.example.com/mcp', oauth: {}, 'Basic dXNlcjpwYXNz': 1}}),
 		);
-		expect(misplaced).toBe('x has settings a connector doesn’t keep: one that looks like a key');
+		expect(misplaced).toBe('x has settings a connector doesn’t keep: oauth, one not named here');
+		// A program's own path may hold a hash, as a Nix store path does.
+		const nix = '/nix/store/0c3i8hzr3w4s8d6x1qyl5vn6w2k8b0aa-mcp/bin/mcp';
+		expect(parsed(JSON.stringify({nixed: {command: nix}}))).toMatchObject({name: 'nixed', command: nix});
 		// Written as keys they pass: Claude Code fills them in, in addresses and args too.
 		const keyed = `https://mcp.tavily.com/mcp/?tavilyApiKey=${key('TAVILY_API_KEY')}`;
 		expect(parsed(keyed, 'tavily')).toMatchObject({url: keyed});
