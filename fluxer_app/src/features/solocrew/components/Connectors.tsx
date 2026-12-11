@@ -424,7 +424,8 @@ const MacConnectors = observer(function MacConnectors({
 							variant="secondary"
 							small
 							submitting={managed.applying === device}
-							disabled={managed.applying !== null && managed.applying !== device}
+							// A change of the list under way applies on every Mac itself, and says what it came to last.
+							disabled={held || (managed.applying !== null && managed.applying !== device)}
 							onClick={() => managed.onApply(device)}
 							data-flx="solocrew.connectors.mac-connectors.button.apply"
 						>

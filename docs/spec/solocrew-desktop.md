@@ -3056,7 +3056,7 @@ Back.
     - Remove, for SoloCrew's (a list entry), asks first, naming it and saying it goes from every config of that
       name on every Mac, one that can't be reached now losing it when SoloCrew next starts an agent that uses it
       there, then takes it off the list (`removeConnector`).
-    A change of the list runs one at a time and says what it came to: why it was refused, or each Mac whose apply
+    A change of the list runs one at a time, holding the lines' Apply meanwhile, and says what it came to: why it was refused, or each Mac whose apply
     didn't apply, out of reach or failed; once saved, its applies update the tab's configs as the page's other
     applies do, and every config is read again. Each of the page's other applies (Apply and Use SoloCrew's, and its
     instructions' Save, Apply again and Use SoloCrew's) reads the connectors of the Macs it ran on again once it
