@@ -223,8 +223,9 @@ export function readConnector(raw: unknown): Connector | string {
 		if (!Array.isArray(words) || !words.every((word) => typeof word === 'string' && !word.includes('\0'))) {
 			return `${name}: its args aren’t a list of words`;
 		}
-		if (words.some(looksSecret)) {
-			return `${name}: an arg holds what looks like a key of its own: write it as a key, \${NAME}`;
+		// A whole invocation put in `command` (`runner --token=…`) would keep its key in the list too.
+		if (looksSecret(command) || words.some(looksSecret)) {
+			return `${name}: its command or an arg holds what looks like a key of its own: write it as a key, \${NAME}`;
 		}
 		const problem = env === undefined ? null : keyedValues(env, VARIABLE_NAME, 'variable');
 		if (problem !== null) return `${name}: ${problem}`;
@@ -1419,7 +1420,9 @@ function fromClaudeEntry(name: string, entry: unknown): Record<string, unknown> 
 	const known = type === 'stdio' ? ['type', 'command', 'args', 'env'] : ['type', 'url', 'headers'];
 	const other = Object.keys(entry).filter((key) => !known.includes(key));
 	// Settings a list doesn't hold would be lost when the app writes the server again.
-	if (other.length > 0) return `${name} has settings a connector doesn’t keep: ${other.join(', ').slice(0, 200)}`;
+	// One that looks like a secret may be a value put in a key's place (an adoption reads the config's file): unquoted.
+	const named = other.map((key) => (looksSecret(key) ? 'one that looks like a key' : key));
+	if (other.length > 0) return `${name} has settings a connector doesn’t keep: ${named.join(', ').slice(0, 200)}`;
 	const {url, headers, command, args, env} = entry;
 	if (type === 'stdio') return {name, transport: 'stdio', command, args: args ?? [], ...(env !== undefined && {env})};
 	return {name, transport: type, url, ...(headers !== undefined && {headers})};

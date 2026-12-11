@@ -3203,13 +3203,14 @@ as Figma lets only known clients like Claude Code sign in. Only Claude Code's us
   capital letter, then up to 63 capital letters, digits and `_`), which Claude Code fills in from its
   environment, where an agent's start puts the keys the user set (see Keys), and around the keys
   at most 24 characters of letters, spaces and `:=,;._-` (`Bearer ${TOKEN}`, `${USER}:${PASS}`); any other
-  value is refused, saying it needs a key. Claude Code fills keys in addresses and args too, so an address
-  or a program's arg that looks like it holds a secret outside its keys is refused the same way: a password
+  value is refused, saying it needs a key. Claude Code fills keys in addresses and args too, so an address,
+  a program's command or an arg that looks like it holds a secret outside its keys is refused the same way: a password
   in an address, a UUID, or a run of 20 or more letters and digits with both (an API key, a token in a
   path); a heuristic, which a short password or a token without digits passes. A program's `command` that
   is an address (`https://…`, spaces before it too, as a `claude mcp add` line without `-t http` reads one)
   is refused, as the address would be kept whole. A header's or variable's name that isn't one, or that
-  looks like a secret, is never quoted in a problem (it may be a whole header or a value put in its place). The file is read
+  looks like a secret, is never quoted in a problem (it may be a whole header or a value put in its place),
+  nor is a server's setting that looks like one in a refusal of a pasted entry or an adoption. The file is read
   leniently: an entry that breaks a rule, or takes a name an earlier one has (that one skipped or not:
   the first entry by a name keeps it), is skipped and reported (a
   server the app wrote for an entry that breaks a rule stays as it is, and recorded, until the entry is

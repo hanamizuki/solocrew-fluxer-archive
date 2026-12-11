@@ -378,6 +378,14 @@ describe('reading what is added', () => {
 		expect(parsed('claude mcp add db -- npx -y db-mcp postgresql://readonly:pass@db.example.com/x')).toMatch(
 			/an arg holds/,
 		);
+		// A whole invocation in `command`, and a key in a setting's name's place, neither kept nor quoted.
+		expect(parsed(JSON.stringify({run: {command: 'runner --token=abc123def456ghi789jkl'}}))).toMatch(
+			/its command or an arg holds what looks like a key of its own/,
+		);
+		const misplaced = parsed(
+			JSON.stringify({x: {type: 'http', url: 'https://x.example.com/mcp', 'Bearer abc123def456ghi789jkl': 1}}),
+		);
+		expect(misplaced).toBe('x has settings a connector doesn’t keep: one that looks like a key');
 		// Written as keys they pass: Claude Code fills them in, in addresses and args too.
 		const keyed = `https://mcp.tavily.com/mcp/?tavilyApiKey=${key('TAVILY_API_KEY')}`;
 		expect(parsed(keyed, 'tavily')).toMatchObject({url: keyed});
