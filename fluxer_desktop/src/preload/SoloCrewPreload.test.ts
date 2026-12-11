@@ -211,6 +211,7 @@ describe('createSoloCrewPreloadAPI', () => {
 		await api?.connectors(id, config);
 		await api?.addConnector('builder', {catalog: 'datadog', variable: 'datadoghq.eu'});
 		await api?.addConnector('builder', {text: 'https://mcp.example.com/mcp', name: 'example'});
+		await api?.previewConnector('builder', {text: 'claude mcp add --transport http linear https://mcp.linear.app/mcp'});
 		await api?.removeConnector('builder', 'figma');
 		await api?.adoptConnector('local', config, 'linear');
 		await api?.startConnectorLogin(id, config, 'figma');
@@ -222,6 +223,11 @@ describe('createSoloCrewPreloadAPI', () => {
 			[SOLOCREW_CHANNELS.connectors, id, config],
 			[SOLOCREW_CHANNELS.addConnector, 'builder', {catalog: 'datadog', variable: 'datadoghq.eu'}],
 			[SOLOCREW_CHANNELS.addConnector, 'builder', {text: 'https://mcp.example.com/mcp', name: 'example'}],
+			[
+				SOLOCREW_CHANNELS.previewConnector,
+				'builder',
+				{text: 'claude mcp add --transport http linear https://mcp.linear.app/mcp'},
+			],
 			[SOLOCREW_CHANNELS.removeConnector, 'builder', 'figma'],
 			// Three values go as one record.
 			[SOLOCREW_CHANNELS.adoptConnector, {device: 'local', config, server: 'linear'}],

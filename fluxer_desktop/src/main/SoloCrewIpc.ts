@@ -58,6 +58,7 @@ import {
 	loginUrl,
 	managedNameThere,
 	pasteLogin,
+	previewConnector,
 	readConnectorInput,
 	removeConnector,
 	startLoginHere,
@@ -1851,6 +1852,8 @@ function registerConnectorHandlers(): void {
 		},
 		false,
 	);
+	// This Mac's and its paired devices' ids: a config of the name on one of them reaching an address already refuses it.
+	const macsOf = (config: SoloCrewConfig) => [THIS_MAC, ...(config.devices ?? []).map((device) => device.id)];
 	handle(
 		SOLOCREW_CHANNELS.addConnector,
 		async (_event, value, input) => {
@@ -1858,8 +1861,18 @@ function registerConnectorHandlers(): void {
 			const asked = readConnectorInput(input);
 			const paths = soloCrewPaths();
 			const config = await readSoloCrewConfig(paths);
-			const macs = [THIS_MAC, ...(config.devices ?? []).map((device) => device.id)];
-			return addConnector(config.workspace, value, asked, applyName(paths, config), macs);
+			return addConnector(config.workspace, value, asked, applyName(paths, config), macsOf(config));
+		},
+		false,
+	);
+	// What the window shows of a pasted server before Add: it reads the list and writes nothing.
+	handle(
+		SOLOCREW_CHANNELS.previewConnector,
+		async (_event, value, input) => {
+			if (!isConfigName(value)) throw new Error('Invalid config name');
+			const asked = readConnectorInput(input);
+			const config = await readSoloCrewConfig(soloCrewPaths());
+			return previewConnector(config.workspace, value, asked, macsOf(config));
 		},
 		false,
 	);

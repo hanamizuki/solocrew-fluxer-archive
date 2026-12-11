@@ -42,6 +42,7 @@ import {
 	parseMcpList,
 	pasteLogin,
 	planConnectors,
+	previewConnector,
 	readAuthorization,
 	readConnectorInput,
 	readList,
@@ -377,6 +378,18 @@ describe('reading what is added', () => {
 		expect(parsed('claude mcp add db -- npx -y db-mcp postgresql://readonly:pass@db.example.com/x')).toMatch(
 			/an arg holds/,
 		);
+		// An address as a command, written as a URL parser still reads it too.
+		expect(parsed(JSON.stringify({x: {command: 'https:/mcp.example.com/mcp?token=abc'}}))).toMatch(
+			/its command is an address/,
+		);
+		// A key in a setting's name's place, not quoted.
+		const misplaced = parsed(
+			JSON.stringify({x: {type: 'http', url: 'https://x.example.com/mcp', oauth: {}, 'Basic dXNlcjpwYXNz': 1}}),
+		);
+		expect(misplaced).toBe('x has settings a connector doesn’t keep: oauth, one not named here');
+		// A program's own path may hold a hash, as a Nix store path does.
+		const nix = '/nix/store/0c3i8hzr3w4s8d6x1qyl5vn6w2k8b0aa-mcp/bin/mcp';
+		expect(parsed(JSON.stringify({nixed: {command: nix}}))).toMatchObject({name: 'nixed', command: nix});
 		// Written as keys they pass: Claude Code fills them in, in addresses and args too.
 		const keyed = `https://mcp.tavily.com/mcp/?tavilyApiKey=${key('TAVILY_API_KEY')}`;
 		expect(parsed(keyed, 'tavily')).toMatchObject({url: keyed});
@@ -520,6 +533,16 @@ describe('the list', () => {
 			{name: 'FIGMA', transport: 'http', url: 'https://other.example.com'},
 			{name: 'socket', transport: 'ws', url: 'wss://x.example.com'},
 			'not an entry',
+			// A whole header as a name, and an address as a program's command: neither quoted, nor kept.
+			{
+				name: 'wrongheader',
+				transport: 'http',
+				url: SENTRY.url,
+				headers: {'Authorization: Bearer abc123def456ghi789jkl': 'x'},
+			},
+			{name: 'urlcommand', transport: 'stdio', command: ' https://mcp.example.com/mcp?token=abc123def456ghi789jkl'},
+			// A token as a header's name.
+			{name: 'tokenheader', transport: 'http', url: SENTRY.url, headers: {'sk-proj-abc123def456ghi789jkl': 'literal'}},
 		];
 		const read = readList(JSON.stringify({version: 1, owner: 'kept', connectors: entries}));
 		expect(read?.connectors.map((each) => each.name)).toEqual(['figma']);
@@ -531,9 +554,12 @@ describe('the list', () => {
 			'Connector 6: another has the name FIGMA',
 			'Connector 7: socket: its transport is http, sse or stdio',
 			'Connector 8: isn’t an entry',
+			'Connector 9: wrongheader: one of its headers has a name that isn’t one',
+			'Connector 10: urlcommand: its command is an address: a server reached by its address has the transport http or sse',
+			`Connector 11: tokenheader: one of its headers holds a value of its own: it needs a key, written ${key('NAME')}`,
 		]);
 		// Skipped for what they hold, not their name: what the app wrote for them stays (planConnectors).
-		expect(read?.held).toEqual(['plain', 'leak', 'nocommand', 'socket']);
+		expect(read?.held).toEqual(['plain', 'leak', 'nocommand', 'socket', 'wrongheader', 'urlcommand', 'tokenheader']);
 		expect(read?.raw.owner).toBe('kept');
 		expect(read?.entries).toEqual(entries);
 		// The first entry by a name keeps it, skipped or not: a later one by it never replaces it, nor its hold.
@@ -1399,6 +1425,71 @@ describe('changing a list', () => {
 		await expect(addConnector(another, 'builder', {catalog: 'figma'}, apply, HERE)).resolves.toMatchObject({
 			outcome: 'saved',
 		});
+	});
+
+	it('previews what an add would add, refused as an add refuses it, with nothing written', async () => {
+		const file = list('preview', [FIGMA]);
+		const before = readFileSync(file, 'utf8');
+		const line = `claude mcp add --transport http sentry https://mcp.sentry.dev/mcp?org=one -H "Authorization: Bearer ${key('SENTRY_TOKEN')}"`;
+		// Its host and key names, never the whole address nor a header's value.
+		await expect(previewConnector(soloCrew, 'preview', {text: line}, HERE)).resolves.toEqual({
+			outcome: 'understood',
+			name: 'sentry',
+			transport: 'http',
+			host: 'https://mcp.sentry.dev',
+			keys: ['SENTRY_TOKEN'],
+		});
+		await expect(
+			previewConnector(soloCrew, 'preview', {text: JSON.stringify({files: claudeForm(FILES as Connector)})}, HERE),
+		).resolves.toEqual({outcome: 'understood', name: 'files', transport: 'stdio', host: 'npx', keys: ['FILES_KEY']});
+		// A name the list has, ignoring case, as an add says it.
+		await expect(
+			previewConnector(soloCrew, 'preview', {text: 'https://mcp.figma.com/mcp', name: 'FIGMA'}, HERE),
+		).resolves.toEqual({
+			outcome: 'refused',
+			reason: 'The list has FIGMA already',
+		});
+		await expect(
+			previewConnector(soloCrew, 'preview', {text: 'claude mcp add x -e K=literal -- npx x'}, HERE),
+		).resolves.toMatchObject({outcome: 'refused', reason: expect.stringMatching(/needs a key/)});
+		// A whole invocation put in `command` shows as its first word's file name.
+		await expect(
+			previewConnector(
+				soloCrew,
+				'preview',
+				{text: JSON.stringify({run: {command: '/opt/bin/runner --token=ab-cd'}})},
+				HERE,
+			),
+		).resolves.toEqual({outcome: 'understood', name: 'run', transport: 'stdio', host: 'runner', keys: []});
+		// An address left without -t http is no program, to be kept whole in the list.
+		const bare = await previewConnector(
+			soloCrew,
+			'preview',
+			{text: 'claude mcp add linear https://mcp.linear.app/mcp?token=abc123def456ghi789jkl'},
+			HERE,
+		);
+		expect(bare).toMatchObject({outcome: 'refused', reason: expect.stringMatching(/its command is an address/)});
+		expect(JSON.stringify(bare)).not.toContain('abc123');
+		// An address a config of that name reaches from a plugin, as last read.
+		const folder = config('preview');
+		writeFileSync(
+			path.join(folder, 'test-mcp-extra.json'),
+			JSON.stringify(['plugin:notion:notion: https://mcp.notion.com/mcp (HTTP) - ✔ Connected']),
+		);
+		await connectorsHere(paths, soloCrew, folder, 'preview');
+		await expect(previewConnector(soloCrew, 'preview', {catalog: 'notion'}, HERE)).resolves.toEqual({
+			outcome: 'refused',
+			reason: 'A config named preview reaches that server already, from the plugin notion',
+		});
+		writeFileSync(file, 'not json');
+		await expect(previewConnector(soloCrew, 'preview', {catalog: 'context7'}, HERE)).resolves.toEqual({
+			outcome: 'refused',
+			reason: 'configs/preview/connectors.json isn’t a list SoloCrew can read; fix it or take it away first',
+		});
+		writeFileSync(file, before);
+		await previewConnector(soloCrew, 'preview', {catalog: 'context7'}, HERE);
+		expect(readFileSync(file, 'utf8')).toBe(before);
+		expect(applied).toEqual([]);
 	});
 
 	it('lets SoloCrew manage a server of the user’s own: into the list as it is, then recorded as the app’s', async () => {

@@ -1724,8 +1724,8 @@ msgstr "小精靈 {name}（{mac}）"
 
 #. On the page of a config SoloCrew doesn’t manage on the Configs tab, such as ~/.claude. Keep harness/ as it is: it is a folder’s name.
 #: src/features/solocrew/SoloCrewMessages.ts
-msgid "SoloCrew doesn’t change files in this folder: only the configs in the SoloCrew folder’s harness/ share instructions and skills."
-msgstr "SoloCrew 不會更動這個資料夾裡的檔案：只有 SoloCrew 資料夾 harness/ 裡的設定檔會共用指示和技能。"
+msgid "SoloCrew doesn’t change files in this folder: only the configs in the SoloCrew folder’s harness/ share instructions, skills and connectors."
+msgstr "SoloCrew 不會更動這個資料夾裡的檔案：只有 SoloCrew 資料夾 harness/ 裡的設定檔會共用指示、技能和 Connector。"
 
 #. Title of the question asked before leaving a page of the Configs tab whose instructions have unsaved text.
 #: src/features/solocrew/SoloCrewMessages.ts
@@ -1781,6 +1781,365 @@ msgstr "在這台 Mac 新增 Claude 設定檔"
 #: src/features/solocrew/SoloCrewMessages.ts
 msgid "SoloCrew makes a folder of this name in harness/claude in the SoloCrew folder, a Claude config of its own, and chooses it. Then sign it in with the command shown."
 msgstr "SoloCrew 會在 SoloCrew 資料夾的 harness/claude 裡建立這個名稱的資料夾，當作獨立的 Claude 設定檔並選用它。接著用畫面上的指令登入。"
+
+#. Heading on a config’s page on the Configs tab of SoloCrew settings, above the MCP servers (connectors, such as Figma) its agents reach.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Connectors"
+msgstr "Connector"
+
+#. Under the Connectors heading on a config’s page on the Configs tab of SoloCrew settings. Claude Code is a product name; keep it as it is.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "The MCP servers its agents reach, such as Figma. Every Claude Code config of this name gets the same list, on every Mac, and Claude Code signs in to each itself."
+msgstr "agent 會用到的 MCP 伺服器，例如 Figma。每台 Mac 上同名的 Claude Code 設定檔都用同一份清單，登入則由 Claude Code 自己處理。"
+
+#. Shown on a config’s page on the Configs tab of SoloCrew settings when a Mac’s connectors couldn’t be read; Check again follows. {mac} is This Mac or a device’s name; {reason} is the error, in English.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Couldn’t read the connectors on {mac}: {reason}"
+msgstr "無法讀取 {mac} 上的 Connector：{reason}"
+
+#. Shown on a config’s page on the Configs tab of SoloCrew settings under a Mac whose config reaches no MCP server.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "No connectors yet."
+msgstr "還沒有 Connector。"
+
+#. Where a connector on a config’s page on the Configs tab of SoloCrew settings comes from: the user added it to this config themselves, not through SoloCrew.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Yours"
+msgstr "你自己加的"
+
+#. Where a connector on a config’s page on the Configs tab of SoloCrew settings comes from: a Claude Code plugin. {plugin} is the plugin’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Plugin {plugin}"
+msgstr "外掛 {plugin}"
+
+#. A connector’s state on a config’s page on the Configs tab of SoloCrew settings: Claude Code reaches it.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgctxt "solocrew-connector"
+msgid "Connected"
+msgstr "已連上"
+
+#. A connector’s state on a config’s page on the Configs tab of SoloCrew settings: Claude Code has to sign in to it first; a Sign in button follows.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Needs sign-in"
+msgstr "需要登入"
+
+#. A connector’s state on a config’s page on the Configs tab of SoloCrew settings: Claude Code couldn’t reach it. {reason} is why, in English.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgctxt "solocrew-connector"
+msgid "Failed: {reason}"
+msgstr "連不上：{reason}"
+
+#. A connector’s state on a config’s page on the Configs tab of SoloCrew settings: Claude Code couldn’t reach it, without saying why.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgctxt "solocrew-connector"
+msgid "Failed"
+msgstr "連不上"
+
+#. A connector’s state on a config’s page on the Configs tab of SoloCrew settings: a program Claude Code starts, which it checks only when an agent starts with this config.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Not checked: it’s checked when an agent starts with this config"
+msgstr "還沒檢查：有 agent 用這個設定檔啟動時才會檢查"
+
+#. A connector’s state on a config’s page on the Configs tab of SoloCrew settings: it waits for the user to approve it in Claude Code.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgctxt "solocrew-connector"
+msgid "Pending approval"
+msgstr "等待核准"
+
+#. A connector of SoloCrew’s list on a config’s page on the Configs tab of SoloCrew settings that isn’t in that Mac’s config yet; Apply, which writes it, follows. {mac} is This Mac or a device’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Not written into the config on {mac} yet"
+msgstr "還沒寫進 {mac} 上的設定檔"
+
+#. A connector of SoloCrew’s list on a config’s page on the Configs tab of SoloCrew settings whose name the user already gave a server of their own in that Mac’s config. {mac} is This Mac or a device’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "The config on {mac} has its own server by this name, which SoloCrew left as it is"
+msgstr "{mac} 上的設定檔已經有你自己加的同名伺服器，SoloCrew 沒有動它"
+
+#. A connector SoloCrew wrote into that Mac’s config and its list no longer has, on a config’s page on the Configs tab of SoloCrew settings; Apply, which removes it, follows. {mac} is This Mac or a device’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Taken off the list: Apply removes it from the config on {mac}"
+msgstr "已經從清單拿掉：按「套用」就會把它從 {mac} 上的設定檔移除"
+
+#. Button on a config’s page on the Configs tab of SoloCrew settings under a connector the user added to the config themselves: SoloCrew puts it on the config’s list, so every config of that name gets it.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Let SoloCrew manage"
+msgstr "改由 SoloCrew 管"
+
+#. In the question asked before a connector comes off a config’s list. {config} is the config’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "It goes from every config named {config}, on every Mac. A Mac that can’t be reached now loses it when SoloCrew next starts an agent that uses that config there."
+msgstr "它會從每台 Mac 上名為 {config} 的設定檔移除。現在連不到的 Mac，會在 SoloCrew 下次在那裡啟動用這個設定檔的 agent 時移除。"
+
+#. Shown on a config’s page on the Configs tab of SoloCrew settings while a connector comes off its list and out of each config of that name. {name} is the connector’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Removing {name} from each config of this name…"
+msgstr "正在把 {name} 從每個同名的設定檔移除…"
+
+#. Shown on a config’s page on the Configs tab of SoloCrew settings after Let SoloCrew manage, while the connector goes onto the config’s list. {name} is the connector’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Putting {name} on SoloCrew’s list…"
+msgstr "正在把 {name} 加進 SoloCrew 的清單…"
+
+#. Shown on a config’s page on the Configs tab of SoloCrew settings when a connector couldn’t come off its list. {name} is the connector’s name; {reason} says why, in English.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Couldn’t remove {name}: {reason}"
+msgstr "無法移除 {name}：{reason}"
+
+#. Shown on a config’s page on the Configs tab of SoloCrew settings when Let SoloCrew manage was refused, say for a key written into the connector. {name} is the connector’s name; {reason} says why, in English.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "SoloCrew couldn’t take over {name}: {reason}"
+msgstr "SoloCrew 無法接管 {name}：{reason}"
+
+#. Shown on a config’s page on the Configs tab of SoloCrew settings after its connectors changed, for a Mac this one couldn’t reach. {mac} is that Mac’s name; {reason} is the error, in English.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Couldn’t reach {mac} ({reason}): its config gets the change when SoloCrew next starts an agent that uses it there."
+msgstr "連不到 {mac}（{reason}）：那裡的設定檔會在 SoloCrew 下次在那裡啟動用到它的 agent 時更新。"
+
+#. Shown on a config’s page on the Configs tab of SoloCrew settings after its connectors changed, when writing them into a Mac’s config failed. {mac} is This Mac or a device’s name; {reason} is the error, in English.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Couldn’t write the change into the config on {mac}: {reason}"
+msgstr "無法把這次的變更寫進 {mac} 上的設定檔：{reason}"
+
+#. Shown on a config’s page on the Configs tab of SoloCrew settings, one line each, for what of the config’s list of connectors SoloCrew skipped or couldn’t read. {problem} says what, in English.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "In the list: {problem}"
+msgstr "清單裡：{problem}"
+
+#. Button on a config’s page on the Configs tab of SoloCrew settings that opens adding a connector to the config’s list, and that page’s heading.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Add a connector"
+msgstr "新增 Connector"
+
+#. On the page that adds a connector to a config: choose one of the connectors SoloCrew offers.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "From the list"
+msgstr "從清單加"
+
+#. Shown on the page that adds a connector while it goes onto the config’s list and into each config of that name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Adding it and writing it into each config of this name…"
+msgstr "正在新增，並寫進每個同名的設定檔…"
+
+#. Shown on the page that adds a connector when it was refused, say for a name the list has already. {reason} says why, in English.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Couldn’t add it: {reason}"
+msgstr "無法新增：{reason}"
+
+#. A group of connectors on the page that adds one: for writing and running code.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Coding"
+msgstr "開發"
+
+#. A group of connectors on the page that adds one: errors, logs and analytics.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Monitoring"
+msgstr "監控"
+
+#. A group of connectors on the page that adds one: documents, notes and task lists.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Docs and tasks"
+msgstr "文件與任務"
+
+#. A group of connectors on the page that adds one: design tools.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Design"
+msgstr "設計"
+
+#. A group of connectors on the page that adds one: payments and customer support.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Sales and support"
+msgstr "銷售與客服"
+
+#. A group of connectors on the page that adds one: mail and meeting notes.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Mail and meetings"
+msgstr "郵件與會議"
+
+#. A connector on the page that adds one, which the config’s list has already. {line} says what it does.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "{line} (on the list already)"
+msgstr "{line}（已經在清單裡）"
+
+#. Above the sites a connector can be added at, such as Datadog’s US1 or EU, on the page that adds one. {name} is the vendor, such as Datadog.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Your {name} site"
+msgstr "你的 {name} 站點"
+
+#. Label of the field for a self-managed instance’s address, on the page that adds a connector. {name} is the vendor, such as GitLab.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "{name} address (optional)"
+msgstr "{name} 網址（選填）"
+
+#. Under the address field of a connector such as GitLab, on the page that adds one. {name} is the vendor; {host} is its own site, such as gitlab.com.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "For a self-managed or Dedicated {name}. Leave it empty for {host}."
+msgstr "自架或 Dedicated 的 {name} 才需要填；留空就是 {host}。"
+
+#. Under the address field of a connector such as GitLab when what is typed isn’t a host. {example} is an example host.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Give a host such as {example}, with its port if it needs one."
+msgstr "請填像 {example} 這樣的主機名稱，需要的話加上連接埠。"
+
+#. Label of the field on the page that adds a connector, where a server is pasted. Keep claude mcp add as it is: it is a command.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "A server’s address, its JSON entry, or a claude mcp add line"
+msgstr "伺服器的網址、JSON 設定，或一行 claude mcp add 指令"
+
+#. Under the field on the page that adds a connector, when what is pasted can’t be added, say for a key written into it. {reason} says why, in English.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "SoloCrew can’t add this: {reason}"
+msgstr "SoloCrew 無法新增這個：{reason}"
+
+#. On the page that adds a connector, what SoloCrew understood of the server pasted. {name} is its name; {transport} is HTTP or SSE; {host} is its address’s host.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Adds {name}, reached over {transport} at {host}."
+msgstr "會新增 {name}，透過 {transport} 連到 {host}。"
+
+#. On the page that adds a connector, what SoloCrew understood of the server pasted, one Claude Code runs as a program. {name} is its name; {command} is the program.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Adds {name}, a program Claude Code starts: {command}."
+msgstr "會新增 {name}，由 Claude Code 啟動的程式：{command}。"
+
+#. On the page that adds a connector, under what SoloCrew understood of the server pasted: the names of the keys it needs. {keys} is a list of names.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Keys it needs: {keys}"
+msgstr "需要的金鑰：{keys}"
+
+#. Shown on a config’s page on the Configs tab of SoloCrew settings after Sign in, while Claude Code gets ready. {server} is the connector’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Starting the sign-in to {server}…"
+msgstr "正在開始登入 {server}…"
+
+#. Shown on a config’s page on the Configs tab of SoloCrew settings while a connector’s sign-in waits for the browser; Cancel follows. {server} is the connector’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Finish signing in to {server} in your browser."
+msgstr "請在瀏覽器裡完成 {server} 的登入。"
+
+#. Shown on a config’s page while a connector’s sign-in for another Mac waits for the address the browser goes to after authorizing. {port} is a number; keep http://localhost: and /callback as they are.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "After you authorize, the browser goes to an address that starts with http://localhost:{port}/callback, whose page may not load, which is fine. Copy that whole address from the browser and paste it here."
+msgstr "授權之後，瀏覽器會跳到一個開頭是 http://localhost:{port}/callback 的網址，那個頁面打不開也沒關係。把整個網址從瀏覽器複製下來貼在這裡。"
+
+#. Label of the field where the address the browser goes to after authorizing is pasted, for a connector’s sign-in.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "The address after authorizing"
+msgstr "授權後的網址"
+
+#. Shown on a config’s page on the Configs tab of SoloCrew settings once a connector’s sign-in finished. {server} is the connector’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Signed in to {server}."
+msgstr "已登入 {server}。"
+
+#. Shown on a config’s page on the Configs tab of SoloCrew settings when a connector’s sign-in failed; Try again follows. {server} is the connector’s name; {reason} says why, in English.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Couldn’t sign in to {server}: {reason}"
+msgstr "無法登入 {server}：{reason}"
+
+#. Shown on a config’s page on the Configs tab of SoloCrew settings when a connector’s sign-in wasn’t finished in 10 minutes; Try again follows. {server} is the connector’s name.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Signing in to {server} took too long."
+msgstr "登入 {server} 花太久，已經逾時。"
+
+#. What the Vercel connector lets an agent do, under its name on the page that adds a connector to a config.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Check deployments and read their logs"
+msgstr "查看部署和它們的紀錄"
+
+#. What the Sentry connector lets an agent do, under its name on the page that adds a connector to a config.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Look into errors and the events behind them"
+msgstr "調查錯誤和背後的事件"
+
+#. What the Datadog connector lets an agent do, under its name on the page that adds a connector to a config.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Search logs, metrics and monitors"
+msgstr "搜尋紀錄、指標和監控"
+
+#. What the PostHog connector lets an agent do, under its name on the page that adds a connector to a config.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Query product analytics and feature flags"
+msgstr "查詢產品分析和功能旗標"
+
+#. What the Cloudflare connector lets an agent do, under its name on the page that adds a connector to a config.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Manage Workers, DNS and the rest of an account"
+msgstr "管理 Workers、DNS 和帳號裡的其他設定"
+
+#. What the Supabase connector lets an agent do, under its name on the page that adds a connector to a config.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Query databases and manage projects"
+msgstr "查詢資料庫、管理專案"
+
+#. What the Neon connector lets an agent do, under its name on the page that adds a connector to a config.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Run SQL and manage Postgres branches"
+msgstr "執行 SQL、管理 Postgres 分支"
+
+#. What the Netlify connector lets an agent do, under its name on the page that adds a connector to a config.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Deploy sites and check their builds"
+msgstr "部署網站、查看建置"
+
+#. What the GitLab connector lets an agent do, under its name on the page that adds a connector to a config.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Read and update issues and merge requests"
+msgstr "讀取和更新 issue 與 merge request"
+
+#. What the Context7 connector lets an agent do, under its name on the page that adds a connector to a config.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Current docs and examples for code libraries"
+msgstr "程式庫的最新文件和範例"
+
+#. What the Atlassian connector lets an agent do, under its name on the page that adds a connector to a config.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Jira issues and Confluence pages"
+msgstr "Jira 的 issue 和 Confluence 頁面"
+
+#. What the Notion connector lets an agent do, under its name on the page that adds a connector to a config.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Search, read and edit pages"
+msgstr "搜尋、閱讀和編輯頁面"
+
+#. What the Stripe connector lets an agent do, under its name on the page that adds a connector to a config.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Look up payments, customers and subscriptions"
+msgstr "查詢付款、客戶和訂閱"
+
+#. What the ClickUp connector lets an agent do, under its name on the page that adds a connector to a config.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Manage tasks, lists and docs"
+msgstr "管理任務、清單和文件"
+
+#. What the Airtable connector lets an agent do, under its name on the page that adds a connector to a config.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Query and edit bases, tables and records"
+msgstr "查詢和編輯 base、資料表和紀錄"
+
+#. What the Todoist connector lets an agent do, under its name on the page that adds a connector to a config.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Add, sort and complete tasks"
+msgstr "新增、整理和完成任務"
+
+#. What the Zapier connector lets an agent do, under its name on the page that adds a connector to a config.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Run actions in the apps you set up in Zapier"
+msgstr "在你於 Zapier 設定好的 app 裡執行動作"
+
+#. What the Granola connector lets an agent do, under its name on the page that adds a connector to a config.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Search meeting notes and transcripts"
+msgstr "搜尋會議筆記和逐字稿"
+
+#. What the Intercom connector lets an agent do, under its name on the page that adds a connector to a config.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Search conversations, contacts and articles"
+msgstr "搜尋對話、聯絡人和文章"
+
+#. What the Figma connector lets an agent do, under its name on the page that adds a connector to a config.
+#: src/features/solocrew/SoloCrewMessages.ts
+msgid "Read designs, components and variables"
+msgstr "讀取設計、元件和變數"
 
 #. Explains the main folder field for an agent on another Mac; the folder’s full path follows. {device} is that Mac’s name; ~/SoloCrew/workspace/ is a path, keep it as it is.
 #: src/features/solocrew/SoloCrewMessages.ts

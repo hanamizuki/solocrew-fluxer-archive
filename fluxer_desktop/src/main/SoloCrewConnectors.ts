@@ -53,6 +53,7 @@ import {
 	type SoloCrewConnectorInput,
 	type SoloCrewConnectorLogin,
 	type SoloCrewConnectorLoginStatus,
+	type SoloCrewConnectorPreview,
 	type SoloCrewConnectorServer,
 	type SoloCrewConnectorSource,
 	type SoloCrewConnectorStatus,
@@ -156,11 +157,14 @@ function isServerUrl(value: unknown): value is string {
 function keyedValues(value: unknown, names: RegExp, what: string): string | null {
 	if (!isPlainRecord(value)) return `its ${what}s aren’t names with values`;
 	for (const [key, text] of Object.entries(value)) {
-		if (!names.test(key) || typeof text !== 'string')
-			return `the ${what} ${key.slice(0, 100)} isn’t a name with a value`;
+		// A name that isn't one, or looks like a secret, may be a whole header or a value put in its place: it is never
+		// quoted, as a list's problems reach the window.
+		if (!names.test(key)) return `one of its ${what}s has a name that isn’t one`;
+		const named = looksSecret(key) ? `one of its ${what}s` : `the ${what} ${key}`;
+		if (typeof text !== 'string') return `${named} isn’t a name with a value`;
 		const keys = text.match(REFERENCE) ?? [];
 		if (keys.length === 0 || !FIXED_TEXT.test(text.replace(REFERENCE, ''))) {
-			return `the ${what} ${key} holds a value of its own: it needs a key, written \${NAME}`;
+			return `${named} holds a value of its own: it needs a key, written \${NAME}`;
 		}
 	}
 	return null;
@@ -209,6 +213,11 @@ export function readConnector(raw: unknown): Connector | string {
 		if (url !== undefined || headers !== undefined) return `${name}: a program takes no address or headers`;
 		if (typeof command !== 'string' || command === '' || command.length > 1024 || hasControl(command)) {
 			return `${name}: needs the command that starts it`;
+		}
+		// A claude mcp add line without -t http reads an address as a program, as Claude Code does: kept as one, the
+		// address would go into the list whole, a key in it too, which looksSecret refuses in an address.
+		if (/^\s*(?:https?:|[a-z][a-z0-9+.-]*:\/\/)/i.test(command)) {
+			return `${name}: its command is an address: a server reached by its address has the transport http or sse`;
 		}
 		const words = args ?? [];
 		if (!Array.isArray(words) || !words.every((word) => typeof word === 'string' && !word.includes('\0'))) {
@@ -436,7 +445,9 @@ function originOf(url: string): string {
 }
 
 function hostOf(connector: Connector): string {
-	return connector.url === undefined ? path.basename(connector.command ?? '') : originOf(connector.url);
+	// A program's command's first word's file name, as a listed server's (parseMcpList): a whole invocation put in
+	// `command` never reaches the window whole.
+	return connector.url === undefined ? path.basename(connector.command?.split(' ')[0] ?? '') : originOf(connector.url);
 }
 
 /** JSON with every object's keys in order, so two forms of one server compare equal. */
@@ -1363,6 +1374,8 @@ export async function connectorsOnDevice(
 // --- Changing a list ---
 
 const refused = (reason: string): SoloCrewConnectorChange => ({outcome: 'refused', reason});
+// Why no change of a name's list is made while its file can't be read.
+const cantChange = (name: string) => `${unreadable(name)}; fix it or take it away first`;
 
 /** Applies the configs of a name (the IPC's apply on every Mac). */
 type Apply = (name: string) => Promise<ReadonlyArray<SoloCrewConfigApplied>>;
@@ -1380,7 +1393,7 @@ async function changeList(
 	recorded?: () => Promise<void>,
 ): Promise<SoloCrewConnectorChange> {
 	const {list, revision} = await readListFile(soloCrewFolder, name);
-	if (list === null) return refused(`${unreadable(name)}; fix it or take it away first`);
+	if (list === null) return refused(cantChange(name));
 	const entries = edit(list);
 	if (typeof entries === 'string') return refused(entries);
 	const raw = {...list.raw, version: list.raw.version ?? 1, connectors: entries};
@@ -1408,7 +1421,11 @@ function fromClaudeEntry(name: string, entry: unknown): Record<string, unknown> 
 	const known = type === 'stdio' ? ['type', 'command', 'args', 'env'] : ['type', 'url', 'headers'];
 	const other = Object.keys(entry).filter((key) => !known.includes(key));
 	// Settings a list doesn't hold would be lost when the app writes the server again.
-	if (other.length > 0) return `${name} has settings a connector doesn’t keep: ${other.join(', ').slice(0, 200)}`;
+	// Only a plain name is quoted: one read from the config's file (an adoption) may be a value put in a key's place.
+	const named = other.map((key) =>
+		/^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(key) && !looksSecret(key) ? key : 'one not named here',
+	);
+	if (other.length > 0) return `${name} has settings a connector doesn’t keep: ${named.join(', ').slice(0, 200)}`;
 	const {url, headers, command, args, env} = entry;
 	if (type === 'stdio') return {name, transport: 'stdio', command, args: args ?? [], ...(env !== undefined && {env})};
 	return {name, transport: type, url, ...(headers !== undefined && {headers})};
@@ -1656,6 +1673,12 @@ function reachedAlready(
 	return null;
 }
 
+/** Why a connector added can't join a list as read: a name an entry has (one the list skips too), or too many keys. */
+function joinProblem(list: List, connector: Connector): string | null {
+	if (hasName(list, connector.name)) return `The list has ${connector.name} already`;
+	return overBudget([...list.connectors, connector]) ? TOO_MANY_KEYS : null;
+}
+
 /**
  * Adds a connector to a name's list, then applies the name's configs; refused as SoloCrewConnectorChange says.
  * `macs`: this Mac's and its paired devices' ids.
@@ -1675,13 +1698,38 @@ export function addConnector(
 		return changeList(
 			soloCrewFolder,
 			name,
-			(list) => {
-				if (hasName(list, connector.name)) return `The list has ${connector.name} already`;
-				return overBudget([...list.connectors, connector]) ? TOO_MANY_KEYS : [...list.entries, connector];
-			},
+			(list) => joinProblem(list, connector) ?? [...list.entries, connector],
 			apply,
 		);
 	});
+}
+
+/**
+ * What addConnector would add for `input`, refused as it refuses it and in the same order (what can't be read, an
+ * address a config of that name reaches already, a list that can't be read, then the list's own reasons), with
+ * nothing written: for the window to show before Add, so never the whole address or a value. Outside the list's
+ * turn: it only reads.
+ */
+export async function previewConnector(
+	soloCrewFolder: string,
+	name: string,
+	input: SoloCrewConnectorInput,
+	macs: ReadonlyArray<string>,
+): Promise<SoloCrewConnectorPreview> {
+	const connector = parseConnectorInput(input);
+	if (typeof connector === 'string') return {outcome: 'refused', reason: connector};
+	const {list} = await readListFile(soloCrewFolder, name);
+	const reason =
+		reachedAlready(soloCrewFolder, macs, name, connector) ??
+		(list === null ? cantChange(name) : joinProblem(list, connector));
+	if (reason !== null) return {outcome: 'refused', reason};
+	return {
+		outcome: 'understood',
+		name: connector.name,
+		transport: connector.transport,
+		host: hostOf(connector),
+		keys: keysOf(connector),
+	};
 }
 
 /** Takes a connector off a name's list, then applies the name's configs, so the app's server goes from each. */
