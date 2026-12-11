@@ -3059,9 +3059,11 @@ Back.
     didn't apply, out of reach or failed; once saved, its applies update the tab's configs as the page's other
     applies do, and every config is read again. Each of the page's other applies (Apply and Use SoloCrew's, and its
     instructions' Save, Apply again and Use SoloCrew's) reads the connectors of the Macs it ran on again once it
-    ends, as an apply writes them too, and drops what an add's apply had said of those Macs. Add a connector,
-    under the Macs, waits for each Mac's configs to be listed and each config's first reading (an add is checked
-    against the list as read and the addresses its configs reach as last read),
+    ends, as an apply writes them too, and drops what an add's apply had said of those Macs; a change of the list
+    that ends reads the configs the page lists then, a Mac listed meanwhile too. What the list holds and its
+    problems come from the readings of the configs the page lists now. Add a connector, under the Macs, waits
+    for the paired devices to be known, each Mac's configs to be listed and each config's first reading (an add
+    is checked against the list as read and the addresses its configs reach as last read),
     then puts a page in the section's place, with Back: From the list, the catalog by category (coding,
     monitoring, docs and tasks, design, sales and support, mail and meetings), each with its name and line, one on
     the list already not offered; Datadog's and Intercom's site picked from theirs (by name and domain), GitLab's
@@ -3204,7 +3206,10 @@ as Figma lets only known clients like Claude Code sign in. Only Claude Code's us
   value is refused, saying it needs a key. Claude Code fills keys in addresses and args too, so an address
   or a program's arg that looks like it holds a secret outside its keys is refused the same way: a password
   in an address, a UUID, or a run of 20 or more letters and digits with both (an API key, a token in a
-  path); a heuristic, which a short password or a token without digits passes. The file is read
+  path); a heuristic, which a short password or a token without digits passes. A program's `command` that
+  is an address (`https://…`, as a `claude mcp add` line without `-t http` reads one) is refused, as the
+  address would be kept whole. A header's or variable's name that isn't one is reported without being
+  quoted (it may be a whole header or a value put in its place). The file is read
   leniently: an entry that breaks a rule, or takes a name an earlier one has (that one skipped or not:
   the first entry by a name keeps it), is skipped and reported (a
   server the app wrote for an entry that breaks a rule stays as it is, and recorded, until the entry is

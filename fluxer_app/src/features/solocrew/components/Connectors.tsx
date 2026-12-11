@@ -175,9 +175,14 @@ export const ConnectorsSection = observer(function ConnectorsSection({
 			store.close();
 		};
 	}, [store]);
+	// The configs the page lists now: a change that ends later reads those, a Mac listed meanwhile too.
+	const configsNow = useRef(configs);
+	configsNow.current = configs;
 	const readAll = () => {
-		for (const {device, path} of configs) void store.read(device, path);
+		for (const {device, path} of configsNow.current) void store.read(device, path);
 	};
+	// The readings of those configs alone: one of a config gone from the page (its Mac's listing failed since) is stale.
+	const readings = configs.flatMap(({device, path}) => store.readings.get(checkKey(device, path)) ?? []);
 	const applied = managed?.applied;
 	useEffect(() => {
 		if (applied === undefined || applied.length === 0) return;
@@ -246,7 +251,7 @@ export const ConnectorsSection = observer(function ConnectorsSection({
 				<AddConnector
 					desktop={desktop}
 					managed={managed}
-					listed={listedNames(store.readings.values())}
+					listed={listedNames(readings)}
 					onBack={() => setAdding(false)}
 					onAdded={(applied) => {
 						if (!shown.current) return;
@@ -292,7 +297,7 @@ export const ConnectorsSection = observer(function ConnectorsSection({
 					data-flx="solocrew.connectors.connectors-section.mac-connectors"
 				/>
 			))}
-			{listProblems(store.readings.values()).map((problem) => (
+			{listProblems(readings).map((problem) => (
 				<p key={problem} className={styles.problem} data-flx="solocrew.connectors.connectors-section.problem">
 					{i18n._(M.CONNECTOR_LIST_PROBLEM_DESCRIPTOR, {problem})}
 				</p>

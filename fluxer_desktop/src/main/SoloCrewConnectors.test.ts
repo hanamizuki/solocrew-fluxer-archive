@@ -521,6 +521,14 @@ describe('the list', () => {
 			{name: 'FIGMA', transport: 'http', url: 'https://other.example.com'},
 			{name: 'socket', transport: 'ws', url: 'wss://x.example.com'},
 			'not an entry',
+			// A whole header as a name, and an address as a program's command: neither quoted, nor kept.
+			{
+				name: 'wrongheader',
+				transport: 'http',
+				url: SENTRY.url,
+				headers: {'Authorization: Bearer abc123def456ghi789jkl': 'x'},
+			},
+			{name: 'urlcommand', transport: 'stdio', command: 'https://mcp.example.com/mcp?token=abc123def456ghi789jkl'},
 		];
 		const read = readList(JSON.stringify({version: 1, owner: 'kept', connectors: entries}));
 		expect(read?.connectors.map((each) => each.name)).toEqual(['figma']);
@@ -532,9 +540,11 @@ describe('the list', () => {
 			'Connector 6: another has the name FIGMA',
 			'Connector 7: socket: its transport is http, sse or stdio',
 			'Connector 8: isn’t an entry',
+			'Connector 9: wrongheader: one of its headers has a name that isn’t one',
+			'Connector 10: urlcommand: its command is an address: a server reached by its address has the transport http or sse',
 		]);
 		// Skipped for what they hold, not their name: what the app wrote for them stays (planConnectors).
-		expect(read?.held).toEqual(['plain', 'leak', 'nocommand', 'socket']);
+		expect(read?.held).toEqual(['plain', 'leak', 'nocommand', 'socket', 'wrongheader', 'urlcommand']);
 		expect(read?.raw.owner).toBe('kept');
 		expect(read?.entries).toEqual(entries);
 		// The first entry by a name keeps it, skipped or not: a later one by it never replaces it, nor its hold.
@@ -1427,6 +1437,15 @@ describe('changing a list', () => {
 		await expect(
 			previewConnector(soloCrew, 'preview', {text: 'claude mcp add x -e K=literal -- npx x'}, HERE),
 		).resolves.toMatchObject({outcome: 'refused', reason: expect.stringMatching(/needs a key/)});
+		// An address left without -t http is no program, to be kept whole in the list.
+		const bare = await previewConnector(
+			soloCrew,
+			'preview',
+			{text: 'claude mcp add linear https://mcp.linear.app/mcp?token=abc123def456ghi789jkl'},
+			HERE,
+		);
+		expect(bare).toMatchObject({outcome: 'refused', reason: expect.stringMatching(/its command is an address/)});
+		expect(JSON.stringify(bare)).not.toContain('abc123');
 		// An address a config of that name reaches from a plugin, as last read.
 		const folder = config('preview');
 		writeFileSync(
