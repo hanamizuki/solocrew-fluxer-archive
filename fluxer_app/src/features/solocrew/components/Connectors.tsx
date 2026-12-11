@@ -168,7 +168,7 @@ export const ConnectorsSection = observer(function ConnectorsSection({
 	useEffect(() => {
 		for (const {device, path} of configs)
 			if (!shownKeys.current.has(checkKey(device, path))) void store.read(device, path);
-		shownKeys.current = new Set(keys.split('\n'));
+		shownKeys.current = new Set(configs.map(({device, path}) => checkKey(device, path)));
 	}, [store, keys]);
 	// Leaving the page (another page, tab, or settings closed) cancels a sign-in that still waits.
 	useEffect(() => {

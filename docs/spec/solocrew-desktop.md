@@ -3204,10 +3204,8 @@ as Figma lets only known clients like Claude Code sign in. Only Claude Code's us
   capital letter, then up to 63 capital letters, digits and `_`), which Claude Code fills in from its
   environment, where an agent's start puts the keys the user set (see Keys), and around the keys
   at most 24 characters of letters, spaces and `:=,;._-` (`Bearer ${TOKEN}`, `${USER}:${PASS}`); any other
-  value is refused, saying it needs a key. Claude Code fills keys in addresses and args too, so an address,
-  a program's arg, or a word after its `command`'s first (a whole invocation put in `command`; its path alone
-  isn't checked, as a Nix store path holds a hash), that looks like it holds a secret outside its keys is
-  refused the same way: a password
+  value is refused, saying it needs a key. Claude Code fills keys in addresses and args too, so an address
+  or a program's arg that looks like it holds a secret outside its keys is refused the same way: a password
   in an address, a UUID, or a run of 20 or more letters and digits with both (an API key, a token in a
   path); a heuristic, which a short password or a token without digits passes. A program's `command` that
   is an address (`https://…`, spaces before it too, as a `claude mcp add` line without `-t http` reads one)
@@ -3317,7 +3315,8 @@ as Figma lets only known clients like Claude Code sign in. Only Claude Code's us
   its `source` (`solocrew`: the app's, as above, in the list or taken off it and not yet removed there;
   `user`: a user-scope server of the user's own; `plugin`, with the plugin's name; `claude.ai`), its
   `transport`, its `host` (an http or sse
-  server's scheme and host alone, a program's command's file name alone: a whole address can hold a token,
+  server's scheme and host alone, a program's command's first word's file name alone, an entry's as a
+  listed server's: a whole address can hold a token,
   as one claude.ai connector's path does; the key values taken out of a reason below go out of all of
   claude's output before it is read, so a key claude filled into an address or a command never reaches a
   host either) and its `status` (`connected`, `needs-sign-in`, `failed` with the

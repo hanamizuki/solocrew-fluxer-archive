@@ -378,10 +378,7 @@ describe('reading what is added', () => {
 		expect(parsed('claude mcp add db -- npx -y db-mcp postgresql://readonly:pass@db.example.com/x')).toMatch(
 			/an arg holds/,
 		);
-		// A whole invocation in `command`, and a key in a setting's name's place, neither kept nor quoted.
-		expect(parsed(JSON.stringify({run: {command: 'runner --token=abc123def456ghi789jkl'}}))).toMatch(
-			/its command or an arg holds what looks like a key of its own/,
-		);
+		// A key in a setting's name's place, not quoted.
 		const misplaced = parsed(
 			JSON.stringify({x: {type: 'http', url: 'https://x.example.com/mcp', oauth: {}, 'Basic dXNlcjpwYXNz': 1}}),
 		);
@@ -1451,6 +1448,15 @@ describe('changing a list', () => {
 		await expect(
 			previewConnector(soloCrew, 'preview', {text: 'claude mcp add x -e K=literal -- npx x'}, HERE),
 		).resolves.toMatchObject({outcome: 'refused', reason: expect.stringMatching(/needs a key/)});
+		// A whole invocation put in `command` shows as its first word's file name.
+		await expect(
+			previewConnector(
+				soloCrew,
+				'preview',
+				{text: JSON.stringify({run: {command: '/opt/bin/runner --token=ab-cd'}})},
+				HERE,
+			),
+		).resolves.toEqual({outcome: 'understood', name: 'run', transport: 'stdio', host: 'runner', keys: []});
 		// An address left without -t http is no program, to be kept whole in the list.
 		const bare = await previewConnector(
 			soloCrew,

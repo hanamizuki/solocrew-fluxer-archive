@@ -223,10 +223,8 @@ export function readConnector(raw: unknown): Connector | string {
 		if (!Array.isArray(words) || !words.every((word) => typeof word === 'string' && !word.includes('\0'))) {
 			return `${name}: its args aren’t a list of words`;
 		}
-		// A whole invocation put in `command` (`runner --token=…`) would keep its key in the list too: the words after
-		// its first are checked as args are, not the program's own path (a Nix store path holds a hash).
-		if (command.trim().split(/\s+/).slice(1).some(looksSecret) || words.some(looksSecret)) {
-			return `${name}: its command or an arg holds what looks like a key of its own: write it as a key, \${NAME}`;
+		if (words.some(looksSecret)) {
+			return `${name}: an arg holds what looks like a key of its own: write it as a key, \${NAME}`;
 		}
 		const problem = env === undefined ? null : keyedValues(env, VARIABLE_NAME, 'variable');
 		if (problem !== null) return `${name}: ${problem}`;
@@ -447,7 +445,9 @@ function originOf(url: string): string {
 }
 
 function hostOf(connector: Connector): string {
-	return connector.url === undefined ? path.basename(connector.command ?? '') : originOf(connector.url);
+	// A program's command's first word's file name, as a listed server's (parseMcpList): a whole invocation put in
+	// `command` never reaches the window whole.
+	return connector.url === undefined ? path.basename(connector.command?.split(' ')[0] ?? '') : originOf(connector.url);
 }
 
 /** JSON with every object's keys in order, so two forms of one server compare equal. */
