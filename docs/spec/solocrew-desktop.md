@@ -3046,7 +3046,7 @@ Back.
       reads that config's connectors again and says so; failed says why, and taking too long says that, each with
       Try again. For a device whose redirect this Mac couldn't listen for (`needsPaste`), the page also asks for
       the address the browser goes to after authorizing (`http://localhost:<port>/callback…`, whose page may not
-      load), kept out of the page's DOM, and sends it (`pasteConnectorLogin`), saying why one isn't taken. One
+      load), in a field that keeps it out of the page's DOM attributes (`sensitive`, as a password field does), and sends it (`pasteConnectorLogin`), saying why one isn't taken. One
       sign-in at a time per config and Mac: one cancelled before it answered is cancelled once it does, and holds
       the config's Sign in until then. Leaving the page (Back, Edit shared, another tab, settings closed) cancels a
       sign-in still under way.
@@ -3207,9 +3207,9 @@ as Figma lets only known clients like Claude Code sign in. Only Claude Code's us
   or a program's arg that looks like it holds a secret outside its keys is refused the same way: a password
   in an address, a UUID, or a run of 20 or more letters and digits with both (an API key, a token in a
   path); a heuristic, which a short password or a token without digits passes. A program's `command` that
-  is an address (`https://…`, as a `claude mcp add` line without `-t http` reads one) is refused, as the
-  address would be kept whole. A header's or variable's name that isn't one is reported without being
-  quoted (it may be a whole header or a value put in its place). The file is read
+  is an address (`https://…`, spaces before it too, as a `claude mcp add` line without `-t http` reads one)
+  is refused, as the address would be kept whole. A header's or variable's name that isn't one, or that
+  looks like a secret, is never quoted in a problem (it may be a whole header or a value put in its place). The file is read
   leniently: an entry that breaks a rule, or takes a name an earlier one has (that one skipped or not:
   the first entry by a name keeps it), is skipped and reported (a
   server the app wrote for an entry that breaks a rule stays as it is, and recorded, until the entry is

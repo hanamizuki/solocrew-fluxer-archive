@@ -528,7 +528,9 @@ describe('the list', () => {
 				url: SENTRY.url,
 				headers: {'Authorization: Bearer abc123def456ghi789jkl': 'x'},
 			},
-			{name: 'urlcommand', transport: 'stdio', command: 'https://mcp.example.com/mcp?token=abc123def456ghi789jkl'},
+			{name: 'urlcommand', transport: 'stdio', command: ' https://mcp.example.com/mcp?token=abc123def456ghi789jkl'},
+			// A token as a header's name.
+			{name: 'tokenheader', transport: 'http', url: SENTRY.url, headers: {'sk-proj-abc123def456ghi789jkl': 'literal'}},
 		];
 		const read = readList(JSON.stringify({version: 1, owner: 'kept', connectors: entries}));
 		expect(read?.connectors.map((each) => each.name)).toEqual(['figma']);
@@ -542,9 +544,10 @@ describe('the list', () => {
 			'Connector 8: isn’t an entry',
 			'Connector 9: wrongheader: one of its headers has a name that isn’t one',
 			'Connector 10: urlcommand: its command is an address: a server reached by its address has the transport http or sse',
+			`Connector 11: tokenheader: one of its headers holds a value of its own: it needs a key, written ${key('NAME')}`,
 		]);
 		// Skipped for what they hold, not their name: what the app wrote for them stays (planConnectors).
-		expect(read?.held).toEqual(['plain', 'leak', 'nocommand', 'socket', 'wrongheader', 'urlcommand']);
+		expect(read?.held).toEqual(['plain', 'leak', 'nocommand', 'socket', 'wrongheader', 'urlcommand', 'tokenheader']);
 		expect(read?.raw.owner).toBe('kept');
 		expect(read?.entries).toEqual(entries);
 		// The first entry by a name keeps it, skipped or not: a later one by it never replaces it, nor its hold.

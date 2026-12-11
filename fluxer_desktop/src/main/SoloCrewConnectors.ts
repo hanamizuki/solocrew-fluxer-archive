@@ -157,13 +157,14 @@ function isServerUrl(value: unknown): value is string {
 function keyedValues(value: unknown, names: RegExp, what: string): string | null {
 	if (!isPlainRecord(value)) return `its ${what}s aren’t names with values`;
 	for (const [key, text] of Object.entries(value)) {
-		// A name that isn't one may be a whole header or a value put in its place: it is never quoted, as a list's
-		// problems reach the window.
+		// A name that isn't one, or looks like a secret, may be a whole header or a value put in its place: it is never
+		// quoted, as a list's problems reach the window.
 		if (!names.test(key)) return `one of its ${what}s has a name that isn’t one`;
-		if (typeof text !== 'string') return `the ${what} ${key} isn’t a name with a value`;
+		const named = looksSecret(key) ? `one of its ${what}s` : `the ${what} ${key}`;
+		if (typeof text !== 'string') return `${named} isn’t a name with a value`;
 		const keys = text.match(REFERENCE) ?? [];
 		if (keys.length === 0 || !FIXED_TEXT.test(text.replace(REFERENCE, ''))) {
-			return `the ${what} ${key} holds a value of its own: it needs a key, written \${NAME}`;
+			return `${named} holds a value of its own: it needs a key, written \${NAME}`;
 		}
 	}
 	return null;
@@ -215,7 +216,7 @@ export function readConnector(raw: unknown): Connector | string {
 		}
 		// A claude mcp add line without -t http reads an address as a program, as Claude Code does: kept as one, the
 		// address would go into the list whole, a key in it too, which looksSecret refuses in an address.
-		if (/^[a-z][a-z0-9+.-]*:\/\//i.test(command)) {
+		if (/^\s*[a-z][a-z0-9+.-]*:\/\//i.test(command)) {
 			return `${name}: its command is an address: a server reached by its address has the transport http or sse`;
 		}
 		const words = args ?? [];
