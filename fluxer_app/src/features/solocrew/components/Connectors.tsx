@@ -246,6 +246,10 @@ export const ConnectorsSection = observer(function ConnectorsSection({
 			(reason) => i18n._(M.ADOPT_CONNECTOR_FAILED_DESCRIPTOR, {name, reason}),
 			true,
 		);
+	// An add is checked against the list's names and the addresses its configs reach as last read: it waits, on this page
+	// and the add page, for each Mac's configs to be listed and each config's first reading.
+	const read =
+		managed?.listing !== true && configs.every(({device, path}) => store.readings.has(checkKey(device, path)));
 	if (managed !== undefined && adding) {
 		return (
 			<>
@@ -256,6 +260,7 @@ export const ConnectorsSection = observer(function ConnectorsSection({
 					desktop={desktop}
 					managed={managed}
 					listed={listedNames(readings)}
+					ready={read}
 					onBack={() => setAdding(false)}
 					onAdded={(applied) => {
 						if (!shown.current) return;
@@ -272,10 +277,6 @@ export const ConnectorsSection = observer(function ConnectorsSection({
 		outcome !== null && 'applied' in outcome && managed !== undefined
 			? appliedRows(outcome.applied, managed.macs).filter((row) => row.outcome !== 'applied')
 			: [];
-	// An add is checked against the list's names and the addresses its configs reach as last read: it waits for each
-	// Mac's configs to be listed and each config's first reading.
-	const read =
-		managed?.listing !== true && configs.every(({device, path}) => store.readings.has(checkKey(device, path)));
 	return (
 		<>
 			<h3 className={styles.heading} data-flx="solocrew.connectors.connectors-section.heading--2">
@@ -667,6 +668,7 @@ function AddConnector({
 	desktop,
 	managed,
 	listed,
+	ready,
 	onBack,
 	onAdded,
 }: {
@@ -674,6 +676,8 @@ function AddConnector({
 	managed: ManagedConnectors;
 	/** The names on the list, folded: those catalog connectors are there already. */
 	listed: ReadonlySet<string>;
+	/** Whether each Mac is listed and each config read, as an add is checked against them: Add waits until then. */
+	ready: boolean;
 	onBack: () => void;
 	onAdded: (applied: ReadonlyArray<SoloCrewConfigApplied>) => void;
 }) {
@@ -727,6 +731,7 @@ function AddConnector({
 				<CatalogPick
 					listed={listed}
 					adding={adding}
+					ready={ready}
 					problem={problem}
 					onAdd={(input) => void add(input)}
 					data-flx="solocrew.connectors.add-connector.catalog-pick"
@@ -736,6 +741,7 @@ function AddConnector({
 					desktop={desktop}
 					name={managed.name}
 					adding={adding}
+					ready={ready}
 					problem={problem}
 					onTyped={() => setFailed(null)}
 					onAdd={(input) => void add(input)}
@@ -755,11 +761,14 @@ function AddConnector({
 function CatalogPick({
 	listed,
 	adding,
+	ready,
 	problem,
 	onAdd,
 }: {
 	listed: ReadonlySet<string>;
 	adding: boolean;
+	/** Whether an add may go: AddConnector says why it waits. */
+	ready: boolean;
 	problem: string | null;
 	onAdd: (input: SoloCrewConnectorInput) => void;
 }) {
@@ -844,7 +853,7 @@ function CatalogPick({
 				<Button
 					small
 					submitting={adding}
-					disabled={input === null}
+					disabled={input === null || !ready}
 					onClick={() => input !== null && onAdd(input)}
 					data-flx="solocrew.connectors.catalog-pick.button"
 				>
@@ -863,6 +872,7 @@ function CustomPick({
 	desktop,
 	name,
 	adding,
+	ready,
 	problem,
 	onTyped,
 	onAdd,
@@ -870,6 +880,8 @@ function CustomPick({
 	desktop: SoloCrewDesktopAPI;
 	name: string;
 	adding: boolean;
+	/** Whether an add may go: AddConnector says why it waits. */
+	ready: boolean;
 	problem: string | null;
 	onTyped: () => void;
 	onAdd: (input: SoloCrewConnectorInput) => void;
@@ -932,7 +944,7 @@ function CustomPick({
 				<Button
 					small
 					submitting={adding}
-					disabled={answer?.outcome !== 'understood'}
+					disabled={answer?.outcome !== 'understood' || !ready}
 					onClick={() => onAdd({text})}
 					data-flx="solocrew.connectors.custom-pick.button.add"
 				>

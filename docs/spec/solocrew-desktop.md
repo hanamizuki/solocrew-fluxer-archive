@@ -3063,7 +3063,7 @@ Back.
     ends, as an apply writes them too, and drops what an add's apply had said of those Macs; a change of the list
     that ends reads the configs the page lists then, a Mac listed meanwhile too. What the list holds and its
     problems come from the readings of the configs the page lists now. Add a connector, under the Macs, waits
-    for each Mac's configs to be listed and each config's first reading (an add
+    for each Mac's configs to be listed and each config's first reading, as the add page's Add does (an add
     is checked against the list as read and the addresses its configs reach as last read),
     then puts a page in the section's place, with Back: From the list, the catalog by category (coding,
     monitoring, docs and tasks, design, sales and support, mail and meetings), each with its name and line, one on
