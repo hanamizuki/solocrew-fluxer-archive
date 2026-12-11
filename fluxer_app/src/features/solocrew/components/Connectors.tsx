@@ -96,11 +96,15 @@ export interface ManagedConnectors {
 	readonly onApplied: (applied: ReadonlyArray<SoloCrewConfigApplied>) => void;
 	/** The page's Apply on one Mac, which says on the page why one didn't apply. */
 	readonly onApply: (device: SoloCrewDevice) => void;
-	/**
-	 * The Mac one of the page's applies (Apply, Use SoloCrew's) runs on: the others wait, and that Mac's connectors are
-	 * read again once it ends, as an apply writes them too.
-	 */
+	/** The Mac one of the page's applies (Apply, Use SoloCrew's) runs on: the others wait. */
 	readonly applying: SoloCrewDevice | null;
+	/**
+	 * The Macs the page's last apply ended on, its instructions' too: their connectors are read again, as an apply writes
+	 * them, and what an add's apply came to there is old news.
+	 */
+	readonly applied: ReadonlyArray<SoloCrewDevice>;
+	/** Whether a Mac of the page is still listed: an add waits for it, to be checked against what its configs reach. */
+	readonly listing: boolean;
 	/** Hands on a change of the list, which applies on every Mac, for a Configs tab that opens before it ends. */
 	readonly track: (change: Promise<unknown>) => void;
 }
@@ -174,14 +178,16 @@ export const ConnectorsSection = observer(function ConnectorsSection({
 	const readAll = () => {
 		for (const {device, path} of configs) void store.read(device, path);
 	};
-	const applying = managed?.applying ?? null;
-	const applied = useRef<SoloCrewDevice | null>(null);
+	const applied = managed?.applied;
 	useEffect(() => {
-		const ended = applied.current;
-		applied.current = applying;
-		if (ended === null || ended === applying) return;
-		for (const {device, path} of configs) if (device === ended) void store.read(device, path);
-	}, [store, applying]);
+		if (applied === undefined || applied.length === 0) return;
+		for (const {device, path} of configs) if (applied.includes(device)) void store.read(device, path);
+		setOutcome((before) =>
+			before !== null && 'applied' in before
+				? {applied: before.applied.filter((each) => !applied.includes(each.device))}
+				: before,
+		);
+	}, [store, applied]);
 	/** Runs a change of the list, then says what it came to; every config is read again once the list may differ. */
 	const change = async (
 		what: string,
@@ -258,8 +264,9 @@ export const ConnectorsSection = observer(function ConnectorsSection({
 			? appliedRows(outcome.applied, managed.macs).filter((row) => row.outcome !== 'applied')
 			: [];
 	// An add is checked against the list's names and the addresses its configs reach as last read: it waits for each
-	// config's first reading.
-	const read = configs.every(({device, path}) => store.readings.has(checkKey(device, path)));
+	// Mac's configs to be listed and each config's first reading.
+	const read =
+		managed?.listing !== true && configs.every(({device, path}) => store.readings.has(checkKey(device, path)));
 	return (
 		<>
 			<h3 className={styles.heading} data-flx="solocrew.connectors.connectors-section.heading--2">

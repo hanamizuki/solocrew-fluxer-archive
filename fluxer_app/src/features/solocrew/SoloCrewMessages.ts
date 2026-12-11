@@ -1599,7 +1599,7 @@ export const CONNECTORS_DESCRIPTOR = msg({
 });
 export const CONNECTORS_DESCRIPTION_DESCRIPTOR = msg({
 	message:
-		'The MCP servers its agents reach, such as Figma. Every config of this name gets the same list, on every Mac, and Claude Code signs in to each itself.',
+		'The MCP servers its agents reach, such as Figma. Every Claude Code config of this name gets the same list, on every Mac, and Claude Code signs in to each itself.',
 	comment:
 		'Under the Connectors heading on a config’s page on the Configs tab of SoloCrew settings. Claude Code is a product name; keep it as it is.',
 });

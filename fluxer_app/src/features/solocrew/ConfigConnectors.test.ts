@@ -83,7 +83,7 @@ describe('a config’s connectors on its Mac', () => {
 					server('files', {source: 'user', transport: 'stdio', host: 'npx', status: 'not-checked'}),
 					server('local', {source: 'user', host: 'http://localhost:3845', status: 'pending-approval'}),
 				],
-				[entry('figma', {catalog: 'figma'}), entry('Sentry')],
+				[entry('figma', {catalog: 'figma'}), entry('sentry')],
 			),
 		);
 		assert.deepStrictEqual(
@@ -121,12 +121,12 @@ describe('a config’s connectors on its Mac', () => {
 			],
 		);
 		// Sign in for any source that needs it, by the name Claude Code knows; Remove for SoloCrew's, by the list entry's
-		// name (matched ignoring case); Let SoloCrew manage for the user's own.
+		// name; Let SoloCrew manage for the user's own.
 		assert.deepStrictEqual(
 			rows.map(({server, signIn, remove, adopt, entry}) => ({server, signIn, remove, adopt, entry})),
 			[
 				{server: 'figma', signIn: true, remove: 'figma', adopt: false, entry: null},
-				{server: 'sentry', signIn: false, remove: 'Sentry', adopt: false, entry: null},
+				{server: 'sentry', signIn: false, remove: 'sentry', adopt: false, entry: null},
 				{server: 'bhuntr', signIn: false, remove: null, adopt: true, entry: null},
 				{server: 'claude.ai Claude Docs', signIn: false, remove: null, adopt: false, entry: null},
 				{server: 'plugin:context7:context7', signIn: true, remove: null, adopt: false, entry: null},
@@ -141,6 +141,8 @@ describe('a config’s connectors on its Mac', () => {
 			listed(
 				[
 					server('linear', {source: 'user', status: 'needs-sign-in'}),
+					// Another server to Claude Code than notion, whose entry it doesn't take.
+					server('Notion', {source: 'user'}),
 					server('notion', {status: 'needs-sign-in'}),
 					server('old'),
 				],
@@ -166,16 +168,26 @@ describe('a config’s connectors on its Mac', () => {
 				signIn,
 			})),
 			[
-				// The user's own by a listed name: SoloCrew left it, and adopting it is the Mac app's to refuse or not.
+				// The user's own, by a listed name too: adopting it is the Mac app's to refuse or not.
 				{
 					server: 'linear',
 					name: 'linear',
 					source: 'user',
 					status: 'needs-sign-in',
-					entry: 'conflict',
+					entry: null,
 					remove: null,
 					adopt: true,
 					signIn: true,
+				},
+				{
+					server: 'Notion',
+					name: 'Notion',
+					source: 'user',
+					status: 'connected',
+					entry: null,
+					remove: null,
+					adopt: true,
+					signIn: false,
 				},
 				// SoloCrew's, as the list had it before: Apply writes it as it is now.
 				{
@@ -199,7 +211,18 @@ describe('a config’s connectors on its Mac', () => {
 					adopt: false,
 					signIn: false,
 				},
-				// Entries not there: not written yet (Apply), or a conflict claude didn't list.
+				// Entries not there as SoloCrew's: a conflict, which Remove takes off the list, not written yet (Apply), or a
+				// conflict claude didn't list.
+				{
+					server: null,
+					name: 'linear',
+					source: 'solocrew',
+					status: null,
+					entry: 'conflict',
+					remove: 'linear',
+					adopt: false,
+					signIn: false,
+				},
 				{
 					server: null,
 					name: 'stripe',
@@ -221,6 +244,14 @@ describe('a config’s connectors on its Mac', () => {
 					signIn: false,
 				},
 			],
+		);
+	});
+
+	it('calls none of SoloCrew’s servers removed while the list has a problem, as an apply may keep them', () => {
+		const rows = rowsOf(listed([server('old')], [], ['SoloCrew can’t read the list of studio’s connectors']));
+		assert.deepStrictEqual(
+			rows.map(({server, entry, remove}) => ({server, entry, remove})),
+			[{server: 'old', entry: null, remove: null}],
 		);
 	});
 
@@ -325,6 +356,7 @@ function fakeMac() {
 	let statuses: Array<SoloCrewConnectorLoginStatus | Error> = [];
 	let opened: Error | null = null;
 	let pasted: SoloCrewConnectorLoginStatus | Error = {state: 'waiting', reason: null};
+	let cancelled: SoloCrewConnectorLoginStatus = {state: 'cancelled', reason: null};
 	const desktop: Pick<
 		SoloCrewDesktopAPI,
 		| 'connectors'
@@ -363,7 +395,7 @@ function fakeMac() {
 		},
 		cancelConnectorLogin: async (loginId) => {
 			calls.push(['cancel', loginId]);
-			return {state: 'cancelled', reason: null};
+			return cancelled;
 		},
 	};
 	return {
@@ -371,6 +403,9 @@ function fakeMac() {
 		calls,
 		reads,
 		starts,
+		answerCancel: (status: SoloCrewConnectorLoginStatus) => {
+			cancelled = status;
+		},
 		answerStatus: (...next: Array<SoloCrewConnectorLoginStatus | Error>) => {
 			statuses = next;
 		},
@@ -561,6 +596,20 @@ describe('a config page’s connectors and sign-ins', () => {
 		await store.paste(STUDIO, CONFIG, 'http://localhost:45555/callback?error=access_denied&state=s');
 		const ended = store.signIns.get(KEY);
 		assert.deepStrictEqual(ended?.phase === 'ended' && [ended.state, ended.reason], ['failed', 'access_denied']);
+	});
+
+	it('reads the config again when a sign-in cancelled had signed in already', async () => {
+		const mac = fakeMac();
+		const store = new ConfigConnectors(mac.desktop);
+		void store.start(STUDIO, CONFIG, 'figma', 'figma');
+		mac.starts[0]?.resolve(LOGIN);
+		await settle();
+		// The Mac app keeps how a sign-in ended: one that signed in before the cancel answers so.
+		mac.answerCancel({state: 'signed-in', reason: null});
+		store.cancel(STUDIO, CONFIG);
+		await settle();
+		assert.strictEqual(store.signIns.get(KEY), undefined);
+		assert.deepStrictEqual(mac.calls.at(-1), ['connectors', STUDIO, CONFIG]);
 	});
 
 	it('cancels each sign-in still under way when the page goes away, one that answers later too', async () => {

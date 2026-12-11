@@ -69,18 +69,22 @@ export interface ConnectorRow {
 
 /**
  * The lines of a config's connectors on one Mac: each server Claude Code reaches, in its order, then each entry of the
- * name's list it doesn't. A config SoloCrew doesn't manage (no list) offers nothing to do.
+ * name's list it doesn't reach as SoloCrew's. A config SoloCrew doesn't manage (no list) offers nothing to do.
  */
 export function connectorRows(answer: Listed): Array<ConnectorRow> {
 	const managed = answer.connectors !== null;
-	const entries = new Map((answer.connectors ?? []).map((entry) => [fold(entry.name), entry]));
+	// By Claude Code's names, as the Mac app joins them: FIGMA and figma are two servers there.
+	const entries = new Map((answer.connectors ?? []).map((entry) => [entry.name, entry]));
+	// ponytail: a list with a problem (one that can't be read, or skips an entry whose server an apply keeps) calls
+	// none of SoloCrew's servers removed; the Mac app naming the servers an apply removes would tell each apart.
+	const removable = managed && answer.problems.length === 0;
 	const rows = answer.servers.map((server): ConnectorRow => {
-		// A plugin's or claude.ai's server never has a list entry's name: such a name has no `:` and no space.
-		const own = server.source === 'solocrew' || server.source === 'user';
-		const entry = own ? entries.get(fold(server.name)) : undefined;
-		if (own) entries.delete(fold(server.name));
+		// Only SoloCrew's server is its entry's: an entry named as a server of the user's own (a conflict) has a line of
+		// its own, with Remove.
+		const entry = server.source === 'solocrew' ? entries.get(server.name) : undefined;
+		if (entry !== undefined) entries.delete(server.name);
 		let state: ConnectorRow['entry'] = entry === undefined || entry.state === 'written' ? null : entry.state;
-		if (managed && server.source === 'solocrew' && entry === undefined) state = 'removed';
+		if (removable && server.source === 'solocrew' && entry === undefined) state = 'removed';
 		return {
 			server: server.name,
 			name: serverLabel(server),
@@ -90,7 +94,7 @@ export function connectorRows(answer: Listed): Array<ConnectorRow> {
 			status: server.status,
 			reason: server.reason,
 			entry: state,
-			remove: server.source === 'solocrew' && entry !== undefined ? entry.name : null,
+			remove: entry?.name ?? null,
 			signIn: managed && server.status === 'needs-sign-in',
 			adopt: managed && server.source === 'user',
 		};
@@ -271,8 +275,8 @@ export class ConfigConnectors {
 
 	/**
 	 * Starts Claude Code's sign-in to `server` of a config on its Mac and opens its address in the browser (the Mac app
-	 * opens it: the page never has it). One cancelled before it answered, or whose page went away, is cancelled once it
-	 * does, and is under way until then.
+	 * opens it: the page never shows or opens it). One cancelled before it answered, or whose page went away, is
+	 * cancelled once it does, and is under way until then.
 	 */
 	async start(device: SoloCrewDevice, path: string, server: string, label: string): Promise<void> {
 		if (this.closed || this.signingIn(device, path)) return;
@@ -320,7 +324,11 @@ export class ConfigConnectors {
 			return;
 		}
 		this.put(key, null);
-		if (signIn.phase === 'waiting') void this.desktop.cancelConnectorLogin(signIn.loginId).catch(ignore);
+		if (signIn.phase !== 'waiting') return;
+		// One that signed in before the cancel reached the Mac app stays signed in: its config is read again.
+		void this.desktop.cancelConnectorLogin(signIn.loginId).then((status) => {
+			if (status.state === 'signed-in') void this.read(device, path);
+		}, ignore);
 	}
 
 	/** A waiting sign-in once the Mac app says it changed; `signed-in` reads the config's connectors again. */

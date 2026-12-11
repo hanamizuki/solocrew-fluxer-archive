@@ -796,8 +796,15 @@ const NamedConfigPage = observer(function NamedConfigPage(props: NamedConfigPage
 	const platforms = [
 		...new Set(page.macs.flatMap(({entries}) => entries.map((entry) => platformLabel(entry.platform)))),
 	];
+	// Claude Code's connectors, in each of its configs of this name that is there (one listed before its folder is gets
+	// them at its first apply): without one, nothing could show what an add saved.
+	const connectorConfigs = page.macs.flatMap(({device, entries}) =>
+		entries.filter((entry) => entry.platform === 'claude' && entry.exists).map((entry) => ({device, path: entry.path})),
+	);
 	// The Mac an Apply or Use SoloCrew's runs on, one at a time, and why each Mac's last one didn't apply.
 	const [applying, setApplying] = useState<SoloCrewDevice | null>(null);
+	// The Macs the page's last apply ended on, its editor's too: an apply writes the name's connectors as well.
+	const [applied, setApplied] = useState<ReadonlyArray<SoloCrewDevice>>([]);
 	const [refused, setRefused] = useState<ReadonlyMap<SoloCrewDevice, string>>(new Map());
 	const apply = async (device: SoloCrewDevice, replaceEdited: boolean) => {
 		setApplying(device);
@@ -819,6 +826,7 @@ const NamedConfigPage = observer(function NamedConfigPage(props: NamedConfigPage
 			for (const other of page.macs) if (other.device !== device) void onRelist(other.device);
 		}
 		setApplying(null);
+		setApplied([device]);
 		setRefused((before) => {
 			const next = new Map(before);
 			if (why === null) next.delete(device);
@@ -942,6 +950,14 @@ const NamedConfigPage = observer(function NamedConfigPage(props: NamedConfigPage
 					/>
 					<InstructionsEditor
 						{...props}
+						onApplied={(results) => {
+							onApplied(results);
+							setApplied(results.map((each) => each.device));
+						}}
+						onRelist={(device, first) => {
+							setApplied([device]);
+							return onRelist(device, first);
+						}}
 						workspace={workspace}
 						title={i18n._(M.OWN_PART_DESCRIPTOR)}
 						data-flx="solocrew.configs.named-config-page.instructions-editor"
@@ -965,29 +981,27 @@ const NamedConfigPage = observer(function NamedConfigPage(props: NamedConfigPage
 					</p>
 				))
 			)}
-			<ConnectorsSection
-				desktop={desktop}
-				// Claude Code's connectors, in each of its configs of this name that is there (one listed before its folder is
-				// gets them at its first apply).
-				configs={page.macs.flatMap(({device, entries}) =>
-					entries
-						.filter((entry) => entry.platform === 'claude' && entry.exists)
-						.map((entry) => ({device, path: entry.path})),
-				)}
-				label={label}
-				managed={{
-					name,
-					macs,
-					onApplied,
-					onApply: (device) => void apply(device, false),
-					applying,
-					// A change of the list applies on every Mac: a Configs tab that opens before it ends reads each again.
-					track: (change) => {
-						for (const device of macs) void track(device, change, () => ({}));
-					},
-				}}
-				data-flx="solocrew.configs.named-config-page.connectors-section"
-			/>
+			{connectorConfigs.length > 0 && (
+				<ConnectorsSection
+					desktop={desktop}
+					configs={connectorConfigs}
+					label={label}
+					managed={{
+						name,
+						macs,
+						onApplied,
+						onApply: (device) => void apply(device, false),
+						applying,
+						applied,
+						listing: macs.some((device) => reading.has(device)),
+						// A change of the list applies on every Mac: a Configs tab that opens before it ends reads each again.
+						track: (change) => {
+							for (const device of macs) void track(device, change, () => ({}));
+						},
+					}}
+					data-flx="solocrew.configs.named-config-page.connectors-section"
+				/>
+			)}
 			<UsedBy users={page.usedBy} label={label} data-flx="solocrew.configs.named-config-page.used-by" />
 		</section>
 	);
@@ -1044,7 +1058,7 @@ function UnmanagedConfigPage({
 				{i18n._(M.CONFIG_NOT_MANAGED_DESCRIPTOR)}
 			</p>
 			{/* Its connectors as Claude Code sees them there, read-only: SoloCrew changes nothing in this folder. */}
-			{entry?.exists === true && (
+			{entry?.platform === 'claude' && entry.exists && (
 				<ConnectorsSection
 					desktop={desktop}
 					configs={[{device, path}]}

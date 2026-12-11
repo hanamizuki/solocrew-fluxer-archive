@@ -1789,8 +1789,8 @@ msgstr "Connector"
 
 #. Under the Connectors heading on a config’s page on the Configs tab of SoloCrew settings. Claude Code is a product name; keep it as it is.
 #: src/features/solocrew/SoloCrewMessages.ts
-msgid "The MCP servers its agents reach, such as Figma. Every config of this name gets the same list, on every Mac, and Claude Code signs in to each itself."
-msgstr "agent 會用到的 MCP 伺服器，例如 Figma。每台 Mac 上同名的設定檔都用同一份清單，登入則由 Claude Code 自己處理。"
+msgid "The MCP servers its agents reach, such as Figma. Every Claude Code config of this name gets the same list, on every Mac, and Claude Code signs in to each itself."
+msgstr "agent 會用到的 MCP 伺服器，例如 Figma。每台 Mac 上同名的 Claude Code 設定檔都用同一份清單，登入則由 Claude Code 自己處理。"
 
 #. Shown on a config’s page on the Configs tab of SoloCrew settings when a Mac’s connectors couldn’t be read; Check again follows. {mac} is This Mac or a device’s name; {reason} is the error, in English.
 #: src/features/solocrew/SoloCrewMessages.ts

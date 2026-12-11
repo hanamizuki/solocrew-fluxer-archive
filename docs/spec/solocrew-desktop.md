@@ -3023,7 +3023,8 @@ Back.
     folder syncs there; that Mac has its own skill by that name, or a skills folder that is a link or a file,
     which SoloCrew left; not linked yet, which Apply does), or, with none, that skills go in
     `configs/<name>/skills/` in the SoloCrew folder, where the Steward can make them.
-  - Connectors (see Connectors), under Skills: for each Mac's Claude config of that name that is there (one
+  - Connectors (see Connectors), under Skills, once a Claude config of that name is there on a Mac (without one,
+    nothing could show what an add saved): for each Mac's Claude config of that name that is there (one
     listed before its folder is gets them at its first apply), the servers Claude Code reaches there, from
     `connectors`, each Mac read on its own when the page lists it, Checking… until it answers, or why it couldn't
     be read, with Check again, which a Mac read again keeps busy while its earlier servers stay shown. Each
@@ -3032,13 +3033,16 @@ Back.
     one's with `http://`, a program's command's file name) and what Claude Code says of it: Connected, Needs
     sign-in, Failed with its reason, Not checked (checked when an agent starts with that config: a program, in a
     folder Claude Code doesn't trust), Pending approval. A list entry not written there yet, or written as the
-    list had it before, says so with Apply, as does SoloCrew's server the list no longer has (Apply removes it);
-    one whose name a server of the user's own has there says SoloCrew left that server as it is. What of the list
-    was skipped, or that it can't be read, is said once. The page never shows a whole address, a header or a
-    variable's value. Then, on each server's line:
+    list had it before, says so with Apply, as does SoloCrew's server the list no longer has (Apply removes it),
+    while the list has no problem (one it can't read, or that skips an entry, may keep a server). Servers and
+    entries are joined by Claude Code's names, exactly (`FIGMA` and `figma` are two servers there); an entry
+    whose name a server of the user's own has there has a line of its own, which says SoloCrew left that
+    server as it is. What of the list was skipped, or that it can't be read, is said once. The page never shows
+    a server's or an entry's whole address, a header or a variable's value. Then, on each server's line:
     - Sign in, for one that needs it, whatever its source, starts Claude Code's sign-in (`startConnectorLogin`)
       and opens its address in the browser (`openConnectorLogin`: the page never shows or opens it itself), then
-      says to finish signing in there, with Cancel, and asks `connectorLoginStatus` every two seconds: signed in
+      says to finish signing in there, with Cancel (one that had signed in by then reads that config's
+      connectors again), and asks `connectorLoginStatus` every two seconds: signed in
       reads that config's connectors again and says so; failed says why, and taking too long says that, each with
       Try again. For a device whose redirect this Mac couldn't listen for (`needsPaste`), the page also asks for
       the address the browser goes to after authorizing (`http://localhost:<port>/callback…`, whose page may not
@@ -3053,9 +3057,11 @@ Back.
       there, then takes it off the list (`removeConnector`).
     A change of the list runs one at a time and says what it came to: why it was refused, or each Mac whose apply
     didn't apply, out of reach or failed; once saved, its applies update the tab's configs as the page's other
-    applies do, and every config is read again. The page's own Apply and Use SoloCrew's read that Mac's connectors
-    again once they end, as an apply writes them too. Add a connector, under the Macs, waits for each config's
-    first reading (an add is checked against the list as read and the addresses its configs reach as last read),
+    applies do, and every config is read again. Each of the page's other applies (Apply and Use SoloCrew's, and its
+    instructions' Save, Apply again and Use SoloCrew's) reads the connectors of the Macs it ran on again once it
+    ends, as an apply writes them too, and drops what an add's apply had said of those Macs. Add a connector,
+    under the Macs, waits for each Mac's configs to be listed and each config's first reading (an add is checked
+    against the list as read and the addresses its configs reach as last read),
     then puts a page in the section's place, with Back: From the list, the catalog by category (coding,
     monitoring, docs and tasks, design, sales and support, mail and meetings), each with its name and line, one on
     the list already not offered; Datadog's and Intercom's site picked from theirs (by name and domain), GitLab's
@@ -3068,7 +3074,8 @@ Back.
   who uses it, and a line saying SoloCrew doesn't change files in that folder: only the configs in the SoloCrew
   folder's `harness/` share instructions, skills and connectors. While its Mac's configs are first read, or when
   they couldn't be, the page says so (with Check again) in place of its sign-in and users. Once its folder is
-  there, its Connectors are listed as on a managed config's page, read-only: no sign-in, change or Add.
+  there, a Claude config's Connectors are listed as on a managed config's page, read-only: no sign-in, change
+  or Add.
 - Editing a part, the shared one or a name's own: Save, once the text differs, sends it with the revision the
   editor opened with; a text the Mac app wouldn't save (over 256 KB, or with a NUL) is said under the field.
   When the file changed since (an agent, or another Mac's sync), the page says so and shows what it holds now
@@ -3335,7 +3342,8 @@ as Figma lets only known clients like Claude Code sign in. Only Claude Code's us
   list is saved and that name's configs applied on every Mac, as after its instructions are saved.
   `previewConnector(name, input)` says what such an add would add, refused as it is refused and in the same
   order, with nothing written and outside the list's turn: the connector's name, transport, host (as a
-  reading's) and keys, never its whole address or a value.
+  reading's) and keys, never its whole address or a value. A refusal, as an add's, may quote the word of the
+  text it refuses, which the window sent and shows already; neither is logged.
   `removeConnector(name, connector)` takes it off the list, by its name ignoring case (an entry skipped for
   breaking a rule too), and applies the name: the app's server goes from
   each config it reaches, and one it can't reach loses it at its next apply. `adoptConnector(device,
